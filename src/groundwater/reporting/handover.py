@@ -277,6 +277,7 @@ def build_handover_report(
             inputs.design, log, path=design_fig, style=config.style,
             title=(f"As-built borehole record - {site.community}" if inputs.design.as_built
                    else f"Borehole design - {site.community}"),
+            pump_type=inputs.pump_type,
         )
         rb.figure(
             design_fig,

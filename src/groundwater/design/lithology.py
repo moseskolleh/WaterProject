@@ -15,10 +15,12 @@ whole five metres.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 
 from ..ingestion.common import normalise_dashes
 from ..models import LithologyInterval
+from .patterns import pattern, pattern_table
 
 _RANGE = r"(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*m\b"
 
@@ -95,8 +97,8 @@ CLAYEY_RE = re.compile(r"\bclay|laterit|topsoil|top soil")
 def lithology_class(description: str) -> LithologyClass:
     """The class of a description as a whole."""
     text = (description or "").lower()
-    for klass, pattern in LITHOLOGY_CLASSES:
-        if pattern.search(text):
+    for klass, words in LITHOLOGY_CLASSES:
+        if words.search(text):
             return klass
     return OTHER
 
@@ -215,6 +217,31 @@ def host_class(
     return lithology_class(description)
 
 
+def _split_bands(
+    intervals: list[LithologyInterval] | LithologyInterval,
+) -> Iterator[tuple[float, float, LithologyInterval, bool]]:
+    """The log cut at its named fracture zones: top, bottom, row, in a zone."""
+    if isinstance(intervals, LithologyInterval):
+        intervals = [intervals]
+    named = sorted(
+        zone for interval in intervals
+        for zone in fracture_ranges(interval.description, interval.top_m, interval.bottom_m)
+    )
+    for interval in sorted(intervals, key=lambda iv: iv.top_m):
+        top, bottom = float(interval.top_m), float(interval.bottom_m)
+        cursor = top
+        for t, b in named:
+            t, b = max(t, top), min(b, bottom)
+            if b <= max(t, cursor):
+                continue
+            if t > cursor:
+                yield cursor, t, interval, False
+            yield max(t, cursor), b, interval, True
+            cursor = b
+        if cursor < bottom:
+            yield cursor, bottom, interval, False
+
+
 def lithology_bands(
     intervals: list[LithologyInterval] | LithologyInterval,
 ) -> list[tuple[float, float, LithologyClass]]:
@@ -227,28 +254,108 @@ def lithology_bands(
     description names once the zone is taken out of it. Pass one interval
     to band it alone (the named zones of the others are then unknown).
     """
-    if isinstance(intervals, LithologyInterval):
-        intervals = [intervals]
-    named = sorted(
-        zone for interval in intervals
-        for zone in fracture_ranges(interval.description, interval.top_m, interval.bottom_m)
-    )
     fracture = lithology_class("fracture")
-    bands: list[tuple[float, float, LithologyClass]] = []
-    for interval in sorted(intervals, key=lambda iv: iv.top_m):
-        top, bottom = float(interval.top_m), float(interval.bottom_m)
-        # the host rock: the description without the zone it names, so
-        # "Light colour granite, fracture zone 49-52 m" is granite here
-        host = host_class(interval.description, top, bottom)
-        cursor = top
-        for t, b in named:
-            t, b = max(t, top), min(b, bottom)
-            if b <= max(t, cursor):
-                continue
-            if t > cursor:
-                bands.append((cursor, t, host))
-            bands.append((max(t, cursor), b, fracture))
-            cursor = b
-        if cursor < bottom:
-            bands.append((cursor, bottom, host))
+    # the host rock is the description without the zone it names, so
+    # "Light colour granite, fracture zone 49-52 m" is granite here
+    return [
+        (top, bottom, fracture if zone
+         else host_class(row.description, float(row.top_m), float(row.bottom_m)))
+        for top, bottom, row, zone in _split_bands(intervals)
+    ]
+
+
+# ------------------------------------------------------------ the drawn symbol
+
+
+@dataclass(frozen=True)
+class LithologySymbol:
+    """What a drawing fills a stretch of ground with.
+
+    ``rock`` is a pattern of ``data/lithology_patterns.json``. The two
+    states are laid over it, so weathered granite reads as granite that is
+    weathered and a fracture zone keeps the rock it is in.
+    """
+
+    rock: str
+    weathered: bool = False
+    fractured: bool = False
+
+    @property
+    def label(self) -> str:
+        """The symbol in words, for a key or a caption."""
+        states = [word for word, on in (("weathered", self.weathered),
+                                        ("fractured", self.fractured)) if on]
+        name = pattern(self.rock).label
+        if self.rock == "basement" and self.weathered:
+            # the words were "weathered rock" and named no rock
+            name, states = pattern("weathered").label, states[1:]
+        return f"{name}, {' and '.join(states)}" if states else name
+
+
+#: Every form of the words that name a fracture, for reading the rock around
+#: them, and the forms that say there is none.
+_FRACTURE_WORD_RE = re.compile(r"\b(?:fractur|fissur)\w*")
+_NO_FRACTURE_RE = re.compile(r"\b(?:un|non[- ]?|not\s+)(?:fractur|fissur)\w*")
+
+#: The classes whose ground is rock, which can be weathered or not. Soil,
+#: laterite and saprolite are what weathering has already made of it.
+_ROCK_CLASSES = frozenset({"weathered", "basement", "other"})
+
+
+def lithology_symbol(description: str) -> LithologySymbol:
+    """The symbol of a description: a finer reading of its class.
+
+    The class (:func:`lithology_class`) puts granite, gneiss and dolerite
+    together as basement rock, which is right for a design and wrong for a
+    drawing, where each has a symbol of its own. The rock is one the words
+    name; where they name none, "basement rock" or "other material" is
+    drawn, never a guess.
+    """
+    table = pattern_table()
+    text = _NO_FRACTURE_RE.sub(" ", (description or "").lower())
+    fractured = lithology_class(text).key == "fracture"
+    if fractured:
+        text = _FRACTURE_WORD_RE.sub(" ", text)
+    klass = lithology_class(text)
+    # the names that decide it, then the symbols of its class, whose last
+    # one matches anything
+    rock = next(name for name, words in (*table["named"], *table["classes"][klass.key])
+                if re.search(words, text))
+    weathered = (
+        klass.key in _ROCK_CLASSES and rock != "other"
+        and bool(re.search(table["weathered"], re.sub(table["not_weathered"], " ", text)))
+    )
+    return LithologySymbol(rock=rock, weathered=weathered, fractured=fractured)
+
+
+@dataclass(frozen=True)
+class DrawnBand:
+    """A stretch of the log with one symbol."""
+
+    top_m: float
+    bottom_m: float
+    symbol: LithologySymbol
+
+
+def drawn_bands(
+    intervals: list[LithologyInterval] | LithologyInterval,
+) -> list[DrawnBand]:
+    """The bands of :func:`lithology_bands`, with the symbol each is drawn in.
+
+    A named fracture zone is the rock it lies in with fractures across it.
+    Neighbouring bands with one symbol are joined, so a rock logged over six
+    rows is one body of rock on the drawing.
+    """
+    bands: list[DrawnBand] = []
+    for top, bottom, row, zone in _split_bands(intervals):
+        named = fracture_ranges(row.description, row.top_m, row.bottom_m)
+        symbol = lithology_symbol(
+            host_description(row.description, row.top_m, row.bottom_m) if named
+            else row.description)
+        if zone:
+            symbol = replace(symbol, fractured=True)
+        if bands and bands[-1].symbol == symbol and abs(bands[-1].bottom_m - top) < 1e-9:
+            bands[-1] = replace(bands[-1], bottom_m=bottom)
+        else:
+            bands.append(DrawnBand(top, bottom, symbol))
     return bands

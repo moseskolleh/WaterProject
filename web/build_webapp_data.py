@@ -339,6 +339,8 @@ def bundle_texts() -> dict[Path, str]:
     payload["translations"] = translations()
     # the configuration defaults, which config.py reads from the same file
     payload["defaults"] = json.loads((DATA / "defaults.json").read_text(encoding="utf-8"))
+    # the geological symbols every log, section and drawing is filled with
+    payload["patterns"] = json.loads((DATA / "lithology_patterns.json").read_text(encoding="utf-8"))
     # the co-pilots' and the field kit's schedules, data/field.yaml, as the
     # package parses it
     from groundwater.field_kit import field_schedules

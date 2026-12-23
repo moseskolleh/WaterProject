@@ -111,6 +111,8 @@ def test_the_wheel_carries_the_bundled_data_tables(wheel):
         "groundwater/data/sl_chiefdoms_geoboundaries.geojson",
         # every Config() is built from it
         "groundwater/data/defaults.json",
+        # the symbols every log and section is drawn with
+        "groundwater/data/lithology_patterns.json",
         # the co-pilots' and the field kit's schedules
         "groundwater/data/field.yaml",
         # the prior and the likelihood ratios of the chance of success

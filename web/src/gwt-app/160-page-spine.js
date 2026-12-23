@@ -308,11 +308,14 @@
     var clean = !errors.length &&
       design.flags.every(function (f) { return f.level === 'info'; });
 
-    /* one holder redrawn in place, so a drag does not re-render the page */
-    var holder = el('div');
+    /* one holder redrawn in place, so a drag does not re-render the page. It
+     * scrolls sideways where the page is narrower than the words need. */
+    var holder = el('div', { style: { overflowX: 'auto', maxWidth: '1080px', margin: '0 auto' } });
     function draw(screens) {
       S.clear(holder);
-      var svg = charts.depthSpine(view, { screens: screens, width: 720, height: 640 });
+      var svg = charts.depthSpine(view, { screens: screens });
+      svg.style.display = 'block';
+      svg.style.minWidth = '880px';
       attachScreenDrag(svg, view, draw);
       holder.appendChild(svg);
     }

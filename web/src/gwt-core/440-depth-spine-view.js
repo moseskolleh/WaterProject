@@ -88,6 +88,12 @@
       bands: lithologyBands((log && log.intervals) || []).map(function (b) {
         return { top: b.top_m, base: b.bottom_m, 'class': b.label, colour: b.colour };
       }),
+      /* and the geological symbol each stretch is filled with, neighbours of
+       * one rock joined, as on the borehole design sheet */
+      drawn: drawnBands((log && log.intervals) || []).map(function (b) {
+        return { top: b.top_m, base: b.bottom_m, rock: b.symbol.rock,
+          weathered: b.symbol.weathered, fractured: b.symbol.fractured, label: symbolLabel(b.symbol) };
+      }),
       waterStrikes: (design.water_strikes_m || []).slice(),
       segments: (design.segments || []).map(function (s) {
         return { kind: s.kind, top: s.top_m, base: s.bottom_m };
