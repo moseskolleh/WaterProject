@@ -31,7 +31,14 @@ from ..geo import geographic_to_utm, infer_zone_for_sierra_leone, utm_to_geograp
 from ..plotting import figure_context
 from ..text import phrase
 from . import cartography as carto
-from .basemap import BASEMAP_CREDIT, RELIEF_CREDIT, MapSheet, ground_covers, marker_style
+from .basemap import (
+    BASEMAP_CREDIT,
+    GROUND_FROM_KM,
+    RELIEF_CREDIT,
+    MapSheet,
+    ground_covers,
+    marker_style,
+)
 
 
 @dataclass
@@ -227,10 +234,6 @@ def _format_grid(ax, zone: int) -> None:
     ax.set_aspect("equal")
 
 
-#: A survey map this many kilometres across or wider is drawn over the
-#: roads, the rivers and the shore. They are placed to about 40 m: on a
-#: narrower map that is a road drawn through the wrong peg.
-GROUND_FROM_KM = 1.5
 #: Where the interpolated surfaces lie: over the water, whose edge is no
 #: better placed than the pegs are, and under the roads.
 _SURFACE = 4.4

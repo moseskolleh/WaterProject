@@ -198,6 +198,19 @@ def ground_covers(box: Box) -> bool:
     return west <= box[0] and south <= box[1] and box[2] <= east and box[3] <= north
 
 
+#: A map this many kilometres across or wider is drawn over the roads, the
+#: rivers and the shore. They are placed to about 40 m: on a narrower map
+#: that is a road drawn through the wrong peg.
+GROUND_FROM_KM = 1.5
+
+
+def ground_shown(box: Box) -> bool:
+    """Whether the roads, the water and the towns belong on a map of a box:
+    they are known all over it, and it is wide enough for them."""
+    mid = math.radians((box[1] + box[3]) / 2.0)
+    return ground_covers(box) and (box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid) >= GROUND_FROM_KM
+
+
 def roads_shown(box: Box) -> bool:
     """Whether a map of this ground has a road on it at its scale."""
     mid = math.radians((box[1] + box[3]) / 2.0)
@@ -810,6 +823,7 @@ class MapSheet:
                         self.stroke(base.roads[kind], 4.5, colours["road_case"], wide + 1.0,
                                     alpha=0.85)
                     self.stroke(base.roads[kind], 4.55, colours[kind], wide)
+                    self._keep_names_off(base.roads[kind], wide)
         kinds = own or border_lines()
         for kind, zorder in (("chiefdom", 4.6), ("district", 4.7)):
             if kind in borders:
@@ -821,6 +835,13 @@ class MapSheet:
         for line in (*base.land, *(ln for kind in ("border", *borders) for ln in kinds[kind])):
             if _touches(line.box, self.box):
                 self.names_board.avoid(line.points)
+
+    def _keep_names_off(self, roads: Iterable[Line], wide: float) -> None:
+        """A name may cross a thin road and still be read, not a thick one."""
+        if wide >= 1.0:
+            for line in roads:
+                if _touches(line.box, self.box):
+                    self.names_board.avoid(line.points)
 
     def outline(self, borders: Sequence[str] = ("district",)) -> None:
         """The roads and the borders as lines alone, over a picture whose
@@ -838,6 +859,7 @@ class MapSheet:
             if wide:
                 self.stroke(base.roads[kind], 4.5, colours["road_case"], wide + 0.9, alpha=0.6)
                 self.stroke(base.roads[kind], 4.55, colours["road_plain"], wide * 0.8)
+                self._keep_names_off(base.roads[kind], wide)
         kinds = border_lines()
         for kind in (*borders, "border"):
             self.stroke(kinds[kind], 4.8 if kind == "border" else 4.7, colours[kind], lines[kind], dashes[kind])
