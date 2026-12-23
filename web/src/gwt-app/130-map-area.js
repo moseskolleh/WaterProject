@@ -12,27 +12,19 @@
    * groundwater.mapping.area_window held to it by the parity suite, so the
    * browser report and the report the desktop toolkit writes cover the same
    * ground at the same size. The page used to work it out with rules of its
-   * own - the largest ring only, the layer's truncated chiefdom names, a
-   * district name compared as typed - and gave Dema a window a third
-   * narrower than the Python's, no map at all for Karene, Falaba, "Western
-   * Area" or "Port Loko District", and "Bureh Kasseh Ma chiefdom" in a
-   * caption.
+   * own - the largest ring only, a district name compared as typed - and gave
+   * Dema a window a third narrower than the Python's, and no map at all for
+   * "Western Area" or "Port Loko District".
    */
 
   /* The district a location map lights, and the legend entry that names it.
-   * The fill is applied to the polygons C.homeDistrict names, and to the
-   * chiefdoms it names in place of a district the boundary layer predates;
-   * the legend names the district only when something is lit, because a key
+   * The legend names the district only when something is lit, because a key
    * entry in a colour that is nowhere on the map is a key that lies. */
   var HOME_FILL = '#CFE0D6';
   var OTHER_FILL = '#EDEAE3';
 
   function locatorHome(site, latlon) {
     var home = C.homeDistrict(site, latlon);
-    var lit = {};
-    home.chiefdoms.forEach(function (name) { lit[name] = true; });
-    var chiefdoms = (((mapLayers() || {}).chiefdomBoundaries || {}).features || [])
-      .filter(function (f) { return lit[(f.properties || {}).name] === true; });
     return {
       name: home.name,
       fill: function (feature) {
@@ -40,8 +32,8 @@
         var name = String(props.name || props.shapeName || '').trim().toLowerCase();
         return home.districts.indexOf(name) >= 0 ? HOME_FILL : OTHER_FILL;
       },
-      highlight: chiefdoms,
-      legend: home.districts.length || chiefdoms.length
+      highlight: [],
+      legend: home.districts.length
         ? { label: C.districtLabel(home.name), colour: HOME_FILL } : null,
     };
   }
@@ -316,11 +308,9 @@
     var where = fmtLatLon(latlon.lat, latlon.lon);
     var found = latlon.chiefdom ? districtOf(latlon.chiefdom) : '';
     if (!found) {
-      /* The chiefdom polygons are the only lookup in both engines now: a
-       * point no chiefdom holds, and none is within the seam tolerance of,
-       * is a point neither engine can place. The Python used to fall back
-       * to the pre-2017 district polygons and answer with a district that
-       * no longer exists. */
+      /* The chiefdom polygons are the only lookup in both engines: a point
+       * no chiefdom holds, and none is within the drawing error of, is a
+       * point neither engine can place. */
       return 'The boundary polygons place the coordinates (' + where +
         ") in no district, so district '" + stated + "' could not be checked " +
         'against them; the point may be offshore, over the border, or in a ' +

@@ -66,10 +66,10 @@
   };
 
   /* The same credit strings the package carries. A layer whose licence
-   * requires attribution must not be able to leave here without it. */
+   * requires attribution must not be able to leave here without it. The
+   * boundaries' is the one the maps print, from data/text/maps.yaml. */
   var CREDITS = {
-    admin: 'Boundaries: geoBoundaries, CC BY 4.0 (predates the 2017 ' +
-      'Karene and Falaba districts)',
+    get admin() { return GWT.core.phrase('maps.credit_boundaries'); },
     geology: 'Geology: USGS Geologic Map of Africa (1:5M), public domain',
     hydro: 'Hydrogeology: BGS Africa Groundwater Atlas (OR/21/063), CC BY-SA 4.0',
     waterPoints: 'Water points: Water Point Data Exchange (WPdx+), CC BY 4.0, ' +
