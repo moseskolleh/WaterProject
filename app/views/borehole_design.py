@@ -21,6 +21,7 @@ from shared import (
     offer_download,
     page_design,
     parse_source,
+    plain,
     report_gate,
     show_flags,
     workdir,
@@ -36,16 +37,15 @@ def _show_rising_main(design) -> None:
     if not choice:
         return
     st.subheader("Rising main")
-    # one above the other, and free to break: the values are words, and side by
-    # side in the page's narrow column they were cut to "galvanise..."
-    facts = st.container(key="gw_words_rising_main")
-    facts.metric(
+    # free to break: the values are words, and were cut to "galvanise..."
+    main, inspection = st.container(key="gw_words_rising_main").columns(2)
+    main.metric(
         "Rising main", choice["material"],
         help=("In place of the " + choice["standard"] + " one the handpump line "
               "includes." if choice["upgraded"]
               else "The one the handpump line includes."),
     )
-    facts.metric("Rising main inspection", f"every {choice['inspection_months']:g} months")
+    inspection.metric("Rising main inspection", f"every {choice['inspection_months']:g} months")
     # aggressive water, or water nobody has analysed, is a warning
     box = st.info if choice["chemistry"] == "not_aggressive" else st.warning
     box(choice["statement"])
@@ -104,22 +104,27 @@ def render() -> None:
         design = page_design(log, _design_analysis, swl_input)
         st.session_state.borehole_design = design
         st.session_state.drilling_log = log
-        col_table, col_draw = st.columns([2, 3])
+        # the annulus rule and the pump-intake checks are on the design
+        # itself now, so the report and the browser app see them too
+        show_flags(design.flags)
+        # The drawing across the whole page: it is a sheet of a drilling
+        # report, and in half the page its words could not be read
+        drawing = figure(
+            draw_borehole_design, design, log,
+            title=("As-built borehole record" if design.as_built else "Borehole design")
+            + f" - {log.site.community or 'site'}",
+            file_name="design.png",
+        )
+        st.image(str(drawing))
+        offer_download(drawing, "Download design drawing (.png)")
+        col_table, col_basis = st.columns([2, 3])
         with col_table:
             st.table(design.summary_rows())
-            # the annulus rule and the pump-intake checks are on the design
-            # itself now, so the report and the browser app see them too
-            show_flags(design.flags)
-            _show_rising_main(design)
-        with col_draw:
-            drawing = figure(
-                draw_borehole_design, design, log,
-                title=("As-built borehole record" if design.as_built else "Borehole design")
-                + f" - {log.site.community or 'site'}",
-                file_name="design.png",
-            )
-            st.image(str(drawing))
-            offer_download(drawing, "Download design drawing (.png)")
+        with col_basis:
+            st.caption(plain(design.construction_note))
+            st.markdown("**Design basis**")
+            st.markdown("\n".join(f"- {plain(line)}" for line in design.design_basis))
+        _show_rising_main(design)
         st.info(
             "The Costing & BoQ page can price this design: casing, screen, "
             "gravel and rising main quantities carry over automatically."

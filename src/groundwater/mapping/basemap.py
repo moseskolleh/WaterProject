@@ -254,6 +254,21 @@ def marker_style(kind: str) -> tuple[str, str, float]:
     return shape, colour, float(size)
 
 
+# The ground bundled for the two neighbours is one outline, which does not say
+# whose it is. Their border lies between Foya in Liberia, 8.36 north, and
+# Nongoa in Guinea, 8.51 north, and falls away to the south east of there:
+# neither name is written near it.
+
+def _guinea(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """Ground abroad that is Guinea's beyond doubt."""
+    return lat > 8.6
+
+
+def _liberia(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """Ground abroad that is Liberia's beyond doubt."""
+    return lat < np.where(lon < -10.0, 8.3, 8.0)
+
+
 def _touches(a: Box, b: Box) -> bool:
     return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
 
@@ -306,12 +321,14 @@ class NameBoard:
         if dots:
             self.crossed = np.concatenate([self.crossed, *dots])
 
-    def fits(self, box: tuple[float, float, float, float], margin: float = 1.0) -> bool:
+    def fits(self, box: tuple[float, float, float, float], margin: float = 1.0,
+             among: list[tuple[float, float, float, float]] | None = None) -> bool:
         x0, y0, x1, y1 = box
         if x0 < 3 or y0 < 3 or x1 > self.width - 3 or y1 > self.height - 3:
             return False
         return not any(x0 - margin < b[2] and x1 + margin > b[0]
-                       and y0 - margin < b[3] and y1 + margin > b[1] for b in self.taken)
+                       and y0 - margin < b[3] and y1 + margin > b[1]
+                       for b in (self.taken if among is None else among))
 
     def crossings(self, box: tuple[float, float, float, float]) -> int:
         x0, y0, x1, y1 = box
@@ -320,7 +337,12 @@ class NameBoard:
 
     def beside(self, x: float, y: float, w: float, h: float,
                gap: float) -> tuple[float, float] | None:
-        """The lower left of a name beside a marker, or None for no room."""
+        """The lower left of a name beside a marker, or None for no room.
+
+        The marker's own ground does not keep its own name away.
+        """
+        others = [b for b in self.taken
+                  if abs(b[0] + b[2] - 2 * x) + abs(b[1] + b[3] - 2 * y) > 0.01]
         d = gap * 0.72
         places = (
             (x + gap, y - h * 0.42), (x + d, y + d * 0.7), (x + d, y - h - d * 0.5),
@@ -330,7 +352,7 @@ class NameBoard:
         best, best_cost = None, math.inf
         for order, (px, py) in enumerate(places):
             box = (px, py, px + w, py + h)
-            if not self.fits(box):
+            if not self.fits(box, 1.0, others):
                 continue
             cost = order * 0.8 + self.crossings(box) * 1.5
             if cost < best_cost:
@@ -923,6 +945,7 @@ class MapSheet:
             if not must or not (0 <= x <= wide and 0 <= y <= high):
                 return False
             at = (min(x + gap, wide - w - 2.0), y - h * 0.42)
+            self.names_board.take(at[0], at[1], at[0] + w, at[1] + h)
         self.write(at[0] + w / 2, at[1] + h / 2, text, size, colour, weight=weight,
                    zorder=zorder)
         return True
@@ -1077,8 +1100,9 @@ class MapSheet:
         size = self.table["type"]["country"]
         base = load_basemap()
         lon0, lat0, lon1, lat1 = self.box
-        for text, near in (("GUINEA", (-10.9, 10.2)), ("LIBERIA", (-10.2, 6.95))):
-            self._wide_name(text, [line.points for line in base.abroad], near, size,
+        for text, near, its in (("GUINEA", (-10.9, 10.2), _guinea),
+                                ("LIBERIA", (-10.2, 6.95), _liberia)):
+            self._wide_name(text, [line.points for line in base.abroad], near, its, size,
                             self.colours["country_name"])
         gx, gy = (g.ravel() for g in np.meshgrid(np.linspace(lon0, lon1, 36),
                                                  np.linspace(lat0, lat1, 36)))
@@ -1086,8 +1110,10 @@ class MapSheet:
         if (~land).mean() > 0.06:
             self._sea_name(gx, gy, ~land, self.table["type"]["sea"])
 
-    def _wide_name(self, text: str, rings: Sequence[np.ndarray], near, size: float,
+    def _wide_name(self, text: str, rings: Sequence[np.ndarray], near, its, size: float,
                    colour: str) -> None:
+        """A country's name, letters apart, as near ``near`` as there is room
+        on the ground that ``its`` says is that country's."""
         spaced = " ".join(text)
         shown = [r for r in rings if _touches(_bounds(r), self.box)]
         if not shown:
@@ -1105,7 +1131,7 @@ class MapSheet:
             on = np.zeros(len(centres), dtype=bool)
             for ring in shown:
                 on |= points_in_ring(centres[:, 0] + shift, centres[:, 1], ring)
-            held &= on
+            held &= on & its(centres[:, 0] + shift, centres[:, 1])
         for i in np.flatnonzero(held):
             box = (xy[i, 0] - w / 2, xy[i, 1] - size, xy[i, 0] + w / 2, xy[i, 1] + size)
             if not self.names_board.fits(box, 2.0):

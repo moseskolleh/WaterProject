@@ -244,12 +244,14 @@ def render() -> None:
                     help="A zone marked + continues below the depth the sounding "
                     "resolves: its base and the drilling depth are minima.",
                 )
-                col_txt.write(interp.narrative)
+                # under the curve and across the card: in the column beside it
+                # the text ran on for a page with nothing to its left
+                st.write(interp.narrative)
                 if model_range is not None:
                     # beside the best fit, never in place of it
-                    col_txt.info(" ".join(model_range_text(model_range)))
-                    col_txt.table([dict(zip(("", "P10", "P50", "P90"), row, strict=True))
-                                   for row in model_range_rows(model_range)])
+                    st.info(" ".join(model_range_text(model_range)))
+                    st.table([dict(zip(("", "P10", "P50", "P90"), row, strict=True))
+                              for row in model_range_rows(model_range)])
         st.subheader("Drilling preference")
         st.table(drilling_preference_table(interps))
 
