@@ -104,6 +104,26 @@
   /** @param {number} depthM */
   function defaultCrewDays(depthM) { return Math.ceil(depthM / 25.0) + 4; }
 
+  /** The overburden to split the drilling at, and the sentence saying why
+   * (overburden_basis in costing/model.py): the drilling log first, because
+   * the driller saw where the rock starts, then the depth to basement of the
+   * sounding ranked first. Null leaves the split to the rule of thumb.
+   * @param {DrillingLog|null} [log]
+   * @param {Rec|null} [interpretation]
+   * @returns {{depth: number, text: string}|null}
+   */
+  function overburdenBasis(log, interpretation) {
+    var read = log ? overburdenThicknessM(log.intervals || []) : null;
+    if (read) {
+      return { depth: read.depth, text: read.reachesRock
+        ? phrase('costing.split_log', { over: read.depth })
+        : phrase('costing.split_log_no_rock', { over: read.depth }) };
+    }
+    var basement = interpretation ? interpretation.depth_to_basement_m : null;
+    if (basement === null || basement === undefined) return null;
+    return { depth: basement, text: phrase('costing.split_sounding', { over: basement }) };
+  }
+
   /** Volume of the borehole/casing annulus; the allowance covers washout and
    * placement losses (1.3 is common for gravel pack ordering).
    * @param {number} boreholeDiameterIn

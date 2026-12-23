@@ -225,7 +225,7 @@ def render() -> None:
     field_kit_panel("pump")
 
     _next_step("Assess water quality →", "Water quality",
-               "Yield established. Check the water is safe to drink.")
+               "Next, check that the water is safe to drink.")
 
 
 @st.cache_data(show_spinner=False, max_entries=16)

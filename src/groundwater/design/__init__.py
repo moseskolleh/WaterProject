@@ -22,6 +22,7 @@ from .lithology import (
     lithology_bands,
     lithology_class,
     lithology_symbol,
+    overburden_thickness_m,
     read_fractures,
 )
 
@@ -42,6 +43,7 @@ __all__ = [
     "lithology_class",
     "lithology_symbol",
     "logged_diameter_in",
+    "overburden_thickness_m",
     "pump_intake_floor",
     "read_fractures",
     "rising_main_choice",

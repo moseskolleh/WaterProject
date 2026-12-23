@@ -378,3 +378,124 @@ def test_a_project_saved_on_the_guided_start_loads_there(sample_data):
     assert not at.exception, at.exception
     assert any("Project loaded" in str(s.value) for s in at.success)
     assert at.session_state["meta_community"] == "Kuntolo"
+
+
+def test_every_field_of_the_sidebar_outlives_a_change_of_page():
+    """The sidebar is drawn on every run, but a page is opened with
+    st.switch_page, and the run that follows starts with no widget value at
+    all. Every field typed in the sidebar has to be carried like a page's
+    own inputs, or the page opens as though nothing had been typed."""
+    import state
+
+    inputs = {"number_input", "text_input", "text_area", "selectbox", "radio",
+              "checkbox", "toggle", "slider", "select_slider", "multiselect"}
+    keys = {_key_of(name, call) for name, call in
+            _calls(ast.parse((APP / "streamlit_app.py").read_text()), inputs)}
+    # the navigation's own radios, one a group, are set from ``nav`` each run
+    keys.discard(None)
+    assert {"meta_community", "meta_easting", "meta_zone", "org_name", "latlon_paste"} <= keys
+    assert not [key for key in keys if not state.carried(key)]
+
+
+def _opened_at(at, url: str):
+    """The app as a browser session has it: its address names the page on
+    screen. A test's own session has no address, so the app never switches
+    pages in it, and what a switch loses is never lost."""
+    from streamlit.navigation import page as navigation
+
+    # calc_md5 until Streamlit renamed it
+    calc_hash = getattr(navigation, "calc_hash", None) or navigation.calc_md5
+    at._page_hash = calc_hash(url)
+    return at
+
+
+def test_the_site_details_are_there_on_the_next_page():
+    """Typed in the sidebar on the Overview, the community and the position
+    were gone on every page opened from it: the maps left the site out and
+    the reports went out with no community on their cover."""
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    at.text_input(key="meta_community").set_value("Kuntolo")
+    at.number_input(key="meta_easting").set_value(701500.0)
+    at.number_input(key="meta_northing").set_value(936200.0)
+    at.selectbox(key="meta_zone").select("28N")
+    at.text_input(key="org_name").set_value("Water Directorate")
+    _opened_at(at, "overview").run()
+    assert not at.exception, at.exception
+    for page, url in (("Handover", "handover"), ("Guided start", "guided-start")):
+        goto(at, page)
+        assert at.text_input(key="meta_community").value == "Kuntolo", page
+        assert at.number_input(key="meta_easting").value == 701500.0, page
+        assert at.selectbox(key="meta_zone").value == "28N", page
+        assert at.text_input(key="org_name").value == "Water Directorate", page
+        assert any("gw-project-name" in str(m.value) and "Kuntolo" in str(m.value)
+                   for m in at.markdown), page
+        _opened_at(at, url)
+
+
+def test_a_loaded_project_opens_on_the_pages_that_made_it(sample_data):
+    """The Overview listed the design, the test and the sample of a loaded
+    project, while the pages that show them stood empty and asked for the
+    workbook the project file carries: no report could be built again
+    without it."""
+    import groundwater
+    from groundwater.project_io import serialize_project
+
+    held = {f"src_{role}": {"sample": f"dr_timbo/dr_timbo_{name}.xlsx"} for role, name in
+            (("log", "drilling_log"), ("pump", "constant_test"), ("wq", "water_quality"))}
+    saved = serialize_project({"meta_community": "Kissy", "q_1": 1.25, **held}, groundwater.__version__)
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("kissy.yaml", saved, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+
+    for page, button, name in (("Borehole design", "build_completion_report", "dr_timbo_drilling_log.xlsx"),
+                               ("Pumping test", "build_pump_report", "dr_timbo_constant_test.xlsx"),
+                               ("Water quality", "build_wq_report", "dr_timbo_water_quality.xlsx")):
+        goto(at, page)
+        assert any(f"Using {name}, from the project loaded" in str(c.value) for c in at.caption), page
+        assert button in [b.key for b in at.button], page
+    # a discharge typed for this test and saved with it is not taken for one
+    # left over from another borehole's sheet
+    assert at.session_state["q_1"] == 1.25
+
+    # the file can be let go, and the page asks for another
+    at.button(key="project_file_wq_forget").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert "build_wq_report" not in [b.key for b in at.button]
+    assert "sample_wq" in [box.key for box in at.selectbox]
+
+
+def test_a_data_check_is_said_in_words():
+    """The page showed the machine-readable code in front of every check
+    ("[WARNING] thin_annulus: ..."), and a sentence with two amounts in it
+    lost its dollar signs, which Streamlit reads as mathematics."""
+    from groundwater.models import DataFlag
+    from shared import flag_text
+
+    assert flag_text(DataFlag("warning", "thin_annulus", "Too thin for gravel.")) == "Too thin for gravel."
+    assert flag_text(DataFlag("info", "x", "Check it.", "step 3")) == "Step 3: Check it."
+    assert flag_text(DataFlag("info", "x", "$5 of $9.")) == "\\$5 of \\$9."
+
+
+def test_the_certificate_says_what_is_due():
+    """"$0 due on work valued at $0" was shown as mathematics, without its
+    dollar signs, and the amount due was the last of fourteen rows in a
+    table that showed ten."""
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    assert not at.exception, at.exception
+    said = [str(s.value) for s in at.success]
+    assert any(s.startswith("Certificate 1: \\$0 due on work valued at \\$0") for s in said), said
+    rows = [str(v) for table in at.table for v in table.value.to_numpy().ravel()]
+    assert "Contract sum" in rows and any(r.lower().startswith(("due", "amount due", "payable")) for r in rows), rows

@@ -330,4 +330,4 @@ def render() -> None:
             offer_document(report_path, "Download supervision report (.docx)")
 
     _next_step("Build the handover →", "Handover",
-               "Quality assessed. Close the project out with the community.")
+               "Finally, hand the borehole over to the community.")

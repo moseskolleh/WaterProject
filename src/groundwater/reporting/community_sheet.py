@@ -166,7 +166,16 @@ def sheet_picture(content: dict, out_path: str | Path) -> tuple[Path, float]:
     On the left the rings, each with its distance; beside them the key: what
     is to be kept beyond each ring. Where the sheet carries a link to the
     report page, the square to scan is on the right with its label.
+
+    It is drawn outside the house style, so it takes the drawing lock itself.
     """
+    from ..plotting import DRAWING
+
+    with DRAWING:
+        return _draw_sheet_picture(content, out_path)
+
+
+def _draw_sheet_picture(content: dict, out_path: str | Path) -> tuple[Path, float]:
     import matplotlib
 
     matplotlib.use("Agg")

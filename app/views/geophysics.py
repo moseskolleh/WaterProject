@@ -376,4 +376,4 @@ def render() -> None:
           offer_document(report_path, "Download geophysical survey report (.docx)")
 
     _next_step("Cost this borehole →", "Costing & BoQ",
-               "Siting done. Price the borehole at the recommended depth.")
+               "With a target chosen, price the borehole at the recommended depth.")

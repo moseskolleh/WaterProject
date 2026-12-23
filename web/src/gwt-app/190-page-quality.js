@@ -7,7 +7,7 @@
    * analysis, because there is then no facies to name. */
   function faciesSentence(sample) {
     var facies = sample ? C.faciesOf(sample) : null;
-    return facies ? el('p', facies.sentence) : null;
+    return facies ? el('p', S.units(facies.sentence)) : null;
   }
 
   PAGES.quality = function () {
@@ -60,15 +60,16 @@
 
     nodes.push(card('Results against guideline values', [
       S.table([
-        { key: 'parameter', label: 'Parameter' },
-        { key: 'value', label: 'Result', align: 'right',
+        { key: 'parameter', label: 'Parameter', phone: { span: 6, bare: true },
+          format: S.units },
+        { key: 'value', label: 'Result', align: 'right', phone: { span: 3, order: 1 },
           format: function (v, row) {
             return v === null ? (row.below_detection ? '< DL' : '—') : C.fmtNum(v, 4);
           } },
-        { key: 'unit', label: 'Unit' },
-        { key: 'who_health', label: 'WHO health' },
-        { key: 'sl_standard', label: 'National' },
-        { key: 'status', label: 'Status',
+        { key: 'unit', label: 'Unit', phone: { span: 3, order: 1 }, format: S.units },
+        { key: 'who_health', label: 'WHO health', phone: { span: 3, order: 1 } },
+        { key: 'sl_standard', label: 'National', phone: { span: 3, order: 1 } },
+        { key: 'status', label: 'Status', phone: { span: 6, bare: true },
           format: function (v) {
             var tone = (v === 'exceeds_health' || v === 'exceeds_national') ? 'bad'
               : (v === 'within_limits' ? 'ok'
@@ -76,8 +77,9 @@
                   : (v === 'indeterminate' ? 'info' : null)));
             return S.badge(docx.statusLabel(v), tone);
           } },
-        { key: 'remark', label: 'Remark' },
-      ], a.rows, { rowClass: function (row) { return toneFor[row.status] || ''; } }),
+        { key: 'remark', label: 'Remark', phone: { span: 12, bare: true, order: 2 } },
+      ], a.rows, { stack: true,
+        rowClass: function (row) { return toneFor[row.status] || ''; } }),
       provisionalStandardsNote(),
     ].filter(Boolean)));
 

@@ -2544,6 +2544,79 @@ await withPage(async (page, base, consoleErrors) => {
     procurement.doc.includes('not payable until a variation'),
     procurement.doc.length + ' chars');
 
+  // --- how the pages are laid out ------------------------------------------
+  // The faults these hold off were all seen on the pages: an answer box
+  // three screens to the right on a phone, notes jammed under a row of
+  // buttons, boxes to type in that could not be told from the row they sat
+  // in, and units written "m3/h".
+  const layoutState = await page.evaluate(() => JSON.stringify(window.GWT.app.store.state));
+  const units = await page.evaluate(() => {
+    const U = window.GWT.support.units;
+    return [['0.39 m3/h', '0.39 m³/h'], ['1.2 m2/day', '1.2 m²/day'], ['640 uS/cm', '640 µS/cm'],
+      ['28 deg C', '28 °C'], ['HCO3', 'HCO₃'], ['SO4', 'SO₄'], ['m300', 'm300'], ['NO', 'NO'],
+      ['', ''], [null, null], [undefined, undefined]]
+      .filter(([from, to]) => U(from) !== to).map(([from]) => `${from} read ${U(from)}`);
+  });
+  check('layout: units are written as they are read, and nothing else is changed',
+    units.length === 0, units.join('; '));
+
+  const gaps = await page.evaluate(() => {
+    const app = window.GWT.app;
+    const out = [];
+    let seen = 0;
+    for (const { id } of app.navPages()) {
+      app.goto(id);
+      for (const row of document.querySelectorAll('#page-host .btn-row')) {
+        const next = row.nextElementSibling;
+        if (!next || !row.offsetHeight || !next.offsetHeight) continue;
+        const gap = next.getBoundingClientRect().top - row.getBoundingClientRect().bottom;
+        seen += 1;
+        if (gap < 6) out.push(`${id}: ${gap.toFixed(1)} px before "${next.textContent.trim().slice(0, 40)}"`);
+      }
+    }
+    return { seen, out };
+  });
+  check('layout: whatever follows a row of buttons stands clear of it, on every page',
+    gaps.seen >= 5 && gaps.out.length === 0, `${gaps.seen} rows; ${gaps.out.slice(0, 6).join('; ')}`);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = await page.evaluate(() => {
+    const app = window.GWT.app;
+    const out = { sideways: [], outside: [], faint: [] };
+    app.goto('supervision');
+    const table = document.querySelector('#page-host table.data.stack');
+    out.roles = table ? [table.getAttribute('role'),
+      table.querySelector('tbody tr').getAttribute('role'),
+      table.querySelector('tbody td').getAttribute('role')].join(' ') : 'no stacked table';
+    const fields = [...document.querySelectorAll('#page-host table.data.stack select')];
+    out.answers = fields.length;
+    for (const f of fields) {
+      const r = f.getBoundingClientRect();
+      if (r.left < 0 || r.right > window.innerWidth + 0.5 || r.width < 60) out.outside.push(Math.round(r.right));
+      if (parseFloat(getComputedStyle(f).borderTopWidth) < 1 ||
+        /, 0\)$|transparent/.test(getComputedStyle(f).borderTopColor)) out.faint.push(f.id);
+    }
+    for (const { id } of app.navPages()) {
+      app.goto(id);
+      const wide = document.documentElement.scrollWidth - window.innerWidth;
+      if (wide > 1) out.sideways.push(`${id} by ${wide} px`);
+    }
+    return out;
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate((saved) => {
+    const app = window.GWT.app;
+    app.store.state = JSON.parse(saved);
+    app.recompute();
+    app.goto('procurement');
+  }, layoutState);
+  check('layout: on a phone every answer box of the supervision checklist is on the screen',
+    phone.answers >= 5 && phone.outside.length === 0, JSON.stringify(phone));
+  check('layout: an answer box shows its edges', phone.faint.length === 0, JSON.stringify(phone.faint));
+  check('layout: a table laid out as cards on a phone is still a table to a screen reader',
+    phone.roles === 'table row cell', phone.roles);
+  check('layout: no page scrolls sideways on a phone', phone.sideways.length === 0, phone.sideways.join('; '));
+
   // --- the yield through the year ------------------------------------------
   // The sample sheet's date is 10/05/2018, which is 10 May or 5 October -
   // opposite ends of the year. The page has to say so rather than pick one,

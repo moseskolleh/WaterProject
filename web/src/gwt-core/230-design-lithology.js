@@ -334,3 +334,48 @@
     });
     return bands;
   }
+
+  /* What the drag bit cuts, and what the hammer has to break. A description
+   * is read with its fracture words out, so "Weathered granite, fractured" is
+   * the rock it names and "Fracture zone" on its own is rock too: a fracture
+   * is a break in rock. */
+  var LOOSE_KEYS = ['topsoil', 'laterite', 'saprolite', 'clay', 'sand'];
+  var ROCK_KEYS = ['weathered', 'basement'];
+  var FRACTURE_WORD_RE = /fracture\w*|fissure\w*/;
+
+  /* Rock so far gone to soil that the drag bit still cuts it. */
+  var SOFT_ROCK_RE = new RegExp('\\b(?:highly|completely|strongly|deeply|heavily|extremely|very)[\\s-]+' +
+    '(?:weathered|decomposed)|\\bdecomposed\\b');
+
+  /** ``loose``, ``rock`` or ``unknown``: how a logged row is drilled.
+   * @param {Rec} iv
+   * @returns {string}
+   */
+  function drilledGround(iv) {
+    var text = hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)).toLowerCase();
+    var key = lithologyClass(text.replace(new RegExp(FRACTURE_WORD_RE.source, 'g'), ' ')).key;
+    if (LOOSE_KEYS.indexOf(key) >= 0) return 'loose';
+    if (ROCK_KEYS.indexOf(key) >= 0) return SOFT_ROCK_RE.test(text) ? 'loose' : 'rock';
+    return FRACTURE_WORD_RE.test(String(iv.description || '').toLowerCase()) ? 'rock' : 'unknown';
+  }
+
+  /** How deep the loose ground goes, and whether the log reaches rock
+   * (lithology.overburden_thickness_m). The hammer takes over at the first
+   * row logged as rock; one row of rock with loose ground under it is a
+   * boulder and is passed over. Null when the log's words do not say.
+   * @param {Rec[]} intervals a log's intervals
+   * @returns {{depth: number, reachesRock: boolean}|null}
+   */
+  function overburdenThicknessM(intervals) {
+    var rows = (intervals || []).slice().sort(function (a, b) { return a.top_m - b.top_m; });
+    var kinds = rows.map(drilledGround);
+    for (var i = 0; i < rows.length; i++) {
+      if (kinds[i] === 'rock' && (i + 1 === rows.length || kinds[i + 1] !== 'loose')) {
+        return { depth: Number(rows[i].top_m), reachesRock: true };
+      }
+    }
+    if (rows.length && kinds[rows.length - 1] === 'loose') {
+      return { depth: Number(rows[rows.length - 1].bottom_m), reachesRock: false };
+    }
+    return null;
+  }

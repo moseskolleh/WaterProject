@@ -25,6 +25,7 @@ from shared import (
     parse_source,
     report_gate,
     show_flags,
+    table_height,
     workdir,
     _working,
 )
@@ -84,7 +85,7 @@ def render() -> None:
             }
             for r in assessment.rows
         ]
-        st.dataframe(rows, width="stretch")
+        st.dataframe(rows, hide_index=True, width="stretch", height=table_height(rows))
 
         # A national exceedance reads as a compliance failure, so say plainly
         # when the limit it was judged against is not yet confirmed.

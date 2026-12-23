@@ -397,6 +397,7 @@
     lithologyClass: lithologyClass, isClayey: isClayey,
     fractureRanges: fractureRanges, hostDescription: hostDescription,
     readFractures: readFractures, hostClass: hostClass, lithologyBands: lithologyBands,
+    overburdenThicknessM: overburdenThicknessM, overburdenBasis: overburdenBasis,
     /* the same table under one name, for the drawings */
     lithology: {
       CLASSES: LITHOLOGY_CLASSES, OTHER: LITHOLOGY_OTHER,

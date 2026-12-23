@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import textwrap
+import threading
 from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,6 +26,15 @@ from .config import HouseStyle
 
 _DEFAULT = HouseStyle()
 
+#: Held while a figure is drawn. matplotlib's settings, its registry of open
+#: figures and its reader of mathematical text are one set for the whole
+#: process, and the web app runs each visitor's page in a thread of its own:
+#: two people opening a page with a chart at the same moment broke each
+#: other's, with an error from inside matplotlib where the chart should be.
+#: It can be taken again by the thread that has it, so a figure drawn inside
+#: another's block does not wait for itself.
+DRAWING = threading.RLock()
+
 
 @contextmanager
 def figure_context(style: HouseStyle | None = None):
@@ -38,6 +48,9 @@ def figure_context(style: HouseStyle | None = None):
     normal path; this is the other one. The web app is a long-lived
     process, so a leaked figure stays held for as long as the server runs,
     and pyplot starts warning once twenty are open.
+
+    One figure is drawn at a time: a second thread waits here for the first
+    to finish (see ``DRAWING``).
     """
     style = style or _DEFAULT
     rc = {
@@ -65,7 +78,7 @@ def figure_context(style: HouseStyle | None = None):
         "lines.linewidth": 1.6,
         "figure.dpi": 110,
     }
-    with plt.rc_context(rc):
+    with DRAWING, plt.rc_context(rc):
         open_before = set(plt.get_fignums())
         try:
             yield
@@ -166,11 +179,13 @@ def save_figure(fig, path: str | Path, style: HouseStyle | None = None, svg: boo
     style = style or _DEFAULT
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=style.figure_dpi, bbox_inches="tight", metadata={"Software": None})
-    if svg:
-        fig.savefig(path.with_suffix(".svg"), format="svg", dpi=style.figure_dpi, bbox_inches="tight",
-                    metadata={"Creator": None, "Date": None})
-    plt.close(fig)
+    # saving draws the whole figure, so it waits its turn as well
+    with DRAWING:
+        fig.savefig(path, dpi=style.figure_dpi, bbox_inches="tight", metadata={"Software": None})
+        if svg:
+            fig.savefig(path.with_suffix(".svg"), format="svg", dpi=style.figure_dpi, bbox_inches="tight",
+                        metadata={"Creator": None, "Date": None})
+        plt.close(fig)
     return path
 
 

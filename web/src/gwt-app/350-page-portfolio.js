@@ -132,14 +132,16 @@
 
     nodes.push(card('Comparison', [
       S.table([
-        { key: 'Community', label: 'Community' },
-        { key: 'District', label: 'District' },
-        { key: 'Status', label: 'Status' },
-        { key: 'Depth (m)', label: 'Depth (m)', align: 'right' },
-        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right' },
-        { key: 'Water', label: 'Water' },
-        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right' },
+        { key: 'Community', label: 'Community', phone: { span: 12, bare: true } },
+        { key: 'District', label: 'District', phone: { span: 6 } },
+        { key: 'Status', label: 'Status', phone: { span: 6 } },
+        { key: 'Depth (m)', label: 'Depth (m)', align: 'right', phone: { order: 1 } },
+        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right',
+          phone: { order: 1 } },
+        { key: 'Water', label: 'Water', phone: { span: 12, order: 2 } },
+        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right', phone: { order: 1 } },
       ], C.portfolioRows(summaries), {
+        stack: true,
         rowClass: function (row, i) {
           return C.classifyStatus(summaries[i]) === 'dry' ? 'row-bad' : '';
         },
@@ -454,7 +456,10 @@
       if (section.key !== 'cards' && section.key !== 'checks') return;
       section.tables.forEach(function (table) {
         body.push(el('p.muted', table.caption));
-        body.push(S.table(table.header, table.rows));
+        body.push(S.table(table.header, table.rows, { stack: true,
+          phone: table.header.map(function (_, i) {
+            return i ? { span: 6 } : { span: 12, bare: true };
+          }) }));
       });
     });
     body.push(el('div.btn-row', [

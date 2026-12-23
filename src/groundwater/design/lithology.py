@@ -359,3 +359,53 @@ def drawn_bands(
         else:
             bands.append(DrawnBand(top, bottom, symbol))
     return bands
+
+
+# What the drag bit cuts, and what the hammer has to break. A description is
+# read with its fracture words out, so "Weathered granite, fractured" is the
+# rock it names and "Fracture zone" on its own is rock too: a fracture is a
+# break in rock.
+_LOOSE_KEYS = frozenset({"topsoil", "laterite", "saprolite", "clay", "sand"})
+_ROCK_KEYS = frozenset({"weathered", "basement"})
+_FRACTURE_WORD_RE = re.compile(r"fracture\w*|fissure\w*")
+
+#: Rock so far gone to soil that the drag bit still cuts it.
+SOFT_ROCK_RE = re.compile(
+    r"\b(?:highly|completely|strongly|deeply|heavily|extremely|very)[\s-]+"
+    r"(?:weathered|decomposed)|\bdecomposed\b"
+)
+
+
+def _ground(interval: LithologyInterval) -> str:
+    """``loose``, ``rock`` or ``unknown``: how a logged row is drilled."""
+    text = host_description(interval.description, interval.top_m, interval.bottom_m).lower()
+    key = lithology_class(_FRACTURE_WORD_RE.sub(" ", text)).key
+    if key in _LOOSE_KEYS:
+        return "loose"
+    if key in _ROCK_KEYS:
+        return "loose" if SOFT_ROCK_RE.search(text) else "rock"
+    return "rock" if _FRACTURE_WORD_RE.search((interval.description or "").lower()) else "unknown"
+
+
+def overburden_thickness_m(intervals: list[LithologyInterval]) -> tuple[float, bool] | None:
+    """How deep the loose ground goes, and whether the log reaches rock.
+
+    The overburden is what a drag bit cuts (soil, laterite, clay, sand,
+    saprolite, and rock logged as highly weathered or decomposed); the hammer
+    takes over at the first row logged as rock. One row of rock with loose
+    ground under it is a boulder and is passed over. The bill used to be
+    split at the first row whose description said "fresh", so a log that
+    entered granite at 25 m and called only its last row fresh was priced as
+    65 m of overburden in a 70 m hole.
+
+    ``None`` when the log's words do not say: no interval, or rows below the
+    loose ground that name neither loose ground nor rock.
+    """
+    rows = sorted(intervals or [], key=lambda iv: iv.top_m)
+    kinds = [_ground(iv) for iv in rows]
+    for i, kind in enumerate(kinds):
+        if kind == "rock" and (i + 1 == len(rows) or kinds[i + 1] != "loose"):
+            return float(rows[i].top_m), True
+    if kinds and kinds[-1] == "loose":
+        return float(rows[-1].bottom_m), False
+    return None
