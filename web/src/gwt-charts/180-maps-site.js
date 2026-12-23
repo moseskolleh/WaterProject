@@ -120,8 +120,9 @@
     map.drawGround({ reliefColour: true });
     /* the chiefdom borders are the ones a community is found by */
     map.reference();
-    markSite(map, site);
+    /* the site last: forty water points around it would bury its star */
     markPoints(map, points);
+    markSite(map, site);
     map.inset(spots);
     map.scaleAndNorth(spots);
     nameSite(map, site);

@@ -70,7 +70,8 @@
             config: config(),
           });
         var context = { style: config().style, content: content, areaNote: areaNote(),
-          areaMaps: await areaFigures(true), figures: await deskStudyFigures(session),
+          areaMaps: await areaFigures(true, waterPointMarks(siteLatLon())),
+          figures: await deskStudyFigures(session),
           issue: issueFor('desk_study') };
         var builder = GWT.docx.deskStudyReport(context);
         /* saved first: the builder has no record until it has built the document */

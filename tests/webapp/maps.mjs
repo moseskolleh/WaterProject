@@ -299,6 +299,95 @@ await withPage(async (page, base, consoleErrors) => {
     document.querySelectorAll('svg.sheet-paper image[data-relief]').length, null, { timeout: 60000 })
     .then((handle) => handle.jsonValue(), () => 0);
   check('the maps of the site page carry the relief', seen > 0, String(seen));
+
+  /* a map is saved on a palette, where a red star is still that red */
+  const saved = await page.evaluate(async () => {
+    const { charts, support: S } = window.GWT;
+    const svg = charts.siteMap({ title: 'Location map', site: { lon: -13.0917, lat: 8.3667, label: 'Rokel' },
+      home: { name: 'Western Area Rural', districts: ['western area rural'] } });
+    const png = await charts.toPng(svg), bytes = S.base64ToBytes(png.dataUrl), image = new Image();
+    image.src = png.dataUrl;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width; canvas.height = image.height;
+    const pen = canvas.getContext('2d');
+    pen.drawImage(image, 0, 0);
+    document.body.appendChild(svg);
+    const page_ = svg.getBoundingClientRect(), k = image.width / page_.width;
+    const star = svg.querySelector('[data-marker="site"]'), at = star.getBoundingClientRect();
+    const dot = pen.getImageData(Math.round((at.x + at.width / 2 - page_.left) * k),
+      Math.round((at.y + at.height / 2 - page_.top) * k), 1, 1).data;
+    svg.remove();
+    const plain = await charts.toPng(charts.siteMap({ title: 'x' }), { scale: 1 });
+    return { palette: bytes[25] === 3, megabytes: bytes.length / 1e6, size: [image.width, image.height, png.width, png.height],
+      star: '#' + Array.from(dot).slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join(''),
+      drawn: (star.matches('[fill]') ? star : star.querySelector('[fill]')).getAttribute('fill').toLowerCase(),
+      other: S.base64ToBytes(plain.dataUrl)[25] };
+  });
+  check('a map is saved on a palette, a third of the size, and its star keeps its red',
+    saved.palette && saved.megabytes > 0.2 && saved.megabytes < 1 && saved.star === saved.drawn &&
+    saved.size[0] === saved.size[2] && saved.size[1] === saved.size[3], JSON.stringify(saved));
+
+  /* an inventory of the whole country, its rows in no order: the map marks the
+   * points around the site, and the star stands over them */
+  const marked = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core, at = app.siteLatLon(), rows = [];
+    let seed = 7;
+    const chance = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 3000; i++) {
+      rows.push({ lat_deg: 6.95 + 3 * chance(), lon_deg: -13.28 + 3 * chance(), status_clean: 'Functional' });
+    }
+    app.derived.waterPoints = C.parseWpdxRecords(rows, []);
+    await app.goto('site');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const near = C.pointsWithin(app.derived.waterPoints, at.lat, at.lon, Infinity);
+    const map = Array.from(document.querySelectorAll('#page-host svg.sheet-paper'))
+      .find((svg) => svg.querySelector('[data-marker="water point"]'));
+    /* where each marker stands on the map, in degrees */
+    const frame = map.querySelector('[data-frame]'), m = frame.getScreenCTM();
+    const [wide, high] = frame.getAttribute('data-frame').split(' ').map(Number);
+    const box = frame.getAttribute('data-box').split(' ').map(Number);
+    const stand = Array.from(map.querySelectorAll('[data-marker="water point"]')).map((mark) => {
+      const seen = mark.getBoundingClientRect();
+      return [box[0] + (seen.x + seen.width / 2 - m.e) / (wide * m.a) * (box[2] - box[0]),
+        box[3] - (seen.y + seen.height / 2 - m.f) / (high * m.d) * (box[3] - box[1])];
+    });
+    const found = near.slice(0, 40).filter((p) =>
+      stand.some(([lon, lat]) => Math.hypot(lon - p.lon, lat - p.lat) < 0.002)).length;
+    const card = map.closest('.card').textContent;
+    app.derived.waterPoints = null;
+    const marks = Array.from({ length: 12 }, (_, i) => ({ kind: 'water point',
+      lon: at.lon + 0.002 * Math.cos(i), lat: at.lat + 0.002 * Math.sin(i) }));
+    const buried = window.GWT.charts.studyAreaMap({ points: marks, site: { lon: at.lon, lat: at.lat, label: 'Rokel' },
+      window: { lon: at.lon, lat: at.lat, radiusKm: 40, exact: true, label: 'Rokel' } });
+    const order = Array.from(buried.querySelectorAll('[data-frame] [data-marker]'))
+      .map((mark) => mark.getAttribute('data-marker')).filter((kind) => kind === 'site' || kind === 'water point');
+    return { shown: stand.length, nearest: found, said: /the 40 nearest of the 3,000 loaded/.test(card),
+      last: order[order.length - 1], marks: order.length };
+  });
+  check('the study area map marks the water points nearest the site, and says how many',
+    marked.shown === 40 && marked.nearest === 40 && marked.said, JSON.stringify(marked));
+  check('the site\'s star stands over the water points beside it', marked.last === 'site' && marked.marks === 13,
+    JSON.stringify(marked));
+
+  /* the Site page says the reports open on the study area map */
+  const opens = await page.evaluate(async () => {
+    const S = window.GWT.support, app = window.GWT.app, real = S.download, got = {};
+    for (const kind of ['supervision', 'geophysical']) {
+      let file = null;
+      S.download = (name, data) => { if (/docx$/.test(name)) file = data; };
+      try { await app.buildReport(kind); } finally { S.download = real; }
+      const parts = await S.unzip(new Uint8Array(await file.arrayBuffer()));
+      const text = new TextDecoder().decode(parts['word/document.xml']).replace(/<[^>]+>/g, '');
+      got[kind] = [text.split('Study area at Rokel').length - 1,
+        text.indexOf('Study area at Rokel') < text.indexOf('Location of Rokel'), Math.round(file.size / 1e5) / 10];
+    }
+    return got;
+  });
+  check('a report opens on the study area map, once, before the location map',
+    Object.values(opens).every((one) => one[0] === 1 && one[1]), JSON.stringify(opens));
+  check('a report with the maps in it is under four megabytes',
+    Object.values(opens).every((one) => one[2] < 4), JSON.stringify(opens));
   check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));
 });
 

@@ -185,9 +185,11 @@
         el('p.muted', 'The study area at a scale where the distances can be ' +
           'read off the scale bar: the chiefdom borders, the rivers, the roads ' +
           'and the villages around the site, the survey points and any water ' +
-          'points already found, with a thumbnail of the country showing where ' +
-          'in it this is. It is the map the geophysical survey and handover ' +
-          'reports open on.'),
+          'points already found' + ((derived.waterPoints || []).length > WATER_POINTS_MARKED
+            ? ' (the ' + WATER_POINTS_MARKED + ' nearest of the ' +
+              S.thousands(derived.waterPoints.length) + ' loaded)' : '') +
+          ', with a thumbnail of the country showing where in it this is. It ' +
+          'is the map the reports open on.'),
         charts.figure(areaNode, 'Study area with its location in Sierra Leone inset. ' +
           C.phrase('maps.caption_sources'), { filename: 'study_area_map' }),
       ]) : null,
