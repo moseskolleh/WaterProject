@@ -8,6 +8,9 @@ overlays, no unnecessary ornamentation.
 
 from __future__ import annotations
 
+import math
+import textwrap
+from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -16,6 +19,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
 
 from .config import HouseStyle
 
@@ -69,6 +73,84 @@ def figure_context(style: HouseStyle | None = None):
             for num in set(plt.get_fignums()) - open_before:
                 plt.close(num)
             raise
+
+
+#: Warnings written on a figure, and the bands they are about.
+WARNING_COLOUR = "#B00020"
+
+
+def plain_number(value: float, _position: int | None = None) -> str:
+    """An axis number written out: 0.1, 1, 10 and 1,000.
+
+    matplotlib writes a log axis in powers of ten and labels the odd tick
+    between them "4x10^1", which nobody reading a drawdown in metres wants
+    to work out.
+    """
+    if abs(value) >= 1 and abs(value - round(value)) < 1e-9 * abs(value):
+        return f"{value:,.0f}"
+    return f"{value:,g}"
+
+
+def log_ticks(low: float, high: float, most: int = 12) -> list[float]:
+    """The numbers a log axis is labelled at: 1, 2 and 5 in each decade, or
+    the decades alone where that would be more than ``most``. ``logTicks``
+    in the browser's charts, so both engines label an axis alike."""
+    first, last = math.floor(math.log10(low)), math.ceil(math.log10(high))
+    ticks = [m * 10.0**e for e in range(first, last + 1) for m in (1, 2, 5)
+             if low * 0.999 <= m * 10.0**e <= high * 1.001]
+    if len(ticks) > most:
+        ticks = [t for t in ticks if abs(math.log10(t) - round(math.log10(t))) < 1e-9]
+    return ticks
+
+
+def rule_log_axis(ax, which: str, most: int = 12) -> None:
+    """Rule the ``"x"`` or ``"y"`` axis as log paper is ruled.
+
+    Plain numbers at :func:`log_ticks`, a line at each, and a lighter line at
+    every other whole step of the decade. Call it once the limits are set.
+    """
+    axis = ax.xaxis if which == "x" else ax.yaxis
+    low, high = sorted(ax.get_xlim() if which == "x" else ax.get_ylim())
+    first, last = math.floor(math.log10(low)), math.ceil(math.log10(high))
+    axis.set_major_locator(FixedLocator(log_ticks(low, high, most)))
+    axis.set_major_formatter(FuncFormatter(plain_number))
+    axis.set_minor_locator(FixedLocator([
+        m * 10.0**e for e in range(first, last + 1) for m in range(1, 10)
+        if low <= m * 10.0**e <= high]))
+    axis.set_minor_formatter(NullFormatter())
+    ax.grid(True, which="major", axis=which, color="#CFCFCF", linewidth=0.6)
+    ax.grid(True, which="minor", axis=which, color="#ECECEC", linewidth=0.45)
+
+
+def key_below(fig, handles: Sequence, labels: Sequence[str], notes: Sequence[str] = (),
+              fontsize: float = 8.0, most: int = 4):
+    """The key under the axes, where it cannot sit on the data.
+
+    In as many columns as the figure's width takes, up to ``most``, with any
+    ``notes`` (what the reader has to be warned of) above it in red. The
+    figure is made taller by what the key needs, so the plot keeps its size.
+    The figure has to use constrained layout, which is what finds the key
+    its place under the axis labels.
+    """
+    if not handles and not notes:
+        return None
+    fig.get_layout_engine().set(h_pad=0.02)  # the key close under the axis label
+    per_line = int(fig.get_figwidth() * 72 / (fontsize * 0.52))
+    title = "\n".join(textwrap.fill(note, per_line) for note in notes)
+    width = fig.get_figwidth() * fig.dpi
+    legend = None
+    for columns in range(max(min(most, len(handles)), 1), 0, -1):
+        legend = fig.legend(
+            handles, labels, loc="outside lower center", ncols=columns, fontsize=fontsize,
+            frameon=False, columnspacing=1.8, handlelength=2.2, borderpad=0.1, borderaxespad=0.1,
+            title=title or None, title_fontsize=fontsize, alignment="left")
+        if columns == 1 or legend.get_window_extent().width <= width:
+            break
+        legend.remove()
+    if notes:
+        legend.get_title().set_color(WARNING_COLOUR)
+    fig.set_figheight(fig.get_figheight() + legend.get_window_extent().height / fig.dpi)
+    return legend
 
 
 def save_figure(fig, path: str | Path, style: HouseStyle | None = None, svg: bool = False) -> Path:

@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 
 from .config import HouseStyle
 from .hydraulics.plots import STEP_COLOURS
-from .plotting import figure_context, save_figure
+from .plotting import figure_context, key_below, save_figure
 from .survival import DAYS_PER_YEAR
 from .text import phrase, phrase_table
 
@@ -70,7 +70,7 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
     shown = [g for g in groups if g["judged"]]
     colours = (style.accent_color, style.secondary_color) + _MORE
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.6))
+        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.56), layout="constrained")
         right = 1.0
         for i, group in enumerate(shown):
             colour = colours[i % len(colours)]
@@ -90,11 +90,10 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
         if shown:
             ax.plot([], [], linestyle="none", marker="|", markersize=7, markeredgewidth=1.2,
                     color=style.neutral_color, label=phrase("survival.legend_censored"))
-            ax.legend(loc="best")
         ax.set_xlim(0.0, right * 1.04)
         ax.set_ylim(0.0, 102.0)
         ax.set_xlabel(phrase("survival.axis_x"))
         ax.set_ylabel(phrase("survival.axis_y"))
         ax.set_title(survival_figure_title(by))
-        fig.tight_layout()
+        key_below(fig, *ax.get_legend_handles_labels())
     return save_figure(fig, path, style)

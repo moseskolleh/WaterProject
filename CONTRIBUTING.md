@@ -75,6 +75,7 @@ node tests/webapp/smoke.mjs
 node tests/webapp/copilot.mjs
 node tests/webapp/fieldkit.mjs
 node tests/webapp/a11y.mjs    # axe-core on every page; fails on serious or critical
+node tests/webapp/figures.mjs    # no key, line or label over another on any chart
 # check: depth_spine
 (cd ui/depth-spine && npm ci && npx tsc -b && npm run lint && npm run build:all)
 git diff --exit-code -- src/groundwater/depth_spine/frontend \

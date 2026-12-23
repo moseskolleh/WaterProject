@@ -1112,7 +1112,7 @@ def plot_lineament_rose(
             ax.set_yticks([math.sqrt(share) for share in _ROSE_RINGS])
             ax.set_yticklabels([])
             for share in _ROSE_RINGS:
-                ax.text(math.radians(22.5), math.sqrt(share), _rose_label(share * longest), fontsize=6,
+                ax.text(math.radians(22.5), math.sqrt(share), _rose_label(share * longest), fontsize=7.5,
                         color=carto.INK_MUTED, ha="left", va="bottom", zorder=5, path_effects=carto.halo())
             ax.set_xticks([math.radians(a) for a in (0.0, 90.0, 180.0, 270.0)])
             ax.set_xticklabels(["N", "E", "S", "W"], fontsize=8)

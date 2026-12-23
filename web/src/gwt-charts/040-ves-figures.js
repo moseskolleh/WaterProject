@@ -1,67 +1,83 @@
 
   /* ============================================================ VES figures */
 
-  /* Sounding curve: measured points, the model response and, on a second
-   * axis-free overlay, the layered model as a depth-resistivity staircase. */
+  /* Sounding curve, as plot_sounding_curve draws it in the Python: the field
+   * readings in a marker for each MN, the curve they were spliced into, the
+   * response of the fitted model and a thinned set of the models that fit.
+   * `options.sounding` is the field sheet; without it the readings the
+   * inversion was given are drawn as they are. */
+  var SEGMENT_MARKERS = ['circle', 'square', 'triangle', 'diamond', 'down', 'star'];
+
   function vesCurve(result, options) {
-    var opts = options || {};
-    var ab2 = result.ab2, obs = result.rho_obs, calc = result.rho_calc;
+    var opts = options || {}, p = palette();
+    var ab2 = result.ab2, obs = result.rho_obs, calc = result.rho_calc || [];
+    var wenner = String(result.array_type || '').indexOf('wenner') === 0;
     /* the fan: the responses of a thinned set of the models that fit (the
      * range of models, PLAN.md step 3.1), at the same spacings */
     var fan = opts.fan || [];
-    var fanValues = [];
-    fan.forEach(function (curve) { fanValues = fanValues.concat(curve); });
-    var f = frame({
-      width: opts.width || 720, height: opts.height || 430,
-      title: opts.title || ('Sounding curve - ' + (result.model.sounding_id || 'VES')),
-      xLabel: String(result.array_type || '').indexOf('wenner') === 0
-        ? 'a (m)' : 'AB/2 (m)',
-      yLabel: 'Apparent resistivity (ohm-m)',
-      xLog: true, yLog: true,
-      xDomain: padDomain(ab2, true),
-      yDomain: padDomain(obs.concat(calc, fanValues), true),
+    var field = opts.sounding || { ab2: ab2, rho_app: obs };
+    var segments = C.soundingSegments(field);
+    var key = segments.map(function (idx, k) {
+      var mn = field.mn ? field.mn[idx[0]] : null;
+      return {
+        label: typeof mn === 'number' && isFinite(mn) ? 'Readings, MN = ' + C.fmtNum(mn) + ' m'
+          : 'Field readings',
+        kind: SEGMENT_MARKERS[k % SEGMENT_MARKERS.length], hollow: true, colour: p.accent,
+      };
     });
-    var p = f.palette;
-
-    fan.forEach(function (curve) {
-      f.plot.appendChild(polyline(curve.map(function (v, i) {
-        return [f.fx(ab2[i]), f.fy(v)];
-      }), { stroke: p.muted, 'stroke-width': 1, 'stroke-opacity': 0.35 }));
-    });
-
-    if (calc && calc.length) {
-      f.plot.appendChild(polyline(calc.map(function (v, i) {
-        return [f.fx(ab2[i]), f.fy(v)];
-      }), { stroke: p.secondary, 'stroke-width': 2 }));
+    if (segments.length > 1) {
+      key.push({ label: 'Spliced curve', kind: 'line', colour: p.accent, weight: 1.2 });
     }
-    var points = [];
-    ab2.forEach(function (x, i) {
-      var px = f.fx(x), py = f.fy(obs[i]);
-      f.plot.appendChild(marker(px, py, 'circle', p.accent, p.surface));
-      points.push({ px: px, py: py, x: x, y: obs[i] });
+    if (fan.length) {
+      key.push({ label: 'Models that fit', kind: 'line', colour: p.muted, weight: 1.2 });
+    }
+    if (calc.length) {
+      key.push({
+        label: 'Fitted model, ' + result.model.n_layers + ' layers' +
+          (result.fit_error_percent === null || result.fit_error_percent === undefined ? ''
+            : ' (fit error ' + C.pyFixed(result.fit_error_percent, 1) + '%)'),
+        kind: 'line', colour: p.secondary,
+      });
+    }
+    var values = obs.concat(field.rho_app, calc);
+    fan.forEach(function (curve) { values = values.concat(curve); });
+    var f = keyedFrame({
+      width: opts.width || figureWidth(660, 560), height: opts.height || 400,
+      title: opts.title || ('Sounding curve - ' + (result.model.sounding_id || 'VES')),
+      xLabel: (wenner ? 'a' : 'AB/2') + ' (m, log scale)',
+      yLabel: 'Apparent resistivity (Ω·m, log scale)',
+      xLog: true, yLog: true,
+      xDomain: padDomain(ab2.concat(field.ab2), true, 0.05), yDomain: padDomain(values, true),
+      key: key, keyColumns: 3,
     });
 
-    legend(f, [
-      { label: 'Measured', kind: 'circle', colour: p.accent },
-      { label: 'Model response', kind: 'line', colour: p.secondary },
-    ].concat(fan.length
-      ? [{ label: 'Models that fit', kind: 'line', colour: p.muted }] : []), { avoid: points });
+    function curveOf(rho, attrs) {
+      f.plot.appendChild(polyline(rho.map(function (v, i) {
+        return [f.fx(ab2[i]), f.fy(v)];
+      }), attrs));
+    }
+    fan.forEach(function (curve) {
+      curveOf(curve, { stroke: p.muted, 'stroke-width': 1, 'stroke-opacity': 0.35 });
+    });
+    if (segments.length > 1) curveOf(obs, { stroke: p.accent, 'stroke-width': 1.1 });
+    if (calc.length) curveOf(calc, { stroke: p.secondary, 'stroke-width': 2 });
+    var points = [];
+    segments.forEach(function (idx, k) {
+      idx.forEach(function (i) {
+        var x = field.ab2[i], y = field.rho_app[i];
+        if (!(x > 0) || !(y > 0)) return;
+        f.plot.appendChild(marker(f.fx(x), f.fy(y), SEGMENT_MARKERS[k % SEGMENT_MARKERS.length],
+          p.surface, p.accent, 3.8));
+        points.push({ px: f.fx(x), py: f.fy(y), x: x, y: y });
+      });
+    });
 
     if (opts.hover !== false) {
       addHover(f, [{ label: 'Measured', points: points }], {
         format: function (pt) {
-          return 'AB/2 ' + S.sig(pt.x, 3) + ' m · ' + S.sig(pt.y, 4) + ' ohm-m';
+          return (wenner ? 'a ' : 'AB/2 ') + S.sig(pt.x, 3) + ' m · ' + S.sig(pt.y, 4) + ' Ω·m';
         },
       });
-    }
-
-    if (result.fit_error_percent !== null && result.fit_error_percent !== undefined) {
-      f.svg.appendChild(svgEl('text', {
-        x: f.width - f.margin.right, y: 18, 'text-anchor': 'end',
-        'font-size': 11.5, fill: p.inkSoft,
-        text: 'fit error ' + result.fit_error_percent.toFixed(1) + '%  ·  ' +
-          result.model.n_layers + ' layers',
-      }));
     }
     return f.svg;
   }
