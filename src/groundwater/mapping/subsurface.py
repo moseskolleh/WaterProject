@@ -436,14 +436,14 @@ def protective_capacity_map(
     from matplotlib.patches import Patch
 
     from .maps import (
+        _SURFACE,
         _clip_to_surveyed_ground,
         _extent,
         _figsize,
-        _format_grid,
+        _lay_out,
         _no_surface_note,
-        _north_arrow,
         _pad_limits,
-        _scale_bar,
+        _peg_label,
         _surface,
     )
 
@@ -461,44 +461,25 @@ def protective_capacity_map(
             if grid is not None:
                 grid, _clipped = _clip_to_surveyed_ground(ax, grid, e, n, gx, gy)
                 ax.contourf(gx, gy, grid, levels=bounds, cmap=cmap, norm=norm,
-                            alpha=0.8)
+                            alpha=0.8, zorder=_SURFACE)
             else:
                 _no_surface_note(ax, len(points))
         for p in points:
-            colour = _protective_colour(p.value)
-            ax.plot(p.easting, p.northing, "o", ms=11, mfc=colour,
-                    mec="#222222", mew=1.3, zorder=6)
-            ax.annotate(
-                f"{p.label}\n{p.value:.2f} S", xy=(p.easting, p.northing),
-                xytext=(9, 6), textcoords="offset points", fontsize=8,
-                fontweight="bold", color="#222222", zorder=7,
-            )
-        _format_grid(ax, zone)
-        _scale_bar(ax, style)
-        _north_arrow(ax)
-        ax.legend(
-            handles=[
-                Patch(facecolor=colour, edgecolor="#222222",
-                      label=f"{name} ({lo:g}"
-                            + (f"-{hi:g} S)" if math.isfinite(hi) else "+ S)"))
-                for lo, hi, name, colour in PROTECTIVE_CLASSES
-            ],
-            # beside the map rather than on it: in the lower right corner it
-            # covered Rokel's B (2), marker and label both, and this map has
-            # no colour bar to share the space with
-            loc="upper left", bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0,
-            fontsize=7, framealpha=0.95,
-            title="Longitudinal conductance\nof the cover",
-            title_fontsize=7.5,
-        )
-        ax.set_title(title)
-        fig.tight_layout()
-        if path is not None:
-            # No GeoTIFF beside this one, unlike the continuous surfaces: a
-            # raster would hand a GIS the conductance to the hundredth of a
-            # siemens that the classes are drawn to keep anyone from reading.
-            return save_figure(fig, path, style)
-        return fig
+            ax.plot(p.easting, p.northing, "o", ms=11, mfc=_protective_colour(p.value),
+                    mec="#222222", mew=1.3, zorder=7.4)
+        labels = [_peg_label(ax, p, f"{p.label}\n{p.value:.2f} S") for p in points]
+        # every class in the key, in their order: which ones a survey found
+        # none of is part of what the map says
+        key = {
+            f"{name} ({lo:g}" + (f"-{hi:g} S)" if math.isfinite(hi) else "+ S)"):
+                Patch(facecolor=colour, edgecolor="#222222", linewidth=0.6)
+            for lo, hi, name, colour in PROTECTIVE_CLASSES
+        }
+        # No GeoTIFF beside this one, unlike the continuous surfaces: a
+        # raster would hand a GIS the conductance to the hundredth of a
+        # siemens that the classes are drawn to keep anyone from reading.
+        return _lay_out(fig, ax, points, zone, style, title, key, labels,
+                        key_title="Longitudinal conductance of the cover").save(path)
 
 
 def _protective_colour(conductance: float | None) -> str:

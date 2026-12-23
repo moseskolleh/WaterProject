@@ -35,6 +35,7 @@ from dataclasses import dataclass
 import matplotlib.patheffects as path_effects
 import numpy as np
 from matplotlib.patches import Polygon as MplPolygon
+from matplotlib.patches import Rectangle
 
 # ---------------------------------------------------------------------------
 # Palette
@@ -268,11 +269,14 @@ def _dms(value: float, axis: str) -> str:
     return f"{deg}°{minutes:04.1f}′{hemi}"
 
 
-def graticule(ax, *, interval: float | None = None, label_size: float = 7.0):
+def graticule(ax, *, interval: float | None = None, label_size: float = 7.0,
+              upright: bool = True):
     """A hairline graticule with degree-and-minute labels.
 
     Replaces the full grey grid, which was the heaviest thing on most of
-    these maps and drew the eye before the data did.
+    these maps and drew the eye before the data did. ``upright=False`` turns
+    the latitudes on their side, as a printed sheet does, and gives their
+    margin back to the map.
     """
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
@@ -294,7 +298,7 @@ def graticule(ax, *, interval: float | None = None, label_size: float = 7.0):
     ax.set_xticklabels([_dms(x, "lon") for x in xs], fontsize=label_size,
                        color=INK_MUTED)
     ax.set_yticklabels([_dms(y, "lat") for y in ys], fontsize=label_size,
-                       color=INK_MUTED)
+                       color=INK_MUTED, rotation=0 if upright else 90, va="center")
     ax.tick_params(length=3, width=0.6, color=INK_FAINT, pad=2)
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
@@ -308,7 +312,7 @@ def graticule(ax, *, interval: float | None = None, label_size: float = 7.0):
 # Scale bar
 # ---------------------------------------------------------------------------
 
-def _nice_scale_length(span_km: float) -> float:
+def scale_length(span_km: float) -> float:
     """A round bar length at roughly a quarter of the frame."""
     target = span_km / 4.0
     if target <= 0:
@@ -333,7 +337,7 @@ def scale_bar(ax, mean_lat: float, *, segments: int = 4, frac_x: float = 0.055,
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
     km_per_deg = 111.32 * math.cos(math.radians(mean_lat))
-    total_km = _nice_scale_length((x1 - x0) * km_per_deg)
+    total_km = scale_length((x1 - x0) * km_per_deg)
     bar_deg = total_km / km_per_deg
     seg_deg = bar_deg / segments
 
@@ -392,6 +396,56 @@ def north_arrow(ax, *, frac_x: float = 0.945, frac_y: float = 0.9,
     ax.annotate("N", xy=(cx, cy + h * 1.18), ha="center", va="bottom",
                 fontsize=8.0, fontweight="bold", color=INK, zorder=10.0,
                 path_effects=halo(2.2))
+
+
+# ---------------------------------------------------------------------------
+# The same two, on plates a map can put in any corner
+# ---------------------------------------------------------------------------
+
+#: What the scale bar and the arrow stand on. A bar laid straight on a map
+#: with roads and rivers in it is one more line among them.
+PLATE = "#FFFFFFE0"
+
+
+def _plate(ax, x: float, y: float, wide: float, high: float) -> None:
+    ax.add_patch(Rectangle((x, y), wide, high, transform=ax.transAxes, facecolor=PLATE,
+                           edgecolor="none", zorder=9.6))
+
+
+def scale_plate(ax, x: float, y: float, wide: float, high: float, bar: float,
+                total_km: float) -> None:
+    """A scale bar in a corner of the frame. All lengths in axes fractions.
+
+    ``bar`` is how long ``total_km`` is on this map. The bar is cut in four,
+    so a distance can be counted off it, and says its unit once.
+    """
+    _plate(ax, x, y, wide, high)
+    left = x + (wide - bar) / 2.0 - bar * 0.02
+    foot, thick = y + high * 0.24, high * 0.17
+    for i in range(4):
+        ax.add_patch(Rectangle(
+            (left + bar * i / 4.0, foot), bar / 4.0, thick, transform=ax.transAxes,
+            facecolor=INK if i % 2 == 0 else "#FFFFFF", edgecolor=INK, lw=0.5, zorder=10.0))
+    metres = total_km < 1.0
+    unit, factor = ("m", 1000.0) if metres else ("km", 1.0)
+    for at, text in ((0.0, "0"), (0.5, f"{total_km * factor / 2.0:g}"),
+                     (1.0, f"{total_km * factor:g} {unit}")):
+        ax.text(left + bar * at, foot + thick * 1.5, text, transform=ax.transAxes,
+                ha="center", va="bottom", fontsize=6.2, color=INK, zorder=10.0)
+
+
+def north_plate(ax, x: float, y: float, wide: float, high: float) -> None:
+    """A compass needle in a corner of the frame, in axes fractions."""
+    _plate(ax, x, y, wide, high)
+    cx, foot, tip = x + wide / 2.0, y + high * 0.12, y + high * 0.68
+    half = wide * 0.24
+    notch = foot + (tip - foot) * 0.22
+    for side, face in ((half, INK), (-half, "#FFFFFF")):
+        ax.add_patch(MplPolygon([(cx, tip), (cx + side, foot), (cx, notch)], closed=True,
+                                transform=ax.transAxes, facecolor=face, edgecolor=INK,
+                                lw=0.5, zorder=10.0))
+    ax.text(cx, y + high * 0.71, "N", transform=ax.transAxes, ha="center", va="bottom",
+            fontsize=7.6, fontweight="bold", color=INK, zorder=10.0)
 
 
 # ---------------------------------------------------------------------------

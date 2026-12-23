@@ -1,0 +1,43 @@
+# What the maps of both engines say about themselves: whose data each layer
+# is, and the notes and key entries they share. The Python package reads them
+# in groundwater/mapping (basemap.py, regional.py) and in the report captions;
+# the browser reads them in web/src/gwt-charts and web/src/gwt-app. The
+# template rules are in src/groundwater/text.py; CONTRIBUTING.md says how to
+# add an entry.
+
+# The line under a map. Each is one source, without a full stop: the map joins
+# the ones it used.
+credit_boundaries: >-
+  Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0
+  IGO
+credit_basemap: >-
+  Rivers, roads and places: © OpenStreetMap contributors, ODbL
+credit_relief: >-
+  Relief: SRTM (NASA/USGS)
+
+# The same, for the caption under a figure in a report.
+caption_sources: >-
+  Boundaries from OCHA COD-AB (CC BY 3.0 IGO); rivers, roads and places ©
+  OpenStreetMap contributors (ODbL).
+
+# Key entries.
+key_not_mapped: Not mapped at this scale
+key_no_position: no position recorded for this site
+key_trunk: Trunk road
+key_primary: Primary road
+key_secondary: Secondary road
+key_tertiary: Minor road
+key_river: River
+key_border: National border
+key_district: District border
+key_chiefdom: Chiefdom border
+
+# Why there is a tint in the country with no unit in it.
+note_not_mapped: >-
+  The not-mapped tint is land inside Sierra Leone that the source layer draws
+  no polygon for; at this scale its coastal units stop short of the shore.
+
+# Under a survey map, whose pegs are placed far better than its background is.
+note_generalised: >-
+  The ground is drawn to about 40 m: it is there to find the survey by, not to
+  measure from

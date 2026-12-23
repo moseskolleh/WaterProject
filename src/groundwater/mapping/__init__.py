@@ -37,8 +37,8 @@ __all__ = [
     "GeologyUnit",
     "chiefdom_of",
     "aquifer_unit_at",
-    "canonical_chiefdom",
-    "chiefdom_full_names",
+    "chiefdom_label",
+    "chiefdoms_named",
     "district_of",
     "geology_unit_at",
     "load_admin",
@@ -160,8 +160,8 @@ _LAZY = {
     "GeologyUnit": ".regional",
     "chiefdom_of": ".regional",
     "aquifer_unit_at": ".regional",
-    "canonical_chiefdom": ".regional",
-    "chiefdom_full_names": ".regional",
+    "chiefdom_label": ".regional",
+    "chiefdoms_named": ".regional",
     "district_of": ".regional",
     "geology_unit_at": ".regional",
     "load_admin": ".regional",
@@ -267,6 +267,7 @@ _LAZY_MODULES = (
     "geolibre",
     "lithology",
     "cartography",
+    "basemap",
 )
 
 __getattr__, __dir__ = _lazy_exports(__name__, _LAZY, _LAZY_MODULES)
