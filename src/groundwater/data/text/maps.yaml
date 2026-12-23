@@ -11,14 +11,14 @@ credit_boundaries: >-
   Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0
   IGO
 credit_basemap: >-
-  Rivers, roads and places: © OpenStreetMap contributors, ODbL
+  Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL
 credit_relief: >-
   Relief: SRTM (NASA/USGS)
 
 # The same, for the caption under a figure in a report.
 caption_sources: >-
-  Boundaries from OCHA COD-AB (CC BY 3.0 IGO); rivers, roads and places ©
-  OpenStreetMap contributors (ODbL).
+  Boundaries from OCHA COD-AB (CC BY 3.0 IGO); shore, rivers, roads and places
+  © OpenStreetMap contributors (ODbL).
 
 # Key entries.
 key_not_mapped: Not mapped at this scale

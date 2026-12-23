@@ -113,6 +113,18 @@ def style_table() -> dict:
     return bundled_json("map_style.json")
 
 
+def height_ramp():
+    """The colours of the ground by height, from the coastal plain to the hills.
+
+    The greens, buffs and browns of a printed topographic sheet. It was
+    matplotlib's ``terrain``, whose lower quarter is blue and whose top is
+    white, so low ground read as water and every hill stood under snow.
+    """
+    from matplotlib.colors import LinearSegmentedColormap
+
+    return LinearSegmentedColormap.from_list("heights", style_table()["heights"])
+
+
 def style_colour(name: str) -> str:
     return style_table()["colours"][name]
 
@@ -184,6 +196,42 @@ def ground_covers(box: Box) -> bool:
     """
     west, south, east, north = bundled_json("sl_basemap_osm.json")["window"]
     return west <= box[0] and south <= box[1] and box[2] <= east and box[3] <= north
+
+
+def roads_shown(box: Box) -> bool:
+    """Whether a map of this ground has a road on it at its scale."""
+    mid = math.radians((box[1] + box[3]) / 2.0)
+    drawn = detail_for((box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid))["roads"]
+    x0, y0, x1, y1 = box
+    return any(
+        ((p[:, 0] > x0) & (p[:, 0] < x1) & (p[:, 1] > y0) & (p[:, 1] < y1)).any()
+        for kind, wide in drawn.items() if wide
+        for p in (line.points for line in load_basemap().roads[kind] if _touches(line.box, box)))
+
+
+def dry_ground(lons: np.ndarray, lats: np.ndarray) -> np.ndarray:
+    """Which cells of a grid lie on land, clear of the sea and the wide water.
+
+    ``lons`` and ``lats`` are the cells' centres, evenly spaced and rising;
+    the answer has a row for each latitude. An elevation model gives the sea
+    and an estuary heights too, of a metre or two either way.
+    """
+    from PIL import Image, ImageDraw
+
+    west, south = float(lons[0]), float(lats[0])
+    dx = (float(lons[-1]) - west) / max(len(lons) - 1, 1)
+    dy = (float(lats[-1]) - south) / max(len(lats) - 1, 1)
+    window = (west - dx, south - dy, float(lons[-1]) + dx, float(lats[-1]) + dy)
+    picture = Image.new("L", (len(lons), len(lats)), 0)
+    pen = ImageDraw.Draw(picture)
+    base = load_basemap()
+    for lines, inside in ((base.land, 1), (base.water, 0)):
+        for line in lines:
+            if len(line.points) > 2 and _touches(line.box, window):
+                cells = np.column_stack([(line.points[:, 0] - west) / dx, (line.points[:, 1] - south) / dy])
+                # outlines run anticlockwise, and the holes in them clockwise
+                pen.polygon([tuple(c) for c in cells.tolist()], fill=inside if _ground(line.points) > 0 else 1 - inside)
+    return np.asarray(picture, dtype=bool)
 
 
 def marker_style(kind: str) -> tuple[str, str, float]:
@@ -704,12 +752,14 @@ class MapSheet:
     # --- what lies over the data -----------------------------------------
 
     def reference(self, *, thematic: bool = False, relief: float | None = None,
-                  roads: bool = True, rivers: bool = True,
+                  roads: bool = True, rivers: bool = True, wash: bool = True,
                   borders: Sequence[str] = ("chiefdom", "district"),
                   own: dict[str, tuple[Line, ...]] | None = None) -> None:
         """The shading, the water, the roads and the borders, over the data.
 
         ``own`` is a caller's own borders by kind, in place of the bundled.
+        ``wash=False`` leaves the ground across the border as bright as the
+        rest, for a figure whose own picture goes on over it.
         """
         base, detail, colours = load_basemap(), self.detail, self.colours
         lines, dashes = self.table["lines"], self.table["dashes"]
@@ -722,7 +772,7 @@ class MapSheet:
         if strength:
             picture, window = _relief("shade")
             self._image(picture, window, 4.1, strength=strength)
-        if not thematic:
+        if wash and not thematic:
             self.fill(base.abroad, 4.15, facecolor=carto.FOREIGN_LAND, edgecolor="none", alpha=0.45)
         if rivers:
             # under the sea and the wide water: a centre line stops at the shore
@@ -760,6 +810,29 @@ class MapSheet:
         for line in (*base.land, *(ln for kind in ("border", *borders) for ln in kinds[kind])):
             if _touches(line.box, self.box):
                 self.names_board.avoid(line.points)
+
+    def outline(self, borders: Sequence[str] = ("district",)) -> None:
+        """The roads and the borders as lines alone, over a picture whose
+        colours are what the figure is about.
+
+        The roads are all one grey, so that none reads as a value, or as a
+        line the figure has found. The shore and the rivers are left to the
+        figure: a terrain analysis has a sea and streams of its own, and two
+        sets of blue lines cannot be told apart.
+        """
+        base, colours = load_basemap(), self.colours
+        lines, dashes = self.table["lines"], self.table["dashes"]
+        for kind in ("tertiary", "secondary", "primary", "trunk"):
+            wide = self.detail["roads"].get(kind)
+            if wide:
+                self.stroke(base.roads[kind], 4.5, colours["road_case"], wide + 0.9, alpha=0.6)
+                self.stroke(base.roads[kind], 4.55, colours["road_plain"], wide * 0.8)
+        kinds = border_lines()
+        for kind in (*borders, "border"):
+            self.stroke(kinds[kind], 4.8 if kind == "border" else 4.7, colours[kind], lines[kind], dashes[kind])
+            for line in kinds[kind]:
+                if _touches(line.box, self.box):
+                    self.names_board.avoid(line.points)
 
     # --- names -----------------------------------------------------------
 
@@ -1078,7 +1151,9 @@ class MapSheet:
         return best
 
     def reserve(self, corner: str, wide: float, high: float) -> tuple[float, float]:
-        """Keep a corner clear of names; returns its lower left, in fractions."""
+        """Keep a corner clear of names and of the other furniture; returns
+        its lower left, in fractions."""
+        self._corner_taken.add(corner)
         x = 0.0 if "left" in corner else 1.0 - wide
         y = 0.0 if "lower" in corner else 1.0 - high
         frame_w, frame_h = self.frame_points

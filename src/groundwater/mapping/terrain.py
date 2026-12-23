@@ -3,7 +3,9 @@
 This module draws the land surface. It does not carry one. No digital
 elevation model is bundled with the toolkit and none is downloaded, so
 every topographic map here is drawn from a file the operator supplied,
-and the figure names that file's source on its own face.
+and the figure names that file's source on its own face. (The hills behind
+the location maps are a shaded picture, :mod:`.basemap`: it holds no height
+that could be read off or worked with, and none of these figures use it.)
 
 That is deliberate. A topographic map is read as measurement - a
 hydrogeologist looking at a contour will site a borehole in the valley it
@@ -26,6 +28,10 @@ directions, each with the captions the analysis wrote and the model's
 credit and the analysis's caveat drawn inside the figure; and the
 lineament candidates :mod:`.lineaments` found in it, over the shaded relief
 and as a rose of their strikes (step 4.2).
+
+Over each map go the roads and the towns of :mod:`.basemap`, and over the
+topographic map its shore, rivers and wide water too, so that a reader can
+find on the ground what the model shows.
 """
 
 from __future__ import annotations
@@ -65,15 +71,18 @@ from .elevation import (  # noqa: F401 - the moved names, re-exported
     sin_cos_deg,
     wgs84_cell_size,
 )
-from .lineaments import ROSE_BANDS, LineamentAnalysis, lineament_lonlat
-from .regional import (
+from .basemap import (
     ADMIN_CREDIT,
-    AreaWindow,
-    _geo_axes_finish,
-    _mark_site,
-    area_window,
-    load_admin,
+    BASEMAP_CREDIT,
+    MapSheet,
+    dry_ground,
+    ground_covers,
+    height_ramp,
+    roads_shown,
+    style_colour,
 )
+from .lineaments import ROSE_BANDS, LineamentAnalysis, lineament_lonlat
+from .regional import AreaWindow, _mark_sites, _name_sites, _own_lines, area_window
 from .survey import SurveyPlan, line_station
 from .terrain_analysis import (
     LAND,
@@ -87,23 +96,6 @@ from .terrain_analysis import (
     hillshade_layer,
     horn_gradients,
 )
-
-
-def _land_cmap():
-    """Matplotlib's ``terrain`` ramp with its bathymetry cut off.
-
-    The lower quarter of ``terrain`` is blue, because the ramp is built
-    for maps that carry the sea bed as well as the land. Used on a land
-    elevation map it draws everything under about 25 m as water - which
-    over the Sierra Leone coastal plain is most of the ground a borehole
-    gets drilled into, and reads as a lagoon that is not there.
-    """
-    from matplotlib.colors import LinearSegmentedColormap
-
-    base = plt.get_cmap("terrain")
-    return LinearSegmentedColormap.from_list(
-        "terrain_land", base(np.linspace(0.25, 1.0, 256))
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -437,7 +429,14 @@ def plot_topographic_map(
             "the elevation model holds no values over this window - every "
             "sample is a void. A map of voids is not a map of the ground."
         )
-    interval = contour_interval_m or _contour_interval(grid.z)
+    # the model gives the sea and an estuary heights as well, of a metre or
+    # two either way: the colours and the contours are the dry ground's
+    box = (frame[0], frame[2], frame[1], frame[3])
+    known = ground_covers(box)
+    ground = np.where(dry_ground(grid.lons, grid.lats), grid.z, np.nan) if known else grid.z
+    if np.isfinite(ground).any():
+        finite = ground[np.isfinite(ground)]
+    interval = contour_interval_m or _contour_interval(finite)
     lo = math.floor(float(finite.min()) / interval) * interval
     hi = math.ceil(float(finite.max()) / interval) * interval
     levels = np.arange(lo, hi + interval, interval)
@@ -448,7 +447,7 @@ def plot_topographic_map(
             float(grid.lons.min()), float(grid.lons.max()),
             float(grid.lats.min()), float(grid.lats.max()),
         )
-        land = _land_cmap()
+        land = height_ramp()
         ax.imshow(
             grid.z, extent=extent, origin="lower", cmap=land,
             vmin=float(finite.min()), vmax=float(finite.max()),
@@ -465,13 +464,10 @@ def plot_topographic_map(
                 vmin=0.0, vmax=1.0, alpha=0.35, interpolation="bilinear",
                 zorder=2, aspect="auto",
             )
-        mesh_lon, mesh_lat = np.meshgrid(grid.lons, grid.lats)
-        if len(levels) > 1:
-            cs = ax.contour(
-                mesh_lon, mesh_lat, grid.z, levels=levels,
-                colors="#5A3A1E", linewidths=0.6, zorder=3,
-            )
-            ax.clabel(cs, np.asarray(cs.levels)[::2], fmt="%g", fontsize=6.5, inline=True)
+        contours = None
+        if len(levels) > 1 and np.isfinite(ground).any():
+            contours = ax.contour(grid.lons, grid.lats, ground, levels=levels, colors="#5A3A1E",
+                                  linewidths=0.6, zorder=3)
         sm = plt.cm.ScalarMappable(
             cmap=land,
             norm=Normalize(vmin=float(finite.min()), vmax=float(finite.max())),
@@ -479,24 +475,13 @@ def plot_topographic_map(
         cbar = fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.85)
         cbar.set_label("Ground elevation (m)")
 
-        # the survey's own levelled points, over the modelled surface
-        for lon, lat, label in spot_heights or []:
-            ax.plot(lon, lat, "o", ms=5, mfc="white", mec="#222222", mew=1.1,
-                    zorder=7)
-            ax.annotate(label, xy=(lon, lat), xytext=(5, 4),
-                        textcoords="offset points", fontsize=7.5,
-                        fontweight="bold", color="#222222", zorder=7)
-
-        outline, _ = load_admin(admin_path)
-        for ring in outline.rings:
-            ax.plot(ring[:, 0], ring[:, 1], color="#333333", lw=1.0, zorder=5)
-        if site is not None:
-            _mark_site(ax, site, "#C1272D")
+        ax.set_title(title if title is not None
+                     else f"Topographic map - {where}" if where else "Topographic map")
         # the square asked for, whatever part of it the model covers
-        ax.set_xlim(frame[0], frame[1])
-        ax.set_ylim(frame[2], frame[3])
-        _geo_axes_finish(ax, float(np.mean(ax.get_ylim())), f"{credit} {ADMIN_CREDIT}")
-        ax.text(
+        sheet = _laid_out(fig, ax, frame, f"{credit} {ADMIN_CREDIT}. {BASEMAP_CREDIT}.", style)
+        if known:
+            sheet.reference(relief=0.0, wash=False, borders=("district",), own=_own_lines(admin_path))
+        stated = ax.text(
             0.01, 0.985,
             f"Contour interval {interval:g} m",
             transform=ax.transAxes, ha="left", va="top", fontsize=7,
@@ -504,10 +489,25 @@ def plot_topographic_map(
             bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="#CCCCCC",
                       alpha=0.9),
         )
-        if title is None:
-            title = f"Topographic map - {where}" if where else "Topographic map"
-        ax.set_title(title)
-        fig.tight_layout()
+        sheet.reserve("upper left", 0.02, 0.02)
+        sheet.keep_clear_of([stated])
+        if contours is not None:
+            # numbered now that the frame is the size it is drawn at, which
+            # the gap a number stands in is measured by
+            sheet.keep_clear_of(ax.clabel(contours, np.asarray(contours.levels)[::2], fmt="%g",
+                                          fontsize=6.5, inline=True))
+        # the survey's own levelled points, over the modelled surface
+        levelled = list(spot_heights or [])
+        for lon, lat, _ in levelled:
+            sheet.marker(lon, lat, "o", 5.0, "#FFFFFF", edge="#222222")
+        spots = _mark_sites(sheet, site) + [(lon, lat) for lon, lat, _ in levelled]
+        sheet.scale_and_north(spots)
+        _name_sites(sheet, site)
+        for lon, lat, label in levelled:
+            sheet.marker_name(lon, lat, label, 7.2, "#222222", weight="bold", gap=5.0, must=True)
+        sheet.places(most=_PLACES)
+        sheet.peaks()
+        sheet.river_names(3)
         if path is not None:
             return save_figure(fig, path, style)
         return fig
@@ -738,6 +738,14 @@ def _draw_contours(ax, analysis: TerrainAnalysis, view: tuple[slice, slice], lon
                    linestyles="solid", zorder=3)
 
 
+def _terrain_credit(analysis: TerrainAnalysis, credit: str | None,
+                    frame: tuple[float, float, float, float]) -> str:
+    """The elevation model's credit line, then the roads' and the towns'."""
+    model = credit or _grid_credit(analysis.grid)
+    known = ground_covers((frame[0], frame[2], frame[1], frame[3]))
+    return f"{model} {BASEMAP_CREDIT}." if known else model
+
+
 def _caveat(ax, below: float, caveat: str) -> None:
     """The analysis's caveat, inside the figure under its credit line, which
     ends at ``below`` (axes fraction)."""
@@ -745,18 +753,77 @@ def _caveat(ax, below: float, caveat: str) -> None:
             fontsize=5.8, color=carto.INK_MUTED, linespacing=1.4)
 
 
-def _panel_finish(ax, mean_lat: float) -> None:
-    """The furniture of one panel of a figure of several: what
-    :func:`.regional._geo_axes_finish` draws on a map but the credit, which
-    the figure carries once, under all its panels (:func:`_small_print`)."""
-    ax.set_aspect(1.0 / math.cos(math.radians(mean_lat)))
+#: How many towns and villages a terrain figure names, at most.
+_PLACES = 10
+
+
+def _laid_out(fig, ax, frame: tuple[float, float, float, float], credit: str, style: HouseStyle,
+              caveat: str = "", key: Sequence = ()) -> MapSheet:
+    """A map of one panel as it will be read: its limits, its aspect, the
+    graticule, the key under the frame and the small print under that, laid
+    out on the page. What goes on next is placed for that frame, through the
+    sheet this returns."""
+    ax.set_xlim(frame[0], frame[1])
+    ax.set_ylim(frame[2], frame[3])
+    ax.set_aspect(1.0 / math.cos(math.radians((frame[2] + frame[3]) / 2.0)))
+    carto.graticule(ax)
+    top = -0.055
+    if key:
+        across = min(len(key), 4)
+        ax.legend(handles=list(key), loc="upper center", bbox_to_anchor=(0.5, -0.045), ncols=across,
+                  fontsize=7, frameon=False, borderpad=0.2, columnspacing=1.6, handlelength=1.8)
+        top -= 0.012 + 0.036 * -(-len(key) // across)
+    below = carto.attribution(ax, credit, top=top)
+    if caveat:
+        _caveat(ax, below, caveat)
+    carto.neatline(ax)
+    ax.set_xlabel("")
+    ax.set_ylabel("")
+    fig.tight_layout()
+    return MapSheet.over(ax, (frame[0], frame[2], frame[1], frame[3]), style)
+
+
+def _on_the_ground(sheet: MapSheet, site: SiteMetadata | None, places: int = _PLACES) -> None:
+    """The roads and the towns over an analysis, and the site, so that a
+    reader can find on the ground what it shows (:meth:`.MapSheet.outline`)."""
+    if ground_covers(sheet.box):
+        sheet.outline()
+    spots = _mark_sites(sheet, site)
+    sheet.scale_and_north(spots)
+    _name_sites(sheet, site)
+    if ground_covers(sheet.box):
+        sheet.places(most=places)
+
+
+def _road_key(frame: tuple[float, float, float, float]) -> list[Line2D]:
+    """The key entry for the roads, where the map shows one. A road, and the
+    cutting it runs in, is straight too."""
+    box = (frame[0], frame[2], frame[1], frame[3])
+    if not ground_covers(box) or not roads_shown(box):
+        return []
+    return [Line2D([0], [0], color=style_colour("road_plain"), lw=1.3, label="Road")]
+
+
+def _panel_finish(fig, ax, frame: tuple[float, float, float, float], site: SiteMetadata | None,
+                  style: HouseStyle) -> None:
+    """The furniture of one panel of a figure of several, once the figure is
+    laid out: the site, the scale bar and the north arrow. The credit is the
+    figure's, under all its panels (:func:`_small_print`)."""
+    sheet = MapSheet.over(ax, (frame[0], frame[2], frame[1], frame[3]), style)
+    spots = _mark_sites(sheet, site)
+    sheet.scale_and_north(spots)
+    _name_sites(sheet, site)
+
+
+def _panel_frame(ax, frame: tuple[float, float, float, float]) -> None:
+    """One panel's limits, aspect, graticule and neatline."""
+    ax.set_xlim(frame[0], frame[1])
+    ax.set_ylim(frame[2], frame[3])
+    ax.set_aspect(1.0 / math.cos(math.radians((frame[2] + frame[3]) / 2.0)))
     # half as many lines as on a map the width of the figure, whose labels
     # would run into each other across a panel half as wide
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    carto.graticule(ax, interval=carto._nice_interval(2.0 * max(x1 - x0, y1 - y0)), label_size=6.0)
-    carto.scale_bar(ax, mean_lat)
-    carto.north_arrow(ax)
+    carto.graticule(ax, interval=carto._nice_interval(2.0 * max(frame[1] - frame[0], frame[3] - frame[2])),
+                    label_size=6.0)
     carto.neatline(ax)
     ax.set_xlabel("")
     ax.set_ylabel("")
@@ -794,8 +861,8 @@ def plot_terrain_relief(
     """The shaded relief of the square shown, with its contours and its
     drainage lines: the first terrain figure.
 
-    The land is coloured by height on the ``terrain`` ramp without its
-    bathymetry (:func:`_land_cmap`), the four-way shading taking 35% of
+    The land is coloured by height, from green lowland to brown hills
+    (:func:`.basemap.height_ramp`), the four-way shading taking 35% of
     each cell's colour, and land the fill raised by ``fill_note_m`` or more
     is tinted, so that a filled hollow reads as one. Sea, a missing tile
     taken as open sea (hatched) and gaps are painted over
@@ -822,7 +889,7 @@ def plot_terrain_relief(
     if heights.size == 0:
         heights = z[np.isfinite(z)]
     lo, hi = (float(heights.min()), float(heights.max())) if heights.size else (0.0, 1.0)
-    land_ramp = _land_cmap()
+    land_ramp = height_ramp()
     rgba = _coloured(np.where(land, z, np.nan), land_ramp, lo, hi)
     shade = np.asarray(analysis.hillshade_multi[view], dtype=np.float64)
     lit = land & np.isfinite(shade)
@@ -836,16 +903,12 @@ def plot_terrain_relief(
         _draw_raster(ax, rgba, frame)
         _draw_contours(ax, analysis, view, lons, lats)
         _draw_parts(ax, analysis.parts, core.lons, core.lats)
-        if site is not None:
-            _mark_site(ax, site, carto.SITE)
         sm = plt.cm.ScalarMappable(cmap=land_ramp, norm=Normalize(vmin=lo, vmax=hi))
         fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.85).set_label("Ground elevation (m)")
-        ax.set_xlim(frame[0], frame[1])
-        ax.set_ylim(frame[2], frame[3])
-        below = _geo_axes_finish(ax, float(np.mean(lats)), credit or _grid_credit(analysis.grid))
-        _caveat(ax, below, captions["figure_caveat"])
         ax.set_title(captions["title_relief"])
-        fig.tight_layout()
+        sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
+                          captions["figure_caveat"])
+        _on_the_ground(sheet, site)
         return _finished(fig, path, style, svg)
 
 
@@ -881,16 +944,14 @@ def plot_wetness_index(
     with figure_context(style):
         fig, ax = plt.subplots(figsize=(style.figure_width_in, 6.0))
         _draw_raster(ax, rgba, frame)
-        if site is not None:
-            _mark_site(ax, site, carto.SITE)
         if not (math.isfinite(lo) and math.isfinite(hi)):
             lo, hi = 0.0, 1.0
         sm = plt.cm.ScalarMappable(cmap="GnBu", norm=Normalize(vmin=lo, vmax=hi))
         fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.85).set_label("Wetness index")
-        below = _geo_axes_finish(ax, float(np.mean(lats)), credit or _grid_credit(analysis.grid))
-        _caveat(ax, below, captions["figure_caveat"])
         ax.set_title(captions["title_wetness"])
-        fig.tight_layout()
+        sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
+                          captions["figure_caveat"])
+        _on_the_ground(sheet, site)
         return _finished(fig, path, style, svg)
 
 
@@ -923,19 +984,19 @@ def plot_curvature(
               ("Across the slope (tangential)", analysis.tangential))
 
     with figure_context(style):
-        fig, axes = plt.subplots(1, 2, figsize=(style.figure_width_in, 4.4))
+        fig, axes = plt.subplots(1, 2, figsize=(style.figure_width_in, 3.95))
         for ax, (name, layer) in zip(axes, panels, strict=True):
             per_km = 1000.0 * np.asarray(layer[view], dtype=np.float64)
             _draw_raster(ax, _paint_ground(_coloured(per_km, "BrBG_r", -limit, limit), analysis, view), frame)
-            if site is not None:
-                _mark_site(ax, site, carto.SITE)
             sm = plt.cm.ScalarMappable(cmap="BrBG_r", norm=Normalize(vmin=-limit, vmax=limit))
             fig.colorbar(sm, ax=ax, orientation="horizontal", pad=0.12, shrink=0.9,
                          fraction=0.05).set_label("Curvature (per km)", fontsize=7)
-            _panel_finish(ax, float(np.mean(lats)))
+            _panel_frame(ax, frame)
             ax.set_title(name, fontsize=9)
         fig.suptitle(captions["title_curvature"], fontsize=11, fontweight="bold")
         fig.tight_layout()
+        for ax in axes:
+            _panel_finish(fig, ax, frame, site, style)
         _small_print(fig, credit or _grid_credit(analysis.grid), captions["figure_caveat"])
         return _finished(fig, path, style, svg)
 
@@ -967,19 +1028,19 @@ def plot_hillshade_directions(
     down = -(-count // across)
 
     with figure_context(style):
-        fig, axes = plt.subplots(down, across, figsize=(style.figure_width_in, 3.4 * down + 0.4), squeeze=False)
+        fig, axes = plt.subplots(down, across, figsize=(style.figure_width_in, 3.05 * down + 0.4), squeeze=False)
         for n, ax in enumerate(axes.ravel()):
             if n >= count:
                 ax.set_visible(False)
                 continue
             layer = np.asarray(analysis.hillshades[n][view], dtype=np.float64)
             _draw_raster(ax, _paint_ground(_coloured(layer, "gray", 0.0, 1.0), analysis, view), frame)
-            if site is not None:
-                _mark_site(ax, site, carto.SITE)
-            _panel_finish(ax, float(np.mean(lats)))
+            _panel_frame(ax, frame)
             ax.set_title(captions[f"panel_{n}"], fontsize=9)
         fig.suptitle(captions["title_directions"], fontsize=11, fontweight="bold")
         fig.tight_layout()
+        for ax in axes.ravel()[:count]:
+            _panel_finish(fig, ax, frame, site, style)
         _small_print(fig, credit or _grid_credit(analysis.grid), captions["figure_caveat"])
         return _finished(fig, path, style, svg)
 
@@ -1008,7 +1069,8 @@ def plot_lineaments(
     The land is the multidirectional hillshade in grey, lightened 40%
     towards white, with sea and gaps painted as on the relief; each
     candidate is a straight line from its start to its end, a valley in
-    blue and a ridge in orange, keyed in the upper left. ``captions`` is
+    blue and a ridge in orange, keyed under the frame with the roads, which
+    are straight too. ``captions`` is
     what :func:`.terrain_analysis.terrain_captions` gave with what
     :func:`.lineaments.lineament_captions` gave merged into it: the title
     is ``captions["title_lineaments"]``, and the note that the candidates
@@ -1038,17 +1100,12 @@ def plot_lineaments(
             if segments[kind]:
                 ax.add_collection(LineCollection(segments[kind], colors=colour, linewidths=_LINEAMENT_WIDTH,
                                                  capstyle="round", zorder=4, label=kind))
-        if site is not None:
-            _mark_site(ax, site, carto.SITE)
-        ax.legend(handles=[Line2D([0], [0], color=_VALLEY_COLOUR, lw=2.0, label="Straight valley"),
-                           Line2D([0], [0], color=_RIDGE_COLOUR, lw=2.0, label="Straight ridge")],
-                  loc="upper left", fontsize=7, framealpha=0.85)
-        ax.set_xlim(frame[0], frame[1])
-        ax.set_ylim(frame[2], frame[3])
-        below = _geo_axes_finish(ax, float(np.mean(lats)), credit or _grid_credit(analysis.grid))
-        _caveat(ax, below, _lineament_note(captions))
+        key = [Line2D([0], [0], color=_VALLEY_COLOUR, lw=2.0, label="Straight valley"),
+               Line2D([0], [0], color=_RIDGE_COLOUR, lw=2.0, label="Straight ridge"), *_road_key(frame)]
         ax.set_title(captions["title_lineaments"])
-        fig.tight_layout()
+        sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
+                          _lineament_note(captions), key)
+        _on_the_ground(sheet, site)
         return _finished(fig, path, style, svg)
 
 
@@ -1242,8 +1299,6 @@ def plot_survey_plan(
                     markeredgewidth=1.6, zorder=7)
             ax.text(lon, lat, str(x.id), fontsize=6.5, fontweight="bold", color=_PLAN_LINE, ha="center",
                     va="center", zorder=8)
-        if site is not None:
-            _mark_site(ax, site, carto.SITE)
         handles = [
             Line2D([0], [0], color=_VALLEY_COLOUR, lw=2.0, label="Straight valley"),
             Line2D([0], [0], color=_RIDGE_COLOUR, lw=2.0, label="Straight ridge"),
@@ -1252,14 +1307,14 @@ def plot_survey_plan(
                    markeredgewidth=1.6, label="Proposed sounding"),
             Line2D([0], [0], color=_PLAN_RING, lw=0.9, linestyle=(0, (2, 2)), label="Separation ring"),
             Line2D([0], [0], color=_PLAN_RADIUS, lw=1.2, linestyle=(0, (5, 3)), label="Service radius"),
+            *_road_key((west, east, south, north)),
         ]
-        ax.legend(handles=handles, loc="upper left", fontsize=7, framealpha=0.85)
-        ax.set_xlim(west, east)
-        ax.set_ylim(south, north)
-        below = _geo_axes_finish(ax, float(np.mean(lats[r_lo:r_hi + 1])), credit or _grid_credit(analysis.grid))
-        _caveat(ax, below, f"{captions['plan_note']} {captions['figure_caveat']}")
         ax.set_title(captions["title_plan"])
-        fig.tight_layout()
+        sheet = _laid_out(fig, ax, (west, east, south, north),
+                          _terrain_credit(analysis, credit, (west, east, south, north)), style,
+                          f"{captions['plan_note']} {captions['figure_caveat']}", handles)
+        sheet.keep_clear_of([t for t in ax.texts if t.get_zorder() == 8])
+        _on_the_ground(sheet, site)
         return _finished(fig, path, style, svg)
 
 

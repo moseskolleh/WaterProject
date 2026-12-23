@@ -21,7 +21,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
-from matplotlib.colors import BoundaryNorm
+from matplotlib.colors import BoundaryNorm, Colormap
 from matplotlib.ticker import FixedLocator, MaxNLocator
 from matplotlib.transforms import ScaledTranslation
 from scipy.interpolate import griddata
@@ -496,7 +496,7 @@ def _interpolated_map(
     path: str | Path | None,
     style: HouseStyle | None,
     log_scale: bool = False,
-    cmap: str = "viridis",
+    cmap: str | Colormap = "viridis",
     raster: bool = True,
 ):
     """An interpolated survey surface, drawn and, with ``path``, kept.

@@ -601,38 +601,6 @@ def area_window(
     return AreaWindow(lon, lat, max(span * 1.2, 20.0), label, False)
 
 
-def _geo_axes_finish(ax, mean_lat: float, credit: str) -> float:
-    """Aspect, graticule, scale bar, north arrow and attribution.
-
-    Every map in the package ends here, so the furniture is the same on
-    all of them - which is the point. It used to be open-coded in three
-    files with three sets of numbers, and the same site came out looking
-    like three different maps depending on which function drew it.
-    """
-    ax.set_aspect(1.0 / math.cos(math.radians(mean_lat)))
-    carto.graticule(ax)
-    carto.scale_bar(ax, mean_lat)
-    carto.north_arrow(ax)
-    below = carto.attribution(ax, credit)
-    carto.neatline(ax)
-    ax.set_xlabel("")
-    ax.set_ylabel("")
-    return below
-
-
-def _mark_site(ax, site: SiteMetadata, color: str) -> tuple[float, float] | None:
-    lonlat = _site_lonlat(site)
-    if lonlat is None:
-        return None
-    lon, lat = lonlat
-    ax.plot(lon, lat, marker="*", ms=16, mfc=color, mec="white", mew=1.2,
-            zorder=8)
-    ax.annotate(site.community or "Site", xy=(lon, lat), xytext=(8, 8),
-                textcoords="offset points", fontsize=9, fontweight="bold",
-                color=color, zorder=8)
-    return lonlat
-
-
 def _ring_meets_country(ring: np.ndarray, country: list[np.ndarray],
                         holes: tuple = ()) -> bool:
     """Does this unit polygon cover any ground inside Sierra Leone?

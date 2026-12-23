@@ -21,8 +21,10 @@
     "town": "#2B2B2B",
     "village": "#6A6A6A",
     "peak": "#6B4A2B",
-    "home": "#E9B872"
+    "home": "#E9B872",
+    "road_plain": "#5C616C"
   },
+  "heights": ["#8DB184", "#B4C98F", "#DDDCA4", "#DCC48C", "#C09E6B", "#97764F", "#7C6048"],
   "detail": [
     {
       "name": "national",

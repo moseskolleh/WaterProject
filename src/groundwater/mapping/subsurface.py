@@ -39,6 +39,7 @@ from matplotlib.colors import BoundaryNorm, ListedColormap, LogNorm
 from ..config import HouseStyle
 from ..geo import infer_zone_for_sierra_leone
 from ..plotting import figure_context, save_figure
+from .basemap import height_ramp
 from .maps import MapPoint, _interpolated_map, to_zone
 
 #: The crystalline-basement protective-capacity classes, as
@@ -376,7 +377,7 @@ def bedrock_elevation_map(
     return _interpolated_map(
         points, zone, title=title,
         cbar_label="Bedrock surface elevation (m)",
-        path=path, style=style, log_scale=False, cmap="terrain",
+        path=path, style=style, log_scale=False, cmap=height_ramp(),
     )
 
 
