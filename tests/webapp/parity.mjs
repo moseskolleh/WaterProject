@@ -2562,7 +2562,7 @@ await withPage(async (page, base, consoleErrors) => {
   // of it, and the browser's suitability map, section and ground profile had
   // drifted from the package's without a failing check.
   const SF = R.survey_figures;
-  const survey = await page.evaluate(({ inputs, ab2 }) => {
+  const survey = await page.evaluate(({ inputs, ab2, logTicks }) => {
     const C = GWT.core;
     function build(stations, arrayType) {
       const soundings = [], interps = [];
@@ -2636,7 +2636,13 @@ await withPage(async (page, base, consoleErrors) => {
       if (g === null) return { reason: null, silent: true };
       if (g.reason) return { reason: g.reason };
       return { reason: null, caption: g.caption, chainage_m: g.chainage_m,
-        open_gaps: g.open_gaps, max_gap_m: g.max_gap_m };
+        open_gaps: g.open_gaps, max_gap_m: g.max_gap_m, runs: g.runs, note: g.note };
+    }
+    // what the section shows of the ground: the symbol of every layer, the
+    // contacts joined between the columns, what is filled in, and the key
+    function section(interps) {
+      const g = C.geoelectricSectionGeometry(interps, {});
+      return g.reason ? { reason: g.reason } : Object.assign({}, g, { reason: null });
     }
     const out = { cases: {} };
     Object.keys(inputs).forEach((name) => {
@@ -2645,6 +2651,7 @@ await withPage(async (page, base, consoleErrors) => {
         suitability: suitability(interps),
         traverse: traverse(interps),
         ground: ground(interps),
+        section: section(interps),
         maps: maps(interps),
         model_depth: interps.map((i) => C.modelDepthM(i.model, i.investigation_depth_m)),
         drawn_depth: interps.map((i) => C.drawnDepthText(i.model, i.investigation_depth_m)),
@@ -2660,9 +2667,11 @@ await withPage(async (page, base, consoleErrors) => {
       spacing, note: C.spacingNote(spacing),
       caption: C.pseudosectionCaption(spacing, C.traverseProfile(wenner.interps)),
       y_label: pseudo.y_label, first_note: pseudo.notes[0],
+      ticks: pseudo.ticks.map((t) => t[1]),
     };
+    out.log_ticks = logTicks.map(([low, high, most]) => [low, high, most, C.logTicks(low, high, most)]);
     return out;
-  }, { inputs: SF.inputs, ab2: SF.ab2 });
+  }, { inputs: SF.inputs, ab2: SF.ab2, logTicks: SF.log_ticks });
 
   // numbers within a relative tolerance, everything else exactly
   const approx = (a, b) => {
@@ -2686,14 +2695,16 @@ await withPage(async (page, base, consoleErrors) => {
     }
     same(`survey ${name}: traverse`, js.traverse, py.traverse);
     same(`survey ${name}: ground profile`, js.ground, py.ground);
+    same(`survey ${name}: the ground of the section`, js.section, py.section);
     same(`survey ${name}: subsurface maps`, js.maps, py.maps);
     same(`survey ${name}: depth each model is drawn to`,
       [js.model_depth, js.drawn_depth], [py.model_depth, py.drawn_depth]);
   });
   same('survey wenner: the spacing is a', {
     spacing: survey.wenner.spacing, note: survey.wenner.note,
-    caption: survey.wenner.caption,
+    caption: survey.wenner.caption, ticks: survey.wenner.ticks,
   }, SF.wenner);
+  same('survey: the numbers a log axis is labelled at', survey.log_ticks, SF.log_ticks);
   check('survey wenner: the pseudo-section axis and note name a',
     survey.wenner.y_label === SF.wenner.spacing + ' (m)' &&
     survey.wenner.first_note === SF.wenner.note,

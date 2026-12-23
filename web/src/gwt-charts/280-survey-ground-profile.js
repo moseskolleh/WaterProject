@@ -1,119 +1,86 @@
 
   /* --------------------------------------------------- the ground profile */
 
-  /* mapping/terrain.py plot_ground_profile: the land surface along the
-   * traverse, from the elevation the crew recorded at each sounding, against
-   * chainage. `data` is what C.groundProfileData returned; a survey that
-   * cannot support the figure returns null there and nothing is drawn here,
-   * because reporting/geophysical.py omits this figure silently rather than
-   * drawing a ground surface it did not measure.
+  /* mapping/subsurface.py ground_profile_along_traverse: the land surface
+   * along the traverse, with grass on it, earth under it and a peg at each
+   * station the crew levelled. `data` is what C.groundProfileData returned; a
+   * survey that cannot support the figure returns null there and nothing is
+   * drawn here, because reporting/geophysical.py omits this figure silently
+   * rather than drawing a ground surface it did not measure.
    *
-   * The line between two stations is drawn straight and the figure says so:
-   * the elevations are measured at the pegs and nothing was levelled between
-   * them.
+   * Between two stations the ground is drawn straight: the levels are
+   * measured at the pegs and nothing was levelled between them. A gap wider
+   * than the soundings reach starts a new run, and neither the line nor the
+   * ground under it crosses it: a straight line there is a slope nobody
+   * levelled. A station with no level is not drawn and the note counts it.
    */
   function groundProfile(data, options) {
     if (!data || data.reason) return null;
-    var opts = options || {};
-    var stations = data.stations || [];
-    var known = stations.filter(function (station) {
-      return station.elevation_m !== null && station.elevation_m !== undefined;
+    var opts = options || {}, stations = data.stations || [], known = [];
+    stations.forEach(function (station, k) {
+      if (station.elevation_m !== null && station.elevation_m !== undefined) known.push(k);
     });
     if (known.length < 2) return null;
-
-    var width = opts.width || 680;
-    /* figsize=(figure_width_in, 2.6): a profile is a strip, and drawn any
-     * taller it exaggerates a metre of relief over 200 m of traverse into a
-     * hillside */
-    var height = opts.height || Math.round(width * 2.6 / FIGURE_WIDTH_IN);
-    var elevations = known.map(function (station) { return station.elevation_m; });
-    var baseline = data.baseline_m;
-    /* matplotlib autoscales with a 5 per cent margin either side, and the
-     * fill reaches below the lowest level, so the axis has to hold it */
-    var f = frame({
-      width: width, height: height, margin: { top: 30, right: 22, bottom: 46, left: 66 },
-      title: opts.title || data.title,
-      xLabel: data.x_label, yLabel: data.y_label,
-      /* the drawn stations set the span, as matplotlib's autoscale does:
-       * plot_ground_profile plots and fills over the levelled stations only,
-       * so a station with no recorded elevation adds no empty axis beside
-       * the profile */
-      xDomain: padDomain(known.map(function (station) {
-        return station.chainage_m;
-      }), false, 0.05),
-      yDomain: padDomain(elevations.concat([baseline]), false, 0.05),
-    });
-    var p = f.palette;
-
-    var pts = known.map(function (station) {
-      return [f.fx(station.chainage_m), f.fy(station.elevation_m)];
-    });
-    /* the ground drawn as a solid rather than as a line floating on the
-     * axis: fill_between(chainage, elevation, nanmin(elevation) - 2), one
-     * run of stations at a time, so no line and no fill crosses a gap wider
-     * than the soundings reach - a straight line across one is a slope
-     * nobody levelled */
-    var base = f.fy(baseline);
-    var runs = data.runs || [stations.map(function (station, k) { return k; })
-      .filter(function (k) {
-        return stations[k].elevation_m !== null && stations[k].elevation_m !== undefined;
-      })];
-    runs.forEach(function (run) {
-      var seg = run.map(function (k) {
-        return [f.fx(stations[k].chainage_m), f.fy(stations[k].elevation_m)];
-      });
-      if (!seg.length) return;
-      var fill = 'M' + seg[0][0].toFixed(2) + ' ' + base.toFixed(2);
-      seg.forEach(function (pt) {
-        fill += 'L' + pt[0].toFixed(2) + ' ' + pt[1].toFixed(2);
-      });
-      fill += 'L' + seg[seg.length - 1][0].toFixed(2) + ' ' + base.toFixed(2) + 'Z';
-      f.plot.appendChild(svgEl('path', {
-        d: fill, fill: p.accent, 'fill-opacity': 0.08, stroke: 'none',
-      }));
-      if (seg.length > 1) {
-        f.plot.appendChild(polyline(seg, { stroke: p.accent, 'stroke-width': 1.8 }));
+    var width = opts.width || figureWidth(680, 620);
+    return onPaper(function () {
+      var left = 58, right = 18, room = [width - left - right, Math.max(170, Math.round(width * 0.27))];
+      var levels = known.map(function (k) { return stations[k].elevation_m; });
+      var along = known.map(function (k) { return stations[k].chainage_m; });
+      var low = Math.min.apply(null, levels), high = Math.max.apply(null, levels);
+      var first = Math.min.apply(null, along), last = Math.max.apply(null, along);
+      /* a metre of relief is not drawn as a hillside */
+      var level = (low + high) / 2, relief = Math.max(high - low, 2.0);
+      var across = (last - first) / (room[0] - 32 * PT), up = relief / (room[1] - 58 * PT);
+      var xDomain = [first - 16 * PT * across, last + 16 * PT * across];
+      var yDomain = [level - relief / 2 - 28 * PT * up, level + relief / 2 + 30 * PT * up];
+      function at(k) {
+        return [(stations[k].chainage_m - xDomain[0]) / across, (yDomain[1] - stations[k].elevation_m) / up];
       }
+      var pegs = known.map(at);
+      var grounds = (data.runs || [known]).map(function (run) {
+        var points = run.map(at), end = points[points.length - 1];
+        /* the peg stands on a little of its own ground at either end */
+        return [[points[0][0] - 7 * PT, points[0][1]]].concat(points, [[end[0] + 7 * PT, end[1]]]);
+      });
+      /* a name clears the highest ground under the whole of it */
+      var names = known.map(function (k) { return stations[k].label || ''; }), widths = names.map(nameWidth);
+      var places = placeNames(pegs.map(function (peg, k) {
+        var from = peg[0] - widths[k] / 2 - 3 * PT, to = peg[0] + widths[k] / 2 + 3 * PT, top = peg[1];
+        grounds.forEach(function (ground) {
+          var ends = [ground[0][0], ground[ground.length - 1][0]];
+          ground.concat([from, to].filter(function (x) { return ends[0] <= x && x <= ends[1]; })
+            .map(function (x) { return [x, groundAt(ground, x)]; })).forEach(function (point) {
+            if (point[0] >= from && point[0] <= to) top = Math.min(top, point[1]);
+          });
+        });
+        return [peg[0], top];
+      }), widths, 3 * PT, room[0] + 6 * PT);
+      var yTicks = linTicks(yDomain, 5);
+      var line = lineFrame({
+        width: width, plotH: room[1], left: left, right: right, rise: riseOf(places),
+        title: opts.title || data.title, xLabel: data.x_label, yLabel: data.y_label, grid: false,
+        xDomain: xDomain, yDomain: yDomain, yTicks: yTicks, note: data.note,
+        key: [{ label: data.series_label, peg: true }],
+      });
+      var f = line.f, x0 = f.margin.left, y0 = f.margin.top;
+      yTicks.forEach(function (tick) {
+        f.plot.appendChild(svgEl('line', { x1: x0, y1: f.fy(tick), x2: x0 + f.plotW, y2: f.fy(tick),
+          stroke: f.palette.grid, 'stroke-width': 1 }));
+      });
+      grounds.forEach(function (ground) {
+        var surface = ground.map(function (point) { return [x0 + point[0], y0 + point[1]]; });
+        earthUnder(f, surface);
+        grassedGround(f, surface, pegs.map(function (peg) {
+          return [x0 + peg[0] - 4.5 * PT, x0 + peg[0] + 4.5 * PT];
+        }));
+      });
+      markStations(f, pegs, names, places);
+      known.forEach(function (k, n) {
+        f.svg.appendChild(svgEl('rect', { x: x0 + pegs[n][0] - 9, y: y0 + pegs[n][1] - 18, width: 18, height: 26,
+          fill: 'transparent' }, [svgEl('title', { text: stations[k].label + ': ' +
+            C.formatG(stations[k].elevation_m) + ' m at ' + C.formatG(stations[k].chainage_m) + ' m' })]));
+      });
+      line.key(null, null);
+      return f.svg;
     });
-    known.forEach(function (station, k) {
-      var mark = marker(pts[k][0], pts[k][1], 'circle', p.surface, p.accent, 4);
-      mark.appendChild(svgEl('title', {
-        text: station.label + ': ' + C.formatG(station.elevation_m) + ' m at ' +
-          C.formatG(station.chainage_m) + ' m',
-      }));
-      f.plot.appendChild(mark);
-    });
-
-    /* the station names on the figure: a profile with no names on it cannot
-     * be compared with the section or the map drawn from the same traverse */
-    stations.forEach(function (station, k) {
-      if (station.elevation_m === null || station.elevation_m === undefined) return;
-      if (!station.label) return;
-      f.svg.appendChild(svgEl('text', {
-        x: f.fx(station.chainage_m), y: f.fy(station.elevation_m) - 11,
-        'text-anchor': 'middle', 'font-size': 7.5, 'font-weight': 700,
-        fill: p.ink, stroke: p.surface, 'stroke-width': 2.6,
-        'paint-order': 'stroke', text: station.label,
-      }));
-    });
-
-    /* A station whose level nobody recorded is not drawn, and the figure
-     * says how many, inside the axes where the Python puts it: the line runs
-     * straight across that ground, and without the note it reads as a slope
-     * somebody levelled. */
-    var noteLines = data.note ? wrapText(data.note, f.plotW - 16, 7) : [];
-    noteLines.forEach(function (line, i) {
-      f.svg.appendChild(svgEl('text', {
-        x: f.margin.left + f.plotW / 2,
-        y: f.margin.top + f.plotH - 4 - (noteLines.length - 1 - i) * 9,
-        'text-anchor': 'middle', 'font-size': 7, fill: p.critical,
-        stroke: p.surface, 'stroke-width': 2.4, 'paint-order': 'stroke',
-        text: line,
-      }));
-    });
-
-    legend(f, [{ label: data.series_label, kind: 'line', colour: p.accent }], {
-      avoid: pts.map(function (pt) { return { px: pt[0], py: pt[1] }; }),
-    });
-    return f.svg;
   }

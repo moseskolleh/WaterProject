@@ -622,28 +622,48 @@ def _strip(x0: float, x1: float) -> float:
     return min(4.2, (x1 - x0) * 0.3)
 
 
+def _number_sides(width: float, edges: Sequence[tuple[float, float]],
+                  needs: Sequence[float]) -> list[tuple[int, float]]:
+    """The side of each column its numbers may stand on, and the room there.
+
+    1 is right of it, before the next column. -1 is left of it: for the first
+    column where the open end of the section has more room, and for one with
+    another peg close on its right, where the ground before it has room for
+    its numbers and those of the column over there. ``needs`` is the room the
+    numbers of each column take. ``numberSides`` in the browser.
+    """
+    order = sorted(range(len(edges)), key=lambda k: edges[k])
+    sides: dict[int, tuple[int, float]] = {}
+    for n, k in enumerate(order):
+        before, after = order[n - 1] if n else None, order[n + 1] if n + 1 < len(order) else None
+        right = (width if after is None else edges[after][0]) - edges[k][1]
+        left = edges[k][0]
+        if before is not None:
+            left -= edges[before][1] + (needs[before] if sides[before][0] > 0 else 0.0)
+        turn = left > right if before is None else after is not None and right < needs[k] <= left
+        sides[k] = (-1, left) if turn else (1, right)
+    return [sides[k] for k in range(len(edges))]
+
+
 def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequence[tuple[float, float]],
                   unit: str) -> list[dict | None]:
     """Where the resistivity of each layer of each column is written.
 
-    On its layer, where that has the room; else beside the column, before the
-    next one, with a line to the layer (the first column has the open end of
-    the section on its other side as well). The topmost layer is often thin:
-    where one of them has no room beside its column either, they stand over
-    the ground by the peg, all of them alike. Of the rest, a number runs up
-    its layer, or up beside it, and one with no room at all is left out
-    (None): the strip on the column's edge still gives that resistivity.
-    ``numberSpots`` in the browser.
+    On its layer, where that has the room; else beside the column, with a line
+    to the layer (:func:`_number_sides`). The topmost layer is often thin:
+    where the pegs leave the room, the numbers of the thin ones stand over the
+    ground, all of them alike, and not on the contacts under it. Of the rest,
+    a number runs up its layer, or up beside it, and one with no room at all
+    is left out (None): the strip on the column's edge still gives that
+    resistivity. ``numberSpots`` in the browser.
     """
     line = _NUMBER_SIZE * 1.3
     pegs = [(x0 + x1) / 2 for x0, x1 in edges]
+    sides = _number_sides(paper.width, edges, [
+        max(paper.text_width(layer["text"] + unit, _NUMBER_SIZE) for layer in layers) + 13.0 for layers in columns])
     rows = []
-    for layers, (x0, x1), peg in zip(columns, edges, pegs, strict=True):
+    for layers, (x0, x1), peg, (side, gap) in zip(columns, edges, pegs, sides, strict=True):
         inner = x0 + (_strip(x0, x1) if layers[0]["symbol"] is not None else 0.0)
-        gap = min([a for a, _b in edges if a > x1], default=paper.width) - x1
-        # the side of the column its numbers stand on: 1 right of it, -1 left
-        side = 1 if gap >= x0 or any(b < x0 for _a, b in edges) else -1
-        gap = max(gap, x0) if side < 0 else gap
         sky = min([x for x in pegs if x > peg], default=paper.width + 24.0) - peg
         row = []
         for layer in layers:
@@ -658,8 +678,7 @@ def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequen
                 "edge": x1 if side > 0 else x0, "side": side,
             })
         rows.append(row)
-    thin = [row[0] for row in rows if not row[0]["on"]]
-    over = all(spot["over"] for spot in thin) and not all(spot["beside"] for spot in thin)
+    over = all(row[0]["over"] for row in rows if not row[0]["on"])
     spots: list[dict | None] = []
     for row, peg in zip(rows, pegs, strict=True):
         beside = []
@@ -693,8 +712,10 @@ def _fit_section(ax, columns, positions, half_width_m: float) -> str:
     """Set the ground a section covers, and say how its numbers are written.
 
     The ground runs on a little past the end columns, and further where the
-    numbers beside them need it. The unit is written with the numbers where
-    that leaves them all room to be read level; the colour bar has it too.
+    numbers beside them need it, but never by more than two fifths of the
+    figure, which is there to show the ground. The unit is written with the
+    numbers where that leaves them all room to be read level; the colour bar
+    has it too.
     """
     first, last = min(positions) - half_width_m, max(positions) + half_width_m
     paper = Paper(ax)
@@ -709,6 +730,8 @@ def _fit_section(ax, columns, positions, half_width_m: float) -> str:
     tried = []
     for unit, room in ((" ohm-m", longest + unit_width + 15.0), ("", longest + 15.0)):
         for left, right in ((9.0, 9.0), (9.0, room), (room, 9.0), (room, room)):
+            if tried and left + right > 0.4 * paper.width:
+                continue
             covered = cover(left, right)
             spots = _number_spots(covered, columns, _column_edges(covered, positions, half_width_m), unit)
             tried.append((sum(spot is None for spot in spots), sum(bool(spot and spot["up"]) for spot in spots),
@@ -750,12 +773,19 @@ def _draw_ground(paper: Paper, ground: dict, edges: Sequence[tuple[float, float]
         paper.strokes(sides, INK, 0.6, 2.7)
 
 
-def _fade_out(ax, top: float, foot: float, colour: str) -> None:
-    """The ground going on below the figure: it fades to paper, with no edge."""
+def _fade_out(ax, top: float, foot: float, colour: str, beyond: float = 0.0) -> None:
+    """The ground going on below the figure: it fades to paper, with no edge.
+
+    ``beyond`` is how far the fade reaches past the sides of the axes, as a
+    share of their width, where lines are drawn along those sides.
+    """
     veil = np.empty((48, 1, 4))
     veil[..., :3] = mcolors.to_rgb(colour)
     veil[..., 3] = np.linspace(0.0, 1.0, 48)[:, None]
-    ax.imshow(veil, extent=(*ax.get_xlim(), foot, top), aspect="auto", interpolation="bilinear", zorder=3.5)
+    x0, x1 = ax.get_xlim()
+    past = (x1 - x0) * beyond
+    ax.imshow(veil, extent=(x0 - past, x1 + past, foot, top), aspect="auto", interpolation="bilinear",
+              zorder=3.5).set_clip_on(not beyond)
 
 
 def _figure_places(
@@ -879,9 +909,8 @@ def _draw_layer_column(axg, model: LayeredModel, symbols: Sequence[LithologySymb
         for top, foot, symbol in zip(tops, [*tops[1:], depth_max], symbols, strict=True) if top < depth_max]
     _paint_column(axg, bands, 0.0, paper.width, paper.transform)
     paper.strokes([[(0.0, top), (paper.width, top)] for top, _foot, _symbol in bands[1:]], INK, 0.7, 2.6)
-    _fade_out(axg, depth_max * (1.0 - _FADE), depth_max, background)
-    paper.strokes([[(x, 0.0), (x, paper.height * (1.0 - _FADE / 2))] for x in (0.0, paper.width)],
-                  INK, 0.6, 2.7, clip=False)
+    paper.strokes([[(x, 0.0), (x, paper.height - 0.5)] for x in (0.0, paper.width)], INK, 0.6, 2.7, clip=False)
+    _fade_out(axg, depth_max * (1.0 - _FADE), depth_max, background, beyond=1.0 / paper.width)
     paper.strokes([[(-1.5, 0.0), (paper.width + 1.5, 0.0)]], COLOURS["soil"], 1.7, 4.1, clip=False)
 
 

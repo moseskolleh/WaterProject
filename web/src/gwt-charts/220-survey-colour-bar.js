@@ -12,12 +12,13 @@
    *
    * spec: {x, top, height, w, label, levels, colours, labels} for bands, or
    * {x, top, height, w, label, range, ramp} for a log ramp, or the same with
-   * linear: true for a ramp on a linear scale (the terrain figures).
+   * linear: true for a ramp on a linear scale (the terrain figures). `size`
+   * is that of its numbers, 9.5 px by default.
    */
   function colourBar(f, spec) {
     var p = f.palette;
     var x = spec.x, w = spec.w === undefined ? 13 : spec.w;
-    var top = spec.top, height = spec.height;
+    var top = spec.top, height = spec.height, size = spec.size || 9.5;
     var g = svgEl('g');
     var lo, hi, smooth = !spec.levels, logScale = smooth && !spec.linear;
     if (logScale) { lo = Math.log(spec.range[0]); hi = Math.log(spec.range[1]); }
@@ -57,9 +58,7 @@
 
     var ticks = [];
     if (logScale) {
-      logTicks(spec.range).forEach(function (value) {
-        ticks.push({ value: value, label: tickLabel(value) });
-      });
+      ticks = resistivityTicks(spec.range);
     } else if (smooth) {
       linTicks(spec.range, 5).forEach(function (value) {
         ticks.push({ value: value, label: C.formatG(value) });
@@ -86,14 +85,14 @@
         x1: x + w, y1: y, x2: x + w + 3, y2: y, stroke: p.axis, 'stroke-width': 0.8,
       }));
       g.appendChild(svgEl('text', {
-        x: x + w + 6, y: y + 3.4, 'font-size': 9.5, fill: p.muted, text: tick.label,
+        x: x + w + 6, y: y + 3.4, 'font-size': size, fill: p.muted, text: tick.label,
       }));
-      widest = Math.max(widest, textWidth(tick.label, 9.5));
+      widest = Math.max(widest, textWidth(tick.label, size));
     });
 
     var used = w + 6 + widest;
     if (spec.label) {
-      var lx = x + used + 12;
+      var lx = x + used + size * 1.3;
       var ly = top + height / 2;
       g.appendChild(svgEl('text', {
         x: lx, y: ly, 'font-size': 10.5, fill: p.inkSoft, 'text-anchor': 'middle',
@@ -105,10 +104,48 @@
     return used;
   }
 
-  /* The horizontal axis label, and under it the note the Python prints below
-   * the axes. frame() writes its xLabel on the last line of the figure, which
-   * is where a note of two or three lines has to go, so a figure carrying
-   * both places them here in the Python's order instead. */
+  /* The numbers on a scale of resistivity, written out: 10, 200 and 1,000.
+   * plain_colour_bar in ves/plots.py. */
+  function resistivityTicks(range) {
+    var ticks = C.logTicks(range[0], range[1], 9);
+    /* readings within one half of a decade: 1, 2 and 5 leave the bar bare */
+    if (ticks.length < 3) ticks = linTicks(range, 5);
+    return ticks.map(function (v) {
+      return { value: v, label: v >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
+    });
+  }
+
+  /* The scale of resistivity lying under the axes, where a narrow figure has
+   * no room for it at the side: 48 px high, its label under its numbers.
+   * spec: {x, y, width, range, label}. */
+  function colourBarAcross(f, spec) {
+    var p = f.palette, steps = 64, step = spec.width / steps, size = NUMBER_SIZE;
+    var lo = Math.log(spec.range[0]), span = Math.log(spec.range[1]) - lo;
+    for (var i = 0; i < steps; i += 1) {
+      f.svg.appendChild(svgEl('rect', { x: spec.x + i * step, y: spec.y, height: 10,
+        width: i < steps - 1 ? step + 0.5 : step, fill: rampColour('viridis', (i + 0.5) / steps) }));
+    }
+    f.svg.appendChild(svgEl('rect', { x: spec.x, y: spec.y, width: spec.width, height: 10, fill: 'none',
+      stroke: p.axis, 'stroke-width': 0.8 }));
+    var free = 0;
+    resistivityTicks(spec.range).forEach(function (tick) {
+      var half = textWidth(tick.label, size) / 2;
+      var at = spec.x + spec.width * (Math.log(tick.value) - lo) / span;
+      f.svg.appendChild(svgEl('line', { x1: at, y1: spec.y + 10, x2: at, y2: spec.y + 13, stroke: p.axis,
+        'stroke-width': 0.8 }));
+      var x = Math.min(at, f.width - 3 - half);
+      if (x - half < free) return;
+      free = x + half + 6;
+      f.svg.appendChild(svgEl('text', { x: x, y: spec.y + 23, 'text-anchor': 'middle', 'font-size': size,
+        fill: p.muted, text: tick.label }));
+    });
+    f.svg.appendChild(svgEl('text', { x: spec.x + spec.width / 2, y: spec.y + 37, 'text-anchor': 'middle',
+      'font-size': size, fill: p.inkSoft, text: spec.label }));
+  }
+
+  /* The horizontal axis label. frame() writes its xLabel on the last line of
+   * the figure, which is where the note and the key have to go, so a figure
+   * carrying them places it here, close under its axis. */
   function axisLabelBelow(f, text) {
     if (!text) return;
     f.svg.appendChild(svgEl('text', {
@@ -116,14 +153,4 @@
       'text-anchor': 'middle', 'font-size': 11.5, fill: f.palette.inkSoft,
       text: text,
     }));
-  }
-
-  function noteBelow(f, lines, colour, size, leading) {
-    lines.forEach(function (line, i) {
-      f.svg.appendChild(svgEl('text', {
-        x: f.margin.left + f.plotW / 2,
-        y: f.margin.top + f.plotH + 46 + i * leading,
-        'text-anchor': 'middle', 'font-size': size, fill: colour, text: line,
-      }));
-    });
   }

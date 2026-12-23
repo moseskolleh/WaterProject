@@ -189,7 +189,11 @@
     }).concat(notes.map(function (n) { return [4.0, n[1][0], []]; })) };
   }
 
-  /* The layered model as a depth staircase, drawn beside the curve. */
+  /* The layered model as a depth staircase, drawn beside the curve. Given
+   * the `interpretation` of the model, a column beside the staircase shows the
+   * ground each layer is read as, in the symbols of the borehole drawing, and
+   * the key names them. Without one there is no column: the resistivities
+   * alone name no rock. */
   function layeredModel(model, options) {
     var opts = options || {};
     var rho = model.resistivities, h = model.thicknesses;
@@ -201,8 +205,19 @@
     var fan = opts.fan || [];
     var fanRho = [];
     fan.forEach(function (m) { fanRho = fanRho.concat(m[0]); });
-    var width = opts.width || 340, height = opts.height || 430;
-    var margin = { top: 30, right: 22, bottom: 56, left: 56 };
+    var tops = model.depths_top || [], symbols = C.layerSymbols(model, opts.interpretation), ground = [];
+    (symbols || []).forEach(function (symbol, i) {
+      if (i && !(tops[i] < maxDepth)) return;
+      ground.push({ top_m: Number(tops[i]), bottom_m: Math.min(i + 1 < tops.length ? tops[i + 1] : maxDepth, maxDepth),
+        symbol: symbol });
+    });
+    var width = opts.width || (ground.length ? 360 : 340);
+    var layout = keyLayout(groundEntries(ground.map(function (layer) { return C.symbolLabel(layer.symbol); })
+      .filter(function (label, i, all) { return all.indexOf(label) === i; }),
+    ground.map(function (layer) { return layer.symbol; })), width - 24);
+    var footer = ground.length ? layout.height + 12 : 0;
+    var height = (opts.height || 430) + footer;
+    var margin = { top: 30, right: ground.length ? 54 : 22, bottom: 56 + footer, left: 56 };
     var plotW = width - margin.left - margin.right, plotH = height - margin.top - margin.bottom;
     var band = opts.drillBand && opts.drillBand[1] >= opts.drillBand[0]
       ? opts.drillBand.map(function (d) { return Math.min(d, maxDepth); }) : null;
@@ -255,7 +270,7 @@
       return Math.abs(power - Math.round(power)) < 1e-9;
     });
     var f = frame({
-      width: width, height: height, margin: margin,
+      width: width, height: height, margin: margin, footer: footer,
       title: opts.title || 'Layered model',
       xLabel: 'Resistivity (\u03A9\u00B7m)', yLabel: 'Depth (m)',
       xLog: true, yDown: true, xDomain: xDomain, yDomain: [0, maxDepth],
@@ -319,7 +334,33 @@
         'stroke-width': 2.4, 'stroke-linejoin': 'round', 'paint-order': 'stroke', text: text,
       }));
     });
+    if (ground.length) groundBeside(f, ground, layout);
     return f.svg;
+  }
+
+  /* The ground the layers of the model are read as, right of its panel,
+   * fading where it goes on, with its key under the figure. */
+  function groundBeside(f, ground, layout) {
+    var x0 = f.margin.left + f.plotW + 14, x1 = x0 + 28, y0 = f.margin.top;
+    var defs = svgEl('defs');
+    f.svg.insertBefore(defs, f.svg.firstChild);
+    var fills = patternFills(defs);
+    f.svg.appendChild(svgEl('text', { x: (x0 + x1) / 2, y: 20, 'text-anchor': 'middle', 'font-size': 10.5,
+      fill: f.palette.inkSoft, text: C.phrase('ves.column_heading') }));
+    f.svg.appendChild(groundColumn(f, defs, fills, ground, x0, x1));
+    ground.slice(1).forEach(function (layer) {
+      f.svg.appendChild(svgEl('line', { x1: x0, y1: f.fy(layer.top_m), x2: x1, y2: f.fy(layer.top_m),
+        stroke: GROUND_INK, 'stroke-width': 1 }));
+    });
+    [x0, x1].forEach(function (x) {
+      f.svg.appendChild(svgEl('line', { x1: x, y1: y0, x2: x, y2: y0 + f.plotH, stroke: GROUND_INK,
+        'stroke-width': 0.9 }));
+    });
+    f.svg.appendChild(fadeOut(f, defs, x0 - 1, x1 + 1));
+    f.svg.appendChild(svgEl('line', { x1: x0 - 2, y1: y0, x2: x1 + 2, y2: y0, stroke: SOIL,
+      'stroke-width': 1.7 * PT }));
+    groundKey(f, defs, fills, layout, Math.max(12, Math.min(f.margin.left, f.width - 12 - layout.width)),
+      f.height - layout.height + 6);
   }
 
   /* ves/plots.py _mark_investigation_depth: a dashed line at the depth of

@@ -90,7 +90,7 @@
       /* the depth every figure of this model is drawn to, the report's too */
       var model = charts.layeredModel(result.model, {
         maxDepth: C.modelDepthM(result.model, interp.investigation_depth_m),
-        investigationDepth: interp.investigation_depth_m,
+        investigationDepth: interp.investigation_depth_m, interpretation: interp,
         /* the fan and the drilling depth's band, as the report draws them */
         fan: range ? range.fan : null, drillBand: C.drillingDepthBand(range),
       });
