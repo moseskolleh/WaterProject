@@ -10,10 +10,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colors as mcolors
 from matplotlib import cm
+from matplotlib.font_manager import FontProperties
+from matplotlib.patches import PathPatch
+from matplotlib.path import Path as MplPath
 
 from ..config import HouseStyle
+from ..design.sheet import stack_blocks
 from ..models import LayeredModel, VESSounding
-from ..plotting import figure_context, key_below, rule_log_axis, save_figure
+from ..plotting import figure_context, key_below, log_ticks, rule_log_axis, save_figure
 from ..utils import fmt_num
 from .forward import forward_schlumberger, forward_wenner
 from .splice import splice_segments
@@ -63,14 +67,83 @@ def model_depth_m(model: LayeredModel, investigation_depth_m: float) -> float:
 
 
 def _mark_investigation_depth(ax, investigation_depth_m: float | None,
-                              depth_max: float, x: float = 0.98) -> None:
-    """A dashed line at the depth of investigation, where the figure runs past it."""
+                              depth_max: float, x: float | None = 0.98) -> bool:
+    """A dashed line at the depth of investigation, where the figure runs past it.
+
+    Its words end at ``x`` across the axes; None leaves them to the caller.
+    Returns whether there is a line.
+    """
     if investigation_depth_m is None or not investigation_depth_m < depth_max:
-        return
+        return False
     ax.axhline(investigation_depth_m, color="#B00020", lw=1.0, ls="--", zorder=4)
-    ax.text(x, investigation_depth_m, "depth of investigation",
-            transform=ax.get_yaxis_transform(), ha="right", va="bottom",
-            fontsize=7, color="#B00020", zorder=5)
+    if x is not None:
+        ax.text(x, investigation_depth_m, "depth of investigation",
+                transform=ax.get_yaxis_transform(), ha="right", va="bottom",
+                fontsize=7, color="#B00020", zorder=5)
+    return True
+
+
+def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
+                         investigation_depth_m: float | None) -> None:
+    """The resistivity of each layer, written beside the model's line.
+
+    The figure of a resistive layer used to run across the right edge of the
+    panel, and one of a thin layer across the line. Every figure, and the
+    words on the depth of investigation where that is marked, is given a place
+    that is clear (:func:`_panel_places`), and where there is none the
+    resistivity axis is run on until there is. The panel has to have its size
+    before anything can be measured against it, so this comes last.
+    """
+    fig.draw_without_rendering()
+    box = axm.get_window_extent()
+    points = 72.0 / fig.dpi
+    room = (box.width * points, box.height * points)
+    low, high = (float(np.log10(v)) for v in axm.get_xlim())
+    if high - low < 0.7:
+        # layers of nearly one resistivity: an axis from 299 to 311 ohm-m drew
+        # them far apart, and had no round number to be labelled at
+        low, high = (low + high) / 2 - 0.35, (low + high) / 2 + 0.35
+    renderer = fig.canvas.get_renderer()
+
+    def width(text: str, size: float) -> float:
+        wide, _high, _under = renderer.get_text_width_height_descent(text, FontProperties(size=size), False)
+        return wide * points
+
+    tops = [min(float(z), depth_max) for z in model.depths_top]
+    feet = [*tops[1:], depth_max]
+    # a layer below the frame has no step on the panel to write beside
+    shown = [k for k in range(model.n_layers) if k == 0 or tops[k] < depth_max]
+    steps = [((float(np.log10(model.resistivities[k])) - low) / (high - low) * room[0],
+              tops[k] / depth_max * room[1], feet[k] / depth_max * room[1]) for k in shown]
+    # the last layer has no foot: it is said to be the half-space, rather than
+    # a layer that ends at the axis
+    texts = [fmt_num(model.resistivities[k], 4) + (" (half-space)" if k == model.n_layers - 1 else "")
+             for k in shown]
+    size, said = 7.5, "depth of investigation"
+    notes = []
+    if investigation_depth_m is not None and investigation_depth_m < depth_max:
+        level = investigation_depth_m / depth_max * room[1]
+        notes.append((width(said, 7.0), [level - 5.5, level + 5.5]))
+    left, right, places = _panel_places(steps, [width(t, size) for t in texts], size * 1.2, room, notes)
+    inner = (room[0] - left - right) / (high - low)
+    axm.set_xlim(10 ** (low - left / inner), 10 ** (high + right / inner))
+    # the decades alone, unless that leaves the axis with one number
+    rule_log_axis(axm, "x", most=4 if len(log_ticks(*axm.get_xlim(), most=4)) > 1 else 7)
+
+    def put(text: str, x: float, y: float, fontsize: float, colour: str) -> None:
+        axm.annotate(text, xy=(x / room[0], 1.0 - y / room[1]), xycoords="axes fraction", va="center",
+                     fontsize=fontsize, color=colour, zorder=6,
+                     bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.85))
+
+    for k, (x, y, tie) in enumerate(places):
+        if tie:
+            axm.add_artist(PathPatch(
+                MplPath([(a / room[0], 1.0 - b / room[1]) for a, b in tie]), facecolor="none",
+                edgecolor="#777777", linewidth=0.5, transform=axm.transAxes, zorder=5))
+        if k < len(texts):
+            put(texts[k], x, y, size, "#333333")
+        else:
+            put(said, x, y, 7.0, "#B00020")
 
 
 def _model_step(model: LayeredModel, depth_max: float) -> tuple[np.ndarray, np.ndarray]:
@@ -85,6 +158,114 @@ def _model_step(model: LayeredModel, depth_max: float) -> tuple[np.ndarray, np.n
     z.append(depth_max)
     r.append(rho[-1])
     return np.array(z), np.array(r)
+
+
+def _figure_places(
+    steps: list[tuple[float, float, float]],
+    widths: list[float],
+    size: float,
+    room: tuple[float, float],
+    notes: list[tuple[float, list[float]]],
+) -> list[tuple[float, float, list[tuple[float, float]]]] | None:
+    """Where each layer's resistivity is written beside the model's line.
+
+    ``steps`` are the layers as ``(x, top, foot)``, in points from the top
+    left corner of a panel of ``room`` (its width and height); ``widths`` is
+    how wide each figure is and ``size`` how high. A figure stands beside its
+    own layer, to the right of the line or to the left, as near the layer's
+    middle as it can be clear of the line, of the frame and of whatever is
+    written already. The half-space has no middle, and is written just under
+    its top. ``notes`` are the words written on a level of the panel, as
+    ``(width, middles)``: they are placed first, at either end of the first of
+    those levels where they are clear.
+
+    Returns the left edge and the middle of each figure, then of each note,
+    and the line that ties it to its layer where it had to be moved off it.
+    None where something has no clear place. ``figurePlaces`` in the browser.
+    """
+    width, height = room
+    line = [(x, top, x, foot) for x, top, foot in steps]
+    line += [(min(a[0], b[0]), a[2], max(a[0], b[0]), a[2]) for a, b in zip(steps, steps[1:], strict=False)]
+    taken: list[tuple[float, float, float, float]] = []
+
+    def clear(x: float, y: float, wide: float) -> bool:
+        x0, y0, x1, y1 = x, y - size / 2, x + wide, y + size / 2
+        if x0 < 2.5 or y0 < 0.5 or x1 > width - 2.5 or y1 > height - 1.0:
+            return False
+        return not any(a < x1 + 1.5 and c > x0 - 1.5 and b < y1 + 0.8 and d > y0 - 0.8 for a, b, c, d in line + taken)
+
+    def take(x: float, y: float, wide: float) -> None:
+        taken.append((x, y - size / 2, x + wide, y + size / 2))
+
+    said: list[tuple[float, float, list]] = []
+    for wide, middles in notes:
+        spots = [(x, y) for y in middles for x in (width - 4.0 - wide, 4.0) if clear(x, y, wide)]
+        if not spots:
+            return None
+        take(*spots[0], wide)
+        said.append((*spots[0], []))
+
+    def options(k: int) -> list[tuple[float, float, float, bool]]:
+        x, top, foot = steps[k]
+        half_space = k == len(steps) - 1
+        want = top + 0.08 * height if half_space else (top + foot) / 2
+        found = []
+        for n in range(int((foot - top) / 2 + 3 * size) + 1):
+            for y in {want - n, want + n}:
+                # a figure that has left its layer is tied to it by a line
+                off = y + size / 2 < top + min(2.0, foot - top) or y - size / 2 > foot - min(2.0, foot - top)
+                for left in (False, True):
+                    at = x - 4.0 - widths[k] if left else x + 4.0
+                    if clear(at, y, widths[k]):
+                        found.append((abs(y - want) / size + 0.5 * left + 3.0 * off, at, y, off))
+        return sorted(found)
+
+    # the layer with the fewest places to go is given one first
+    places: dict[int, tuple[float, float, list]] = {}
+    for k in sorted(range(len(steps)), key=lambda k: (len(options(k)), k)):
+        found = options(k)
+        if not found:
+            return None
+        _cost, x, y, off = found[0]
+        take(x, y, widths[k])
+        step, top, foot = steps[k]
+        places[k] = (x, y, [(step, (top + foot) / 2), (x if x > step else x + widths[k], y)] if off else [])
+    return [places[k] for k in range(len(steps))] + said
+
+
+def _panel_places(
+    steps: list[tuple[float, float, float]],
+    widths: list[float],
+    size: float,
+    room: tuple[float, float],
+    notes: list[tuple[float, list[float]]],
+) -> tuple[float, float, list[tuple[float, float, list[tuple[float, float]]]]]:
+    """:func:`_figure_places`, on a panel widened until everything has one.
+
+    Returns how much paper to add beyond the model at the left and at the
+    right, in points of the panel, which keeps its size: the line is drawn
+    that much narrower. A model of many thin layers can leave no clear place
+    beside any of them; its figures then stand in a column beyond the line,
+    each tied to its layer. ``panelPlaces`` in the browser.
+    """
+    width = room[0]
+    for extra in range(0, int(width * 0.6), 5):
+        for left, right in ((0.0, float(extra)), (float(extra), 0.0), (extra / 2, extra / 2)):
+            share = (width - left - right) / width
+            places = _figure_places(
+                [(left + x * share, top, foot) for x, top, foot in steps], widths, size, room, notes)
+            if places is not None:
+                return left, right, places
+    right = max(widths) + 14.0
+    share = (width - right) / width
+    beyond = max(x for x, _top, _foot in steps) * share + 4.0
+    middles = [top + 0.08 * room[1] if k == len(steps) - 1 else (top + foot) / 2
+               for k, (_x, top, foot) in enumerate(steps)]
+    column = stack_blocks(middles, [size] * len(steps), 0.5, 1.0, room[1] - 1.0)
+    return 0.0, right, [
+        (beyond + 6.0, y, [(x * share, middle), (beyond, middle), (beyond + 5.0, y)])
+        for (x, _top, _foot), middle, y in zip(steps, middles, column, strict=True)
+    ] + [(4.0, heights[0], []) for _wide, heights in notes]
 
 
 def plot_sounding_curve(
@@ -202,7 +383,7 @@ def plot_sounding_curve(
             # the deepest interface must stay on the panel, or the model
             # shown is not the model fitted
             depth_max = model_depth_m(model, doi)
-            _mark_investigation_depth(axm, doi, depth_max)
+            _mark_investigation_depth(axm, doi, depth_max, x=None)
             if model_range is not None:
                 from .model_range import drilling_depth_band
 
@@ -232,33 +413,13 @@ def plot_sounding_curve(
             axm.set_xlabel("Layer resistivity (ohm-m)")
             axm.set_ylabel("Depth (m)")
             axm.set_title("Layered model")
-            tops = model.depths_top
-            n = model.n_layers
-            for i, row in enumerate(model.as_table()):
-                top = tops[i]
-                bottom = tops[i + 1] if i + 1 < len(tops) else depth_max
-                # a label sits in the middle of its layer, but a thin top
-                # layer's middle is under the frame and the half-space has
-                # no middle: it is labelled just under its top, and said to
-                # be the half-space rather than a layer ending at the axis
-                if i == n - 1:
-                    z_label = top + 0.08 * depth_max
-                    text = f"{fmt_num(row['rho_ohm_m'], 4)} (half-space)"
-                else:
-                    z_label = max(0.5 * (top + min(bottom, depth_max)), 0.035 * depth_max)
-                    text = fmt_num(row["rho_ohm_m"], 4)
-                axm.annotate(
-                    text,
-                    xy=(row["rho_ohm_m"], z_label),
-                    xytext=(4, 0), textcoords="offset points",
-                    fontsize=7.5, va="center", color="#333333",
-                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85),
-                )
             axm.grid(True, which="both")
             rule_log_axis(axm, "x", most=4)
         # one key for the two panels: the fitted model and the reference are
         # drawn alike on both
         key_below(fig, *ax.get_legend_handles_labels(), most=3)
+        if axm is not None and model is not None:
+            _write_layer_figures(fig, axm, model, depth_max, doi)
         if path is not None:
             return save_figure(fig, path, style)
         return fig

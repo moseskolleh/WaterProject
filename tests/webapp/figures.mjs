@@ -63,7 +63,9 @@ async function faults(print) {
     });
     const plot = svg.querySelector('[data-plot]'), key = svg.querySelector('[data-key]');
     /* the figures drawn without axes: nothing to measure the key against */
-    if ((!plot || !key) && !/^(Piper|Stiff|cost by|programme of)/.test(name)) said.push('no plot or no key found');
+    if ((!plot || !key) && !/^(Piper|Stiff|cost by|programme of|layered model)/.test(name)) {
+      said.push('no plot or no key found');
+    }
     if (plot) {
       const [left, top, w, h] = plot.getAttribute('data-plot').split(' ').map(Number);
       plot.querySelectorAll('path,line').forEach((node) => {
@@ -75,6 +77,23 @@ async function faults(print) {
         }
       });
       if (key && key.childNodes.length && key.getBBox().y < top + h + 17) said.push('the key is on the plot');
+      /* the resistivity of a layer is written beside the model's line: inside
+       * the frame, and with no part of the line, walked a pixel at a time,
+       * running through it */
+      const model = plot.querySelector('[data-model]');
+      if (model) {
+        const walk = Array.from({ length: Math.ceil(model.getTotalLength()) }, (_, d) => model.getPointAtLength(d));
+        const written = Array.from(plot.querySelectorAll('text'));
+        if (written.length < 2) said.push('the layers carry no resistivity');
+        written.forEach((t) => {
+          const b = t.getBBox(), spare = Number(t.getAttribute('font-size')) * 0.16;
+          if (b.x < left || b.x + b.width > left + w || b.y + spare < top - 1 || b.y + b.height - spare > top + h + 1) {
+            said.push(`"${t.textContent}" crosses the frame`);
+          }
+          if (walk.some((at) => at.x > b.x - 1 && at.x < b.x + b.width + 1 && at.y > b.y + spare &&
+              at.y < b.y + b.height - spare)) said.push(`the line runs through "${t.textContent}"`);
+        });
+      }
     }
     if (said.length) found[name] = said;
     svg.remove();
@@ -156,6 +175,20 @@ async function faults(print) {
       const fan = [0.85, 1, 1.15].map((f) => Array.from(result.rho_calc, (rho) => rho * f));
       look(`sounding ${id}`, charts.vesCurve(result, { hover: false, sounding }), 15);
       look(`sounding ${id}, with its fan`, charts.vesCurve(result, { hover: false, sounding, fan }), 15);
+      look(`layered model ${id}`, charts.layeredModel(result.model,
+        { maxDepth: C.modelDepthM(result.model, 40), investigationDepth: 40 }), 9);
+    });
+    /* models whose figures have little room: a resistive top layer, thin
+     * layers one on another with the band and the depth of investigation
+     * written on the panel as well, and one with nothing clear beside it */
+    [['resistive', [1450, 310, 95, 4200], [0.9, 3.4, 13], 50, null],
+      ['falling', [4200, 1500, 300, 60, 20], [0.6, 0.8, 1, 30], 30, [22, 28]],
+      ['rising', [20, 60, 300, 1500, 4200], [0.6, 0.8, 1, 30], 30, [22, 28]],
+      ['crowded', [100, 2000, 90, 3000, 80, 2500, 70, 2800], [0.5, 0.5, 0.6, 0.7, 0.4, 0.5, 0.6], 40, null],
+      ['even', [300, 310, 305], [3, 20], 40, null]].forEach(([name, rho, h, doi, drillBand]) => {
+      const model = C.layeredModel(rho, h);
+      look(`layered model, ${name}`, charts.layeredModel(model,
+        { maxDepth: C.modelDepthM(model, doi), investigationDepth: doi, drillBand }), 9);
     });
   } finally {
     if (print) charts.usePrintPalette(false);

@@ -1,7 +1,11 @@
+from itertools import combinations
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
 from groundwater.models import LayeredModel, SiteMetadata, VESSounding
+from groundwater.utils import fmt_num
 from groundwater.ves import classify_curve, interpret_model, invert_sounding
 from groundwater.ves.arrays import geometric_factor
 from groundwater.ves import forward, inversion
@@ -15,7 +19,7 @@ from groundwater.ves.forward import (
 )
 from groundwater.ves.interpret import drilling_preference_table
 from groundwater.ves.inversion import _unpack, fit_error_percent
-from groundwater.ves.plots import plot_geoelectric_section
+from groundwater.ves.plots import plot_geoelectric_section, plot_sounding_curve
 from groundwater.ves.splice import splice_segments
 
 AB2 = np.array([1, 2, 3, 5, 7, 10, 15, 20, 30, 40, 50, 70, 80, 100], dtype=float)
@@ -346,6 +350,48 @@ def test_a_section_will_not_draw_a_sounding_it_was_not_given():
     fig = plot_geoelectric_section(models, positions=[0.0, 60.0],
                                    labels=["A", "B"], depth_max=45.0)
     assert fig is not None
+
+
+@pytest.mark.parametrize("rho, h, depth_max", [
+    # Rokel A (1) and B (2) as they are fitted: 1,105, 1,637 and 1,193 ran
+    # across the right edge of the panel
+    ([1104.9, 1637.1, 47.3], [1.02, 7.08], 40.0),
+    ([1193.1, 50.0], [8.28], 40.0),
+    ([1450.0, 310.0, 95.0, 4200.0], [0.9, 3.4, 13.0], 50.0),
+    # thin layers, whose middles are closer together than their figures, with
+    # the depth of investigation written on the panel as well
+    ([4200.0, 1500.0, 300.0, 60.0, 20.0], [0.6, 0.8, 1.0, 30.0], 30.0),
+    ([20.0, 60.0, 300.0, 1500.0, 4200.0], [0.6, 0.8, 1.0, 30.0], 30.0),
+    # nothing is clear beside any layer of this one
+    ([100.0, 2000.0, 90.0, 3000.0, 80.0, 2500.0, 70.0, 2800.0], [0.5, 0.5, 0.6, 0.7, 0.4, 0.5, 0.6], 40.0),
+    # and layers of nearly one resistivity, whose axis had no number on it
+    ([300.0, 310.0, 305.0], [3.0, 20.0], 40.0),
+])
+def test_a_layers_resistivity_is_written_clear_of_the_line_the_frame_and_the_others(
+        rokel_ves_a, rho, h, depth_max):
+    model = LayeredModel(np.array(rho), np.array(h), sounding_id="A (1)", fit_error_percent=2.0)
+    fig = plot_sounding_curve(rokel_ves_a, model, depth_max=depth_max)
+    fig.draw_without_rendering()
+    renderer, panel = fig.canvas.get_renderer(), fig.axes[1]
+    frame = panel.get_window_extent(renderer)
+    written = [t for t in panel.texts if t.get_text()]
+    boxes = {t.get_text(): t.get_window_extent(renderer) for t in written}
+    figures = [fmt_num(r, 4) + (" (half-space)" if k == len(rho) - 1 else "") for k, r in enumerate(rho)]
+    assert set(figures) <= set(boxes) and len(boxes) == len(written)
+    (line,) = [ln for ln in panel.get_lines() if ln.get_label() == "fitted model"]
+    corners = panel.transData.transform(np.column_stack(line.get_data()))
+    for text, box in boxes.items():
+        assert frame.x0 < box.x0 and box.x1 < frame.x1, f"{text} crosses the side of the frame"
+        assert frame.y0 < box.y0 and box.y1 < frame.y1 + 1.0, f"{text} crosses the top or the foot of the frame"
+        for (x0, y0), (x1, y1) in zip(corners, corners[1:], strict=False):
+            struck = (min(x0, x1) < box.x1 and max(x0, x1) > box.x0
+                      and min(y0, y1) < box.y1 and max(y0, y1) > box.y0)
+            assert not struck, f"the line runs through {text}"
+    for (one, a), (two, b) in combinations(boxes.items(), 2):
+        over = min(a.x1, b.x1) - max(a.x0, b.x0) > 0.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.0
+        assert not over, f"{one} is written over {two}"
+    assert sum(1 for t in panel.get_xticklabels() if t.get_text()) >= 2
+    plt.close(fig)
 
 
 def test_the_layer_search_does_not_stop_at_a_good_enough_two_layer_fit():
