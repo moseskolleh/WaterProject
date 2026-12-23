@@ -359,6 +359,7 @@ def build_completion_report(
                 ("Client", site.client), ("Contractor", site.contractor or ""),
                 ("Method", log.drilling_method), ("Status", log.status),
             ],
+            pump_type=inputs.pump_type,
         )
         # The drilling template records the grout depth and, when the crew
         # fills it in, the screens installed; without those the drawing is a

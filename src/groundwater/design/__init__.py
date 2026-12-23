@@ -15,10 +15,13 @@ from .materials import rising_main_choice
 from .lithology import (
     LITHOLOGY_CLASSES,
     LithologyClass,
+    LithologySymbol,
+    drawn_bands,
     fracture_ranges,
     is_clayey,
     lithology_bands,
     lithology_class,
+    lithology_symbol,
     read_fractures,
 )
 
@@ -29,12 +32,15 @@ __all__ = [
     "BoreholeDesign",
     "CasingSegment",
     "LithologyClass",
+    "LithologySymbol",
     "design_borehole",
     "draw_borehole_design",
+    "drawn_bands",
     "fracture_ranges",
     "is_clayey",
     "lithology_bands",
     "lithology_class",
+    "lithology_symbol",
     "logged_diameter_in",
     "pump_intake_floor",
     "read_fractures",
@@ -55,6 +61,8 @@ _LAZY_MODULES = (
     "drawing",
     "lithology",
     "materials",
+    "patterns",
+    "sheet",
 )
 
 __getattr__, __dir__ = _lazy_exports(__name__, _LAZY, _LAZY_MODULES)
