@@ -2146,9 +2146,12 @@ def _source_signature(source) -> tuple:
 
 
 def _rows_html(rows: list[tuple[str, str]]) -> str:
+    def value(v) -> str:
+        # a number keeps its unit: "at least 40 m" broke before the m
+        return _html.escape(_re.sub(r"(?<=\d) (?=[A-Za-z])", "\u00a0", str(v)))
+
     return "".join(
-        f"<div class='gw-row'><span>{_html.escape(str(k))}</span>"
-        f"<b>{_html.escape(str(v))}</b></div>"
+        f"<div class='gw-row'><span>{_html.escape(str(k))}</span><b>{value(v)}</b></div>"
         for k, v in rows
     )
 

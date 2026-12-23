@@ -180,6 +180,64 @@ def test_the_scale_bar_keeps_clear_of_the_site_and_its_name():
     plt.close(sheet.fig)
 
 
+def test_neither_neighbour_is_named_on_the_others_ground(monkeypatch):
+    """Guinea and Liberia are one outline in the bundled ground, and either
+    name went wherever it had room: LIBERIA stood in Guinea north of Kambia,
+    Karene and Falaba, and GUINEA in Liberia beside Pujehun."""
+    from groundwater.config import HouseStyle
+    from groundwater.mapping import basemap
+
+    written = []
+
+    def noted(sheet, x, y, text, *args, **kwargs):
+        wide, high = sheet.frame_points
+        lon0, lat0, lon1, lat1 = sheet.box
+        written.append((text.replace(" ", ""), lon0 + x / wide * (lon1 - lon0), lat0 + y / high * (lat1 - lat0)))
+
+    monkeypatch.setattr(basemap.MapSheet, "write", noted)
+    found = {}
+    for name in ("Kambia", "Karene", "Falaba", "Kailahun", "Pujehun"):
+        window = area_window(SiteMetadata(district=name), 40.0)
+        assert window is not None
+        written.clear()
+        box = basemap.window_box(window.lon, window.lat, window.radius_km)
+        basemap.MapSheet(box, HouseStyle()).country_names()
+        found[name] = {text: lat for text, _, lat in written if text in ("GUINEA", "LIBERIA")}
+        plt.close("all")
+    # 8.51 N, Nongoa, is in Guinea and 8.36 N, Foya, in Liberia
+    assert all(lat > 8.6 for names in found.values() for text, lat in names.items() if text == "GUINEA"), found
+    assert all(lat < 8.3 for names in found.values() for text, lat in names.items() if text == "LIBERIA"), found
+    assert all("GUINEA" in found[name] and "LIBERIA" not in found[name] for name in ("Kambia", "Karene", "Falaba"))
+    assert "LIBERIA" in found["Pujehun"] and "GUINEA" not in found["Pujehun"], found
+
+
+def test_a_markers_name_has_its_choice_of_sides_and_keeps_its_ground():
+    """The ground a marker keeps clear is wider than the gap its own name was
+    set at, so the recommended point's name was always pushed to the right,
+    and what stood there could be written over."""
+    from groundwater.config import HouseStyle
+    from groundwater.mapping.basemap import MapSheet, NameBoard
+
+    board = NameBoard(lambda points: points, 400.0, 300.0)
+    board.take(192.5, 142.5, 207.5, 157.5)                  # a star of 15 points at 200, 150
+    assert board.beside(200.0, 150.0, 40.0, 8.0, 9.0) == (209.0, 150.0 - 8.0 * 0.42)
+    # with that side full of names, another one
+    board.take(205.0, 130.0, 300.0, 175.0)
+    px, py = board.beside(200.0, 150.0, 40.0, 8.0, 9.0)
+    assert px + 40.0 < 200.0
+
+    # a name that has no room and must be there keeps later ones off it
+    sheet = MapSheet((-12.0, 8.0, -11.0, 9.0), HouseStyle())
+    wide, high = sheet.frame_points
+    sheet.names_board.take(0.0, 0.0, wide, high)
+    assert not sheet.marker_name(-11.75, 8.5, "Peg", 7.0, "#222222")
+    before = len(sheet.names_board.taken)
+    assert sheet.marker_name(-11.75, 8.5, "Peg", 7.0, "#222222", must=True)
+    x0, y0, x1, y1 = sheet.names_board.taken[before]
+    assert wide / 4 < x0 < x1 < wide / 2 and x1 - x0 > 10.0 and y0 < high / 2 < y1
+    plt.close("all")
+
+
 def test_a_plan_too_small_for_the_roads_carries_none_of_them():
     """The roads and rivers are placed to about 40 m. On a plan of a few
     hundred metres that is a road drawn through the wrong peg, under a credit

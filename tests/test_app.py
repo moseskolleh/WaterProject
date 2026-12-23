@@ -464,8 +464,10 @@ def test_no_water_no_pay_is_priced_on_dry_attempts(app):
     assert loaded == pytest.approx(estimate.price_with_vat_usd
                                    + estimate.dry_attempt_price_usd / 4)
     said = [str(w.value) for w in app.warning if "No water no pay" in str(w.value)]
-    assert said and f"${fmt_usd(loaded)}" in said[0]
-    assert f"(${fmt_usd(estimate.dry_attempt_price_usd)})" in said[0]
+    # both dollar signs escaped, or Streamlit sets the words between them as
+    # LaTeX
+    assert said and f"\\${fmt_usd(loaded)}" in said[0]
+    assert f"(\\${fmt_usd(estimate.dry_attempt_price_usd)})" in said[0]
     assert "siting, set-up and drilling" in said[0]
     app.number_input(key="cost_success").set_value(100.0)
     app.run()
@@ -1073,7 +1075,7 @@ def _analysis_kept(at: AppTest) -> list[str]:
     return found
 
 
-def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_data):
+def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_data, monkeypatch):
     """The Topography tab drew a map of the tiles and nothing more. "Analyse
     the terrain" reads the window with its margin, analyses it, finds its
     lineament candidates, lays the survey plan across them, and draws the
@@ -1088,12 +1090,25 @@ def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_d
     refused, and the figures of the square before go with it."""
     import json
     import pickle
-    import re
     import xml.etree.ElementTree as ET
 
     from streamlit.runtime.forward_msg_queue import ForwardMsgQueue
 
+    from groundwater.mapping.basemap import MapSheet
     from groundwater.text import phrase
+
+    # the names written beside a marker, and the marker each stands by: a
+    # name with a halo goes into an SVG as outlines, so it cannot be read
+    # back from the file
+    named = []
+    marker_name = MapSheet.marker_name
+
+    def recorded(sheet, lon, lat, text, *args, **kwargs):
+        done = marker_name(sheet, lon, lat, text, *args, **kwargs)
+        named.append((text, round(lon, 4), round(lat, 4), done))
+        return done
+
+    monkeypatch.setattr(MapSheet, "marker_name", recorded)
 
     dem = Path(__file__).resolve().parent / "webapp" / "fixtures" / "dem"
     pair = [(n, (dem / n).read_bytes(), "image/tiff")
@@ -1167,12 +1182,9 @@ def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_d
     assert Path(result["geojson"]) == Path(result["folder"]) / "drainage_lines.geojson"
     assert Path(result["lineament_geojson"]) == Path(result["folder"]) / "lineament_candidates.geojson"
     # every panel marks the site, labelled "Site" for want of a community
-    # name; matplotlib writes each line of text in an SVG as a comment; a
-    # rose is not a map, and has nowhere to mark it
+    # name; a rose is not a map, and has nowhere to mark it
     panels = {"relief": 1, "wetness": 1, "curvature": 2, "directions": 4, "lineaments": 1, "rose": 0, "plan": 1}
-    for key, _, svg in result["figures"]:
-        drawn = re.findall(r"<!-- (.*?) -->", Path(svg).read_text(encoding="utf-8"), re.S)
-        assert " ".join(drawn).split().count("Site") == panels[key], key
+    assert [entry for entry in named if entry[0] == "Site"] == [("Site", -11.0, 8.995, True)] * sum(panels.values())
     lines = json.loads(Path(result["geojson"]).read_text(encoding="utf-8"))
     assert lines["features"], "a 0.05 km2 threshold traces lines on the tiles"
     # the default 0.5 km2 traces a line on these tiles too, so the threshold
@@ -2522,7 +2534,9 @@ def test_coverage_tab_csv_flow(sample_data):
     assert not at.exception
     chief_ranking = next(t.value for t in at.dataframe
                          if "Chiefdom" in t.value.columns and "Rank" in t.value.columns)
-    assert len(chief_ranking) == 166  # all chiefdom polygons ranked
+    # every chiefdom the census counts: two undivided pieces of ground of the
+    # 209 on the map have no population of their own
+    assert len(chief_ranking) == 207
     assert any(m.label == "Chiefdoms" for m in at.metric)
 
 

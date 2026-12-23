@@ -2560,12 +2560,12 @@ await withPage(async (page, base, consoleErrors) => {
   check('layout: units are written as they are read, and nothing else is changed',
     units.length === 0, units.join('; '));
 
-  const gaps = await page.evaluate(() => {
+  const gaps = await page.evaluate(async () => {
     const app = window.GWT.app;
     const out = [];
     let seen = 0;
-    for (const { id } of app.navPages()) {
-      app.goto(id);
+    for (const id of Object.keys(app.PAGES)) {
+      await app.goto(id);
       for (const row of document.querySelectorAll('#page-host .btn-row')) {
         const next = row.nextElementSibling;
         if (!next || !row.offsetHeight || !next.offsetHeight) continue;
@@ -2580,10 +2580,10 @@ await withPage(async (page, base, consoleErrors) => {
     gaps.seen >= 5 && gaps.out.length === 0, `${gaps.seen} rows; ${gaps.out.slice(0, 6).join('; ')}`);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const phone = await page.evaluate(() => {
+  const phone = await page.evaluate(async () => {
     const app = window.GWT.app;
     const out = { sideways: [], outside: [], faint: [] };
-    app.goto('supervision');
+    await app.goto('supervision');
     const table = document.querySelector('#page-host table.data.stack');
     out.roles = table ? [table.getAttribute('role'),
       table.querySelector('tbody tr').getAttribute('role'),
@@ -2596,8 +2596,8 @@ await withPage(async (page, base, consoleErrors) => {
       if (parseFloat(getComputedStyle(f).borderTopWidth) < 1 ||
         /, 0\)$|transparent/.test(getComputedStyle(f).borderTopColor)) out.faint.push(f.id);
     }
-    for (const { id } of app.navPages()) {
-      app.goto(id);
+    for (const id of Object.keys(app.PAGES)) {
+      await app.goto(id);
       const wide = document.documentElement.scrollWidth - window.innerWidth;
       if (wide > 1) out.sideways.push(`${id} by ${wide} px`);
     }
