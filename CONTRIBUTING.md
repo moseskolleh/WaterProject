@@ -59,7 +59,6 @@ python -m pyright         # likewise pinned; basic mode, see pyproject.toml
 # then the modules on its exclude list, on their own: each must still fail
 python -m pytest -q --cov=groundwater --cov-report=term
 # check: bundles - the bundled data must match the source tables
-python web/build_boundary_review.py --check
 python web/build_js.py --check    # the three large scripts are the join of their parts
 python web/build_webapp_data.py
 python web/build_offline.py
@@ -91,7 +90,6 @@ npm --prefix ui/depth-spine exec -- oxlint -c web/jscheck/oxlintrc.json \
 
 # build: every generated file, in dependency order
 (cd ui/depth-spine && npm ci && npm run build:all)
-python web/build_boundary_review.py
 python web/build_js.py
 python web/build_webapp_data.py
 python web/build_demo.py
@@ -107,8 +105,7 @@ hashes `gwt-core.js` into `gwt-data.js` as the engine's digest.
 `build_offline.py` goes last: it hashes the whole app
 shell, `gwt-data.js` and its bundles included, so running it before the bundle it is meant
 to describe produces a release identifier for a shell that no longer
-exists. `build_js.py`, `build_offline.py` and `build_boundary_review.py` take
-`--check`. `tests/webapp/reference.json` is not in `build`: it moves only
+exists. `build_js.py` and `build_offline.py` take `--check`. `tests/webapp/reference.json` is not in `build`: it moves only
 when numbers are meant to, so run `python tests/webapp/make_reference.py`
 by hand when they are.
 
@@ -377,15 +374,23 @@ reproduction. Record the new checksum in `data_provenance.yaml`; the test suite
 compares it, so a dataset quietly replaced with a different vintage shows up as
 a mismatch rather than as numbers that changed for no reason.
 
-Do not assign uncertain geometry by proximity alone.
-`web/build_boundary_review.py` withholds chiefdom geometry that cannot place a
-borehole - a piece of a chiefdom sitting an implausible distance from the rest
-of it - and writes it to `src/groundwater/data/boundary_review.geojson` with
-the measurements behind the decision and the chiefdom it probably belongs to.
-It proposes; it does not reassign. `boundary_review.geojson` currently holds
-the detached Maforki fragment, which shares a boundary with Mafindor in Kono.
-Confirming that against a gazetteer, and moving it, is a data correction
-somebody with a source should make.
+The coast, the borders, the rivers, the roads, the towns and the shaded relief
+under every map are made by `web/build_basemap.py` from three published
+sources: the OCHA COD-AB boundaries, one Protomaps build of OpenStreetMap, and
+the AWS Terrain Tiles. The downloads (about 60 MB) are not committed. The
+districts, the chiefdoms, the census crosswalk and the table of other
+spellings are all written from the same boundary file, and the build refuses
+one whose chiefdoms overlap, leave a gap, or do not add up to their district.
+The relief is a picture: no height can be read out of it and nothing is
+calculated from it, so the rule that no elevation model is bundled still holds.
+How the maps look - the colours, the widths, what is drawn at which scale - is
+one table, `src/groundwater/data/map_style.json`, which both engines read.
+
+Do not assign uncertain geometry by proximity alone. Two pieces of ground, in
+Port Loko and in Bombali, are still filed under the chiefdom that was divided in
+2017 (`NOT_DIVIDED` in `web/build_basemap.py`). A point there is placed in its
+district and in no chiefdom of today. Saying which of today's chiefdoms each
+belongs to is a data correction somebody with a source should make.
 
 `coverage_service_classes.csv` is the fixed scale both engines colour the
 coverage map by. It is a display convention, not a dataset: where the breaks
@@ -406,15 +411,11 @@ the analyst's own work and its reports come out unmarked. Be strict about
 sample nobody took. Regenerate the bundle afterwards so the browser sees the
 same table.
 
-The district polygons in `sl_admin_geoboundaries.geojson` are the pre-2017
-fourteen: Karene and Falaba have none. A point is still placed in one of the
-sixteen current districts through the chiefdom polygons and
-`sl_chiefdom_district.csv`. Do not try to derive sixteen district polygons by
-dissolving the chiefdoms - the rings are simplified independently, so
-neighbouring chiefdoms no longer share vertices and their common boundary does
-not cancel; `changelog/0.3.0.md` records the measurements, under "A note on
-the sixteen districts". A correct dissolve needs a
-geometric union over the raw geoBoundaries download, which is not committed.
+`sl_boundaries_cod_ab.topojson` stores each border once, as a line both
+neighbours use, so the sixteen districts are exactly their chiefdoms and the
+country is exactly its districts. Mara and Wollay Barawa are placed in the
+districts the 2015 census counts them in, which are not the ones the boundary
+release files them under; `QUESTIONS.md` item 7 says why.
 
 ## Examples and reports
 

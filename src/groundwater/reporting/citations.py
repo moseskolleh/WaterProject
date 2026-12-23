@@ -20,7 +20,7 @@ CITATIONS: dict[str, str] = phrase_table("references.citations")
 _REFERENCES_FOR = {
     "geophysical": [
         "salwaco_geology", "usgs_geology", "bgs_atlas", "bgs_guide",
-        "geoboundaries",
+        "cod_ab", "openstreetmap",
         "niwas_singhal", "rwsn_drilling",
     ],
     "pumping": ["theis", "cooper_jacob", "hantush", "papadopulos_cooper",

@@ -335,12 +335,11 @@ def build_geophysical_report(
                     "is unusually far for one site; the positions should be "
                     "checked against the field notes."
                 )
-            caption += " Boundaries from geoBoundaries (CC BY 4.0)."
+            caption += f" {phrase('maps.caption_sources')}"
             rb.figure(context_maps["study_area"], caption)
         rb.figure(
             context_maps["admin"],
-            f"Location of {community}. Boundaries from geoBoundaries "
-            "(CC BY 4.0).",
+            f"Location of {community}. {phrase('maps.caption_sources')}",
         )
         rb.figure(
             context_maps["hydrogeology"],

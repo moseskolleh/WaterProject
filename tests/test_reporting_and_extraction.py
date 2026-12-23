@@ -145,7 +145,8 @@ def test_all_other_reports_build(sample_data, tmp_path):
 def test_geophysical_report_has_limitations_references_glossary(geophysical_report):
     text = _document_text(geophysical_report[0])
     for token in ("6. Limitations and Uncertainty", "equivalence and suppression",
-                  "References", "Glossary and Abbreviations", "geoBoundaries"):
+                  "References", "Glossary and Abbreviations", "Common Operational Dataset",
+                  "OpenStreetMap contributors"):
         assert token in text, f"{token} missing"
 
 

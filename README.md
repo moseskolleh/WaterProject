@@ -63,10 +63,12 @@ water quality guidelines.
    metres reconciliation against the signed daily logs
 8. Multi-borehole programme estimates (shared mobilisation, expected
    dry attempts, indicative programme of works)
-9. Location, geology and aquifer maps from real open datasets
-   (geoBoundaries districts CC BY 4.0, USGS Geologic Map of Africa,
-   BGS Africa Groundwater Atlas aquifer productivity CC BY-SA 4.0),
-   embedded automatically into the survey and handover reports. The
+9. Location, study area, geology and aquifer maps on real ground: the
+   coast, rivers, roads and towns of OpenStreetMap (ODbL), the 16
+   districts and 209 chiefdoms of today (OCHA COD-AB, CC BY 3.0 IGO), a
+   shaded relief picture, the USGS Geologic Map of Africa and the BGS
+   Africa Groundwater Atlas aquifer productivity (CC BY-SA 4.0). They
+   work offline and are embedded automatically into the reports. The
    geological key names the rock rather than its age: the USGS layer
    carries seven classes for the whole country, one of which dates the
    Freetown peninsula wrong, so a bundled crosswalk gives each the

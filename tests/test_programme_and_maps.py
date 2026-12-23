@@ -138,12 +138,12 @@ def test_hydrogeology_layer_is_bgs_data():
     assert any("productivity" in label for label in labels)
 
 
-def test_admin_layer_is_geoboundaries_data():
+def test_admin_layer_is_the_sixteen_districts_of_today():
     outline, districts = load_admin()
     assert outline.level == "ADM0" and outline.rings
     names = {d.name for d in districts}
-    assert {"Bombali", "Bo", "Kambia", "Kenema"} <= names
-    assert len(districts) == 14  # geoBoundaries release predates Karene/Falaba
+    assert {"Bombali", "Bo", "Kambia", "Kenema", "Karene", "Falaba"} <= names
+    assert len(districts) == 16
     # district label points fall inside the country's bounding box
     for district in districts:
         lon, lat = district.label_point
@@ -345,11 +345,10 @@ def test_a_report_never_writes_figures_outside_the_directory_it_was_given(tmp_pa
 def test_every_district_the_app_offers_can_be_placed():
     """A district in the sidebar that resolves to nothing is a dead end.
 
-    The bundled boundary layer is geoBoundaries as released, which predates
-    the 2017 creation of Karene and Falaba. Both are offered by the app, so
-    a site in either used to resolve to no area at all - no context map on
-    the report, and an export that told the user to enter a district they
-    had already entered.
+    Karene and Falaba were created in 2017 and the boundaries the toolkit
+    used to carry were older, so a site in either once resolved to no area at
+    all - no context map on the report, and an export that told the user to
+    enter a district they had already entered.
     """
     import csv
     import io
@@ -378,22 +377,8 @@ def test_every_district_the_app_offers_can_be_placed():
     assert not unplaceable, f"districts with nowhere to put them: {unplaceable}"
 
 
-def test_the_two_districts_created_in_2017_come_from_their_chiefdoms():
-    """Karene and Falaba have no polygon of their own in the release."""
-    from groundwater.mapping.regional import _district_from_chiefdoms, load_admin
-
-    _, districts = load_admin()
-    names = {area.name for area in districts}
-    assert "Karene" not in names and "Falaba" not in names, (
-        "the boundary layer has gained these districts; the fallback can go"
-    )
-    for district in ("Karene", "Falaba"):
-        assembled = _district_from_chiefdoms(district)
-        assert assembled is not None, district
-
-
 def test_a_district_nobody_recognises_is_still_nothing():
-    """The fallback must not invent an area for a typo."""
+    """The lookup must not invent an area for a typo."""
     from groundwater.mapping import area_window
 
     assert area_window(SiteMetadata(community="X", district="Atlantis")) is None

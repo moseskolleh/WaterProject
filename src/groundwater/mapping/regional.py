@@ -578,10 +578,14 @@ def area_window(
                           max(_ring_span_km(areas[0].rings) * 1.35, 12.0),
                           f"{areas[0].label} chiefdom", False)
     if areas:
-        # a chiefdom split since the sheet was printed: all of its parts
+        # a chiefdom split since the sheet was printed, all of its parts; or a
+        # name two chiefdoms share on a sheet that gives no district
         lon, lat, span = _extent_window([r for area in areas for r in area.rings])
+        labels = [area.label for area in areas]
+        if len(set(labels)) < len(labels):
+            labels = [area.name for area in areas]
         return AreaWindow(lon, lat, max(span * 1.35, 12.0),
-                          f"{_joined_names([area.label for area in areas])} chiefdoms", False)
+                          f"{_joined_names(labels)} chiefdoms", False)
     label, names = _district_named(site.district)
     if not names:
         return None
@@ -911,7 +915,12 @@ def plot_admin_map(
     admin_path: str | Path | None = None,
     title: str | None = None,
 ):
-    """Where the site is in the country: its district, the rivers, the roads."""
+    """Where the site is in the country: its district, the rivers, the roads.
+
+    A site with no position has its district lit and no star, and the key
+    says why: a locator map with no locator on it is the kind of figure that
+    gets signed off by mistake.
+    """
     style = style or HouseStyle()
     _, districts = load_admin(admin_path)
     home_name, home_names = _home_district(site)
@@ -923,13 +932,18 @@ def plot_admin_map(
             else "Administrative map of Sierra Leone"
         )
     lit = [area for area in districts if area.name.strip().lower() in home_names]
+    star = []
+    if site is not None and site.latlon is not None:
+        star = [Key("Site", "point", carto.SITE, edge="#FFFFFF", marker="*", size=9.0)]
+    elif site is not None:
+        star = [Key(phrase("maps.key_no_position"), "point", "#FFFFFF", edge="#8A8A8A",
+                    marker="*", size=8.0)]
     with figure_context(style):
         sheet = MapSheet(
             country_box(), style, title=title,
             credits=(ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT),
             key=[
-                *([Key("Site", "point", carto.SITE, edge="#FFFFFF", marker="*", size=9.0)]
-                  if site is not None and site.latlon is not None else []),
+                *star,
                 *([Key(f"{home_name} District" if len(lit) == 1 else home_name, "area",
                        style_colour("home"), edge=style_colour("district"))] if lit else []),
                 *key_for_ground(country_box(), ("district",)),
