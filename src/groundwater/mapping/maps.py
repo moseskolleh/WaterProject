@@ -31,14 +31,7 @@ from ..geo import geographic_to_utm, infer_zone_for_sierra_leone, utm_to_geograp
 from ..plotting import figure_context
 from ..text import phrase
 from . import cartography as carto
-from .basemap import (
-    BASEMAP_CREDIT,
-    GROUND_FROM_KM,
-    RELIEF_CREDIT,
-    MapSheet,
-    ground_covers,
-    marker_style,
-)
+from .basemap import BASEMAP_CREDIT, RELIEF_CREDIT, MapSheet, ground_shown, marker_style
 
 
 @dataclass
@@ -239,14 +232,13 @@ def _format_grid(ax, zone: int) -> None:
 _SURFACE = 4.4
 
 
-def _wide_enough(ax, zone: int) -> tuple[bool, tuple[float, float, float, float]]:
-    """Whether the ground is drawn under this map, and the map in degrees."""
+def _box_of(ax, zone: int) -> tuple[float, float, float, float]:
+    """A map drawn in UTM metres, in degrees."""
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
     corners = [utm_to_geographic(e, n, zone) for e in (x0, x1) for n in (y0, y1)]
-    box = (min(lon for _, lon in corners), min(lat for lat, _ in corners),
-           max(lon for _, lon in corners), max(lat for lat, _ in corners))
-    return (x1 - x0) / 1000.0 >= GROUND_FROM_KM and ground_covers(box), box
+    return (min(lon for _, lon in corners), min(lat for lat, _ in corners),
+            max(lon for _, lon in corners), max(lat for lat, _ in corners))
 
 
 def _lay_out(fig, ax, points: list[MapPoint], zone: int, style: HouseStyle, title: str,
@@ -261,7 +253,8 @@ def _lay_out(fig, ax, points: list[MapPoint], zone: int, style: HouseStyle, titl
     """
     _format_grid(ax, zone)
     ax.set_title(title, fontsize=11.5, fontweight="bold", color=carto.INK, pad=7)
-    ground, box = _wide_enough(ax, zone)
+    box = _box_of(ax, zone)
+    ground = ground_shown(box)
     foot = 32.0  # points under the frame, past the eastings
     if handles:
         columns = min(len(handles), 3)

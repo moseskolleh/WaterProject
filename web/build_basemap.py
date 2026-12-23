@@ -901,10 +901,14 @@ def _river_name(props: dict) -> str:
 
     Some are entered with the abbreviation for river in front of the name and
     a row of spaces ("R.     Mafinsa"), some without a capital, and one creek
-    with a slip of the key.
+    with a slip of the key. Two stretches along the border carry the border's
+    name ("Guinée - Sierra Leone"), and one two letters that are no name:
+    those rivers are drawn without one.
     """
     name = " ".join((props.get("name:en") or props.get("name") or "").split())
     name = re.sub(r"^R\.\s*", "", name).replace("Creekk", "Creek")
+    if "Sierra Leone" in name or len(name) < 3:
+        return ""
     return name[:1].upper() + name[1:]
 
 

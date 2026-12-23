@@ -180,6 +180,62 @@ def test_the_scale_bar_keeps_clear_of_the_site_and_its_name():
     plt.close(sheet.fig)
 
 
+def test_a_plan_too_small_for_the_roads_carries_none_of_them():
+    """The roads and rivers are placed to about 40 m. On a plan of a few
+    hundred metres that is a road drawn through the wrong peg, under a credit
+    for ground that is not there."""
+    from groundwater.mapping.basemap import ground_shown, window_box
+
+    assert not ground_shown(window_box(-11.8, 8.4, 0.70))   # 1.4 km across
+    assert ground_shown(window_box(-11.8, 8.4, 0.80))
+    assert not ground_shown(window_box(-1.5, 12.3, 20.0))   # off the bundled ground
+
+
+def test_low_ground_is_not_blue_and_high_ground_is_not_snow():
+    from groundwater.mapping.basemap import height_ramp
+
+    colours = height_ramp()(np.linspace(0.0, 1.0, 21))[:, :3]
+    assert (colours[:, 2] < colours[:, 1]).all()            # never bluer than it is green
+    assert (colours.max(axis=1) < 0.95).all()
+
+
+def test_no_river_carries_the_name_of_the_border():
+    """Two stretches along the Guinea border are entered with the border's
+    name, and the maps wrote it along the water."""
+    from groundwater.mapping.basemap import load_basemap
+
+    names = [river.name for river in load_basemap().rivers if river.name]
+    assert {"Rokel", "Moa River", "Little Scarcies", "Great Scarcies"} <= set(names)
+    for name in names:
+        assert "Sierra Leone" not in name and len(name) > 2 and name == " ".join(name.split()), name
+        assert name[0].isupper() and not name.startswith("R."), name
+
+
+def test_a_survey_map_has_one_scale_both_ways_and_stands_on_the_ground():
+    """A kilometre east and a kilometre north are the same length on it. A
+    survey wide enough for the roads has them, and says whose they are; one
+    of a few hundred metres has neither."""
+    from groundwater.mapping.basemap import BASEMAP_CREDIT
+    from groundwater.mapping.maps import MapPoint, site_location_map
+
+    def drawn(points):
+        fig = site_location_map([MapPoint(n, e, m) for n, e, m in points], zone=28)
+        fig.canvas.draw()
+        ax = fig.axes[0]
+        frame = ax.get_window_extent()
+        east = frame.width / np.ptp(ax.get_xlim())
+        north = frame.height / np.ptp(ax.get_ylim())
+        text = " ".join(_texts(fig).split())
+        plt.close(fig)
+        return east / north, text
+
+    credit = BASEMAP_CREDIT.split(",")[0]
+    ratio, text = drawn([("A (1)", 708958, 926355), ("B (2)", 727012, 916125)])
+    assert abs(ratio - 1.0) < 1e-3 and credit in text and phrase("maps.note_generalised")[:40] in text
+    ratio, text = drawn([("A", 708958, 926355), ("B", 709158, 926305)])
+    assert abs(ratio - 1.0) < 1e-3 and "OpenStreetMap" not in text
+
+
 def test_the_location_map_highlights_the_district_the_position_resolves_to():
     name, names = _home_district(
         SiteMetadata(community="Rokel", district="Western Area",
