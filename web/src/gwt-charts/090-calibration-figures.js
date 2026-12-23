@@ -40,26 +40,40 @@
       if (d.point.band) values.push(d.point.band[0], d.point.band[2]);
     });
     var top = Math.max.apply(null, values) * 1.08;
-    var f = frame({
-      width: opts.width || 640, height: opts.height || 460,
+    var p = palette();
+    var kinds = { inside: [p.accent, 'Inside the band'], outside: [p.secondary, 'Outside the band'],
+      unjudged: [p.neutral, 'Not judged'] };
+    drawn.forEach(function (d) {
+      var check = d.point.check;
+      d.kind = check === 'inside' ? 'inside'
+        : (check === 'shallower' || check === 'deeper' ? 'outside' : 'unjudged');
+    });
+    function any(test) { return drawn.some(test); }
+    /** @type {Array<{kind: string, colour: string, label: string, dash?: string}>} */
+    var entries = [{ kind: 'line', colour: p.neutral, dash: '5 4', label: 'Found where predicted' }];
+    ['inside', 'outside', 'unjudged'].forEach(function (kind) {
+      if (any(function (d) { return d.kind === kind; })) {
+        entries.push({ kind: 'circle', colour: kinds[kind][0], label: kinds[kind][1] });
+      }
+    });
+    if (any(function (d) { return d.short; })) {
+      entries.push({ kind: 'down', colour: p.neutral, label: 'Stopped short of basement, at its total depth' });
+    }
+    if (any(function (d) { return d.fallback; })) {
+      entries.push({ kind: 'hollow', colour: p.neutral, label: 'No best fit: at the band\'s P50' });
+    }
+    var f = keyedFrame({
+      width: opts.width || figureWidth(640), height: opts.height || 420,
       margin: { top: 34, right: 26, bottom: 52, left: 66 },
       xDomain: [0, top], yDomain: [0, top], yDown: true,
       title: opts.title === undefined ? 'Depth to basement, predicted and found' : opts.title,
       xLabel: 'Depth to basement predicted by the best fit (m)',
-      yLabel: 'Depth to basement found (m)',
+      yLabel: 'Depth to basement found (m)', key: entries, keyColumns: 3,
     });
-    var p = f.palette;
     f.plot.appendChild(svgEl('line', { x1: f.fx(0), y1: f.fy(0), x2: f.fx(top), y2: f.fy(top),
       stroke: p.neutral, 'stroke-width': 1, 'stroke-dasharray': '5 4' }));
-    var kinds = { inside: [p.accent, 'Inside the band'], outside: [p.secondary, 'Outside the band'],
-      unjudged: [p.neutral, 'Not judged'] };
-    var present = {}, anyShort = false, anyFallback = false, marks = [];
     drawn.forEach(function (d) {
-      var check = d.point.check;
-      var kind = check === 'inside' ? 'inside'
-        : (check === 'shallower' || check === 'deeper' ? 'outside' : 'unjudged');
-      present[kind] = true;
-      var colour = kinds[kind][0];
+      var colour = kinds[d.kind][0];
       var px = f.fx(d.x), py = f.fy(d.y);
       if (d.point.band) {
         f.plot.appendChild(svgEl('line', { x1: f.fx(d.point.band[0]), y1: py, x2: f.fx(d.point.band[2]),
@@ -68,34 +82,23 @@
       /* hollow where the depth predicted is the band's P50, not a best fit's */
       var fill = d.fallback ? p.surface : colour, ring = d.fallback ? colour : p.surface;
       f.plot.appendChild(d.short ? downMark(px, py, fill, ring) : marker(px, py, 'circle', fill, ring, 4.5));
-      if (d.short) anyShort = true;
-      if (d.fallback) anyFallback = true;
-      marks.push({ px: px, py: py });
     });
-    /** @type {Array<{kind: string, colour: string, label: string, dash?: string}>} */
-    var entries = [{ kind: 'line', colour: p.neutral, dash: '5 4', label: 'Found where predicted' }];
-    ['inside', 'outside', 'unjudged'].forEach(function (kind) {
-      if (present[kind]) entries.push({ kind: 'circle', colour: kinds[kind][0], label: kinds[kind][1] });
-    });
-    if (anyShort) {
-      entries.push({ kind: 'down', colour: p.neutral, label: 'Stopped short of basement, at its total depth' });
-    }
-    if (anyFallback) entries.push({ kind: 'hollow', colour: p.neutral, label: 'No best fit: at the band\'s P50' });
-    legend(f, entries, { avoid: marks });
     return f.svg;
   }
 
   function reliabilityDiagram(odds, options) {
     var opts = options || {};
-    var f = frame({
-      width: opts.width || 640, height: opts.height || 460,
+    var p = palette();
+    var f = keyedFrame({
+      width: opts.width || figureWidth(640), height: opts.height || 420,
       margin: { top: 34, right: 26, bottom: 52, left: 66 },
       xDomain: [0, 100], yDomain: [0, 100],
+      key: [{ kind: 'line', colour: p.neutral, dash: '5 4', label: 'Calibrated' },
+        { kind: 'circle', colour: p.accent, line: true, label: 'Forecasts, by band of chance' }],
       xTicks: [0, 20, 40, 60, 80, 100], yTicks: [0, 20, 40, 60, 80, 100],
       title: opts.title === undefined ? 'Reliability of the chance of success' : opts.title,
       xLabel: 'Mean chance forecast (%)', yLabel: 'Boreholes that succeeded (%)',
     });
-    var p = f.palette;
     odds.bins.slice(1).forEach(function (b) {
       var x = f.fx(100 * b.low);
       f.plot.appendChild(svgEl('line', { x1: x, y1: f.fy(0), x2: x, y2: f.fy(100), stroke: p.grid,
@@ -106,15 +109,17 @@
     var shown = odds.bins.filter(function (b) { return b.n; });
     var pts = shown.map(function (b) { return [f.fx(100 * b.mean_p), f.fy(100 * b.observed)]; });
     if (pts.length > 1) f.plot.appendChild(polyline(pts, { stroke: p.accent, 'stroke-width': 2 }));
-    var marks = [];
     shown.forEach(function (b, i) {
       f.plot.appendChild(marker(pts[i][0], pts[i][1], 'circle', p.accent, p.surface, 4.5));
-      f.plot.appendChild(svgEl('text', { x: pts[i][0] + 7, y: pts[i][1] + (b.observed > 0.88 ? 14 : -7),
-        'font-size': 10.5, fill: p.neutral, text: String(b.n) }));
-      marks.push({ px: pts[i][0], py: pts[i][1] });
     });
-    legend(f, [{ kind: 'line', colour: p.neutral, dash: '5 4', label: 'Calibrated' },
-      { kind: 'circle', colour: p.accent, label: 'Forecasts, by band of chance' }], { avoid: marks });
+    shown.forEach(function (b, i) {
+      /* below and to the right, or at the foot of the axes above and to the
+       * left: clear of a line that rises from band to band */
+      var low = b.observed <= 0.08;
+      f.plot.appendChild(svgEl('text', { x: pts[i][0] + (low ? -7 : 7), y: pts[i][1] + (low ? -7 : 15),
+        'text-anchor': low ? 'end' : 'start', 'font-size': 11, fill: p.inkSoft, stroke: p.surface, 'stroke-width': 3, 'paint-order': 'stroke',
+        text: String(b.n) }));
+    });
     return f.svg;
   }
 
@@ -130,19 +135,23 @@
     var shown = groups.filter(function (g) { return g.judged; });
     var right = 1.0;
     shown.forEach(function (g) { right = Math.max(right, g.last_days / perYear); });
-    var f = frame({
-      width: opts.width || 720, height: opts.height || 420,
+    var p = palette();
+    var colours = [p.accent, p.secondary].concat(p.cat.slice(2));
+    /** @type {Array<{kind: string, colour: string, label: string}>} */
+    var entries = shown.map(function (g, i) {
+      return { kind: 'line', colour: colours[i % colours.length],
+        label: C.phrase('survival.legend', { label: g.label, n: g.n }) };
+    });
+    if (shown.length) {
+      entries.push({ kind: 'tick', colour: p.neutral, label: C.phrase('survival.legend_censored') });
+    }
+    var f = keyedFrame({
+      width: opts.width || figureWidth(720, 620), height: opts.height || 380, key: entries,
       margin: { top: 34, right: 26, bottom: 52, left: 66 },
       xDomain: [0, right * 1.04], yDomain: [0, 102], yTicks: [0, 20, 40, 60, 80, 100],
       title: opts.title || C.phrase('survival.figure_all'),
       xLabel: C.phrase('survival.axis_x'), yLabel: C.phrase('survival.axis_y'),
     });
-    var p = f.palette;
-    var colours = [p.accent, p.secondary].concat(p.cat.slice(2));
-    /** @type {Array<{kind: string, colour: string, label: string}>} */
-    var entries = [];
-    /** @type {Array<{px: number, py: number}>} */
-    var marks = [];
     shown.forEach(function (g, i) {
       var colour = colours[i % colours.length];
       var steps = g.steps;
@@ -165,18 +174,11 @@
         'stroke-linejoin': 'round' }));
       steps.forEach(function (s) {
         var px = f.fx(s.days / perYear), py = f.fy(100 * s.survival);
-        marks.push({ px: px, py: py });
         if (!s.censored) return;
         f.plot.appendChild(svgEl('line', { x1: px, y1: py - 5, x2: px, y2: py + 5,
           stroke: colour, 'stroke-width': 1.6 }));
       });
-      entries.push({ kind: 'line', colour: colour,
-        label: C.phrase('survival.legend', { label: g.label, n: g.n }) });
     });
-    if (shown.length) {
-      entries.push({ kind: 'tick', colour: p.neutral, label: C.phrase('survival.legend_censored') });
-      legend(f, entries, { avoid: marks });
-    }
     return f.svg;
   }
 
@@ -189,75 +191,91 @@
       'H' + x + 'Z';
   }
 
-  /* An indicative programme of works: one bar per borehole across the weeks. */
+  /* The activities of a borehole package on one rig: each with the week it
+   * starts, from 1, and the weeks it takes. costing/plots.py
+   * _programme_rows, rule for rule. */
+  function programmeRows(programme) {
+    var perWell = programme.well_estimate.inputs.crew_days || 6.0;
+    var drilling = Math.max(1, Math.ceil(programme.n_attempted * perWell / 6.0));
+    var siting = Math.max(1, Math.ceil(programme.n_attempted / 10.0));
+    var start = 1 + siting;
+    return [
+      ['Mobilisation', 1, 1],
+      ['Borehole siting', 2, siting],
+      ['Drilling, lining and development', start, drilling],
+      ['Pumping tests and water quality', start + 1, drilling],
+      ['Platform casting', start + 2, drilling],
+      ['Pump installation', start + drilling, 2],
+      ['Demobilisation', start + drilling + 1, 1],
+    ];
+  }
+
+  /* The weeks a programme is numbered at: every one where they fit, else the
+   * first and then every second, fourth, fifth and so on. */
+  function weekTicks(total, most) {
+    var step = [1, 2, 4, 5, 10, 13, 26, 52].find(function (n) { return total / n <= most; }) || 52;
+    var ticks = [1];
+    for (var week = step; week <= total; week += step) if (week > 1) ticks.push(week);
+    return ticks;
+  }
+
+  /* An indicative programme of works for a borehole package on one rig, in
+   * the layout of the RWSN supervision guide's example: mobilisation,
+   * siting, a drilling front moving through the communities, then testing,
+   * platforms, pump installation and demobilisation. plot_programme_gantt's
+   * twin. */
   function programmeGantt(programme, options) {
     var opts = options || {};
     var p = palette();
-    var perWell = opts.daysPerWell ||
-      Math.max(3, Math.ceil((programme.well_estimate.inputs.crew_days || 8)));
-    var n = programme.n_attempted;
-    var totalDays = perWell * n;
-    var width = opts.width || 760;
-    var rowH = 20, gap = 4;
-    var height = 74 + n * (rowH + gap);
-    var labelW = 118;
-    var plotW = width - labelW - 26;
-
+    var rows = programmeRows(programme);
+    var weeks = rows.reduce(function (most, row) { return Math.max(most, row[1] + row[2] - 1); }, 1);
+    var width = opts.width || figureWidth(720, 620);
+    var labelW = width < 560 ? 132 : 208, right = 18, rowH = 26;
+    var lines = rows.map(function (row) { return wrapText(row[0], labelW - 22, 11.5); });
+    var n = programme.n_attempted, wells = programme.n_successful;
+    var note = wrapText(n + (n === 1 ? ' attempt' : ' attempts') + ' for ' + wells + ' successful ' +
+      (wells === 1 ? 'borehole' : 'boreholes') + ', one rig, about ' + weeks + ' weeks', width - 28, 11.5);
+    var top = 34 + note.length * 15, base = top + rows.length * rowH + 8;
+    var height = base + 44;
     var svg = svgEl('svg', {
       viewBox: '0 0 ' + width + ' ' + height, width: '100%', xmlns: NS,
       'font-family': FONT, role: 'img', 'aria-label': 'Indicative programme of works',
     });
     svg.appendChild(svgEl('rect', { width: width, height: height, fill: p.surface }));
     svg.appendChild(svgEl('text', {
-      x: 14, y: 22, 'font-size': 13, 'font-weight': 600, fill: p.ink,
+      x: 14, y: 20, 'font-size': TITLE_SIZE, 'font-weight': 600, fill: p.ink,
       text: opts.title || 'Indicative programme of works',
     }));
-    svg.appendChild(svgEl('text', {
-      x: 14, y: 38, 'font-size': 10.5, fill: p.muted,
-      text: n + ' attempts for ' + programme.n_successful + ' successful boreholes, ' +
-        perWell + ' crew days each, one rig',
-    }));
+    note.forEach(function (line, i) {
+      svg.appendChild(svgEl('text', { x: 14, y: 37 + i * 15, 'font-size': 11.5, fill: p.inkSoft, text: line }));
+    });
 
-    function fx(day) { return labelW + (day / totalDays) * plotW; }
-    var weekStep = Math.max(7, Math.ceil(totalDays / 12 / 7) * 7);
-    for (var day = 0; day <= totalDays; day += weekStep) {
-      svg.appendChild(svgEl('line', {
-        x1: fx(day), y1: 50, x2: fx(day), y2: height - 20,
-        stroke: p.grid, 'stroke-width': 1,
-      }));
-      svg.appendChild(svgEl('text', {
-        x: fx(day), y: height - 6, 'text-anchor': 'middle', 'font-size': 10,
-        fill: p.muted, text: 'wk ' + Math.round(day / 7),
-      }));
-    }
-
-    for (var i = 0; i < n; i++) {
-      var y = 56 + i * (rowH + gap);
-      var dry = i >= programme.n_successful;
-      svg.appendChild(svgEl('text', {
-        x: labelW - 10, y: y + rowH / 2 + 4, 'text-anchor': 'end',
-        'font-size': 10.5, fill: p.inkSoft,
-        text: dry ? 'attempt ' + (i + 1) + ' (dry)' : 'borehole ' + (i + 1),
-      }));
+    /* week n is the column from n - 0.5 to n + 0.5, its number in the middle */
+    function fx(week) { return labelW + (week - 0.5) / weeks * (width - labelW - right); }
+    weekTicks(weeks, width < 560 ? 8 : 16).forEach(function (week) {
+      svg.appendChild(svgEl('line', { x1: fx(week), y1: top, x2: fx(week), y2: base,
+        stroke: p.grid, 'stroke-width': 1 }));
+      svg.appendChild(svgEl('text', { x: fx(week), y: base + 16, 'text-anchor': 'middle',
+        'font-size': 11, fill: p.muted, text: String(week) }));
+    });
+    rows.forEach(function (row, i) {
+      var mid = top + 4 + rowH * (i + 0.5);
+      lines[i].forEach(function (line, k) {
+        svg.appendChild(svgEl('text', {
+          x: labelW - 10, y: mid + 4 - (lines[i].length - 1) * 6 + k * 12, 'text-anchor': 'end',
+          'font-size': 11.5, fill: p.inkSoft, text: line,
+        }));
+      });
       svg.appendChild(svgEl('path', {
-        /* 2px gap between consecutive bars so the sequence reads as separate */
-        d: roundedBar(fx(i * perWell) + 1, y, Math.max(3, fx(perWell) - fx(0) - 2),
-          rowH, 3),
-        fill: dry ? p.cat[3] : p.cat[0],
-      }));
-    }
-    var lg = [
-      { label: 'Successful borehole', colour: p.cat[0] },
-      { label: 'Expected dry attempt', colour: p.cat[3] },
-    ];
-    lg.forEach(function (item, i) {
-      svg.appendChild(svgEl('rect', {
-        x: labelW + i * 170, y: 40, width: 11, height: 11, rx: 2, fill: item.colour,
-      }));
-      svg.appendChild(svgEl('text', {
-        x: labelW + i * 170 + 16, y: 49, 'font-size': 10.5, fill: p.inkSoft,
-        text: item.label,
+        d: roundedBar(fx(row[1] - 0.5), mid - 8, fx(row[1] - 0.5 + row[2]) - fx(row[1] - 0.5), 16, 3),
+        fill: i === 2 ? p.secondary : p.accent,
       }));
     });
+    [[labelW, top, labelW, base], [labelW, base, width - right, base]].forEach(function (l) {
+      svg.appendChild(svgEl('line', { x1: l[0], y1: l[1], x2: l[2], y2: l[3], stroke: p.axis,
+        'stroke-width': 1 }));
+    });
+    svg.appendChild(svgEl('text', { x: (labelW + width - right) / 2, y: base + 36, 'text-anchor': 'middle',
+      'font-size': 11.5, fill: p.inkSoft, text: 'Week' }));
     return svg;
   }
