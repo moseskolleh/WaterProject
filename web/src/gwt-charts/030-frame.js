@@ -169,7 +169,8 @@
       }));
     }
 
-    var plot = svgEl('g');
+    /* its place is written on it for the checks of tests/webapp/figures.mjs */
+    var plot = svgEl('g', { 'data-plot': [margin.left, margin.top, plotW, plotH].join(' ') });
     svg.appendChild(plot);
     return {
       svg: svg, plot: plot, fx: fx, fy: fy, palette: p,

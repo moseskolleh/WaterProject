@@ -88,6 +88,7 @@ BROWSER_SUITES = [
     "tests/webapp/training.mjs",
     "tests/webapp/a11y.mjs",
     "tests/webapp/guide.mjs",
+    "tests/webapp/figures.mjs",
 ]
 
 # The one install line for the browser suites' npm packages, both at once:

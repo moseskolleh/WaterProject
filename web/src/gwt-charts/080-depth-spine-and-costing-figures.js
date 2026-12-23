@@ -441,18 +441,19 @@
   /* Where the labels over a set of upright lines go: for each, whether it
    * reads leftwards from its line, and how many rows up it stands. Every
    * label reads leftwards but the last, which reads rightwards, so two of
-   * them meet only where one has no room at an edge of the plot. Those are
-   * stacked, in the order that keeps each label clear of the others' lines.
-   * costing/plots.py label_rows is the same rule. */
+   * them meet only where one has no room at an edge of the plot and turns
+   * inwards. Those are stacked, in the order that keeps each label clear of
+   * the others' lines. costing/plots.py label_rows is the same rule. */
   function labelRows(spots, widths, left, right, gap) {
     var order = spots.map(function (_, i) { return i; })
       .sort(function (a, b) { return spots[a] - spots[b] || a - b; });
     if (!order.length) return [];
     var first = order[0], last = order[order.length - 1];
     var back = spots[first] - widths[first] >= left;
+    var ahead = spots[last] + widths[last] <= right;
     var places = spots.map(function () { return { leftwards: back, row: 0 }; });
-    if (back && spots[last] + widths[last] <= right) places[last].leftwards = false;
-    if (!back) order.reverse();
+    places[last].leftwards = !ahead;
+    if (ahead && !back) order.reverse();
     var placed = [];
     order.forEach(function (i) {
       var low = places[i].leftwards ? spots[i] - widths[i] : spots[i];

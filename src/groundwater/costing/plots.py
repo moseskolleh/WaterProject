@@ -120,20 +120,21 @@ def label_rows(spots: Sequence[float], widths: Sequence[float], left: float, rig
     reads leftwards from its line, and how many rows up it stands.
 
     Every label reads leftwards but the last, which reads rightwards, so two
-    of them meet only where one has no room at an edge of the plot. Those are
-    stacked, in the order that keeps each label clear of the others' lines.
-    ``labelRows`` in the browser's charts.
+    of them meet only where one has no room at an edge of the plot and turns
+    inwards. Those are stacked, in the order that keeps each label clear of
+    the others' lines. ``labelRows`` in the browser's charts.
     """
     order = sorted(range(len(spots)), key=lambda i: spots[i])
     if not order:
         return [], []
-    back = spots[order[0]] - widths[order[0]] >= left
+    first, last = order[0], order[-1]
+    back = spots[first] - widths[first] >= left
+    ahead = spots[last] + widths[last] <= right
     leftwards = [back] * len(spots)
-    if back and spots[order[-1]] + widths[order[-1]] <= right:
-        leftwards[order[-1]] = False
+    leftwards[last] = not ahead
     rows = [0] * len(spots)
     placed: list[tuple[float, float, int]] = []
-    for i in order if back else reversed(order):
+    for i in reversed(order) if ahead and not back else order:
         low = spots[i] - widths[i] if leftwards[i] else spots[i]
         high = low + widths[i]
         rows[i] = max((row + 1 for a, b, row in placed if low < b + gap and a < high + gap), default=0)

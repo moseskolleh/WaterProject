@@ -134,7 +134,7 @@
       [0.2, 0.4, 0.6, 0.8].forEach(function (f) {
         text([side.zero[0] + f * dx + side.out[0] * 9.5 / size,
           side.zero[1] + f * dy + side.out[1] * 9.5 / size], String(Math.round(f * 100)), {
-          'font-size': 10.5, fill: p.muted,
+          'font-size': 11, fill: p.muted,
           'text-anchor': side.out[0] === -1 ? 'end' : side.out[0] === 1 ? 'start' : 'middle',
         });
       });
@@ -155,13 +155,13 @@
     var inside = plotted.map(function (s) { return [s.points.diamond.x, s.points.diamond.y]; });
     PIPER_FIELDS.forEach(function (field) {
       var c = piperDiamond(field[0], field[1]);
-      var half = textWidth(field[2], 10) / 2 / size;
+      var half = textWidth(field[2], 11) / 2 / size;
       var shift = [0, 0.12, -0.12, 0.2, -0.2].find(function (dy) {
         return inside.every(function (pt) {
           return Math.abs(pt[0] - c[0]) > half + 0.05 || Math.abs(pt[1] - c[1] - dy) > 0.075;
         });
       }) || 0;
-      text([c[0], c[1] + shift], field[2], { 'font-size': 10, fill: p.muted, stroke: p.surface,
+      text([c[0], c[1] + shift], field[2], { 'font-size': 11, fill: p.muted, stroke: p.surface,
         'stroke-width': 3, 'paint-order': 'stroke' });
     });
 
@@ -201,7 +201,7 @@
     var opts = options || {};
     var rows = C.stiffRows(sample);
     if (!rows) return null;
-    var width = opts.width || figureWidth(500), height = opts.height || 262;
+    var width = opts.width || figureWidth(480), height = opts.height || 262;
     var p = palette();
     var svg = svgEl('svg', {
       viewBox: '0 0 ' + width + ' ' + height, width: '100%', xmlns: NS,

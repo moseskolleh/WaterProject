@@ -1,0 +1,189 @@
+/* What the browser's charts promise a reader, whatever is plotted on them:
+ * the key stands under the axes and never on the data, a fitted line ends at
+ * the edge of its plot, no two pieces of text are written over one another,
+ * nothing runs off the figure, and in a report the lettering is at least
+ * 7 point at the width it is printed. Each figure is drawn as the page draws
+ * it, as a phone does and as a report prints it. tests/test_chart_figures.py
+ * holds the Python's figures to the same.
+ *
+ *     node tests/webapp/figures.mjs
+ */
+import { withPage } from './harness.mjs';
+
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok });
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok || !detail ? '' : '\n     ' + detail}`);
+}
+
+/* Runs in the page. Draws every figure at the page's width, or on the report's
+ * palette and width, and returns what breaks a promise, by figure. */
+async function faults(print) {
+  const { app, charts, core: C } = window.GWT;
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  const found = {}, names = [];
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:0;top:0;z-index:9999';
+  document.body.appendChild(host);
+
+  /* an element's box with its corners turned as it is turned */
+  const corners = (node, spare) => {
+    const box = node.getBBox(), m = node.getCTM(), s = spare || 0;
+    return [[box.x + s, box.y + s], [box.x + box.width - s, box.y + s],
+      [box.x + box.width - s, box.y + box.height - s], [box.x + s, box.y + box.height - s]]
+      .map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  };
+  const meet = (one, two) => [one, two].every((box) => [0, 1].every((k) => {
+    const dx = box[k + 1][0] - box[k][0], dy = box[k + 1][1] - box[k][1];
+    const size = Math.hypot(dx, dy) || 1;
+    const along = (pts) => pts.map((pt) => (pt[0] * dx + pt[1] * dy) / size);
+    const a = along(one), b = along(two);
+    return Math.min(Math.max(...a), Math.max(...b)) - Math.max(Math.min(...a), Math.min(...b)) > 0.5;
+  }));
+
+  const look = (name, svg, widthCm) => {
+    if (!svg) { found[name] = ['not drawn']; return; }
+    names.push(name);
+    const said = [];
+    const [, , width, height] = svg.getAttribute('viewBox').split(' ').map(Number);
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+    host.appendChild(svg);
+    const texts = Array.from(svg.querySelectorAll('text')).filter((t) => t.textContent.trim());
+    /* the line box of a text is taller than its letters */
+    const boxes = texts.map((t) => corners(t, Number(t.getAttribute('font-size')) * 0.16));
+    texts.forEach((t, i) => {
+      const outside = boxes[i].some(([x, y]) => x < -1 || y < -1 || x > width + 1 || y > height + 1);
+      if (outside) said.push(`"${t.textContent}" runs off the figure`);
+      const pt = Number(t.getAttribute('font-size')) * (widthCm / 2.54 * 72) / width;
+      if (print && pt < 7) said.push(`"${t.textContent}" prints at ${pt.toFixed(1)} pt`);
+      for (let j = i + 1; j < texts.length; j++) {
+        if (meet(boxes[i], boxes[j])) said.push(`"${t.textContent}" is written over "${texts[j].textContent}"`);
+      }
+    });
+    const plot = svg.querySelector('[data-plot]'), key = svg.querySelector('[data-key]');
+    /* the figures drawn without axes: nothing to measure the key against */
+    if ((!plot || !key) && !/^(Piper|Stiff|cost by|programme of)/.test(name)) said.push('no plot or no key found');
+    if (plot) {
+      const [left, top, w, h] = plot.getAttribute('data-plot').split(' ').map(Number);
+      plot.querySelectorAll('path,line').forEach((node) => {
+        /* a mark on the edge stands over it by its own radius; a line may not */
+        if (node.tagName === 'path' && node.getAttribute('fill') !== 'none') return;
+        const b = node.getBBox();
+        if (b.x < left - 1 || b.y < top - 1 || b.x + b.width > left + w + 1 || b.y + b.height > top + h + 1) {
+          said.push('a line leaves the plot: ' + node.outerHTML.slice(0, 120));
+        }
+      });
+      if (key && key.childNodes.length && key.getBBox().y < top + h + 17) said.push('the key is on the plot');
+    }
+    if (said.length) found[name] = said;
+    svg.remove();
+  };
+  const still = { hover: false };
+
+  if (print) charts.usePrintPalette(true);
+  try {
+    for (const [sample, rates] of [['kuntolo', [1.5, 2.2, 3.0]], ['dr_timbo', null]]) {
+      await app.loadSample(sample);
+      for (let i = 0; i < 400 && (app.recomputeState.running || !app.derived.analysis); i++) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      const test = app.derived.test;
+      let analysis = app.derived.analysis;
+      look(`${sample} overview`, charts.testOverview(test, analysis, still), 15);
+      if (rates) {
+        look(`${sample} step curves`, charts.stepDrawdown(test, still), 15);
+        const pumped = copy(test);
+        rates.forEach((rate, i) => { pumped.steps[i].discharge_m3_per_h = rate; });
+        const cfg = app.config();
+        analysis = C.analysePumpingTest(pumped, cfg.pumping || cfg);
+        look(`${sample} step test`, charts.stepTest(analysis, still), 15);
+      }
+      if (analysis.cooper_jacob) look(`${sample} Cooper-Jacob`, charts.cooperJacob(analysis, still), 15);
+      if (analysis.recovery) look(`${sample} recovery`, charts.recovery(analysis, still), 15);
+      if (analysis.diagnostic) {
+        look(`${sample} diagnostic`, charts.diagnostic(analysis, still), 15);
+        const named = copy(analysis);
+        named.diagnostic.regimes = [['wellbore_storage', 1, 4], ['storage_ending', 4, 6], ['radial_flow', 6, 12],
+          ['no_flow_boundary', 12, 30]].map(([key, a, b]) => ({ key, start_min: a, end_min: b }));
+        look(`${sample} diagnostic, regimes named`, charts.diagnostic(named, still), 15);
+      }
+    }
+    const { sample: water, estimate } = app.derived;
+    const varied = (id, times) => {
+      const other = copy(water);
+      other.sample_id = id;
+      other.results.forEach((r) => Object.keys(times).forEach((ion) => {
+        if (r.parameter.toLowerCase().includes(ion)) r.value *= times[ion];
+      }));
+      return other;
+    };
+    const saline = varied('Saline', { sodium: 9, chloride: 30 }), hard = varied('Hard', { calcium: 6 });
+    look('Piper', charts.piper([water]), 13);
+    look('Piper, three waters', charts.piper([water, saline, hard]), 13);
+    look('Stiff', charts.stiff(water), 11);
+    look('Stiff, saline', charts.stiff(saline), 11);
+    look('cost by stage', charts.costBreakdown(estimate, { mode: 'stage' }), 15);
+    look('cost by category', charts.costBreakdown(estimate, { mode: 'category' }), 15);
+    const curve = Array.from({ length: 101 }, (_, k) => 9000 + 8 * k + 0.12 * k * k);
+    [['apart', curve[3], curve[84]], ['at the left', curve[0] - 300, curve[0] + 60],
+      ['at the right', curve[97], curve[100] + 40], ['together', curve[60], curve[60] + 3]]
+      .forEach(([where, boq, budget]) => look(`cost curve, marks ${where}`, charts.costDistribution(curve,
+        [['Bill of quantities', boq], ['Planning budget', budget]], { title: 'Cost of a completed borehole' }), 15));
+    [1, 5, 40, 200].forEach((n) => look(`programme of ${n}`, charts.programmeGantt({
+      n_attempted: n, n_successful: Math.ceil(n * 0.8), well_estimate: { inputs: { crew_days: 6 } } }), 15));
+
+    const band = [18, 25, 33];
+    look('depth calibration', charts.depthCalibration({ points: [
+      { band, predicted: 24, found: 22, total_depth_m: 40, check: 'inside' },
+      { band, predicted: 24, found: 12, total_depth_m: 40, check: 'shallower' },
+      { band, predicted: 24, found: null, total_depth_m: 40, check: 'unreached_allowed' },
+      { band, predicted: null, found: 27, total_depth_m: 40, check: 'inside' }] }), 15);
+    look('reliability', charts.reliabilityDiagram({ bins: [[3, 0], [2, 0.3], [0, null], [4, 0.8], [2, 1]]
+      .map(([n, observed], k) => ({ n, observed, low: k / 5, mean_p: k / 5 + 0.1 })) }), 15);
+    const steps = [0, 1, 2, 3, 4].map((k) => ({ days: 300 * k, survival: 1 - 0.15 * k,
+      lower: k ? 0.9 - 0.2 * k : null, upper: k ? 1 - 0.1 * k : null, censored: k === 2 ? 1 : 0 }));
+    look('survival', charts.survivalCurves(['India Mark II', 'Afridev'].map((label) => (
+      { judged: true, label, n: 6, steps, last_days: 1200 })), {}), 15);
+
+    await app.loadSample('rokel');
+    for (let i = 0; i < 1200 && (app.recomputeState.running || !(app.derived.inversions || []).length); i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    app.derived.inversions.filter(Boolean).forEach((result) => {
+      const id = result.model.sounding_id || result.sounding_id;
+      const sounding = app.derived.soundings.find((s) => s.sounding_id === id);
+      const fan = [0.85, 1, 1.15].map((f) => Array.from(result.rho_calc, (rho) => rho * f));
+      look(`sounding ${id}`, charts.vesCurve(result, { hover: false, sounding }), 15);
+      look(`sounding ${id}, with its fan`, charts.vesCurve(result, { hover: false, sounding, fan }), 15);
+    });
+  } finally {
+    if (print) charts.usePrintPalette(false);
+    host.remove();
+  }
+  return { names, found };
+}
+
+await withPage(async (page, base, consoleErrors) => {
+  for (const [where, width, print] of [['on the page', 1360, false], ['on a phone', 390, false],
+    ['in a report', 1360, true]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + '/index.html', { waitUntil: 'load' });
+    await page.waitForFunction(() => window.GWT && window.GWT.app);
+    await page.evaluate(async () => {
+      await window.GWT.app.loadSample('dr_timbo');
+      window.GWT.app.goto('pumping');
+    });
+    await page.waitForFunction(() => window.GWT.charts, null, { timeout: 60000 });
+    const { names, found } = await page.evaluate(faults, print);
+    check(`${where}: every figure was drawn (${names.length})`, names.length >= 28, names.join(', '));
+    names.concat(Object.keys(found).filter((n) => !names.includes(n))).forEach((name) => {
+      check(`${where}: ${name}`, !found[name], (found[name] || []).slice(0, 6).join('\n     '));
+    });
+  }
+  check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));
+});
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} figure checks passed`);
+process.exit(failed.length ? 1 : 0);
