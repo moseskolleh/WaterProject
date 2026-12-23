@@ -546,6 +546,47 @@ def test_the_column_beside_a_model_shows_the_ground_it_is_read_as(rokel_ves_a):
     plt.close(fig)
 
 
+@pytest.mark.parametrize("figure", ["section", "curve", "profile", "pseudo-section"])
+def test_a_section_closed_while_it_is_drawn_comes_out_the_same(figure, walked, tmp_path, monkeypatch):
+    """Streamlit closes every figure in the process when a visitor's page has
+    run, and these are laid out before they are drawn."""
+    from groundwater.mapping import (
+        apparent_resistivity_pseudosection,
+        ground_profile_along_traverse,
+        traverse_profile,
+    )
+
+    positions, models, interps = walked
+    for x, interp in zip(positions, interps, strict=True):
+        interp.site_easting, interp.site_northing, interp.site_elevation_m = 178000.0 + x, 1e6 + x / 9, 80.0 - x / 50
+    soundings = [VESSounding(site=SiteMetadata(community="Kuntolo"), sounding_id=m.sounding_id, ab2=AB2,
+                             mn=np.full(AB2.size, 0.5), rho_app=np.linspace(100.0, 900.0, AB2.size)) for m in models]
+
+    def draw(path):
+        if figure == "section":
+            plot_geoelectric_section(models, positions=positions, interpretations=interps, path=path)
+        elif figure == "curve":
+            plot_sounding_curve(soundings[0], models[0], interpretation=interps[0], path=path)
+        elif figure == "profile":
+            ground_profile_along_traverse(interps, path=path)
+        else:
+            apparent_resistivity_pseudosection(soundings, traverse_profile(interps), path=path)
+
+    draw(tmp_path / "alone.png")
+    make, closed = plt.subplots, []
+
+    def closed_at_once(*args, **kwargs):
+        made = make(*args, **kwargs)
+        plt.close("all")
+        closed.append(made)
+        return made
+
+    monkeypatch.setattr(plt, "subplots", closed_at_once)
+    draw(tmp_path / "disturbed.png")
+    assert closed
+    assert (tmp_path / "disturbed.png").read_bytes() == (tmp_path / "alone.png").read_bytes()
+
+
 def test_the_figure_of_a_thin_layer_stands_beside_its_column():
     """1,105 ohm-m on a layer 1 m thick was printed across the layers either
     side of it and into the title."""

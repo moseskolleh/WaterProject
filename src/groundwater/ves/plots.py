@@ -238,22 +238,13 @@ def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
     before anything can be measured against it, so this comes last.
     """
     fig.draw_without_rendering()
-    box = axm.get_window_extent()
-    points = 72.0 / fig.dpi
-    room = (box.width * points, box.height * points)
+    paper = Paper(axm)
+    room = (paper.width, paper.height)
     low, high = (float(np.log10(v)) for v in axm.get_xlim())
     if high - low < 0.7:
         # layers of nearly one resistivity: an axis from 299 to 311 ohm-m drew
         # them far apart, and had no round number to be labelled at
         low, high = (low + high) / 2 - 0.35, (low + high) / 2 + 0.35
-    # a rule of its own to measure with: the figure's may be gone by now, as
-    # figure_context says
-    rule = RendererAgg(1, 1, fig.dpi)
-
-    def width(text: str, size: float) -> float:
-        wide, _high, _under = rule.get_text_width_height_descent(text, FontProperties(size=size), False)
-        return wide * points
-
     tops = [min(float(z), depth_max) for z in model.depths_top]
     feet = [*tops[1:], depth_max]
     # a layer below the frame has no step on the panel to write beside
@@ -268,8 +259,9 @@ def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
     notes = []
     if investigation_depth_m is not None and investigation_depth_m < depth_max:
         level = investigation_depth_m / depth_max * room[1]
-        notes.append((width(said, 7.0), [level - 5.5, level + 5.5]))
-    left, right, places = _panel_places(steps, [width(t, size) for t in texts], size * 1.2, room, notes)
+        notes.append((paper.text_width(said, 7.0), [level - 5.5, level + 5.5]))
+    left, right, places = _panel_places(
+        steps, [paper.text_width(t, size) for t in texts], size * 1.2, room, notes)
     inner = (room[0] - left - right) / (high - low)
     axm.set_xlim(10 ** (low - left / inner), 10 ** (high + right / inner))
     # the decades alone, unless that leaves the axis with one number
@@ -352,6 +344,9 @@ class Paper:
         self.transform = (
             Affine2D().scale(1.0 / self.width, -1.0 / self.height).translate(0.0, 1.0) + ax.transAxes)
         self._to_axes = ax.transData + ax.transAxes.inverted()
+        # a rule of its own to measure text with: the figure's may be gone by
+        # now, as figure_context says
+        self._rule = RendererAgg(1, 1, figure.dpi)
 
     def at(self, x: float, y: float) -> tuple[float, float]:
         """A place in the data, in points."""
@@ -382,10 +377,9 @@ class Paper:
                      bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.88))
 
     def text_width(self, text: str, size: float, bold: bool = False) -> float:
-        figure = self.ax.figure
         face = FontProperties(size=size, weight="bold" if bold else "normal")
-        wide, _high, _under = figure.canvas.get_renderer().get_text_width_height_descent(text, face, False)
-        return wide * 72.0 / figure.dpi
+        wide, _high, _under = self._rule.get_text_width_height_descent(text, face, False)
+        return wide * 72.0 / self.ax.figure.dpi
 
     def _lay(self, artist, clip: bool) -> None:
         # what is laid here has its place already, and must not move the axes
