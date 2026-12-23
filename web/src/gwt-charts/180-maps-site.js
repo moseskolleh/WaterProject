@@ -87,7 +87,7 @@
     }).forEach(function (point) {
       if (!point.label) return;
       map.markerName(point.lon, point.lat, String(point.label), 7.2, '#222222',
-        { weight: 'bold', gap: 6, must: true, kind: 'point' });
+        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5), must: true, kind: 'point' });
     });
   }
 

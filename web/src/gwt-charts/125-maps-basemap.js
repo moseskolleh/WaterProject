@@ -486,9 +486,9 @@
       }
     }
 
-    function fits(box, margin) {
+    function fits(box, margin, among) {
       if (box[0] < 3 || box[1] < 3 || box[2] > wide - 3 || box[3] > high - 3) return false;
-      return !taken.some(function (b) {
+      return !(among || taken).some(function (b) {
         return box[0] - margin < b[2] && box[2] + margin > b[0] &&
           box[1] - margin < b[3] && box[3] + margin > b[1];
       });
@@ -511,11 +511,15 @@
     /* The lower left of a name beside a marker, or null for no room. */
     function beside(x, y, w, h, gap) {
       var d = gap * 0.72, best = null, least = Infinity;
+      /* the marker's own ground does not keep its own name away */
+      var others = taken.filter(function (b) {
+        return Math.abs(b[0] + b[2] - 2 * x) + Math.abs(b[1] + b[3] - 2 * y) > 0.01;
+      });
       [[x + gap, y - h * 0.42], [x + d, y + d * 0.7], [x + d, y - h - d * 0.5],
         [x - gap - w, y - h * 0.42], [x - w - d, y + d * 0.7], [x - w - d, y - h - d * 0.5],
         [x - w / 2, y + gap], [x - w / 2, y - h - gap]].forEach(function (at, order) {
         var box = [at[0], at[1], at[0] + w, at[1] + h];
-        if (!fits(box, 1)) return;
+        if (!fits(box, 1, others)) return;
         var cost = order * 0.8 + crossings(box) * 1.5;
         if (cost < least) { best = at; least = cost; }
       });
@@ -1030,6 +1034,7 @@
       if (!spot) {
         if (!o.must || at[0] < 0 || at[0] > wide || at[1] < 0 || at[1] > high) return false;
         spot = [Math.min(at[0] + gap, wide - w - 2), at[1] - h * 0.42];
+        board.take(spot[0], spot[1], spot[0] + w, spot[1] + h);
       }
       write(spot[0] + w / 2, spot[1] + h / 2, [text], size, colour, o);
       return true;
@@ -1176,11 +1181,14 @@
       });
     }
 
-    /* Guinea, Liberia and the ocean, on the ground they name. */
+    /* Guinea, Liberia and the ocean, on the ground they name. The bundled
+     * ground has one outline for the two neighbours. Their border lies between
+     * Foya in Liberia, 8.36 north, and Nongoa in Guinea, 8.51 north, and falls
+     * away to the south east of there: neither name is written near it. */
     function countryNames() {
       if (!ground) return;
-      wideName('GUINEA', [-10.9, 10.2]);
-      wideName('LIBERIA', [-10.2, 6.95]);
+      wideName('GUINEA', [-10.9, 10.2], function (lon, lat) { return lat > 8.6; });
+      wideName('LIBERIA', [-10.2, 6.95], function (lon, lat) { return lat < (lon < -10 ? 8.3 : 8); });
       var sea = [], land = [];
       spread(0, high, 36).forEach(function (y) {
         spread(0, wide, 36).forEach(function (x) { (lies('land', x, y) ? land : sea).push({ at: [x, y] }); });
@@ -1188,7 +1196,9 @@
       if (sea.length > 0.06 * 36 * 36) seaName(sea, land);
     }
 
-    function wideName(text, target) {
+    /* A country's name, letters apart, as near `target` as there is room on
+     * the ground that `isIts` says is that country's. */
+    function wideName(text, target, isIts) {
       var spaced = text.split('').join(' '), size = sizes.country, w = typeWidth(spaced, size, 'bold') + 4;
       var want = toPoints(target[0], target[1]), least = Infinity;
       /** @type {any} */
@@ -1200,8 +1210,9 @@
           var spot = [x - w / 2, y - size, x + w / 2, y + size];
           if (!board.fits(spot, 2)) return;
           far += board.crossings(spot) * 12;
+          var lat = box[1] + y / high * (box[3] - box[1]);
           if (far >= least || !spread(x - w / 2, x + w / 2, 5).every(function (at) {
-            return lies('abroad', at, y);
+            return lies('abroad', at, y) && isIts(box[0] + at / wide * (box[2] - box[0]), lat);
           })) return;
           best = { at: [x, y], spot: spot };
           least = far;
@@ -1405,17 +1416,25 @@
       if (!few && step * kx < 5 + widestOf(graticuleTicks(extent[0], extent[2], step).map(function (lon) {
         return degreeLabel(lon, 'lon');
       }), 6.4)) step = graticuleStep(span * 2);
-      graticuleTicks(extent[0], extent[2], step).forEach(function (lon) {
+      var lons = graticuleTicks(extent[0], extent[2], step), lats = graticuleTicks(extent[1], extent[3], step);
+      /* two numbers that meet at the corner of the frame: one gives way, on
+       * the side that has the more of them */
+      var corner = lons.length && lats.length && (lons[0] - extent[0]) * kx < half(lons[0], 'lon') - 2 &&
+        (lats[0] - extent[1]) * ky < half(lats[0], 'lat') - 2;
+      lons.forEach(function (lon, i) {
         var x = tenth((lon - extent[0]) * kx, 100);
         gridLine({ x1: x, y1: 0, x2: x, y2: tenth(high, 100) },
           { x1: x, y1: tenth(high, 100), x2: x, y2: tenth(high + 3, 100) });
-        gridLabel(degreeLabel(lon, 'lon'), x, high + 10, null);
+        if (i || !corner || lats.length > lons.length) gridLabel(degreeLabel(lon, 'lon'), x, high + 10, null);
       });
-      graticuleTicks(extent[1], extent[3], step).forEach(function (lat) {
+      lats.forEach(function (lat, i) {
         var y = tenth(high - (lat - extent[1]) * ky, 100);
         gridLine({ x1: 0, y1: y, x2: tenth(wide, 100), y2: y }, { x1: -3, y1: y, x2: 0, y2: y });
-        gridLabel(degreeLabel(lat, 'lat'), -5, y, 'rotate(-90 -5 ' + y + ')');
+        if (i || !corner || lats.length <= lons.length) {
+          gridLabel(degreeLabel(lat, 'lat'), -5, y, 'rotate(-90 -5 ' + y + ')');
+        }
       });
+      function half(at, axis) { return typeWidth(degreeLabel(at, axis), few ? 6 : 6.4) / 2; }
       function gridLine(across, tick) {
         layer.grid.appendChild(svgEl('line', Object.assign(across,
           { stroke: '#000000', 'stroke-opacity': 0.125, 'stroke-width': 0.5 })));
@@ -1591,11 +1610,10 @@
    * phone a page that wide is shown at half its size and its names at a third
    * of a letter's height, so there it is a narrower page, with fewer names. */
   function mapPage(width) {
-    if (printDepth === 0 && typeof window !== 'undefined' && (window.innerWidth || 1000) < 700) {
-      var narrow = figureWidth(640);
-      return { units: narrow, points: narrow / 1.5 };
-    }
-    return reportPage(width);
+    var page = reportPage(width);
+    if (printDepth > 0 || typeof window === 'undefined' || (window.innerWidth || 1000) >= 700) return page;
+    var narrow = figureWidth(640);
+    return { units: narrow, points: narrow / 1.5 };
   }
 
   /* The page of a report: 6.3 inches between its margins. */

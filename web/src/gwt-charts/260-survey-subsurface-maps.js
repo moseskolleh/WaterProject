@@ -150,12 +150,15 @@
    * gives, for the bar; `pegs`, in the order their labels are placed, each
    * {easting, northing, name, shape, size, colour, edge, edgeWidth, lines,
    * shorter, bold}; `key` and `keyTitle`; `notes`; and `width`.
+   *
+   * On a phone it is drawn on a narrower page, whose type can be read there,
+   * unless the labels of a dense survey have no room on it: then on the
+   * report's page (`page`), to be read by enlarging it.
    */
-  function surveySheet(spec) {
+  function surveySheet(spec, page) {
+    page = page || mapPage(spec.width);
     var LEFT = 33, TOP = 24.5, TALLEST = 421;
-    /* a figure of the report, and drawn for its page on a phone too: the labels
-     * of a dense survey have no room on a narrower one */
-    var page = reportPage(spec.width), paper = mapPaper(page, spec.title), sheet = paper.sheet;
+    var paper = mapPaper(page, spec.title), sheet = paper.sheet;
     var x0 = spec.extent[0], x1 = spec.extent[1], y0 = spec.extent[2], y1 = spec.extent[3];
     var shape = (y1 - y0) / Math.max(x1 - x0, 1e-9);
     var thick = 12.5, label = !spec.scale ? [] : typeLines(spec.scale.label,
@@ -195,9 +198,10 @@
       return { at: [fx(peg.easting), high - fy(peg.northing)], reach: peg.size / 2 + 0.6, lines: peg.lines,
         shorter: peg.shorter, bold: peg.bold };
     }), frame_.board);
-    placed.forEach(function (item, i) { drawPegLabel(frame_.layer.top, item, spec.pegs[i], high); });
+    if (!placed.clear && page.points < reportPage().points) return surveySheet(spec, reportPage(spec.width));
+    placed.labels.forEach(function (item, i) { drawPegLabel(frame_.layer.top, item, spec.pegs[i], high); });
     if (ground) {
-      placed.forEach(function (item) {
+      placed.labels.forEach(function (item) {
         frame_.board.take(item.box[0] - 2, item.box[1] - 2, item.box[2] + 2, item.box[3] + 2);
       });
       spec.pegs.forEach(function (peg) {
@@ -331,7 +335,8 @@
    * carries for every point, gives way, except at the target.
    *
    * `pegs`: {at, reach, lines, shorter, bold}, the places in points from the
-   * frame's lower left; what is returned is too. */
+   * frame's lower left; so are the `labels` returned, `clear` when each was
+   * placed in full and over nothing. */
   function placePegLabels(pegs, board) {
     var frame = [0, 0, board.wide, board.high];
     var pegBoxes = pegs.map(function (peg) {
@@ -386,7 +391,7 @@
         taken.push([best.box[0] - 2.5, best.box[1], best.box[2] + 2.5, best.box[3]]);
         return best;
       });
-      return clear || short ? chosen : place(true);
+      return clear || short ? { labels: chosen, clear: clear && !short } : place(true);
     }
     return place(false);
   }
