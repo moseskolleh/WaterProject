@@ -8,8 +8,12 @@ design has none, that no label meets another or is struck by a line.
 
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import replace
+import shutil
+import subprocess
+from dataclasses import asdict, replace
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +22,9 @@ from groundwater.design.patterns import ground_colours, mix, pattern, pattern_ke
 from groundwater.design.sheet import REPORT_FACE, design_sheet, pump_kind, stack_blocks, wrap_text
 from groundwater.ingestion import read_drilling_workbook
 from groundwater.models import DrillingLog, LithologyInterval, SiteMetadata
+
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 def _log(rows, strikes=(), **kw) -> DrillingLog:
@@ -275,7 +282,7 @@ def test_blocks_keep_their_order_and_their_gaps():
 # ------------------------------------------------------------- the symbols
 
 
-@pytest.mark.parametrize("words, label", [
+SYMBOLS = [
     ("Reddish brown lateritic topsoil", "topsoil"),
     ("Light yellow clayey laterites", "laterite"),
     ("Clayey saprolite with weathered granite fragments", "saprolite"),
@@ -290,7 +297,16 @@ def test_blocks_keep_their_order_and_their_gaps():
     ("Hard rock, unfractured", "basement rock"),
     # no rock is named, so none is drawn
     ("Fracture zone", "other material, fractured"), ("Peat", "other material"), ("", "other material"),
-])
+]
+
+#: Words that name a rock, a state or neither, for reading in both engines.
+WORDS = [words for words, _ in SYMBOLS] + [
+    "Slightly weathered gneiss", "Unweathered granite", "Less weathered and fissured schist", "Sand; gravel",
+    "Fractured rock", "Gabbro, coarse", "Boulders", "Laterite, clayey", "Regolith, brown", "Highly weathered basalt",
+]
+
+
+@pytest.mark.parametrize("words, label", SYMBOLS)
 def test_the_symbol_is_the_rock_the_words_name(words, label):
     assert lithology_symbol(words).label == label
 
@@ -386,3 +402,87 @@ def test_a_weathered_profile_fades_downwards():
     assert stained != cleaner != clean
     assert ground_colours("granite") == (clean, clean)
     assert mix("#000000", "#FFFFFF", 0.5) == "#808080"
+
+
+# ------------------------------------------------------------- both engines
+
+NODE = shutil.which("node")
+
+DRIVER = r"""
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const [root, inFile, outFile] = process.argv.slice(2);
+const sandbox = vm.createContext({ console });
+for (const name of ['gwt-data', 'gwt-core']) {
+  vm.runInContext(fs.readFileSync(`${root}/docs/js/${name}.js`, 'utf8'), sandbox);
+}
+const C = sandbox.GWT.core;
+const input = JSON.parse(fs.readFileSync(inFile, 'utf8'));
+const out = {
+  sheets: input.sheets.map((c) => C.designSheet(c.design, c.log, c.options)),
+  symbols: input.words.map((words) => {
+    const symbol = C.lithologySymbol(words);
+    return { ...symbol, label: C.symbolLabel(symbol) };
+  }),
+  bands: input.sheets.map((c) => (c.log ? C.drawnBands(c.log.intervals) : [])),
+  table: C.patternTable(),
+};
+fs.writeFileSync(outFile, JSON.stringify(out));
+"""
+
+
+@pytest.fixture(scope="module")
+def browser(cases, tmp_path_factory):
+    """What the browser's engine makes of the same designs and words."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    work = tmp_path_factory.mktemp("sheet")
+    sheets = []
+    for name in CASES:
+        design, log, options = cases[name]
+        sheets.append({
+            "design": asdict(design), "log": asdict(log) if log is not None else None,
+            "options": options,
+        })
+    (work / "driver.mjs").write_text(DRIVER, encoding="utf-8")
+    (work / "in.json").write_text(json.dumps({"sheets": sheets, "words": WORDS}, default=str), encoding="utf-8")
+    subprocess.run([NODE, str(work / "driver.mjs"), str(REPO), str(work / "in.json"), str(work / "out.json")],
+                   check=True, timeout=120)
+    return json.loads((work / "out.json").read_text(encoding="utf-8"))
+
+
+def _same(a, b, where: str) -> None:
+    if isinstance(a, bool) or isinstance(b, bool) or a is None or b is None:
+        assert a is b or a == b, where
+    elif isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        assert abs(a - b) <= 0.011, f"{where}: {a} against {b}"
+    elif isinstance(a, dict):
+        assert set(a) == set(b), where
+        for key, value in a.items():
+            _same(value, b[key], f"{where}.{key}")
+    elif isinstance(a, (list, tuple)):
+        assert len(a) == len(b), where
+        for i, (x, y) in enumerate(zip(a, b, strict=True)):
+            _same(x, y, f"{where}[{i}]")
+    else:
+        assert a == b, where
+
+
+def test_the_browser_lays_the_sheet_out_the_same(cases, browser):
+    for name, theirs in zip(CASES, browser["sheets"], strict=True):
+        ours = _sheet(cases[name])
+        assert [i["role"] for i in ours["items"]] == [i["role"] for i in theirs["items"]], name
+        _same(ours, theirs, name)
+
+
+def test_the_browser_reads_the_same_symbols(cases, browser):
+    for words, theirs in zip(WORDS, browser["symbols"], strict=True):
+        symbol = lithology_symbol(words)
+        assert theirs == {"rock": symbol.rock, "weathered": symbol.weathered,
+                          "fractured": symbol.fractured, "label": symbol.label}, words
+    for name, theirs in zip(CASES, browser["bands"], strict=True):
+        log = cases[name][1]
+        ours = [asdict(band) for band in drawn_bands(log.intervals)] if log is not None else []
+        _same(ours, theirs, name)
+    assert browser["table"] == pattern_table()

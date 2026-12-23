@@ -205,6 +205,30 @@
       ? hostDescription(description, top, bottom) : description);
   }
 
+  /* The log cut at its named fracture zones, as lithology._split_bands: calls
+   * each(top, bottom, row, inZone) down the hole. */
+  function splitBands(intervals, each) {
+    var list = Array.isArray(intervals) ? intervals : (intervals ? [intervals] : []);
+    var named = [];
+    list.forEach(function (iv) {
+      fractureRanges(iv.description, Number(iv.top_m), Number(iv.bottom_m))
+        .forEach(function (zone) { named.push(zone); });
+    });
+    named.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    list.slice().sort(function (a, b) { return a.top_m - b.top_m; }).forEach(function (iv) {
+      var top = Number(iv.top_m), bottom = Number(iv.bottom_m);
+      var cursor = top;
+      named.forEach(function (zone) {
+        var t = Math.max(zone[0], top), b = Math.min(zone[1], bottom);
+        if (b <= Math.max(t, cursor)) return;
+        if (t > cursor) each(cursor, t, iv, false);
+        each(Math.max(t, cursor), b, iv, true);
+        cursor = b;
+      });
+      if (cursor < bottom) each(cursor, bottom, iv, false);
+    });
+  }
+
   /** The log split into bands, each with its class. A fracture zone named
    * with its depths is a band of its own wherever those depths fall, which
    * is not always the row it was written on: the driller logs "fracture zone
@@ -215,33 +239,97 @@
    * @param {Rec[]|Rec|null} intervals a log's intervals, or one interval
    */
   function lithologyBands(intervals) {
-    var list = Array.isArray(intervals) ? intervals : (intervals ? [intervals] : []);
-    var named = [];
-    list.forEach(function (iv) {
-      fractureRanges(iv.description, Number(iv.top_m), Number(iv.bottom_m))
-        .forEach(function (zone) { named.push(zone); });
-    });
-    named.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
     var fracture = lithologyClass('fracture');
     var bands = [];
-    function band(top, bottom, klass) {
-      bands.push({ top_m: top, bottom_m: bottom, key: klass.key, label: klass.label,
-        colour: klass.colour, hatch: klass.hatch });
-    }
-    list.slice().sort(function (a, b) { return a.top_m - b.top_m; }).forEach(function (iv) {
-      var top = Number(iv.top_m), bottom = Number(iv.bottom_m);
+    splitBands(intervals, function (top, bottom, iv, zone) {
       /* the host rock: the description without the zone it names, so
        * "Light colour granite, fracture zone 49-52 m" is granite here */
-      var host = hostClass(iv.description, top, bottom);
-      var cursor = top;
-      named.forEach(function (zone) {
-        var t = Math.max(zone[0], top), b = Math.min(zone[1], bottom);
-        if (b <= Math.max(t, cursor)) return;
-        if (t > cursor) band(cursor, t, host);
-        band(Math.max(t, cursor), b, fracture);
-        cursor = b;
-      });
-      if (cursor < bottom) band(cursor, bottom, host);
+      var klass = zone ? fracture
+        : hostClass(iv.description, Number(iv.top_m), Number(iv.bottom_m));
+      bands.push({ top_m: top, bottom_m: bottom, key: klass.key, label: klass.label,
+        colour: klass.colour, hatch: klass.hatch });
+    });
+    return bands;
+  }
+
+  /* ----------------------------------------------------- the drawn symbol
+   * What a drawing fills a stretch of ground with: a rock, which is a
+   * pattern of data/lithology_patterns.json, and the two states that are
+   * laid over it, so weathered granite reads as granite that is weathered
+   * and a fracture zone keeps the rock it is in. */
+
+  /* Every form of the words that name a fracture, for reading the rock
+   * around them, and the forms that say there is none. */
+  var FRACTURE_WORD_RE = /\b(?:fractur|fissur)\w*/g;
+  var NO_FRACTURE_RE = /\b(?:un|non[- ]?|not\s+)(?:fractur|fissur)\w*/g;
+
+  /* The classes whose ground is rock, which can be weathered or not. Soil,
+   * laterite and saprolite are what weathering has already made of it. */
+  var ROCK_CLASSES = ['weathered', 'basement', 'other'];
+
+  /** The symbol of a description: a finer reading of its class
+   * (lithology.lithology_symbol). The class puts granite, gneiss and dolerite
+   * together as basement rock, which is right for a design and wrong for a
+   * drawing, where each has a symbol of its own. The rock is one the words
+   * name; where they name none, "basement rock" or "other material" is
+   * drawn, never a guess.
+   * @param {*} description
+   * @returns {{rock: string, weathered: boolean, fractured: boolean}}
+   */
+  function lithologySymbol(description) {
+    var table = patternTable();
+    var text = String(description || '').toLowerCase().replace(NO_FRACTURE_RE, ' ');
+    var fractured = lithologyClass(text).key === 'fracture';
+    if (fractured) text = text.replace(FRACTURE_WORD_RE, ' ');
+    var klass = lithologyClass(text);
+    /* the names that decide it, then the symbols of its class, whose last
+     * one matches anything */
+    var rock = table.named.concat(table.classes[klass.key]).filter(function (row) {
+      return new RegExp(row[1]).test(text);
+    })[0][0];
+    var weathered = ROCK_CLASSES.indexOf(klass.key) >= 0 && rock !== 'other' &&
+      new RegExp(table.weathered).test(text.replace(new RegExp(table.not_weathered, 'g'), ' '));
+    return { rock: rock, weathered: weathered, fractured: fractured };
+  }
+
+  /** The symbol in words, for a key or a caption.
+   * @param {{rock: string, weathered: boolean, fractured: boolean}} symbol
+   * @returns {string}
+   */
+  function symbolLabel(symbol) {
+    var states = [];
+    if (symbol.weathered) states.push('weathered');
+    if (symbol.fractured) states.push('fractured');
+    var name = lithologyPattern(symbol.rock).label;
+    if (symbol.rock === 'basement' && symbol.weathered) {
+      /* the words were "weathered rock" and named no rock */
+      name = lithologyPattern('weathered').label;
+      states.shift();
+    }
+    return states.length ? name + ', ' + states.join(' and ') : name;
+  }
+
+  /** The bands of lithologyBands, with the symbol each is drawn in
+   * (lithology.drawn_bands). A named fracture zone is the rock it lies in
+   * with fractures across it. Neighbouring bands with one symbol are joined,
+   * so a rock logged over six rows is one body of rock on the drawing.
+   * @param {Rec[]|Rec|null} intervals a log's intervals, or one interval
+   * @returns {Array<{top_m: number, bottom_m: number, symbol: Rec}>}
+   */
+  function drawnBands(intervals) {
+    var bands = [];
+    splitBands(intervals, function (top, bottom, iv, zone) {
+      var named = fractureRanges(iv.description, Number(iv.top_m), Number(iv.bottom_m)).length;
+      var symbol = lithologySymbol(named
+        ? hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)) : iv.description);
+      if (zone) symbol.fractured = true;
+      var last = bands[bands.length - 1];
+      if (last && Math.abs(last.bottom_m - top) < 1e-9 && last.symbol.rock === symbol.rock &&
+          last.symbol.weathered === symbol.weathered && last.symbol.fractured === symbol.fractured) {
+        last.bottom_m = bottom;
+      } else {
+        bands.push({ top_m: top, bottom_m: bottom, symbol: symbol });
+      }
     });
     return bands;
   }

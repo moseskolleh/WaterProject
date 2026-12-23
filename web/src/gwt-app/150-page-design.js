@@ -77,19 +77,15 @@
       /* every flag the design raised, warnings and errors included: the thin
        * annulus and the moved pump intake used to reach no page */
       design.flags.length ? flagList(design.flags) : null,
+      designFigure(design, drawingTitle),
+      el('p.muted', design.construction_note),
       el('div.split', [
+        el('div', S.table([
+          { key: '0', label: 'Item' }, { key: '1', label: 'Detail' },
+        ], C.designSummaryRows(design).map(function (row) {
+          return { 0: row[0], 1: row[1] };
+        }))),
         el('div', [
-          charts.figure(charts.boreholeDesign(design, derived.log),
-            drawingTitle, { filename: design.as_built ? 'as_built_record'
-              : 'borehole_design' }),
-          el('p.muted', design.construction_note),
-        ]),
-        el('div', [
-          S.table([
-            { key: '0', label: 'Item' }, { key: '1', label: 'Detail' },
-          ], C.designSummaryRows(design).map(function (row) {
-            return { 0: row[0], 1: row[1] };
-          })),
           el('h4', 'Design basis'),
           el('ul', design.design_basis.map(function (b) { return el('li', b); })),
         ]),
@@ -138,6 +134,26 @@
       'Pumping test', 'pumping'));
     return nodes;
   };
+
+  /* The drawing, across the whole card: it is a sheet of a drilling report,
+   * and in half a card its words could not be read. A phone shows it at a
+   * size that can be read and lets it scroll sideways. */
+  function designFigure(design, title) {
+    var log = derived.log;
+    var place = (log && log.site && log.site.community) || '';
+    var figure = charts.figure(charts.boreholeDesign(design, log, {
+      title: title + (place ? ' - ' + place : ''),
+      header_pairs: log ? [['Borehole', log.borehole_ref], ['Method', log.drilling_method],
+        ['Status', log.status]] : [],
+    }), title, { filename: design.as_built ? 'as_built_record' : 'borehole_design' });
+    var svg = figure.querySelector('svg');
+    svg.style.minWidth = '600px';
+    var scroller = el('div', { tabindex: '0', role: 'group', 'aria-label': title,
+      style: { overflowX: 'auto', maxWidth: '900px', margin: '0 auto' } });
+    svg.parentNode.insertBefore(scroller, svg);
+    scroller.appendChild(svg);
+    return figure;
+  }
 
   /* What the design specifies for the rising main, how often it is inspected,
    * and why: the water quality sample's corrosivity indices and pH (PLAN.md
