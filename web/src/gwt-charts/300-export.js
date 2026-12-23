@@ -18,8 +18,14 @@
   }
 
   /* Rasterise an SVG to a PNG data URL for embedding in the .docx reports.
-   * Elements marked data-export="skip" (the hover layer) are dropped first. */
+   * Elements marked data-export="skip" (the hover layer) are dropped first. A
+   * map is waited for: the relief under it is a picture, and one that is still
+   * being decoded would leave the exported map without it. */
   function toPng(svg, options) {
+    return mapReady(svg).then(function () { return rasterised(svg, options); });
+  }
+
+  function rasterised(svg, options) {
     var opts = options || {};
     var scale = opts.scale || 2;
     var clone = exportCopy(svg);
@@ -53,10 +59,12 @@
   }
 
   function download(svg, filename) {
-    var clone = exportCopy(svg);
-    clone.setAttribute('xmlns', NS);
-    S.download(filename, new XMLSerializer().serializeToString(clone),
-      'image/svg+xml;charset=utf-8');
+    return mapReady(svg).then(function () {
+      var clone = exportCopy(svg);
+      clone.setAttribute('xmlns', NS);
+      S.download(filename, new XMLSerializer().serializeToString(clone),
+        'image/svg+xml;charset=utf-8');
+    });
   }
 
   /* A figure block: the SVG, a numbered caption, and the buttons that export
@@ -128,21 +136,14 @@
     survivalCurves: survivalCurves,
     choropleth: choropleth, siteMap: siteMap, thematicMap: thematicMap,
     studyAreaMap: studyAreaMap, studyAreaRadiusKm: studyAreaRadiusKm,
-    chiefdomLabel: chiefdomLabel, relativeLuminance: relativeLuminance,
+    /* settles when a map's relief has been put into it */
+    mapReady: mapReady,
+    relativeLuminance: relativeLuminance,
     geologyColours: GEOLOGY_COLOURS, mapTones: {
-      sea: MAP_SEA, land: MAP_LAND, foreignLand: MAP_FOREIGN_LAND,
-      notMapped: MAP_NOT_MAPPED, noData: MAP_NO_DATA,
+      sea: MAP_SEA, land: MAP_LAND, foreignLand: MAP_FOREIGN_LAND, notMapped: MAP_NOT_MAPPED,
     },
-    /* the caller says which sheet the layer came off; both bundled layers
-     * are 1:5,000,000, and the aquifer map carries its publisher's own
-     * limit on it as well */
     usePrintPalette: usePrintPalette,
-    scaleCaveat: scaleCaveat, usgsSourceScale: USGS_SOURCE_SCALE,
-    bgsSourceScale: BGS_SOURCE_SCALE, bgsPublisherNote: BGS_PUBLISHER_NOTE,
-    mapProjection: mapProjection, projectionInto: projectionInto,
-    geometryPath: geometryPath, quantileBreaks: quantileBreaks,
-    pointInFeature: pointInFeature, ringInBox: ringInBox,
-    declutter: declutter, graticuleStep: graticuleStep,
+    graticuleStep: graticuleStep,
     textWidth: textWidth, wrapText: wrapText, ellipsise: ellipsise,
     stackLabels: stackLabels,
     toPng: toPng, downloadSvg: download, figure: figure,

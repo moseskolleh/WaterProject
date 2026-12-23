@@ -112,9 +112,9 @@ CSV_TABLES = {
     # browser's map key names the rock rather than repeating an age that is
     # wrong for the one polygon anybody in this country reads first
     "lithologyCrosswalk": "sl_lithology_usgs_crosswalk.csv",
-    # the full names of the chiefdoms whose names the boundary layer truncates
-    # to fifteen characters, so a browser map label reads "Wara Wara Yagala"
-    # rather than the "Wara Wara Yagal" the layer's own name field carries
+    # the other ways a chiefdom is written: as the census spells it, as an
+    # older boundary file cut it short, or as it was called before it was
+    # split in 2017, so a sheet that says "Makari Gbanti" still gets its map
     "chiefdomNames": "sl_chiefdom_names.csv",
 }
 
@@ -122,10 +122,17 @@ CSV_TABLES = {
 # equator, far finer than the source boundaries) which roughly halves the
 # payload with no visible difference at any zoom the app offers.
 GEOJSON_LAYERS = {
-    "adminBoundaries": "sl_admin_geoboundaries.geojson",
-    "chiefdomBoundaries": "sl_chiefdoms_geoboundaries.geojson",
     "geology": "sl_geology_usgs.geojson",
     "hydrogeology": "sl_hydrogeology_bgs.geojson",
+}
+
+# The layers that are stored as whole numbers, and go into the bundle as they
+# are. The browser adds the steps up and multiplies by the scale exactly as
+# the package does, so both engines hold the same coordinates to the last bit:
+# gwt-core.js unpacks the boundaries, gwt-charts.js the ground of the maps.
+PACKED_LAYERS = {
+    "boundaries": "sl_boundaries_cod_ab.topojson",
+    "basemap": "sl_basemap_osm.json",
 }
 
 COORD_DECIMALS = 5
@@ -318,8 +325,26 @@ def read_geojson(name: str) -> dict:
     return layer
 
 
+def read_json(name: str) -> dict:
+    return json.loads((DATA / name).read_text(encoding="utf-8"))
+
+
 def encode_file(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def map_layers() -> dict:
+    """What gwt-geo.js holds: every layer a map is drawn from.
+
+    The two relief pictures the basemap file names go in as they are stored,
+    JPEG in base64, because a page opened from disk cannot fetch a picture
+    beside it and read it back.
+    """
+    geo = {key: read_geojson(name) for key, name in GEOJSON_LAYERS.items()}
+    geo.update((key, read_json(name)) for key, name in PACKED_LAYERS.items())
+    relief = geo["basemap"]["relief"]
+    geo["relief"] = {part: encode_file(DATA / relief[part]) for part in ("shade", "tint")}
+    return geo
 
 
 def bundle_texts() -> dict[Path, str]:
@@ -359,7 +384,10 @@ def bundle_texts() -> dict[Path, str]:
 
     payload["sanitary"] = sanitary_tables()
 
-    geo = {key: read_geojson(name) for key, name in GEOJSON_LAYERS.items()}
+    # the colours, widths and type sizes both engines draw a map with
+    payload["mapStyle"] = read_json("map_style.json")
+
+    geo = map_layers()
 
     samples = {}
     sample_bytes: dict[str, dict[str, str]] = {}
@@ -408,7 +436,7 @@ def build() -> Path:
         path.write_text(text, encoding="utf-8")
         print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
     print(f"  tables: {', '.join(CSV_TABLES)}")
-    print(f"  layers: {', '.join(GEOJSON_LAYERS)}")
+    print(f"  layers: {', '.join([*GEOJSON_LAYERS, *PACKED_LAYERS, 'relief'])}")
     print(f"  samples: {', '.join(SAMPLE_PROJECTS)}")
     return OUT
 
@@ -518,7 +546,7 @@ def render_data(payload: dict) -> str:
 
 
 def render_geo(geo: dict) -> str:
-    """gwt-geo.js: the boundary, geology and hydrogeology layers."""
+    """gwt-geo.js: the geology, the boundaries, the basemap and the relief."""
     return (
         _header("gwt-geo.js", "the map layers of the Groundwater Toolkit web "
                 "app,\n * loaded the first time a map is drawn.")

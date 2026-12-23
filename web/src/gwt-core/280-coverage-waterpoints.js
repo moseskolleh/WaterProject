@@ -17,7 +17,7 @@
   var WPDX_CREDIT = 'Water point data: Water Point Data Exchange (WPdx+), ' +
     'CC BY 4.0. Downloaded from wpdx.org.';
   var POPULATION_CREDIT = 'Population: 2015 Population and Housing Census, ' +
-    'Statistics Sierra Leone. Boundaries: geoBoundaries, CC BY 4.0.';
+    'Statistics Sierra Leone.';
 
   /**
    * @param {number} lat1
@@ -61,6 +61,62 @@
    * them before that, it says so loudly rather than answer that a point is
    * in no district, which is the answer an empty layer gives. */
   var geoMissingSaid = false;
+
+  /* One arc of a TopoJSON file: whole numbers, its first point and then the
+   * step to each point after it, all to be multiplied by one scale. The steps
+   * are added up before they are multiplied, as the Python adds them, so both
+   * engines hold the same coordinate to the last bit. */
+  function unpackArc(arc, scale) {
+    var x = 0, y = 0;
+    return arc.map(function (step) {
+      x += step[0];
+      y += step[1];
+      return [x * scale[0], y * scale[1]];
+    });
+  }
+
+  /* One layer of the boundary file as a GeoJSON FeatureCollection. A border
+   * between two areas is stored once and named by number; a negative number is
+   * the same line read backwards. _resources.bundled_boundaries. */
+  function boundaryLayer(file, arcs, name) {
+    function joined(numbers) {
+      var line = [];
+      numbers.forEach(function (number) {
+        var points = number >= 0 ? arcs[number] : arcs[~number].slice().reverse();
+        /* every arc after the first starts on the last point of the one before */
+        for (var i = line.length ? 1 : 0; i < points.length; i += 1) line.push(points[i]);
+      });
+      return line;
+    }
+    return {
+      type: 'FeatureCollection', name: name, attribution: file.attribution,
+      features: file.objects[name].geometries.map(function (geometry) {
+        return {
+          type: 'Feature', properties: geometry.properties,
+          geometry: {
+            type: geometry.type,
+            coordinates: geometry.type === 'MultiPolygon'
+              ? geometry.arcs.map(function (polygon) { return polygon.map(joined); })
+              : geometry.arcs.map(joined),
+          },
+        };
+      }),
+    };
+  }
+
+  /* The boundary file, unpacked beside itself the first time a layer is read:
+   * the country and its sixteen districts, the chiefdoms, and every border
+   * once by kind (coast, border, district or chiefdom). */
+  function unpackBoundaries(geo) {
+    var file = geo.boundaries;
+    var arcs = file.arcs.map(function (arc) { return unpackArc(arc, file.transform.scale); });
+    var admin = boundaryLayer(file, arcs, 'country');
+    admin.features = admin.features.concat(boundaryLayer(file, arcs, 'districts').features);
+    geo.adminBoundaries = admin;
+    geo.chiefdomBoundaries = boundaryLayer(file, arcs, 'chiefdoms');
+    geo.borderLines = boundaryLayer(file, arcs, 'lines');
+  }
+
   function geoLayers() {
     var data = GWT.data || {};
     if (!data.geo && typeof GWT.loadNow === 'function') GWT.loadNow('geo');
@@ -69,11 +125,12 @@
       console.error('The map layers were read before gwt-geo.js was loaded; ' +
         'call GWT.load(\'geo\') first.');
     }
+    if (data.geo && data.geo.boundaries && !data.geo.borderLines) unpackBoundaries(data.geo);
     return data.geo || null;
   }
 
   /** Chiefdom polygons, with bounding boxes so the point-in-polygon scan over
-   * 166 chiefdoms stays cheap for a few thousand water points.
+   * 209 chiefdoms stays cheap for a few thousand water points.
    * @param {Rec|null} [layer] a GeoJSON FeatureCollection; the bundled chiefdoms when not given
    * @returns {Rec[]}
    */
@@ -124,24 +181,19 @@
   /* How far outside every chiefdom a point may fall and still be placed on the
    * chiefdom whose ring it is nearest to, in metres.
    *
-   * Each ring of the bundled layer was simplified on its own, so two rings
-   * that were once one shared border no longer meet exactly, and the thin
-   * slivers between them - about 37 km2 of ground nationally - are inside no
-   * chiefdom at all (ROADMAP data-ingestion-7). A point in one of those seams
-   * is metres from the border it belongs on, and which side of that border it
-   * fell on is below the resolution of the layer, so it is resolved to the
-   * nearest ring. Nearly every seam in the bundled layer is far narrower than
-   * this; the few places that are wider are where three chiefdoms meet, and a
-   * point there is left unplaced rather than given one of the three.
+   * The bundled layer is one topology: two chiefdoms share the line between
+   * them, with no gap and no overlap, so inside the country this is never
+   * used. It is for the outline of the country, which is drawn to within 50 m
+   * of the released boundary along 99 of every 100 kilometres. A point that
+   * close outside it can be on either side of the real one.
    *
    * The number is metres and not kilometres on purpose. Beyond it a point is
-   * not on a border at all but in a real hole in the layer - the Maforki wedge
-   * withheld pending review is 20 km2 of such ground - and there every lookup
-   * answers with nothing rather than with the name of whatever lies nearest,
-   * because an unplaced point is a flag on a report while a placed one is a
-   * district on a document somebody signs. The same number as
-   * coverage.CHIEFDOM_EDGE_TOLERANCE_M, so the two engines snap at one
-   * distance and not at two. */
+   * in the sea, on an island the boundary file leaves out, or in Guinea or
+   * Liberia, and there every lookup answers with nothing rather than with the
+   * name of whatever lies nearest, because an unplaced point is a flag on a
+   * report while a placed one is a district on a document somebody signs. The
+   * same number as coverage.CHIEFDOM_EDGE_TOLERANCE_M, so the two engines snap
+   * at one distance and not at two. */
   var CHIEFDOM_EDGE_TOLERANCE_M = 50.0;
 
   /* Metres per degree of latitude, and per degree of longitude at the equator
@@ -155,9 +207,9 @@
   /** Metres from a point to the nearest segment of a ring.
    *
    * Distance to the ring as a line, not to its vertices: a simplified ring can
-   * run hundreds of metres between two vertices, and a point in the seam
-   * beside that stretch is metres from the border and far from either end of
-   * it. haversineM is point to point and cannot answer this.
+   * run hundreds of metres between two vertices, and a point beside that
+   * stretch is metres from the border and far from either end of it.
+   * haversineM is point to point and cannot answer this.
    * @param {number} lon
    * @param {number} lat
    * @param {number[][]} ring
@@ -195,7 +247,7 @@
    * chiefdom and is left in none.
    *
    * Ties go to the earlier area, which is the rule the containment walk
-   * already follows. Interior rings are not candidates: a point in the seam
+   * already follows. Interior rings are not candidates: a point on the line
    * between an enclave and the chiefdom around it (Kenema Town inside Nongowa)
    * belongs to the enclave it is touching, not to the hole it fell in.
    * coverage.nearest_chiefdom_index.
@@ -249,17 +301,14 @@
   /** The chiefdom polygon holding a point, or "" when no chiefdom is near it.
    *
    * A point no polygon contains is placed on the chiefdom whose ring is
-   * nearest, when that ring is within CHIEFDOM_EDGE_TOLERANCE_M - the seams
-   * the independently simplified rings leave along their shared borders are
-   * that wide, and a point in one is on the border rather than outside the
-   * country. Further out than that it stays unplaced, because the ground the
-   * layer does not carry - the withheld Maforki wedge in Kono is 20 km2 of it
-   * - is ground this toolkit cannot place, and saying so is the honest answer
-   * (ROADMAP data-ingestion-7).
+   * nearest, when that ring is within CHIEFDOM_EDGE_TOLERANCE_M: a village on
+   * a beach is metres from the drawn coast and is not outside the country.
+   * Further out than that it stays unplaced, and saying so is the honest
+   * answer (ROADMAP data-ingestion-7).
    *
    * Every count and grouping below goes through this one function, so the
-   * browser closes a seam at one distance and in one place, as the Python
-   * does.
+   * browser places a point at the shore at one distance and in one place, as
+   * the Python does.
    * @param {number} lat
    * @param {number} lon
    * @param {Polygon[]} polys
@@ -276,24 +325,21 @@
   /* How far outside a stated district's drawn boundary a point may fall and
    * still not be reported as a conflict with it, in metres.
    *
-   * The chiefdom rings are simplified with Douglas-Peucker at 0.0008 degrees,
-   * so every boundary the district check judges by is drawn to within about
-   * 89 m of the line it came from. A site 40 m over the drawn line can be on
-   * either side of the real one, and a sheet naming the neighbouring district
-   * there has not been shown to be wrong. The tolerance is that drawing error
-   * and no more: the 5.5 km of slack the bounding boxes allowed is what let
-   * one wrong-district statement in fourteen through them. The same number as
+   * web/build_basemap.py thins the released chiefdom borders, and along 99.9
+   * of every 100 kilometres of district border what is left is within 50 m of
+   * the line it came from. A site 40 m over the drawn line can be on either
+   * side of the real one, and a sheet naming the neighbouring district there
+   * has not been shown to be wrong. The tolerance is that drawing error and no
+   * more: the 5.5 km of slack the bounding boxes allowed is what let one
+   * wrong-district statement in fourteen through them. The same number as
    * ingestion.checks.DISTRICT_EDGE_TOLERANCE_M. */
-  var DISTRICT_EDGE_TOLERANCE_M = 90.0;
+  var DISTRICT_EDGE_TOLERANCE_M = 50.0;
 
   /** Whether a point is inside, or within toleranceM of, these districts.
    *
-   * A district is the chiefdoms the crosswalk puts in it today, the same
-   * rings chiefdomOfPoint places a point by, and the distance is to the ring
-   * as a line. Containment is asked as well as distance because the rings
-   * were simplified one at a time and can overlap along a shared border: a
-   * point in the overlap is inside both districts as drawn, even though
-   * chiefdomOfPoint can only return the first. mapping.regional.near_districts.
+   * A district is its chiefdoms, the same rings chiefdomOfPoint places a
+   * point by, and the distance is to the ring as a line.
+   * mapping.regional.near_districts.
    * @param {number} lat
    * @param {number} lon
    * @param {string[]} districts
@@ -303,11 +349,10 @@
    */
   function nearDistricts(lat, lon, districts, polys, toleranceM) {
     var tolerance = toleranceM === undefined ? DISTRICT_EDGE_TOLERANCE_M : toleranceM;
-    var crosswalk = loadChiefdomDistrict();
     var rings = [];
     for (var i = 0; i < polys.length; i++) {
       var poly = polys[i];
-      if (districts.indexOf(crosswalk[poly.name] || poly.district) < 0) continue;
+      if (districts.indexOf(poly.district) < 0) continue;
       if (polyContains(poly, lon, lat)) return true;
       rings = rings.concat(poly.rings);
     }
@@ -548,8 +593,8 @@
 
   /** Population per chiefdom polygon, aggregated from the census through the
    * crosswalk. District totals are conserved exactly by construction, and the
-   * member list drives the reconciliation panel that shows how post-2017
-   * chiefdoms fold into the pre-2017 polygons.
+   * member list drives the reconciliation panel that shows which census rows
+   * a chiefdom's figure is the sum of.
    * @param {Rec[]|null} [censusRows]
    * @param {Rec[]|null} [crosswalkRows]
    */
@@ -559,15 +604,15 @@
     var crosswalk = {};
     crossSource.forEach(function (row) {
       crosswalk[String(row.district).trim() + '||' + String(row.census_chiefdom).trim()] =
-        String(row.gb_chiefdom).trim();
+        String(row.chiefdom).trim();
     });
     var population = {}, members = {}, missing = [];
     census.forEach(function (row) {
       var key = String(row.district).trim() + '||' + String(row.chiefdom).trim();
-      var gb = crosswalk[key];
-      if (gb === undefined) { missing.push(key); return; }
-      population[gb] = (population[gb] || 0) + Number(row.population);
-      (members[gb] = members[gb] || []).push(String(row.chiefdom).trim());
+      var chiefdom = crosswalk[key];
+      if (chiefdom === undefined) { missing.push(key); return; }
+      population[chiefdom] = (population[chiefdom] || 0) + Number(row.population);
+      (members[chiefdom] = members[chiefdom] || []).push(String(row.chiefdom).trim());
     });
     if (missing.length) {
       throw new Error(missing.length + ' census chiefdom(s) have no crosswalk ' +

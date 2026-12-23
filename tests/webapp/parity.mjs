@@ -2462,12 +2462,14 @@ await withPage(async (page, base, consoleErrors) => {
   const regional = await page.evaluate((RR) => {
     const C = GWT.core;
     const windowOf = (w) => (w ? [w.lon, w.lat, w.radiusKm, w.label, w.exact] : null);
-    const homeOf = (h) => [h.name, h.districts.slice().sort(), h.chiefdoms.slice().sort()];
+    const homeOf = (h) => [h.name, h.districts.slice().sort()];
     return {
       windows: RR.windows.map((c) => {
         const site = { community: 'T', chiefdom: c.chiefdom, district: c.district };
+        const covered = C.chiefdomsNamed(c.chiefdom, c.district);
         return { window: windowOf(C.areaWindow(site, null)),
-          note: C.areaMapNote(site, null), home: homeOf(C.homeDistrict(site, null)) };
+          note: C.areaMapNote(site, null), home: homeOf(C.homeDistrict(site, null)),
+          names: [covered, covered.map(C.chiefdomLabel)] };
       }),
       positions: RR.positions.map((c) => {
         const site = { community: 'T', chiefdom: '', district: c.district };
@@ -2490,6 +2492,12 @@ await withPage(async (page, base, consoleErrors) => {
     windowMisses.length === 0,
     windowMisses.slice(0, 5).map((c) => JSON.stringify([c.chiefdom, c.district, c.window,
       regional.windows[R.regional.windows.indexOf(c)].window])).join('\n     '));
+  const nameMisses = R.regional.windows.filter((c, i) =>
+    JSON.stringify(regional.windows[i].names) !== JSON.stringify([c.covered, c.labels]));
+  check('regional: the chiefdoms of today a written name covers',
+    nameMisses.length === 0,
+    nameMisses.slice(0, 5).map((c) => JSON.stringify([c.chiefdom, c.district, c.covered, c.labels]) +
+      ' vs ' + JSON.stringify(regional.windows[R.regional.windows.indexOf(c)].names)).join('\n     '));
   const noteMisses = R.regional.windows.filter((c, i) => regional.windows[i].note !== c.note);
   check('regional: the sentence placing a site with no position',
     noteMisses.length === 0,

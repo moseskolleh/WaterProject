@@ -76,7 +76,10 @@
             'a Guide for Water Well Drilling Enterprises".'),
           el('li', 'RWSN/UNICEF "Supervising Water Well Drilling" and ' +
             '"Professional Water Well Drilling".'),
-          el('li', 'geoBoundaries administrative boundaries (CC BY 4.0).'),
+          el('li', C.phrase('maps.credit_boundaries') + '.'),
+          el('li', C.phrase('maps.credit_basemap') + '.'),
+          el('li', C.phrase('maps.credit_relief') + '. It is a picture, for the look of the ground, ' +
+            'and holds no heights.'),
           el('li', 'BGS Africa Groundwater Atlas hydrogeology of Sierra Leone (CC BY-SA 4.0).'),
           el('li', 'USGS Geologic Map of Africa.'),
           el('li', '2015 Population and Housing Census, Statistics Sierra Leone.'),

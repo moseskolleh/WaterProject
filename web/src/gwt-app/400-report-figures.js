@@ -71,7 +71,7 @@
         ' km apart, which is unusually far for one site; the positions should ' +
         'be checked against the field notes.';
     }
-    caption += ' Boundaries from geoBoundaries (CC BY 4.0).';
+    caption += ' ' + C.phrase('maps.caption_sources');
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
 

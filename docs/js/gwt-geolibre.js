@@ -21,11 +21,11 @@
  *     will move; simplestyle is older than the format and will outlive this
  *     version of it.
  *
- * One honest difference from the Python side: the bundled boundary, geology
- * and aquifer layers here carry the web app's own copy of those datasets,
- * which is rounded to five decimal places (about a metre) to keep the
- * download down. The package reads the unrounded source. The maps agree;
- * the last decimal place does not, and it does not need to.
+ * One honest difference from the Python side: the geology and aquifer layers
+ * here are the web app's own copy of those datasets, which is rounded to five
+ * decimal places (about a metre) to keep the download down. The package reads
+ * the unrounded source. The maps agree; the last decimal place does not, and
+ * it does not need to. The boundaries are the same numbers in both.
  */
 (function (global) {
   'use strict';
@@ -66,10 +66,10 @@
   };
 
   /* The same credit strings the package carries. A layer whose licence
-   * requires attribution must not be able to leave here without it. */
+   * requires attribution must not be able to leave here without it. The
+   * boundaries' is the one the maps print, from data/text/maps.yaml. */
   var CREDITS = {
-    admin: 'Boundaries: geoBoundaries, CC BY 4.0 (predates the 2017 ' +
-      'Karene and Falaba districts)',
+    get admin() { return GWT.core.phrase('maps.credit_boundaries'); },
     geology: 'Geology: USGS Geologic Map of Africa (1:5M), public domain',
     hydro: 'Hydrogeology: BGS Africa Groundwater Atlas (OR/21/063), CC BY-SA 4.0',
     waterPoints: 'Water points: Water Point Data Exchange (WPdx+), CC BY 4.0, ' +
