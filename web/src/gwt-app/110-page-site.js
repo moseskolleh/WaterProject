@@ -96,37 +96,9 @@
     /* degrees typed into the two boxes: no position until converted */
     var degreeBoxes = C.degreesInUtmBoxes(site.easting, site.northing);
     var districtWarning = districtNote(site, latlon);
-    var mapNode = null;
-    if (mapLayers() && mapLayers().adminBoundaries) {
-      var boundaries = mapLayers().adminBoundaries.features || [];
-      var home = locatorHome(site, latlon);
-      var legendItems = [];
-      if (latlon) {
-        legendItems.push({ label: 'Project site', kind: 'diamond',
-          colour: charts.mapPalette().secondary });
-      }
-      if (home.legend) legendItems.push(home.legend);
-      legendItems.push({ label: 'other districts', colour: OTHER_FILL });
-      mapNode = charts.siteMap({
-        context: boundaries,
-        /* the bundled layer is geoBoundaries; the credit named a dataset this
-         * repository does not carry, and the map had no sea or neighbours to
-         * tell the Atlantic from unmapped ground */
-        outline: nationalOutline(mapLayers()),
-        labelContext: true,
-        contextFill: home.fill,
-        highlight: home.highlight, highlightFill: HOME_FILL,
-        highlightLabel: home.highlight.length ? home.name : '',
-        points: latlon ? [{
-          lon: latlon.lon, lat: latlon.lat, label: siteLabel(),
-          colour: charts.mapPalette().secondary, size: 6.5,
-        }] : [],
-        title: 'Site location',
-        legendItems: legendItems,
-        credit: 'District boundaries: geoBoundaries (CC BY 4.0).',
-        width: 620, height: 560,
-      });
-    }
+    var mapNode = mapLayers().adminBoundaries ? locatorNode() : null;
+    var areaNode = studyAreaNode();
+    var local = latlon ? areaWindow(mapRadius) : null;
 
     return [
       pageHead('Site & maps', 'The header block every report carries, and where ' +
@@ -207,18 +179,17 @@
       mapNode ? card('Where the site sits', [
         charts.figure(mapNode, 'Project location within Sierra Leone',
           { filename: 'site_location' }),
-        el('p.muted', C.POPULATION_CREDIT),
       ]) : null,
 
-      studyAreaNode() ? card('Study area', [
+      areaNode ? card('Study area', [
         el('p.muted', 'The study area at a scale where the distances can be ' +
-          'read off the scale bar: the chiefdom boundaries around the site, ' +
-          'the survey points and any water points already found, with a ' +
-          'thumbnail of the country showing where in it this is. It is the ' +
-          'map the geophysical survey and handover reports open on.'),
-        charts.figure(studyAreaNode(), 'Study area with its location in ' +
-          'Sierra Leone inset. Boundaries from geoBoundaries (CC BY 4.0).',
-          { filename: 'study_area_map' }),
+          'read off the scale bar: the chiefdom borders, the rivers, the roads ' +
+          'and the villages around the site, the survey points and any water ' +
+          'points already found, with a thumbnail of the country showing where ' +
+          'in it this is. It is the map the geophysical survey and handover ' +
+          'reports open on.'),
+        charts.figure(areaNode, 'Study area with its location in Sierra Leone inset. ' +
+          C.phrase('maps.caption_sources'), { filename: 'study_area_map' }),
       ]) : null,
 
       card('Geology and aquifers', [
@@ -233,41 +204,11 @@
           }, { min: 5, max: 400, step: 5 })) : el('p.muted',
           'Without site coordinates the national maps are drawn unmarked; ' +
           'enter a position above for the local window.'),
-        el('div.grid.grid-2', [
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().hydrogeology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Aquifer productivity around the site'
-              : 'Aquifer productivity, Sierra Leone',
-            credit: 'BGS Africa Groundwater Atlas, CC BY-SA 4.0.',
-            sourceScale: charts.bgsSourceScale,
-            publisherNote: charts.bgsPublisherNote,
-            legendTitle: 'AQUIFER TYPE AND PRODUCTIVITY',
-            // the BGS colours ARE the classification, so they stay
-            sourceColours: true,
-            outline: nationalOutline(mapLayers()),
-            width: 560, height: 680,
-          }), 'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
+        charts.figure(unitMapNode('aquifer', local),
+          'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
           { filename: 'aquifer_map' }),
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().geology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Geology around the site' : 'Geology, Sierra Leone',
-            credit: 'USGS Geologic Map of Africa. Lithology: Geology of ' +
-              'Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000).',
-            legendTitle: 'GEOLOGICAL UNIT',
-            sourceScale: charts.usgsSourceScale,
-            outline: nationalOutline(mapLayers()),
-            nameLithology: true, district: store.get('site.district') || '',
-            width: 560, height: 680,
-          }), 'Geology (USGS Geologic Map of Africa)', { filename: 'geology_map' }),
-        ]),
+        charts.figure(unitMapNode('geology', local), 'Geology (USGS Geologic Map of Africa)',
+          { filename: 'geology_map' }),
       ]),
 
       terrainCard(),

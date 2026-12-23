@@ -16,7 +16,6 @@
 
   var WPDX_CREDIT = 'Water point data: Water Point Data Exchange (WPdx+), ' +
     'CC BY 4.0. Downloaded from wpdx.org.';
-  /* the page writes C.phrase('maps.credit_boundaries') after it, as the maps do */
   var POPULATION_CREDIT = 'Population: 2015 Population and Housing Census, ' +
     'Statistics Sierra Leone.';
 

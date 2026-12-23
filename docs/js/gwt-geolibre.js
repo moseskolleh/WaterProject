@@ -21,11 +21,11 @@
  *     will move; simplestyle is older than the format and will outlive this
  *     version of it.
  *
- * One honest difference from the Python side: the bundled boundary, geology
- * and aquifer layers here carry the web app's own copy of those datasets,
- * which is rounded to five decimal places (about a metre) to keep the
- * download down. The package reads the unrounded source. The maps agree;
- * the last decimal place does not, and it does not need to.
+ * One honest difference from the Python side: the geology and aquifer layers
+ * here are the web app's own copy of those datasets, which is rounded to five
+ * decimal places (about a metre) to keep the download down. The package reads
+ * the unrounded source. The maps agree; the last decimal place does not, and
+ * it does not need to. The boundaries are the same numbers in both.
  */
 (function (global) {
   'use strict';

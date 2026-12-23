@@ -17,33 +17,30 @@
    * "Western Area" or "Port Loko District".
    */
 
-  /* The district a location map lights, and the legend entry that names it.
-   * The legend names the district only when something is lit, because a key
-   * entry in a colour that is nowhere on the map is a key that lies. */
-  var HOME_FILL = '#CFE0D6';
-  var OTHER_FILL = '#EDEAE3';
-
-  function locatorHome(site, latlon) {
-    var home = C.homeDistrict(site, latlon);
-    return {
-      name: home.name,
-      fill: function (feature) {
-        var props = feature.properties || {};
-        var name = String(props.name || props.shapeName || '').trim().toLowerCase();
-        return home.districts.indexOf(name) >= 0 ? HOME_FILL : OTHER_FILL;
-      },
-      highlight: [],
-      legend: home.districts.length
-        ? { label: C.districtLabel(home.name), colour: HOME_FILL } : null,
-    };
+  /* The site as every map marks it, or null where its position is not
+   * recorded. */
+  function siteMark() {
+    var latlon = siteLatLon();
+    return latlon ? { lon: latlon.lon, lat: latlon.lat, label: siteLabel() } : null;
   }
 
-  /* The national outline on its own. The geology and aquifer maps need it
-   * to tell sea from a hole in the source layer, and to drop units that
-   * lie wholly across the border. */
-  function nationalOutline(geo) {
-    return (((geo || {}).adminBoundaries || {}).features || []).filter(
-      function (f) { return (f.properties || {}).level === 'ADM0'; });
+  /* Where the site is in the country: its district, the rivers, the roads and
+   * the towns. The Site page and every report carry this one. */
+  function locatorNode() {
+    var site = store.get('site') || {}, home = C.homeDistrict(site, siteLatLon());
+    return charts.siteMap({
+      title: site.community ? 'Location map - ' + site.community +
+        (home.name ? ', ' + home.name + (home.districts.length > 1 ? '' : ' District') : '')
+        : 'Administrative map of Sierra Leone',
+      site: siteMark(), home: home,
+    });
+  }
+
+  /* The geology or the aquifers of an area window, or of the country without
+   * one. */
+  function unitMapNode(kind, window_) {
+    return charts.thematicMap({ kind: kind, window: window_, site: siteMark(),
+      district: (store.get('site') || {}).district || '' });
   }
 
   /* The study area map for the Site page and the reports. Everything it
@@ -61,8 +58,7 @@
     var surveyOnly = (options || {}).surveyOnly;
     var window_ = areaWindow(store.get('site.mapRadiusKm', 40));
     if (!window_) return null;
-    var geo = mapLayers() || {};
-    var points = [];
+    var points = [], mark = null;
     /* two points the ranking cannot separate get no star between them, as on
      * the drill-target map: the report's text calls them indistinguishable */
     var tie = surveyTie(derived.interpretations);
@@ -80,8 +76,10 @@
       return Math.abs(p.lat - window_.lat) < 1e-6 && Math.abs(p.lon - window_.lon) < 1e-6;
     });
     if (window_.exact && !onASounding && !surveyOnly) {
-      points.push({ lat: window_.lat, lon: window_.lon, label: siteLabel(),
-        kind: derived.log ? 'borehole' : 'site' });
+      /* once there is a drilling log the site is a borehole, and is marked as
+       * one */
+      if (derived.log) points.push(Object.assign({ kind: 'borehole' }, siteMark()));
+      else mark = siteMark();
     }
     /* the water points the Water points page looked up, if it has run */
     (surveyOnly ? [] : (derived.waterPoints || [])).slice(0, 40).forEach(function (wp) {
@@ -89,20 +87,7 @@
         points.push({ lat: wp.lat, lon: wp.lon, kind: 'water point' });
       }
     });
-    return charts.studyAreaMap({
-      window: window_,
-      outline: nationalOutline(geo),
-      districts: ((geo.adminBoundaries || {}).features || []).filter(
-        function (f) { return (f.properties || {}).level !== 'ADM0'; }),
-      areas: (geo.chiefdomBoundaries || {}).features || [],
-      points: points,
-      title: 'Study area — ' + window_.label +
-        (window_.exact ? '' : ' (no site position recorded)'),
-      credit: 'Boundaries: geoBoundaries, CC BY 4.0 (predates the 2017 ' +
-        'Karene and Falaba districts).',
-      legendTitle: 'ON THE MAP',
-      width: 620, height: 560,
-    });
+    return charts.studyAreaMap({ window: window_, points: points, site: mark });
   }
 
   /* The survey's one tie, as reporting/geophysical.py computes it once for the
@@ -142,61 +127,18 @@
   /* The figures themselves, rasterised for the .docx. `detail` adds the
    * aquifer and geological setting to the locator. */
   async function areaFigures(detail) {
-    var geo = mapLayers() || {};
-    if (!geo.adminBoundaries) return [];
-    var site = store.get('site') || {};
-    var latlon = siteLatLon();
-    var window_ = areaWindow();
-    if (!window_) return [];
-
-    var home = locatorHome(site, latlon);
-    var legendItems = [];
-    if (latlon) {
-      legendItems.push({ label: 'Project site', kind: 'diamond',
-        colour: charts.mapPalette().secondary });
-    }
-    if (home.legend) legendItems.push(home.legend);
-    legendItems.push({ label: 'other districts', colour: OTHER_FILL });
-
-    var out = [];
-    var locator = charts.siteMap({
-      context: (geo.adminBoundaries.features || []),
-      contextFill: home.fill,
-      highlight: home.highlight, highlightFill: HOME_FILL,
-      points: latlon ? [{
-        lon: latlon.lon, lat: latlon.lat, label: siteLabel(),
-        colour: charts.mapPalette().secondary, size: 6.5,
-      }] : [],
-      title: 'Location of ' + window_.label,
-      legendItems: legendItems,
-      credit: 'District boundaries: geoBoundaries (CC BY 4.0).',
-      width: 620, height: 560,
-    });
-    out.push({
-      image: await charts.toPng(locator),
-      caption: 'Location of ' + window_.label +
-        '. Boundaries from geoBoundaries (CC BY 4.0).',
+    var geo = mapLayers(), window_ = areaWindow();
+    if (!geo.adminBoundaries || !window_) return [];
+    var out = [{
+      image: await charts.toPng(locatorNode()),
+      caption: 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'),
       widthCm: 14,
-    });
+    }];
     if (!detail) return out;
 
-    var pane = { lat: window_.lat, lon: window_.lon, radiusKm: window_.radiusKm };
     if (geo.hydrogeology) {
       out.push({
-        image: await charts.toPng(charts.thematicMap({
-          features: geo.hydrogeology.features || [],
-          context: geo.adminBoundaries.features || [],
-          key: 'unit', window: pane,
-          points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-          title: 'Aquifer productivity around ' + window_.label,
-          legendTitle: 'AQUIFER TYPE AND PRODUCTIVITY',
-          sourceColours: true,
-          credit: 'BGS Africa Groundwater Atlas, CC BY-SA 4.0.',
-          sourceScale: charts.bgsSourceScale,
-          publisherNote: charts.bgsPublisherNote,
-          outline: nationalOutline(geo),
-          width: 620, height: 700,
-        })),
+        image: await charts.toPng(unitMapNode('aquifer', window_)),
         caption: 'Aquifer type and productivity around ' + window_.label +
           ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).',
         widthCm: 14,
@@ -204,20 +146,7 @@
     }
     if (geo.geology) {
       out.push({
-        image: await charts.toPng(charts.thematicMap({
-          features: geo.geology.features || [],
-          context: geo.adminBoundaries.features || [],
-          key: 'unit', window: pane,
-          points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-          title: 'Geology around ' + window_.label,
-          legendTitle: 'GEOLOGICAL UNIT',
-          credit: 'USGS Geologic Map of Africa. Lithology: Geology of ' +
-            'Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000).',
-          sourceScale: charts.usgsSourceScale,
-          outline: nationalOutline(geo),
-          nameLithology: true, district: store.get('site.district') || '',
-          width: 620, height: 700,
-        })),
+        image: await charts.toPng(unitMapNode('geology', window_)),
         caption: 'Geological setting around ' + window_.label +
           ', from the USGS Geologic Map of Africa (1:5,000,000).',
         widthCm: 14,

@@ -114,18 +114,16 @@
     var points = C.portfolioPoints(summaries);
     nodes.push(card('Where they are', [
       points.length ? charts.figure(charts.siteMap({
-        context: (mapLayers().adminBoundaries || {}).features || [],
-        points: points.map(function (p) {
-          return {
-            lon: p.lon, lat: p.lat, label: p.label, size: 5.5,
-            colour: C.STATUS_COLORS[p.status],
-          };
-        }),
         title: 'Borehole portfolio',
-        legendItems: Object.keys(C.STATUS_LABELS).map(function (key) {
-          return { label: C.STATUS_LABELS[key], colour: C.STATUS_COLORS[key] };
+        points: points.map(function (p) {
+          return { lon: p.lon, lat: p.lat, label: p.label, shape: 'o', size: 7.5,
+            colour: C.STATUS_COLORS[p.status] };
         }),
-        width: 640, height: 560,
+        key: Object.keys(C.STATUS_LABELS).filter(function (key) {
+          return points.some(function (p) { return p.status === key; });
+        }).map(function (key) {
+          return { label: C.STATUS_LABELS[key], kind: 'point', size: 7, colour: C.STATUS_COLORS[key] };
+        }),
       }), 'Project status by location', { filename: 'portfolio_map' })
         : S.empty('Add GPS coordinates to the projects to place them on the map.'),
     ]));

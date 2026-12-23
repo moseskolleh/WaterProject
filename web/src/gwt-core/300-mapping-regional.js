@@ -322,11 +322,15 @@
         label: chiefdomLabel(areas[0].name) + ' chiefdom', exact: false };
     }
     if (areas.length) {
-      /* a chiefdom split since the sheet was printed: all of its parts */
+      /* a chiefdom split since the sheet was printed, all of its parts; or a
+       * name two chiefdoms share on a sheet that gives no district */
       extent = extentWindow(allRings(areas));
+      var labels = areas.map(function (poly) { return chiefdomLabel(poly.name); });
+      if (labels.some(function (label, i) { return labels.indexOf(label) < i; })) {
+        labels = areas.map(function (poly) { return poly.name; });
+      }
       return { lon: extent[0], lat: extent[1], radiusKm: Math.max(extent[2] * 1.35, 12.0),
-        label: joinedNames(areas.map(function (poly) { return chiefdomLabel(poly.name); })) +
-          ' chiefdoms', exact: false };
+        label: joinedNames(labels) + ' chiefdoms', exact: false };
     }
     var named = districtNamed(site.district);
     var byName = {};

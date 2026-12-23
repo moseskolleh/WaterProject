@@ -1,116 +1,136 @@
 
-  /* -------------------------------------------------------------- site map */
+  /* ------------------------------------- the country, and points on the map */
 
-  /* Boundaries as context, survey points as the data. Without a position the
-   * map is still drawn - the district is still worth showing - but it says in
-   * the legend that the site is not on it, because a locator map with no
-   * locator on it is the kind of figure that gets signed off by mistake. */
+  /* Points on the country, or on the ground they cover. `spec`: `points`, each
+   * {lon, lat, label} with a `kind` of the marker table or a `shape`, `colour`
+   * and `size` of its own; `site`, {lon, lat, label}, drawn as the red star;
+   * `home`, {name, districts}, the districts to light, as C.homeDistrict gives
+   * them; `fit: 'points'` to frame the map on the points and not on the
+   * country; `key`, the entries for the points; `named: true` to write the
+   * points' names; `title`. */
   function siteMap(spec) {
-    var context = spec.context || [];
-    var points = spec.points || [];
-    var legendItems = (spec.legendItems || []).slice();
-    if (!legendItems.length) {
-      points.forEach(function (point) {
-        legendItems.push({
-          label: point.legend || point.label || 'Site',
-          colour: point.colour || paperPalette().secondary,
-          kind: point.kind || 'diamond',
-        });
-      });
+    var points = (spec.points || []).filter(isPlaced), site = isPlaced(spec.site) ? spec.site : null;
+    if (spec.fit === 'points' && (points.length || site)) {
+      return localMap({ box: pointsBox(points.concat(site || [])), title: spec.title, width: spec.width,
+        points: points, site: site, key: siteKey(site).concat(spec.key || []), named: spec.named });
     }
-    if (!points.length) {
-      legendItems.push({ label: 'no position recorded for this site',
-        colour: MAP_NO_DATA });
+    var home = spec.home || { name: '', districts: [] }, box = countryBox();
+    /** @type {any[]} */
+    var key = siteKey(site);
+    if (spec.home && !site) {
+      /* a location map without the site says so, because a locator with no
+       * locator on it is the kind of figure that gets signed off by mistake */
+      key.push({ label: C.phrase('maps.key_no_position'), kind: 'point', marker: '*', size: 8,
+        colour: '#FFFFFF', edge: '#8A8A8A' });
     }
+    if (home.districts.length) {
+      key.push({ label: home.name + (home.districts.length === 1 ? ' District' : ''), kind: 'area',
+        colour: mapTable().colours.home, edge: mapTable().colours.district });
+    }
+    var sheet = mapSheet({
+      box: box, width: spec.width, title: spec.title,
+      key: key.concat(spec.key || [], keyForGround(box, ['district'])),
+      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
+        C.phrase('maps.credit_relief')],
+    });
+    var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
+    map.drawGround({ reliefColour: true });
+    ((map.ground || {}).districts || []).forEach(function (district) {
+      if (home.districts.indexOf(district.name.toLowerCase()) < 0) return;
+      map.lines(district.rings, { fill: mapTable().colours.home, 'fill-opacity': 0.62, 'data-home': district.name });
+    });
+    map.reference({ borders: ['district'] });
+    markPoints(map, points);
+    markSite(map, site);
+    map.scaleAndNorth(spots);
+    nameSite(map, site);
+    if (spec.named) namePoints(map, points);
+    map.districtNames(home.districts);
+    map.peaks();
+    map.places();
+    map.riverNames();
+    map.countryNames();
+    return sheet.finish();
+  }
 
-    var extent = context.length ? context : points.map(function (pt) {
-      return { geometry: { type: 'Polygon', coordinates: [[[pt.lon, pt.lat]]] } };
-    });
-    /* a lone point projects to a degenerate extent; give it a window it can
-     * actually be seen in */
-    if (!context.length && points.length) {
-      var pad = (spec.radiusKm || 25) / 110.574;
-      extent = [{ geometry: { type: 'Polygon', coordinates: [[
-        [points[0].lon - pad, points[0].lat - pad],
-        [points[0].lon + pad, points[0].lat - pad],
-        [points[0].lon + pad, points[0].lat + pad],
-        [points[0].lon - pad, points[0].lat + pad],
-      ]] } }];
-    }
+  function isPlaced(point) {
+    return !!point && isFinite(point.lon) && isFinite(point.lat) && point.lon !== null && point.lat !== null;
+  }
 
-    var canvas = mapCanvas(spec, legendItems, extent);
-    var p = canvas.palette;
-    clipToFrame(canvas);
-    /* A location map of a coastal district is half Atlantic and the rest of
-     * the frame is Guinea; drawn as the page, both read as blank paper and
-     * the coastline looked like the edge of the data. The national outline
-     * is taken from the context layer when the caller has not named it,
-     * because that is how the boundary layers arrive. */
-    var outline = spec.outline || context.filter(function (feature) {
-      return (feature.properties || {}).level === 'ADM0';
-    });
-    seaAndNeighbours(canvas, outline, MAP_LAND,
-      foreignLandFeatures(canvas.project.visibleBox()));
-    context.forEach(function (feature) {
-      canvas.layer.appendChild(svgEl('path', {
-        d: geometryPath(feature.geometry, canvas.project),
-        'fill-rule': 'evenodd',
-        fill: spec.contextFill ? spec.contextFill(feature) : '#EDEAE3',
-        stroke: p.axis, 'stroke-width': 0.7,
-      }, [svgEl('title', {
-        text: String((feature.properties || {}).name ||
-          (feature.properties || {}).shapeName || ''),
-      })]));
-    });
-    /* Karene and Falaba have no polygon of their own in the boundary layer,
-     * which predates them, so a locator for either lights the chiefdoms the
-     * crosswalk assigns to it, over the district they were split from, as
-     * plot_admin_map does. Lit by name alone, the district was never lit and
-     * the legend named it in a colour that was nowhere on the map. */
-    var highlight = spec.highlight || [];
-    highlight.forEach(function (feature) {
-      canvas.layer.appendChild(svgEl('path', {
-        d: geometryPath(feature.geometry, canvas.project),
-        'fill-rule': 'evenodd', fill: spec.highlightFill || '#CFE0D6',
-        stroke: '#7E93A6', 'stroke-width': 0.5,
-      }));
-    });
-    /* The districts were drawn as shapes with a hover title and nothing
-     * written on them, so a printed location map named no district at all.
-     * The same declutter the study-area map uses keeps a name off its
-     * neighbours and off the frame. */
-    if (spec.labelContext) {
-      var nameBox = canvas.project.visibleBox();
-      var nameCandidates = [];
-      /* a district lit through its chiefdoms is named once, over them, and
-       * first, so the declutter keeps it over the older district's name */
-      if (highlight.length && spec.highlightLabel) {
-        var sx = 0, sy = 0, count = 0;
-        highlight.forEach(function (feature) {
-          ringsOf(feature.geometry).forEach(function (ring) {
-            ring.forEach(function (c) { sx += c[0]; sy += c[1]; count += 1; });
-          });
-        });
-        if (count) nameCandidates.push([sx / count, sy / count, spec.highlightLabel]);
-      }
-      context.forEach(function (feature) {
-        var props = feature.properties || {};
-        var text = String(props.name || props.shapeName || '');
-        if (!text) return;
-        var rings = ringsOf(feature.geometry);
-        if (!rings.length) return;
-        var centre = ringCentroid(rings[0]);
-        nameCandidates.push([centre[0], centre[1], text]);
-      });
-      declutter(nameCandidates, nameBox, 0.06).forEach(function (candidate) {
-        var at = canvas.project(candidate[0], candidate[1]);
-        placeMapLabel(canvas.layer, at[0], at[1], candidate[2], p,
-          { size: 7.5, fill: p.muted });
-      });
-    }
+  function spotOf(point) { return [point.lon, point.lat]; }
 
-    drawMapPoints(canvas, points.map(function (pt) {
-      return Object.assign({ kind: 'diamond', size: 6.5 }, pt);
-    }));
-    return canvas.finish();
+  function siteKey(site) {
+    return site ? [{ label: 'site', kind: 'point', marker: '*', size: 9, colour: MAP_SITE }] : [];
+  }
+
+  /* What a point is drawn with: its kind's marker in the table both engines
+   * read, or the look its caller gave it. */
+  function pointLook(point) {
+    var style = markerStyle(point.kind);
+    return { shape: point.shape || style[0], colour: point.colour || style[1], size: point.size || style[2] };
+  }
+
+  /* The markers, the one the survey recommends drilling at over the others. */
+  function markPoints(map, points) {
+    function isPick(point) { return point.kind === 'recommended point'; }
+    points.filter(function (point) { return !isPick(point); }).concat(points.filter(isPick))
+      .forEach(function (point) {
+        var look = pointLook(point);
+        map.marker(point.lon, point.lat, look.shape, look.size, look.colour,
+          { title: point.label, kind: point.kind || 'point' });
+      });
+  }
+
+  function namePoints(map, points) {
+    points.slice().sort(function (a, b) {
+      return Number(a.kind !== 'recommended point') - Number(b.kind !== 'recommended point');
+    }).forEach(function (point) {
+      if (!point.label) return;
+      map.markerName(point.lon, point.lat, String(point.label), 7.2, '#222222',
+        { weight: 'bold', gap: 6, must: true, kind: 'point' });
+    });
+  }
+
+  /* The ground some points lie on, with a quarter to spare around them and
+   * never less than five kilometres across. A scatter over half the country
+   * is shown on the country. */
+  function pointsBox(points) {
+    var box = points.reduce(function (joined, point) {
+      return boxJoined(joined, [point.lon, point.lat, point.lon, point.lat]);
+    }, [Infinity, Infinity, -Infinity, -Infinity]);
+    var lon = (box[0] + box[2]) / 2, lat = (box[1] + box[3]) / 2, cos = Math.cos(lat * RADIAN);
+    var x = Math.max((box[2] - box[0]) / 2 * KM_PER_DEGREE * cos * 1.25 + 0.3, 2.5);
+    var y = Math.max((box[3] - box[1]) / 2 * KM_PER_DEGREE * 1.25 + 0.3, x * 0.78);
+    x = Math.max(x, y * 0.95);
+    if (Math.max(x, y) > 80) return countryBox();
+    return windowBox(lon, lat, x, y);
+  }
+
+  /* The ground around a site or a survey, with everything on it named that
+   * there is room for: plot_study_area_map in the Python engine. */
+  function localMap(spec) {
+    var box = spec.box, points = spec.points, site = spec.site;
+    var sheet = mapSheet({
+      box: box, width: spec.width, title: spec.title,
+      key: spec.key.concat(keyForGround(box, ['chiefdom', 'district'])),
+      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
+        C.phrase('maps.credit_relief')],
+    });
+    var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
+    map.drawGround({ reliefColour: true });
+    /* the chiefdom borders are the ones a community is found by */
+    map.reference();
+    markSite(map, site);
+    markPoints(map, points);
+    map.inset(spots);
+    map.scaleAndNorth(spots);
+    nameSite(map, site);
+    if (spec.named) namePoints(map, points);
+    map.places({ most: 8, rank: 2 });
+    map.chiefdomNames();
+    map.peaks();
+    map.riverNames();
+    map.places();
+    map.countryNames();
+    return sheet.finish();
   }

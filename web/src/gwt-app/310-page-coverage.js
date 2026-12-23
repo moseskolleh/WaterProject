@@ -135,10 +135,11 @@
       ]),
       charts.figure(charts.choropleth({
         features: features, value: valueFor, name: nameFor,
-        title: title, legendTitle: 'people per functional water point',
+        title: title, legendTitle: 'People per functional water point',
         classes: C.loadServiceClasses(),
-        outline: nationalOutline(mapLayers()),
-        width: 640, height: 600,
+        /* the chiefdoms of one district are one colour in the district view,
+         * and a border between them would say that something changes there */
+        borders: level === 'district' ? ['district'] : ['chiefdom', 'district'],
       }), title, { filename: 'coverage_' + level }),
       el('p.muted', projection.note),
       el('p.muted', C.POPULATION_CREDIT + ' ' + C.WPDX_CREDIT),
@@ -285,7 +286,7 @@
 
   /* A long table is cut short on screen so the page stays readable, which is
    * fine until nobody says so. This is the ranking that decides where to drill
-   * next: 166 chiefdoms shown as 60 looks like the whole country, and the
+   * next: 209 chiefdoms shown as 60 looks like the whole country, and the
    * areas that fall off the end are by definition the ones already doing
    * worst. Say how many are not shown, and hand over the whole set as a file
    * so the cut is a display choice rather than a limit on the answer. */

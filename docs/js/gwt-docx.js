@@ -1393,7 +1393,7 @@
     }
 
     b.references([REFERENCES.rwsn_drilling_web, REFERENCES.salwaco_geology_web,
-      REFERENCES.bgs_atlas, REFERENCES.bgs_guide]);
+      REFERENCES.bgs_atlas, REFERENCES.bgs_guide, REFERENCES.cod_ab, REFERENCES.openstreetmap]);
     b.glossary(GLOSSARY);
     return b;
   }

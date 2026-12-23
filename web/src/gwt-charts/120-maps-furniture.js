@@ -1,22 +1,18 @@
 
   /* ------------------------------------------------------------- furniture */
 
-  /* Coarsest first, the ladder _nice_interval walks in the Python engine. */
-  var GRATICULE_STEPS = [5, 2, 1, 0.5, 0.25, 0.2, 0.1, 0.05, 0.025, 0.02,
-    0.01, 0.005, 0.002, 0.001];
+  /* Coarsest first, in minutes: _GRATICULE_MINUTES in the Python engine. The
+   * grid is labelled in degrees and minutes, so its lines stand on whole or
+   * tenth minutes. A step of 0.02 degrees is 1.2 minutes, and one of 0.005 put
+   * the label up to 90 metres from its line. */
+  var GRATICULE_MINUTES = [300, 120, 60, 30, 20, 15, 10, 5, 3, 2, 1, 0.5, 0.3, 0.2, 0.1];
 
-  /* A round graticule interval giving three to six lines across.
-   *
-   * Five was the target and the steps were coarse, so a 1.2 degree window
-   * fell to a 0.1 degree step and thirteen labels ran into each other along
-   * the bottom edge. A degree label is about a tenth of the frame wide at
-   * this size; six across is the most that stay apart. */
+  /* The interval that gives three to six lines across a span. A coordinate
+   * is about a tenth of the frame wide at the size it is written, and six is
+   * the most that stay apart. */
   function graticuleStep(span) {
-    var target = span / 3.5;
-    for (var i = 0; i < GRATICULE_STEPS.length; i++) {
-      if (GRATICULE_STEPS[i] <= target) return GRATICULE_STEPS[i];
-    }
-    return GRATICULE_STEPS[GRATICULE_STEPS.length - 1];
+    var steps = GRATICULE_MINUTES.filter(function (minutes) { return minutes / 60 <= span / 3.5; });
+    return (steps[0] || 0.1) / 60;
   }
 
   /* The ticks of one axis: every round multiple of the step that falls
