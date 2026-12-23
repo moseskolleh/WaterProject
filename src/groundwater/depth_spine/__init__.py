@@ -4,15 +4,15 @@ Two ways to render it, because two deployments can support different things:
 
 ``depth_spine``
     The Streamlit custom component. Interactive - the analyst drags the screens
-    and the intervals come back for :func:`view.build_view` to re-derive. Needs
-    a server that can serve the built frontend from disk, so it needs the real
+    and signs the stages, and :mod:`.kept` keeps both for the hole. Needs a
+    server that can serve the built frontend from disk, so it needs the real
     Streamlit runtime.
 
 ``render_static``
-    A self-contained page for :func:`streamlit.components.v1.html`. Draws the
-    identical workspace with the payload baked in, and reports nothing back.
-    This is what the in-browser (WebAssembly) demo gets, where there is no
-    server to serve a component from.
+    A self-contained page for :func:`streamlit.iframe`. Draws the identical
+    workspace with the payload baked in, and reports nothing back. This is
+    what the in-browser (WebAssembly) demo gets, where there is no server to
+    serve a component from.
 
 Both draw the same payload, so the demo shows the same figures as the app; only
 the screen handles are inert. Importing this module never requires either build
@@ -148,15 +148,25 @@ def _declare():
 def depth_spine(
     view: dict[str, Any],
     *,
+    ledger: dict[str, dict] | None = None,
+    applied: str | None = None,
+    signatory: str = "",
     key: str | None = None,
     default: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Render the workspace and return what the analyst did in it.
+    """Render the workspace and return what the analyst last did in it.
 
-    Returns ``None`` until something happens, then a dict with ``screens``
-    (the intervals moved on the section, as ``[[top, base], ...]``, to feed
-    back into :func:`build_view`) and ``ledger`` (one record per signed-off
-    stage: the certified value, the recommendation, the reason where it was
-    overridden, the signatory and the timestamp).
+    ``ledger`` is the signed stages to show and ``applied`` the ``id`` of the
+    last act ``view`` and ``ledger`` take account of: the workspace draws an
+    act as it was made until it sees that id come back. ``signatory`` is the
+    name offered to sign the first stage with.
+
+    Returns ``None`` until something happens, then a dict with ``id``,
+    ``ledger`` (one record per signed stage, as :mod:`.kept` describes) and,
+    where a screen was moved, ``screens`` as ``[[top, base], ...]``, or None
+    for the generated design. The same value comes back on every later run;
+    :func:`.kept.take_act` takes each act once.
     """
-    return _declare()(view=view, key=key, default=default)
+    return _declare()(
+        view=view, ledger=ledger or {}, applied=applied, signatory=signatory, key=key, default=default,
+    )

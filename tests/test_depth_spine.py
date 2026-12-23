@@ -9,11 +9,20 @@ drawing.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from groundwater.config import Config
 from groundwater.depth_spine import build_view, load
+from groundwater.depth_spine.kept import (
+    clean_kept,
+    hole_key,
+    place_screens,
+    placed_screens,
+    signed_decisions,
+    take_act,
+)
 from groundwater.depth_spine.projects import available
 from groundwater.design import design_borehole
 from groundwater.ingestion import read_drilling_workbook
@@ -321,3 +330,101 @@ def test_the_section_carries_the_bands_the_drawing_draws(dr_timbo):
     assert (49.0, 50.0, "Fracture zone") in [b[:3] for b in bands]
     assert (60.0, 62.0, "Fracture zone") in [b[:3] for b in bands]
     assert (62.0, 65.0, "Basement rock") in [b[:3] for b in bands]
+
+
+def test_the_view_draws_the_design_it_is_given(dr_timbo):
+    """The app hands over the project's design. Designed again here, the
+    section stood the water at the test's level whatever level was typed on
+    the design page, and named the test day's intake where the pumping
+    report had set it deeper for the dry season."""
+    rested = dr_timbo.analysis.test.static_water_level_m
+    design = design_borehole(log=dr_timbo.log, static_water_level_m=15.0, pump_intake_m=57.0,
+                             screens_m=[(28.0, 36.0)])
+    view = build_view(replace(dr_timbo, design=design), screens_m=[(28.0, 36.0)])
+    levels = view["section"]["levels"]
+    assert (levels["restLevel"], levels["pumpIntake"]) == (15.0, 57.0)
+    # the drawdown is still from the level the test began at
+    assert levels["pumpingLevel"] == pytest.approx(rested + dr_timbo.analysis.max_drawdown_m, abs=0.01)
+    assert view["design"]["screens"] == [{"top": 28.0, "base": 36.0}]
+    assert view["edited"] and view["costing"]["quantityBasis"]["screenM"] == 8.0
+
+
+def _signed(value="0.39 m3/h", **more):
+    return {"status": "accepted", "value": value, "recommended": "0.39 m3/h", "signatory": "A. Kamara",
+            "at": "2026-01-15 09:30", "clean": True, **more}
+
+
+def test_what_is_done_in_the_workspace_is_taken_once():
+    """Streamlit hands the component's last value back on every run. Read
+    afresh each time, a screen moved in the workspace came straight back
+    after the analyst had returned to the generated design."""
+    session, hole = {}, "Rokel, BH-1, 60 m"
+    act = {"id": "1-1", "ledger": {}, "screens": [[20, 30.5], [40, 45]]}
+    assert take_act(session, hole, act)
+    assert placed_screens(session, hole) == [(20.0, 30.5), (40.0, 45.0)]
+    assert not take_act(session, hole, act)
+
+    place_screens(session, hole, None)
+    assert not take_act(session, hole, act)
+    assert placed_screens(session, hole) is None
+
+    # signing says nothing of the screens, and None is the generated design
+    assert take_act(session, hole, {"id": "1-2", "ledger": {}, "screens": [[20, 30]]})
+    assert take_act(session, hole, {"id": "1-3", "ledger": {"design": _signed()}})
+    assert placed_screens(session, hole) == [(20.0, 30.0)]
+    assert signed_decisions(session, hole)["design"]["signatory"] == "A. Kamara"
+    assert take_act(session, hole, {"id": "1-4", "ledger": {}, "screens": None})
+    assert placed_screens(session, hole) is None
+
+    # what is not an act changes nothing
+    before = dict(session)
+    for other in (None, "1-5", {}, {"ledger": {}, "screens": [[1, 2]]}):
+        assert not take_act(session, hole, other)
+    assert session == before
+
+
+def test_moving_a_screen_takes_the_signatures_made_on_it():
+    """A name stays on the figures it was put to: the design and the price
+    are worked out again from the new screens, the water is the same."""
+    session, hole = {}, "Rokel, BH-1, 60 m"
+    take_act(session, hole, {"id": "1", "ledger": {
+        "design": _signed(), "quality": _signed("Complies"), "costing": _signed("US$ 9,463")}})
+    place_screens(session, hole, [(20.0, 30.0)])
+    assert set(signed_decisions(session, hole)) == {"quality"}
+
+
+def test_one_holes_screens_are_not_anothers(dr_timbo):
+    """Every village's first borehole is "BH-1"."""
+    log = dr_timbo.log
+    other = replace(log, site=replace(log.site, community="Rokel"))
+    deeper = replace(log, total_depth_m=log.total_depth_m + 10)
+    keys = {hole_key(one) for one in (log, other, deeper)}
+    assert len(keys) == 3 and hole_key(replace(log)) in keys
+    session: dict = {}
+    place_screens(session, hole_key(log), [(25.0, 35.0)])
+    assert placed_screens(session, hole_key(other)) is None
+    # a log that names nothing still has somewhere to keep them
+    bare = replace(log, site=replace(log.site, community=""), borehole_ref="", total_depth_m=None)
+    assert hole_key(bare) == "borehole"
+
+
+def test_only_what_can_be_kept_is_kept():
+    whole = {"screens": [[20, 30]], "decisions": {"design": _signed()}}
+    kept = clean_kept({
+        "whole": whole,
+        "part": {"screens": [[20, "deep"], [float("nan"), 3], 7, [4], [40, 45]],
+                 "decisions": {"geology": _signed(), "design": _signed(status="maybe"),
+                               "quality": _signed(signatory=" "),
+                               "costing": _signed(status="overridden")}},
+        "nothing": {"screens": "20-30", "decisions": ["design"]},
+        "bad": 4,
+    })
+    assert set(kept) == {"whole", "part"}
+    assert kept["whole"] == {"screens": [(20.0, 30.0)],
+                             "decisions": {"design": {"stage": "design", **_signed()}}}
+    # another value is signed with a reason, and no name is no signature
+    assert kept["part"] == {"screens": [(40.0, 45.0)]}
+    signed = _signed(status="overridden", reason="A lower dry-season level.")
+    assert clean_kept({"h": {"decisions": {"costing": signed}}})["h"]["decisions"]["costing"]["reason"]
+    for junk in (None, [], "x", {"h": None}):
+        assert clean_kept(junk) == {}

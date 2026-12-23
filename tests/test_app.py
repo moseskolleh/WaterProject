@@ -2783,6 +2783,96 @@ def test_the_depth_spine_prices_as_the_costing_page_does(sample_data):
     assert costing["overheadsPercent"] == 25.0
 
 
+def test_screens_placed_on_the_depth_spine_are_the_projects_design(sample_data):
+    """The Borehole design page drew its own design, without the screens the
+    analyst had placed on the Depth Spine, and built the completion report
+    from it, while the spine said a moved screen was used there. Going back
+    to the generated design in a loaded project left the discarded one in
+    the bill of quantities."""
+    from groundwater.depth_spine.kept import hole_key
+
+    def screens():
+        return [(s.top_m, s.bottom_m) for s in at.session_state["borehole_design"].screens]
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    for role, name in (("log", "drilling_log"), ("pump", "constant_test")):
+        at.session_state[f"src_{role}"] = {"sample": f"dr_timbo/dr_timbo_{name}.xlsx"}
+    at.session_state["_project_files"] = ["log", "pump"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    assert not at.exception, at.exception
+    generated = screens()
+    # the intake is the pumping report's from the moment the project is open
+    assert at.session_state["borehole_design"].pump_intake_m == 54.0
+
+    goto(at, "Depth Spine")
+    workspace = f"spine_workspace {hole_key(at.session_state['drilling_log'])}"
+    placed = [(27.5, 35.0), (48.0, 52.0)]
+    at.session_state[workspace] = {"id": "1-1", "ledger": {}, "screens": [list(s) for s in placed]}
+    at.run()
+    assert not at.exception, at.exception
+    assert screens() == placed
+    [drawn] = at.get("component_instance")
+    args = json.loads(drawn.proto.json_args)
+    assert args["applied"] == "1-1" and args["view"]["edited"]
+    assert [(s["top"], s["base"]) for s in args["view"]["design"]["screens"]] == placed
+
+    goto(at, "Borehole design")
+    assert not at.exception, at.exception
+    assert screens() == placed
+    assert any("set by the analyst on the borehole section (27.5-35 m, 48-52 m)" in str(m.value)
+               for m in at.markdown)
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    assert at.session_state["cost_estimate"].inputs.screen_m == pytest.approx(11.5)
+
+    goto(at, "Depth Spine")
+    at.session_state[workspace] = {"id": "1-2", "ledger": {}, "screens": None}
+    at.run()
+    assert not at.exception, at.exception
+    assert screens() == generated
+    assert "spine_kept" not in at.session_state or not at.session_state["spine_kept"]
+
+
+def test_a_signed_decision_is_shown_and_saved_with_the_project(sample_data):
+    """A decision is signed with the project's supervisor offered, not one
+    name for every borehole, and is in the project file once made."""
+    from groundwater.depth_spine.kept import hole_key
+    from groundwater.project_io import serialize_project
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.text_input(key="meta_supervisor").set_value("A. Kamara")
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    args = json.loads(drawn.proto.json_args)
+    assert (args["signatory"], args["ledger"], args["applied"]) == ("A. Kamara", {}, None)
+
+    record = {"stage": "costing", "status": "overridden", "value": "US$ 9,000",
+              "recommended": "US$ 9,463", "reason": "US$ 463 of access works is the client's.",
+              "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {"costing": record}}
+    at.run()
+    assert not at.exception, at.exception
+    said = " ".join(str(m.value) for m in [*at.markdown, *at.caption])
+    # every dollar sign escaped, or Streamlit sets what is between two as a formula
+    assert r"US\$ 9,000" in said and r"US\$ 463 of access works" in said
+    assert "A. Kamara · 2026-01-15 09:30 UTC" in said
+    kept = {"spine_kept": at.session_state["spine_kept"]}
+    assert "US$ 9,000" in serialize_project(kept, "0.3.0").decode()
+    # and it is still there after a visit to another page
+    goto(at, "Overview")
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    assert json.loads(drawn.proto.json_args)["ledger"]["costing"]["value"] == "US$ 9,000"
+
+
 def test_the_scanned_sheets_page_says_what_it_could_not_read(sample_data):
     """An image-only PDF came back as an "unknown" sheet whose review said
     every value had been extracted, and a VES table the template could not

@@ -4,6 +4,14 @@ from __future__ import annotations
 
 import streamlit as st
 
+from groundwater.depth_spine.kept import (
+    STAGES,
+    TAKEN,
+    hole_key,
+    placed_screens,
+    signed_decisions,
+    take_act,
+)
 from shared import (
     build_spine_view,
     component_available,
@@ -11,14 +19,12 @@ from shared import (
     depth_spine,
     _goto,
     _next_step,
+    plain,
+    refresh_derived,
     render_static,
-    spine_design,
     SPINE_ERROR,
-    _spine_frame_height,
-    _spine_iframe,
     _spine_screen_editor,
     spine_costing,
-    spine_screens_key,
     SpineInputs,
     static_build_available,
 )
@@ -52,14 +58,18 @@ def render() -> None:
             on_click=_goto, args=("Borehole design",),
         )
     else:
+        # One instance of the workspace per hole, so what was done on one hole
+        # is never read as another's. Its value is what the analyst last did,
+        # and it is here from the start of the run they did it in: it is taken
+        # before anything is drawn from it.
+        hole = hole_key(spine_log)
+        workspace = f"spine_workspace {hole}"
+        if take_act(st.session_state, hole, st.session_state.get(workspace)):
+            refresh_derived("Depth Spine")
+        placed = placed_screens(st.session_state, hole)
+
         analysis = st.session_state.get("pump_analysis")
         assessment = st.session_state.get("wq_assessment")
-
-        # The screens the analyst has placed on the section, if any. Keyed by
-        # the borehole so one hole's screens never land on another's.
-        spine_key = spine_screens_key(spine_log)
-        placed = st.session_state.get(spine_key)
-
         # priced as the Costing page prices it: the price is signed here
         money, distance = spine_costing()
         spine_view = build_spine_view(
@@ -68,6 +78,8 @@ def render() -> None:
                 log=spine_log,
                 analysis=analysis,
                 assessment=assessment,
+                # the project's design, the one every page and report draws
+                design=st.session_state.borehole_design,
                 config=CONFIG,
                 mobilisation_distance_km=distance,
                 costing=money,
@@ -87,29 +99,24 @@ def render() -> None:
                 + " to fill in the remaining stages."
             )
 
-        interactive = component_available()
-        result = None
-
-        if interactive:
-            result = depth_spine(spine_view, key="spine_workspace")
-
-            # The component reports the intervals it moved; re-deriving them is
-            # this script's job, not the browser's.
-            if result and "screens" in result:
-                incoming = result.get("screens")
-                moved = (
-                    [(float(a), float(b)) for a, b in incoming] if incoming else None
-                )
-                if moved != placed:
-                    st.session_state[spine_key] = moved
-                    st.rerun()
+        if component_available():
+            depth_spine(
+                spine_view,
+                ledger=signed_decisions(st.session_state, hole),
+                applied=st.session_state.get(TAKEN),
+                signatory=st.session_state.get("meta_supervisor") or spine_log.site.supervisor,
+                key=workspace,
+            )
         elif static_build_available():
             # No server to serve a component from - the browser demo. The same
             # workspace goes into an iframe with the payload baked in, and the
             # screens are edited below instead of by dragging. Every figure is
             # still computed by the toolkit; only the gesture changes.
-            _spine_iframe(render_static(spine_view), _spine_frame_height(spine_view))
-            _spine_screen_editor(spine_view, spine_key, placed)
+            # The page makes its frame as tall as the stage it shows, and
+            # "content" lets what stands below move with it: given a height
+            # in pixels, the taller page covered the boxes under it.
+            st.iframe(render_static(spine_view), height="content")
+            _spine_screen_editor(spine_view, hole, placed)
         else:
             st.warning(
                 "The workspace needs either the component build or the static "
@@ -122,49 +129,38 @@ def render() -> None:
         # An analyst-placed design is the project's design: the drawing, the
         # bill of quantities and the completion report all follow from the same
         # object, so a screen moved here is a screen moved everywhere.
-        # shared.refresh_derived keeps it so on the runs this page is not on
-        # screen.
         if placed:
-            st.session_state.borehole_design = spine_design(spine_log, analysis, placed)
-            col_note, col_reset = st.columns([4, 1])
-            col_note.success(
-                "Screens placed on the section. The Borehole design drawing, the "
-                "Costing & BoQ page and the completion report now use this design."
+            st.success(
+                "Screens placed on the section. The Borehole design page, the "
+                "Costing & BoQ page and the completion report use this design."
             )
-            if col_reset.button("Reset", key="spine_reset"):
-                del st.session_state[spine_key]
-                st.rerun()
 
-        ledger = (result or {}).get("ledger") or {}
-        if ledger:
-            st.subheader("Decisions signed here")
-            labels = {
-                "design": "Design",
-                "quality": "Water quality",
-                "costing": "Costing & BoQ",
-            }
-            for stage_id, record in ledger.items():
-                overridden = record["status"] == "overridden"
-                with st.container(border=True):
-                    head, meta = st.columns([3, 2])
-                    head.markdown(
-                        f"**{labels.get(stage_id, stage_id)}** — {record['value']}"
-                        + (
-                            "  ·  :orange[overridden]"
-                            if overridden
-                            else "  ·  :green[accepted]"
-                        )
-                    )
-                    meta.caption(f"{record['signatory']} · {record['at']}")
-                    if overridden:
-                        st.caption(
-                            f"Toolkit recommended **{record['recommended']}**. "
-                            f"Reason given: {record['reason']}"
-                        )
-                    if not record["clean"]:
-                        st.caption(":orange[Signed with a flag still open.]")
-            st.session_state.spine_ledger = ledger
+        _show_decisions(signed_decisions(st.session_state, hole))
 
     _next_step("Price this design →", "Costing & BoQ",
                "Next: price the design on the section.",
                key="next_spine_costing")
+
+
+def _show_decisions(decisions: dict[str, dict]) -> None:
+    """The stages signed for this hole, together and in words."""
+    if not decisions:
+        return
+    st.subheader("Decisions signed for this borehole")
+    st.caption("Kept with the borehole and saved in the project file. The reports do not print them.")
+    for stage, record in decisions.items():
+        overridden = record["status"] == "overridden"
+        with st.container(border=True):
+            head, meta = st.columns([3, 2])
+            head.markdown(
+                f"**{STAGES[stage]}**: {plain(record['value'])}  ·  "
+                + (":orange[signed in place of the recommendation]" if overridden else ":green[accepted]")
+            )
+            meta.caption(f"{record['signatory']} · {record['at']} UTC")
+            if overridden:
+                st.caption(
+                    f"The toolkit recommended {plain(record['recommended'])}. "
+                    f"Reason given: {plain(record['reason'])}"
+                )
+            if not record["clean"]:
+                st.caption(":orange[Signed with a check still flagged.]")

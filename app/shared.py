@@ -47,6 +47,7 @@ from groundwater.ingestion import (
 from groundwater.waterpoints import parse_wpdx_csv, parse_wpdx_records
 from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
+from groundwater.depth_spine.kept import hole_key, place_screens, placed_screens
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
 from groundwater.portfolio import classify_status, STATUS_LABELS, VERDICT_SCHEMA
@@ -80,9 +81,9 @@ from style import CATEGORICAL, THEME_SYNC
 
 # The Depth Spine workspace renders two ways. The custom component is
 # interactive but needs a server to serve its frontend, so the in-browser
-# (WebAssembly) demo gets the static build through st.components.v1.html
-# instead - same workspace, screens edited with ordinary inputs. Import
-# defensively so a deployment with neither still runs every other page.
+# (WebAssembly) demo gets the static build in an iframe instead - same
+# workspace, screens edited with ordinary inputs. Import defensively so a
+# deployment with neither still runs every other page.
 try:
     from groundwater.depth_spine import (
         build_view as build_spine_view,
@@ -1392,7 +1393,7 @@ def _load_project() -> None:
     for result_key in (
         "ves_results", "ves_ranges", "pump_analysis", "wq_assessment", "borehole_design",
         "drilling_log", "cost_estimate", "cost_artifacts", "cost_spread", "allocation_cost",
-        "wp_result", "handover_built", "_design_follows_page",
+        "wp_result", "handover_built",
         # cleared too, so a project with no sources at all cannot inherit the
         # previous project's rebuild banner
         "recompute_diagnostics",
@@ -1569,41 +1570,16 @@ def theme_sync() -> None:
             components.html(THEME_SYNC, height=0)
 
 
-def _spine_iframe(html: str, height: int) -> None:
-    """Put the static workspace in an iframe, whichever API this runtime has.
-
-    ``st.components.v1.html`` is deprecated in favour of ``st.iframe``, but the
-    in-browser demo pins an older Streamlit that has only the former, and the
-    project supports streamlit>=1.57. Use whichever exists.
-    """
-    if hasattr(st, "iframe"):
-        st.iframe(html, height=height)
-    else:  # pragma: no cover - older runtimes, including the browser demo
-        components.html(html, height=height, scrolling=True)
-
-
-def _spine_frame_height(view: dict) -> int:
-    """Tall enough for the workspace without a scrollbar in the common case.
-
-    The section is a fixed-height track; what varies is how far the rail runs,
-    and the water-quality stage is the longest of the three. Erring tall costs
-    whitespace, erring short costs a nested scrollbar, so err tall.
-    """
-    base = 780
-    if view.get("quality"):
-        base = 1180
-    return base
-
-
-def _spine_screen_editor(view: dict, state_key: str, placed) -> None:
+def _spine_screen_editor(view: dict, hole: str, placed) -> None:
     """Edit the screened intervals without the drag handles.
 
     The static workspace cannot hand anything back, so the same edit is offered
     as numbers. It goes through design_borehole exactly as a dragged interval
     does - this is a different gesture, not a different calculation.
     """
-    screens = view["design"]["screens"]
+    screens = [(float(s["top"]), float(s["base"])) for s in view["design"]["screens"]]
     limits = view["section"]["screenLimits"]
+    depths = {"min_value": float(limits["top"]), "max_value": float(limits["base"]), "step": 0.5}
     with st.expander("Edit the screened intervals", expanded=False):
         st.caption(
             "Dragging needs the full application; here the same intervals are "
@@ -1611,34 +1587,26 @@ def _spine_screen_editor(view: dict, state_key: str, placed) -> None:
             "anything that does not fit is clipped or dropped with a flag."
         )
         edited: list[tuple[float, float]] = []
-        for index, screen in enumerate(screens):
+        for index, (top, base) in enumerate(screens):
+            # named by the depth it starts from, so a new design has new boxes
+            # rather than the last one's numbers
             col_top, col_base = st.columns(2)
-            top = col_top.number_input(
-                f"Screen {index + 1} top (m)",
-                min_value=float(limits["top"]),
-                max_value=float(limits["base"]),
-                value=float(screen["top"]),
-                step=0.5,
-                key=f"{state_key}_top_{index}",
-            )
-            base = col_base.number_input(
-                f"Screen {index + 1} base (m)",
-                min_value=float(limits["top"]),
-                max_value=float(limits["base"]),
-                value=float(screen["base"]),
-                step=0.5,
-                key=f"{state_key}_base_{index}",
-            )
-            edited.append((float(top), float(base)))
+            edited.append((
+                col_top.number_input(f"Screen {index + 1} top (m)", value=top, **depths,
+                                     key=f"spine_edit_{hole}_{index}_top_{top:g}"),
+                col_base.number_input(f"Screen {index + 1} base (m)", value=base, **depths,
+                                      key=f"spine_edit_{hole}_{index}_base_{base:g}"),
+            ))
 
         apply_col, reset_col = st.columns([1, 1])
-        if apply_col.button("Apply to the design", key=f"{state_key}_apply") and edited != placed:
-            st.session_state[state_key] = edited
-            st.rerun()
-        if placed and reset_col.button(
-            "Back to the generated design", key=f"{state_key}_reset_editor"
-        ):
-            del st.session_state[state_key]
+        if apply_col.button("Apply to the design", key=f"spine_edit_{hole}_apply") and edited != screens:
+            if any(base - top < limits["minLength"] for top, base in edited):
+                st.error(f"Each screen's base is at least {limits['minLength']:g} m below its top.")
+            else:
+                place_screens(st.session_state, hole, edited)
+                st.rerun()
+        if placed and reset_col.button("Back to the generated design", key=f"spine_edit_{hole}_reset"):
+            place_screens(st.session_state, hole, None)
             st.rerun()
 
 
@@ -1759,14 +1727,6 @@ DEFAULT_COMMITTEE = [
 ]
 
 
-def spine_screens_key(log) -> str:
-    """Where the screens placed on the Depth Spine are kept, per borehole.
-
-    Keyed by the borehole so one hole's screens never land on another's.
-    """
-    return f"spine_screens_{log.borehole_ref or 'bh'}"
-
-
 def _intake_floor(analysis):
     if analysis and analysis.yield_recommendation:
         return pump_intake_floor(analysis.yield_recommendation,
@@ -1774,38 +1734,35 @@ def _intake_floor(analysis):
     return None
 
 
-def page_design(log, analysis, swl_input):
-    """The design the Borehole design page draws from a drilling log.
+def project_design(log, analysis):
+    """The project's one design of the logged hole.
 
-    Designed against the pumping test when the Pumping test page has run
-    one: its static water level unless the analyst typed another
-    (``swl_input``), and the intake the pumping report prints.
+    The Borehole design page, the Depth Spine, the bill of quantities and the
+    reports are all drawn from it. It is designed against the pumping test
+    when the Pumping test page has run one: its static water level unless the
+    analyst typed another on the design page, and the intake the pumping
+    report prints. Its screens are where the analyst placed them on the Depth
+    Spine, where they placed any.
     """
-    test_swl = analysis.test.static_water_level_m if analysis else None
-    return design_borehole(
-        log=log,
-        static_water_level_m=swl_input or test_swl,
-        pump_intake_m=reported_pump_intake(analysis),
-        pump_intake_floor_m=_intake_floor(analysis),
-        rules=CONFIG.design,
+    session = st.session_state
+    hole = hole_key(log)
+    given = {
+        "log": log,
+        "static_water_level_m": session.get("design_swl") or (analysis.test.static_water_level_m if analysis else None),
+        "pump_intake_m": reported_pump_intake(analysis),
+        "pump_intake_floor_m": _intake_floor(analysis),
+        "rules": CONFIG.design,
         # the rising main follows the Water quality page's sample
-        quality=st.session_state.get("wq_assessment"),
-    )
-
-
-def spine_design(log, analysis, placed):
-    """The design with the screens the analyst placed on the Depth Spine."""
-    return design_borehole(
-        log=log,
-        static_water_level_m=(
-            analysis.test.static_water_level_m if analysis else None
-        ),
-        pump_intake_m=reported_pump_intake(analysis),
-        pump_intake_floor_m=_intake_floor(analysis),
-        rules=CONFIG.design,
-        screens_m=placed,
-        quality=st.session_state.get("wq_assessment"),
-    )
+        "quality": session.get("wq_assessment"),
+    }
+    try:
+        return design_borehole(**given, screens_m=placed_screens(session, hole))
+    except ValueError:
+        if not placed_screens(session, hole):
+            raise
+        # none of the screens fits the hole: a project file edited by hand
+        place_screens(session, hole, None)
+        return design_borehole(**given)
 
 
 def cost_design_sig(design, use_design: bool) -> str:
@@ -1844,8 +1801,7 @@ def refresh_derived(page: str | None = None) -> None:
 
     Every page used to run on every rerun, so the Borehole design page
     re-derived the design from the pumping test whichever page was on
-    screen, the Depth Spine laid its screens over it, and the Costing page
-    reset its depth when the design's changed. Only the page on screen runs
+    screen, and the Costing page reset its depth when the design's changed. Only the page on screen runs
     now, so those steps run here, in the same order: before the page, so it
     reads current results, and after it, so the project file saved from this
     run carries them. ``page`` is the page that has just run; its widgets
@@ -1866,19 +1822,12 @@ def refresh_derived(page: str | None = None) -> None:
             session["design_swl"] = prefill
         session["design_swl_prefilled"] = prefill
 
+    # The design rebuilt on loading a project is of the log alone. It used to
+    # stay so until the design page was opened, with no pump intake, and the
+    # bill of quantities priced a stainless rising main the depth of the hole.
     log = session.get("drilling_log")
     if log is not None:
-        # the design page's design, while that page has a log selected, as
-        # it recomputed it on every run...
-        if session.get("_design_follows_page"):
-            session["borehole_design"] = page_design(
-                log, analysis, session.get("design_swl"))
-        # ...and an analyst-placed design is the project's design: the
-        # drawing, the bill of quantities and the completion report all
-        # follow from the same object
-        placed = session.get(spine_screens_key(log))
-        if placed and build_spine_view is not None:
-            session["borehole_design"] = spine_design(log, analysis, placed)
+        session["borehole_design"] = project_design(log, analysis)
     # The rising main follows the sample on the Water quality page, which can
     # change while no page that redesigns is on screen: a design restored
     # from a project, or kept from an earlier run, takes the current one.

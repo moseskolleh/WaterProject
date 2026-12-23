@@ -1,12 +1,12 @@
 import type { PiperData } from '../../domain/view';
 
-/** Stiff diagram — the shape of the water, in meq/L from the ionic balance. */
-const W = 250;
-const H = 108;
-const CX = W / 2;
-const ROW_H = 26;
-const TOP = 18;
-const HALF = 96;
+/** Stiff diagram: the shape of the water, in meq/L from the ionic balance. */
+const WIDTH = 360;
+const HEIGHT = 158;
+const MIDDLE = WIDTH / 2;
+const HALF = 124;
+const ROW = 36;
+const TOP = 22;
 
 export function StiffDiagram({ data }: { data: PiperData }) {
   const m = data.meq;
@@ -15,40 +15,39 @@ export function StiffDiagram({ data }: { data: PiperData }) {
     { left: ['Ca', m.ca], right: ['HCO₃', m.hco3] },
     { left: ['Mg', m.mg], right: ['SO₄', m.so4] },
   ];
-
   const peak = Math.max(...rows.flatMap((r) => [r.left[1], r.right[1]]), 0.1);
-  const scaleMax = Math.ceil(peak * 2) / 2;
-  const x = (v: number, side: -1 | 1) => CX + side * Math.min(v / scaleMax, 1) * HALF;
-  const y = (i: number) => TOP + i * ROW_H;
-
-  const polygon = [
-    ...rows.map((r, i) => `${x(r.left[1], -1)},${y(i)}`),
-    ...rows.map((r, i) => `${x(r.right[1], 1)},${y(i)}`).reverse(),
-  ].join(' ');
-
-  const label = 'rgba(255,255,255,.45)';
+  const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50].find((s) => peak <= s * 2) ?? 100;
+  const x = (meq: number) => MIDDLE + (meq / (step * 2)) * HALF;
+  const y = (i: number) => TOP + i * ROW;
+  const foot = y(rows.length - 1) + 16;
+  const corners = [
+    ...rows.map((r, i) => `${x(-r.left[1])} ${y(i)}`),
+    ...rows.map((r, i) => `${x(r.right[1])} ${y(i)}`).reverse(),
+  ];
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: W, height: H }} role="img"
+    <svg className="plot" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" fill="none"
       aria-label="Stiff diagram of the water sample">
-      {rows.map((_, i) => (
-        <line key={i} x1={CX - HALF} y1={y(i)} x2={CX + HALF} y2={y(i)}
-          stroke="rgba(255,255,255,.09)" />
-      ))}
-      <line x1={CX} y1={y(0) - 6} x2={CX} y2={y(rows.length - 1) + 6}
-        stroke="rgba(255,255,255,.22)" />
-      <polygon points={polygon} fill="oklch(0.72 0.13 190 / .28)"
-        stroke="oklch(0.75 0.13 190)" strokeWidth={1.4} />
-      <g fontFamily="'IBM Plex Mono', monospace" fontSize={9} fill={label}>
+      <g stroke="var(--hair)">
+        {rows.map((r, i) => <path key={r.left[0]} d={`M${MIDDLE - HALF} ${y(i)}h${HALF * 2}`} />)}
+        {[-2, -1, 1, 2].map((n) => <path key={n} d={`M${x(n * step)} ${TOP - 10}V${foot}`} />)}
+      </g>
+      <path d={`M${corners.join('L')}Z`} fill="var(--accent)" fillOpacity={0.3} stroke="var(--accent)"
+        strokeWidth={1.6} strokeLinejoin="round" />
+      <path d={`M${MIDDLE} ${TOP - 10}V${foot}`} stroke="var(--muted)" />
+      <g fill="var(--soft)" fontSize={11}>
         {rows.map((r, i) => (
           <g key={r.left[0]}>
-            <text x={CX - HALF - 6} y={y(i) + 3} textAnchor="end">{r.left[0]}</text>
-            <text x={CX + HALF + 6} y={y(i) + 3}>{r.right[0]}</text>
+            <text x={MIDDLE - HALF - 8} y={y(i) + 4} textAnchor="end">{r.left[0]}</text>
+            <text x={MIDDLE + HALF + 8} y={y(i) + 4}>{r.right[0]}</text>
           </g>
         ))}
-        <text x={CX} y={H - 6} textAnchor="middle" fontSize={8.5}>
-          meq/L · {scaleMax.toFixed(1)} full scale
-        </text>
+        {[-2, -1, 0, 1, 2].map((n) => (
+          <text key={n} x={x(n * step)} y={foot + 14} textAnchor="middle">{Math.abs(n * step)}</text>
+        ))}
+        <text x={MIDDLE - HALF / 2} y={foot + 31} textAnchor="middle">cations</text>
+        <text x={MIDDLE} y={foot + 31} textAnchor="middle">meq/L</text>
+        <text x={MIDDLE + HALF / 2} y={foot + 31} textAnchor="middle">anions</text>
       </g>
     </svg>
   );

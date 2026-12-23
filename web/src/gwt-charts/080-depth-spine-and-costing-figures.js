@@ -93,7 +93,8 @@
     add('line', { x1: rockX0, y1: top, x2: gutterX + 16, y2: top, stroke: '#7A5B3A', 'stroke-width': 2.4 });
     add('line', { x1: cx + hole, y1: top, x2: cx + hole + strip, y2: top, stroke: '#7A5B3A', 'stroke-width': 2.4 });
     add('line', { x1: gutterX + 16, y1: top, x2: cx - hole, y2: top, stroke: '#7A5B3A', 'stroke-width': 2.4 });
-    for (var g = rockX0 + 6; g < cx - hole - 4; g += 13) {
+    for (var g = rockX0 + 6; g < cx + hole + strip; g += 13) {
+      if (Math.abs(g - cx) < hole + 4) continue;
       var tall = 5 + (g * 7 % 4);
       add('path', { d: 'M' + g + ' ' + (top - 1) + 'l-2.4 ' + -tall + 'M' + g + ' ' + (top - 1) + 'v' + (-tall - 1.4) +
         'M' + g + ' ' + (top - 1) + 'l2.6 ' + -tall, stroke: '#5F8040', 'stroke-width': 1, fill: 'none' });

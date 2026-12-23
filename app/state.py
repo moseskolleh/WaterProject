@@ -25,7 +25,10 @@ Results (plain state, written by a page or by the recompute on load)
     ``pump_analysis``, ``wq_assessment``, ``drilling_log``,
     ``borehole_design``, ``cost_estimate`` and ``cost_artifacts``,
     ``programme_estimate``, ``field_checks``, ``handover_built``,
-    ``wp_result``, ``spine_ledger``, the map paths (``map_paths``,
+    ``wp_result``, ``spine_kept`` (where the analyst moved the screens on
+    the Depth Spine and what they signed there, by borehole:
+    ``groundwater.depth_spine.kept``, which also keeps ``_spine_taken``, the
+    mark of the workspace's last act), the map paths (``map_paths``,
     ``subsurface_paths``, ``section_path``, ``pseudosection_path``,
     ``profile_path``, ``topo_path``, ``traverse``, ``geolibre_path``,
     ``geolibre_area``, ``geolibre_layers``; the Portfolio page's own

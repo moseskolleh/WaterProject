@@ -61,7 +61,8 @@ class SpineCosting:
     contingency_percent: float | None = None
     vat_percent: float | None = None
     exchange_rate_sle_per_usd: float | None = None
-    #: None applies the rule of thumb, as the Costing page's 0 does
+    #: None applies the rule of thumb. The app gives the depth at which the
+    #: log or the first-ranked sounding reaches rock, as its Costing page does
     overburden_m: float | None = None
     wq_samples: int | None = None
     handpumps: int | None = None
@@ -92,6 +93,13 @@ class SpineInputs:
     #: the workspace shows the same object the Water quality page does rather
     #: than a second run of the same computation.
     assessment: WaterQualityAssessment | None = None
+    #: The project's design of the hole, preferred over designing it here for
+    #: the same reason: the section, the Borehole design page and the reports
+    #: are then one design, with the project's water level, pump intake and
+    #: screens. Designed here from the log and the test, the section named
+    #: the test day's intake where the page and the reports had set it deeper
+    #: for the dry season.
+    design: BoreholeDesign | None = None
     config: Config | None = None
     mobilisation_distance_km: float = 0.0
     #: the Costing page's settings; None prices at the estimate's defaults
@@ -140,10 +148,12 @@ def _section(log: DrillingLog, design: BoreholeDesign, analysis, config: Config)
     ]
 
     levels: dict[str, Any] = {}
-    swl = design.static_water_level_m
-    if swl is not None:
-        levels["restLevel"] = _round(swl)
+    if design.static_water_level_m is not None:
+        levels["restLevel"] = _round(design.static_water_level_m)
     if analysis is not None:
+        # the drawdown is from the level the test began at, which an analyst
+        # can have typed over on the design page
+        rested = analysis.test.static_water_level_m
         # The toolkit only calls a level "stabilised" when the last readings
         # agree within 5 cm. When they do not, the honest line to draw is the
         # deepest level reached, labelled as still falling — drawing it as a
@@ -152,8 +162,8 @@ def _section(log: DrillingLog, design: BoreholeDesign, analysis, config: Config)
         levels["maxDrawdown"] = _round(analysis.max_drawdown_m)
         if analysis.stabilised_level_m is not None:
             levels["pumpingLevel"] = _round(analysis.stabilised_level_m)
-        elif swl is not None and analysis.max_drawdown_m is not None:
-            levels["pumpingLevel"] = _round(swl + analysis.max_drawdown_m)
+        elif rested is not None and analysis.max_drawdown_m is not None:
+            levels["pumpingLevel"] = _round(rested + analysis.max_drawdown_m)
     if design.pump_intake_m is not None:
         levels["pumpIntake"] = _round(design.pump_intake_m, 1)
 
@@ -527,6 +537,22 @@ def _costing(estimate: CostEstimate) -> dict:
 # Entry point
 # ---------------------------------------------------------------------------
 
+def _design(log: DrillingLog, analysis, assessment, config: Config, screens_m) -> BoreholeDesign:
+    """The hole designed from its log and its pumping test alone."""
+    recommended = analysis.yield_recommendation if analysis is not None else None
+    return design_borehole(
+        log=log,
+        static_water_level_m=analysis.test.static_water_level_m if analysis is not None else None,
+        pump_intake_m=recommended.pump_installation_depth_m if recommended else None,
+        pump_intake_floor_m=(pump_intake_floor(recommended, config.pumping.pump_submergence_min_m)
+                             if recommended else None),
+        rules=config.design,
+        screens_m=screens_m,
+        # the rising main, and so the bill, follow the sample
+        quality=assessment,
+    )
+
+
 def build_view(
     inputs: SpineInputs,
     screens_m: list[tuple[float, float]] | None = None,
@@ -536,34 +562,16 @@ def build_view(
     ``screens_m`` is the analyst's screen placement from the section. Passing
     it re-runs the design and everything downstream of it - the annulus, the
     checks and the bill of quantities - so the drawing and the BoQ are always
-    the same design.
+    the same design. With ``inputs.design`` given, that design has the screens
+    and ``screens_m`` says only that the analyst put them there.
     """
     config = inputs.config or Config()
     analysis = inputs.analysis
-    swl = None
-    pump_intake = None
-    intake_floor = None
-    if analysis is not None:
-        swl = analysis.test.static_water_level_m
-        if analysis.yield_recommendation is not None:
-            pump_intake = analysis.yield_recommendation.pump_installation_depth_m
-            intake_floor = pump_intake_floor(analysis.yield_recommendation,
-                                             config.pumping.pump_submergence_min_m)
-
     assessment = inputs.assessment
     if assessment is None and inputs.quality is not None:
         assessment = assess_sample(inputs.quality)
 
-    design = design_borehole(
-        log=inputs.log,
-        static_water_level_m=swl,
-        pump_intake_m=pump_intake,
-        pump_intake_floor_m=intake_floor,
-        rules=config.design,
-        screens_m=screens_m,
-        # the rising main, and so the bill, follow the sample
-        quality=assessment,
-    )
+    design = inputs.design or _design(inputs.log, analysis, assessment, config, screens_m)
 
     # The price signed on the spine is the Costing page's price for this
     # design: only the quantities differ, and they differ because the screens

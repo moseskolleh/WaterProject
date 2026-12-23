@@ -19,7 +19,7 @@ from shared import (
     issue_for,
     offer_document,
     offer_download,
-    page_design,
+    project_design,
     parse_source,
     plain,
     report_gate,
@@ -88,20 +88,16 @@ def render() -> None:
     # saying "Prefilled from the pumping test" while the design used the
     # test's level. shared.refresh_derived fills it in before any page runs,
     # because the test can change while this page is not on screen.
-    swl_input = st.number_input("Static water level (m)", min_value=0.0, step=0.1,
-                                key="design_swl")
+    st.number_input("Static water level (m)", min_value=0.0, step=0.1, key="design_swl")
     if _test_swl is not None:
         st.caption(
             f"Prefilled from the pumping test on this project "
             f"({fmt_num(_test_swl)} m). Type over it to design against another level."
         )
     log = parse_source("log", path)[0] if path is not None else None
-    # while a log is selected here, the stored design is this page's and
-    # follows the pumping test as this page would (shared.refresh_derived)
-    st.session_state["_design_follows_page"] = log is not None
     if log is not None:
         show_flags(log.flags)
-        design = page_design(log, _design_analysis, swl_input)
+        design = project_design(log, _design_analysis)
         st.session_state.borehole_design = design
         st.session_state.drilling_log = log
         # the annulus rule and the pump-intake checks are on the design

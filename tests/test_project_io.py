@@ -107,6 +107,30 @@ def test_summary_round_trip():
     assert updates["summary"]["safe_yield_m3_per_h"] == 2.4
 
 
+def test_screens_and_signatures_are_saved_with_the_project():
+    """Moved screens and signed decisions went with the browser tab: the
+    project file held neither, so the reopened project was the generated
+    design again, unsigned."""
+    signed = {"stage": "design", "status": "overridden", "value": "0.8 m³/h",
+              "recommended": "0.39 m³/h", "reason": "A lower dry-season level.",
+              "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": False}
+    kept = {"Rokel, BH-1, 60 m": {"screens": [(20.0, 30.5)], "decisions": {"design": signed}}}
+    saved = serialize_project({"spine_kept": kept, "_spine_taken": "1-1"}, "0.3.0")
+    assert deserialize_project(saved)["spine_kept"] == kept
+    assert "_spine_taken" not in saved.decode()
+
+    # nothing done, nothing written; and an edited file brings no nonsense
+    assert "depth_spine" not in serialize_project({"spine_kept": {}}, "0.3.0").decode()
+    broken = saved.decode().replace("30.5", "deep").replace("A. Kamara", "")
+    assert "spine_kept" not in deserialize_project(broken.encode())
+
+    # they are the outgoing project's, and so are the boxes that edit them;
+    # the mark of the workspace's last act stays, for the workspace still
+    # holds that act after the load
+    stale = stale_on_load({"spine_kept": kept, "spine_workspace Rokel": {}, "_spine_taken": "1-1"})
+    assert set(stale) == {"spine_kept", "spine_workspace Rokel"}
+
+
 def test_loading_clears_the_outgoing_project_including_the_uploaders():
     """A file left in a file_uploader outlives the src_ entry it produced.
 

@@ -24,8 +24,10 @@ Procurement page, its lines, what was measured against them and the
 variation orders, as the Streamlit app's tables hold them; and ``works``:
 what the project records of its contractor's work, for the Portfolio
 page's contractor scorecards (:func:`groundwater.scorecards.works_record`),
-which both apps write alike. Like the cache, each is a key a toolkit that
-predates it ignores.
+which both apps write alike; and ``depth_spine``: where the analyst moved
+the screens on the Depth Spine and the decisions signed there, by borehole
+(:mod:`groundwater.depth_spine.kept`). Like the cache, each is a key a
+toolkit that predates it ignores.
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ RESET_ON_LOAD_PREFIXES = (
     "dem_",      # the elevation model's uploader and the files it keeps
     "terrain_",  # its declared source, the terrain settings and figures
     "proc_",     # the outgoing project's contract, measurements and variations
+    "spine_",    # its screens and signatures on the Depth Spine, and the boxes that edit them
 )
 # asset_record belongs to the outgoing borehole. Left behind, the incoming
 # project would inherit somebody else's identifier and maintenance history.
@@ -315,6 +318,11 @@ def serialize_project(session: dict, version: str) -> bytes:
     works = clean_works(session.get("works_record"))
     if works is not None:
         payload["works"] = works
+    from .depth_spine.kept import KEPT, clean_kept
+
+    kept = clean_kept(session.get(KEPT))
+    if kept:
+        payload["depth_spine"] = kept
     return yaml.safe_dump(payload, sort_keys=True).encode("utf-8")
 
 
@@ -494,6 +502,12 @@ def _updates_from_payload(payload: dict) -> dict:
     works = clean_works(payload.get("works"))
     if works is not None:
         updates["works"] = works
+
+    from .depth_spine.kept import KEPT, clean_kept
+
+    kept = clean_kept(payload.get("depth_spine"))
+    if kept:
+        updates[KEPT] = kept
 
     # always, so a loaded project never keeps the outgoing one's ledger; a
     # hand-edited entry is dropped or blanked, not raised

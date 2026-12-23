@@ -39,12 +39,13 @@ import textwrap
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.font_manager import FontProperties
-from matplotlib.patches import PathPatch
+from matplotlib.patches import PathPatch, Polygon, Rectangle
 from matplotlib.path import Path as MplPath
 from matplotlib.textpath import TextPath
 
@@ -56,6 +57,7 @@ from ..text import phrase
 from . import cartography as carto
 
 Box = tuple[float, float, float, float]  # lon_min, lat_min, lon_max, lat_max
+Slant = Literal["normal", "italic"]
 
 KM_PER_DEGREE = 111.32
 
@@ -284,7 +286,7 @@ def detail_for(width_km: float) -> dict:
 # ---------------------------------------------------------------------------
 
 @functools.lru_cache(maxsize=4096)
-def _text_width(text: str, size: float, weight: str, slant: str) -> float:
+def _text_width(text: str, size: float, weight: str, slant: Slant) -> float:
     """How wide a line of type is on the page, in points."""
     if not text.strip():
         return 0.0
@@ -706,7 +708,7 @@ class MapSheet:
     def polygon(self, rings: Iterable[np.ndarray], zorder: float, **paint) -> None:
         """Outlines given in degrees, each filled on its own."""
         for ring in rings:
-            self.lay(plt.Polygon(self.project(ring), closed=True, zorder=zorder, **paint))
+            self.lay(Polygon(self.project(ring), closed=True, zorder=zorder, **paint))
 
     def stroke(self, lines: Iterable[Line], zorder: float, color: str, width: float,
                dashes: Sequence[float] | None = None, alpha: float = 1.0) -> None:
@@ -731,8 +733,8 @@ class MapSheet:
     def ground(self, *, relief_colour: bool = False, land: str = carto.LAND) -> None:
         """The sea, the land on it and, on a reference map, the wash of colour."""
         x0, y0, x1, y1 = self._extent()
-        self.lay(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor=carto.SEA,
-                               edgecolor="none", zorder=0.3))
+        self.lay(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor=carto.SEA,
+                           edgecolor="none", zorder=0.3))
         base = load_basemap()
         self.fill(base.land, 0.4, facecolor=land, edgecolor="none")
         if relief_colour:
@@ -919,7 +921,7 @@ class MapSheet:
         self.names_board.take(x - radius, y - radius, x + radius, y + radius)
 
     def write(self, x: float, y: float, text: str, size: float, colour: str, *,
-              weight: str = "normal", slant: str = "normal", angle: float = 0.0,
+              weight: str = "normal", slant: Slant = "normal", angle: float = 0.0,
               halo: float = 1.9, zorder: float = 8.0, alpha: float = 1.0) -> None:
         """Type centred on a spot given in points from the frame's lower left."""
         wide, high = self.frame_points
@@ -951,7 +953,7 @@ class MapSheet:
         return True
 
     def area_name(self, rings: Sequence[np.ndarray], text: str, size: float, colour: str, *,
-                  weight: str = "normal", slant: str = "normal", need: float = 0.6) -> bool:
+                  weight: str = "normal", slant: Slant = "normal", need: float = 0.6) -> bool:
         """A name on an area, on one line or two, where it fits inside."""
         words = text.split(" ")
         forms = [text]
@@ -1158,7 +1160,7 @@ class MapSheet:
             if far[i] < w * 0.5:
                 return
             box = (sea[i, 0] - w / 2, sea[i, 1] - h / 2, sea[i, 0] + w / 2, sea[i, 1] + h / 2)
-            if self.names_board.fits(box, 2.0) and _open_sea(lon[i], lat[i]):
+            if self.names_board.fits(box, 2.0) and _open_sea(float(lon[i]), float(lat[i])):
                 self.names_board.take(*box)
                 self.write(float(sea[i, 0]), float(sea[i, 1]), text, size,
                            self.colours["sea_name"], slant="italic", halo=1.2)
@@ -1261,11 +1263,11 @@ class MapSheet:
         shore = [line.points for line in base.land if _touches(line.box, window)
                  and max(line.box[2] - line.box[0], line.box[3] - line.box[1]) > 0.05]
         for ring in shore:
-            axes.add_artist(plt.Polygon(ring, closed=True, facecolor=carto.FOREIGN_LAND,
-                                        edgecolor=self.colours["coast"], lw=0.4, zorder=1))
+            axes.add_artist(Polygon(ring, closed=True, facecolor=carto.FOREIGN_LAND,
+                                    edgecolor=self.colours["coast"], lw=0.4, zorder=1))
         for ring in country:
-            axes.add_artist(plt.Polygon(ring, closed=True, facecolor="#FFFFFF",
-                                        edgecolor="none", zorder=2))
+            axes.add_artist(Polygon(ring, closed=True, facecolor="#FFFFFF",
+                                    edgecolor="none", zorder=2))
         for kind, wide in (("district", 0.35), ("border", 0.8)):
             axes.add_collection(LineCollection(
                 [line.points for line in border_lines()[kind]], colors=self.colours[kind],
@@ -1274,9 +1276,9 @@ class MapSheet:
                                            linewidths=0.5, zorder=4), autolim=False)
         lon0, lat0, lon1, lat1 = self.box
         if max(lon1 - lon0, lat1 - lat0) > 0.24:
-            axes.add_artist(plt.Rectangle((lon0, lat0), lon1 - lon0, lat1 - lat0,
-                                         facecolor="#B3261E22", edgecolor=carto.SITE,
-                                         lw=1.2, zorder=6))
+            axes.add_artist(Rectangle((lon0, lat0), lon1 - lon0, lat1 - lat0,
+                                      facecolor="#B3261E22", edgecolor=carto.SITE,
+                                      lw=1.2, zorder=6))
         else:
             axes.plot((lon0 + lon1) / 2, (lat0 + lat1) / 2, "o", ms=5.0, mfc=carto.SITE,
                       mec="#FFFFFF", mew=0.9, zorder=6)
@@ -1331,8 +1333,8 @@ class MapSheet:
                 x = 0.1 + column * step
                 reach = _SWATCH / 72
                 if entry.kind == "area":
-                    axes.add_patch(plt.Rectangle((x, middle - 0.045), reach, 0.09, lw=0.5,
-                                                 facecolor=entry.color, edgecolor=entry.edge))
+                    axes.add_patch(Rectangle((x, middle - 0.045), reach, 0.09, lw=0.5,
+                                             facecolor=entry.color, edgecolor=entry.edge))
                 elif entry.kind == "line":
                     axes.plot([x, x + reach], [middle, middle], color=entry.color,
                               lw=entry.width, solid_capstyle="butt",

@@ -9,9 +9,9 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 //                 written straight into the Python package so a built wheel
 //                 carries it; a component that only exists in this checkout
 //                 is a component every `pip install` user is missing.
-//   build:inline  one self-contained page with everything inlined, for
-//                 st.components.v1.html in the WebAssembly demo, where there
-//                 is no server to serve a component from.
+//   build:inline  one self-contained page with everything inlined, for an
+//                 iframe in the WebAssembly demo, where there is no server
+//                 to serve a component from.
 export default defineConfig(({ mode }) => {
   const inline = mode === 'inline';
   return {
@@ -19,10 +19,11 @@ export default defineConfig(({ mode }) => {
     // Relative asset URLs so the component build works wherever Streamlit
     // mounts it.
     base: './',
-    // The fonts live in the Python package's brand folder, outside this
-    // project, so the dev server has to be allowed to read them.
+    // The fonts and the rock symbols live in the Python package's data
+    // folder, outside this project, so the dev server has to be allowed to
+    // read them.
     server: {
-      fs: { allow: ['.', '../../src/groundwater/data/brand/fonts'] },
+      fs: { allow: ['.', '../../src/groundwater/data'] },
     },
     build: {
       outDir: inline

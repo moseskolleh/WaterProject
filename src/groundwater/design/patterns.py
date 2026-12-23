@@ -110,7 +110,7 @@ def _oval_path(cx: float, cy: float, rx: float, ry: float, degrees: float) -> np
     ])
 
 
-def _mark_shapes(mark: tuple) -> tuple[str, float, np.ndarray, list[int]]:
+def _mark_shapes(mark: tuple) -> tuple[str, float, np.ndarray, list]:
     """A mark as ``(how it is painted, line width, vertices, path codes)``."""
     from matplotlib.path import Path as MplPath
 
@@ -171,7 +171,7 @@ def _tiled(vertices: np.ndarray, codes: np.ndarray, tile: tuple[float, float], s
 
 
 def draw_pattern(
-    ax, key: str, region: Sequence[tuple[float, float]], *, scale: float = 1.0,
+    ax, key: str, region: Sequence[tuple[float, float]] | np.ndarray, *, scale: float = 1.0,
     origin: tuple[float, float] = (0.0, 0.0), transform=None, line_scale: float = 1.0,
     ground: bool | str = True, zorder: float = 1.0, alpha: float | None = None,
 ) -> list:
