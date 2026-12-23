@@ -44,7 +44,7 @@ from .indices import (
     compute_wqi,
 )
 from .ionic import IonicBalanceResult, ionic_balance, ionic_balance_gap
-from ..text import phrase
+from ..text import phrase, phrase_table
 from ..utils import plural_noun
 from .standards import (
     AS_NITROGEN,
@@ -98,13 +98,7 @@ VERDICT_SHORT = {
     "aesthetic": "Aesthetic only",
     "pass": "Safe",
 }
-VERDICT_LONG = {
-    "health_fail": "Treat before use",
-    "national_fail": "Fails the national standard",
-    "indeterminate": "Not proven safe - incomplete or unevaluable results",
-    "aesthetic": "Aesthetic issues only",
-    "pass": "Safe to drink",
-}
+VERDICT_LONG = phrase_table("quality.verdict_long")
 
 #: One sentence per state, for report prose. Reports used to choose between
 #: "requires treatment" and "suitable for drinking" on the health exceedances

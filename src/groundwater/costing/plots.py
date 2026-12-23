@@ -195,14 +195,14 @@ def plot_cost_distribution(
         for i, (name, (_label, x)) in enumerate(zip(names, marks, strict=True)):
             dash = "--" if i else "-"
             ax.axvline(x, color=style.secondary_color, linewidth=1.0, linestyle=dash)
-            ax.annotate("", (x, 1.0), xycoords=ax.get_xaxis_transform(), xytext=(0, 12 * rows[i] + 9),
+            ax.annotate("", (x, 1.0), xycoords=ax.get_xaxis_transform(), xytext=(0, 12 * rows[i] + 12),
                         textcoords="offset points", annotation_clip=False,
                         arrowprops={"arrowstyle": "-", "color": style.secondary_color, "linewidth": 1.0,
                                     "linestyle": dash, "shrinkA": 0, "shrinkB": 0})
             name.set_horizontalalignment("right" if leftwards[i] else "left")
-            name.set_position((-4 if leftwards[i] else 4, 12 * rows[i] + 2.5))
+            name.set_position((-4 if leftwards[i] else 4, 12 * rows[i] + 5))
         if title:
-            ax.set_title(title, pad=8 + 12 * (max(rows) + 1 if rows else 0))
+            ax.set_title(title, pad=10 + 12 * (max(rows) + 1 if rows else 0))
 
         for q in (50, 80):
             x = curve[round(q * steps / 100)]

@@ -22,7 +22,8 @@
         var bytes = new Uint8Array(buffer);
         store.set('sources.' + role, { name: file.name, b64: S.bytesToBase64(bytes) });
         if (role === 'ves') inversionsStopped = false;
-        await S.withBusy($('#page-host'), 'Reading ' + file.name + '…', recompute);
+        await S.withBusy($('#page-host'), 'Reading ' + file.name + '…',
+          function () { return sourceChanged(role); });
         render();
         S.toast(file.name + ' loaded.', 'ok');
         await inversionsSettled();
@@ -47,7 +48,7 @@
       loaded ? el('div.btn-row.upload-actions', [
         button('Remove', async function () {
           store.remove('sources.' + role);
-          await recompute();
+          await sourceChanged(role);
           render();
         }, { variant: 'ghost' }),
       ]) : null,

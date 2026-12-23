@@ -33,6 +33,7 @@ from docx.shared import Cm, Pt, RGBColor
 
 from .. import qr
 from ..config import HouseStyle
+from ..signoff import sign_off_lines
 from ..text import phrase
 from ..verification import (
     ENGINE,
@@ -131,7 +132,7 @@ def _clean(text) -> str:
     """
     if text is None:
         return ""
-    return str(text).replace("—", " - ").replace("–", "-")
+    return re.sub(" ?— ?", " - ", str(text)).replace("–", "-")
 
 
 def _hex_to_rgb(color: str) -> RGBColor:
@@ -501,6 +502,21 @@ class ReportBuilder:
     def bullets(self, items: list[str]) -> None:
         for item in items:
             self.doc.add_paragraph(_clean(item), style="List Bullet")
+
+    def sign_off(self, report: str, decisions: dict | None, **figures) -> None:
+        """The decisions signed on the figures this report carries, where
+        there are any (:mod:`groundwater.signoff`)."""
+        rows, notes = sign_off_lines(report, decisions, **figures)
+        if not rows:
+            return
+        self.heading("Professional Sign-off")
+        self.paragraph(phrase("signoff.introduction"))
+        self.table(
+            rows, header=["Stage", "Decision", "Certified value", "Signed"],
+            caption=phrase("signoff.caption"), col_widths_cm=[3.6, 2.6, 4.4, 5.0],
+        )
+        for note in notes:
+            self.paragraph(note)
 
     def references(self, entries: list[str]) -> None:
         """A References section with hanging-indent bibliography entries."""

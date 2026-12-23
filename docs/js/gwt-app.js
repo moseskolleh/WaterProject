@@ -927,6 +927,32 @@
     }
   }
 
+  /* The analyst changes the design: its depth, its intake or its screens. The
+   * drawing and the bill follow, and the signatures on the design and on the
+   * price go: a signature has to belong to the numbers that were in front of
+   * the person at the time. */
+  function setDesign(change) {
+    store.set('design', Object.assign({}, store.get('design'), change));
+    var ledger = Object.assign({}, spineLedger());
+    delete ledger.design; delete ledger.costing;
+    store.set('spine.ledger', ledger);
+    rebuildDesign(); rebuildCosting();
+  }
+
+  /* What one hole is told from another by: hole_key in depth_spine/kept.py. */
+  function holeKey() {
+    var log = derived.log;
+    return log ? [(log.site || {}).community, log.borehole_ref, log.total_depth_m].join('|') : '';
+  }
+
+  /* A file was put into the project or taken out of it. What was set for a
+   * hole, and signed on its design, does not pass to another hole's log. */
+  async function sourceChanged(role) {
+    var hole = holeKey();
+    await recompute();
+    if (role === 'drilling' && hole && holeKey() !== hole) setDesign(blankState().design);
+  }
+
   /* The rate catalogue with the analyst's edits applied. Used by the Costing
    * page and by the Depth Spine, which signs off the number it shows. */
   function costingRates() {
@@ -997,19 +1023,16 @@
     }
   }
 
-  /* The weathered zone thickness the cost model wants: from the drilling log's
-   * fresh-rock contact when there is one, else the VES depth to basement. */
+  /* The overburden the cost model wants, and the sentence saying where it
+   * came from: the engine's overburdenBasis over this project's log and its
+   * first-ranked sounding, as the Streamlit app asks it. */
+  function overburdenFromBasis() {
+    return C.overburdenBasis(derived.log || null, bestInterpretation());
+  }
+
   function overburdenFromData() {
-    if (derived.log && derived.log.intervals && derived.log.intervals.length) {
-      for (var i = 0; i < derived.log.intervals.length; i++) {
-        if (/fresh|unweathered|competent/i.test(derived.log.intervals[i].description || '')) {
-          return derived.log.intervals[i].top_m;
-        }
-      }
-    }
-    var interp = bestInterpretation();
-    if (interp && interp.depth_to_basement_m !== null) return interp.depth_to_basement_m;
-    return null;
+    var basis = overburdenFromBasis();
+    return basis ? basis.depth : null;
   }
 
   function bestInterpretation() {
@@ -1264,7 +1287,8 @@
         var bytes = new Uint8Array(buffer);
         store.set('sources.' + role, { name: file.name, b64: S.bytesToBase64(bytes) });
         if (role === 'ves') inversionsStopped = false;
-        await S.withBusy($('#page-host'), 'Reading ' + file.name + '…', recompute);
+        await S.withBusy($('#page-host'), 'Reading ' + file.name + '…',
+          function () { return sourceChanged(role); });
         render();
         S.toast(file.name + ' loaded.', 'ok');
         await inversionsSettled();
@@ -1289,7 +1313,7 @@
       loaded ? el('div.btn-row.upload-actions', [
         button('Remove', async function () {
           store.remove('sources.' + role);
-          await recompute();
+          await sourceChanged(role);
           render();
         }, { variant: 'ghost' }),
       ]) : null,
@@ -2001,7 +2025,7 @@
           ? (derived.assessment.health_exceedances.length
             ? derived.assessment.health_exceedances.length + ' health ' +
               S.plural(derived.assessment.health_exceedances.length, 'exceedance')
-            : C.VERDICT_LONG[derived.assessment.verdict_state])
+            : C.verdictLong(derived.assessment.verdict_state))
           : 'No analysis loaded'],
       ['Cost', 'costing', pageDone('costing'),
         derived.estimate ? S.money(derived.estimate.total_cost_usd, 0) + ' total cost'
@@ -2241,45 +2265,25 @@
     }
 
     var districts = (GWT.data.districts || []).map(function (d) { return d.district; });
+    /* Two chiefdoms are called Koya, and two Gbanti, so the table writes the
+     * district after them in brackets. With the district chosen above, the
+     * name alone is enough, and it is what a sheet and a report say. */
     var chiefdoms = (GWT.data.chiefdomDistrict || [])
       .filter(function (row) { return !site.district || row.district === site.district; })
-      .map(function (row) { return row.chiefdom; });
+      .map(function (row) { return site.district ? C.chiefdomLabel(row.chiefdom) : row.chiefdom; });
+    /* A project opened from an older file, or read off an older sheet, may
+     * carry a name that is not in today's list ("Makari Gbanti" was split in
+     * 2017). It is kept and shown as it is written: a list without it would
+     * show an empty box, as if no chiefdom had been recorded. */
+    if (site.chiefdom && chiefdoms.indexOf(site.chiefdom) < 0) chiefdoms.unshift(site.chiefdom);
 
     var latlon = siteLatLon();
     /* degrees typed into the two boxes: no position until converted */
     var degreeBoxes = C.degreesInUtmBoxes(site.easting, site.northing);
     var districtWarning = districtNote(site, latlon);
-    var mapNode = null;
-    if (mapLayers() && mapLayers().adminBoundaries) {
-      var boundaries = mapLayers().adminBoundaries.features || [];
-      var home = locatorHome(site, latlon);
-      var legendItems = [];
-      if (latlon) {
-        legendItems.push({ label: 'Project site', kind: 'diamond',
-          colour: charts.mapPalette().secondary });
-      }
-      if (home.legend) legendItems.push(home.legend);
-      legendItems.push({ label: 'other districts', colour: OTHER_FILL });
-      mapNode = charts.siteMap({
-        context: boundaries,
-        /* the bundled layer is geoBoundaries; the credit named a dataset this
-         * repository does not carry, and the map had no sea or neighbours to
-         * tell the Atlantic from unmapped ground */
-        outline: nationalOutline(mapLayers()),
-        labelContext: true,
-        contextFill: home.fill,
-        highlight: home.highlight, highlightFill: HOME_FILL,
-        highlightLabel: home.highlight.length ? home.name : '',
-        points: latlon ? [{
-          lon: latlon.lon, lat: latlon.lat, label: siteLabel(),
-          colour: charts.mapPalette().secondary, size: 6.5,
-        }] : [],
-        title: 'Site location',
-        legendItems: legendItems,
-        credit: 'District boundaries: geoBoundaries (CC BY 4.0).',
-        width: 620, height: 560,
-      });
-    }
+    var mapNode = mapLayers().adminBoundaries ? locatorNode() : null;
+    var areaNode = studyAreaNode();
+    var local = latlon ? areaWindow(mapRadius) : null;
 
     return [
       pageHead('Site & maps', 'The header block every report carries, and where ' +
@@ -2344,7 +2348,7 @@
           ])),
         latlon ? el('p.muted', 'Interpreted position: ' + degreesText(latlon) +
           ' (converted from UTM zone ' + latlon.zone + ')' +
-          (latlon.chiefdom ? ' — inside ' + latlon.chiefdom + ' chiefdom' +
+          (latlon.chiefdom ? ' — inside ' + C.chiefdomLabel(latlon.chiefdom) + ' chiefdom' +
             (districtOf(latlon.chiefdom) ? ', ' + districtOf(latlon.chiefdom) +
               ' district' : '') : '')) : null,
         /* a position outside the country is on no map below: it is said
@@ -2360,18 +2364,19 @@
       mapNode ? card('Where the site sits', [
         charts.figure(mapNode, 'Project location within Sierra Leone',
           { filename: 'site_location' }),
-        el('p.muted', C.POPULATION_CREDIT),
       ]) : null,
 
-      studyAreaNode() ? card('Study area', [
+      areaNode ? card('Study area', [
         el('p.muted', 'The study area at a scale where the distances can be ' +
-          'read off the scale bar: the chiefdom boundaries around the site, ' +
-          'the survey points and any water points already found, with a ' +
-          'thumbnail of the country showing where in it this is. It is the ' +
-          'map the geophysical survey and handover reports open on.'),
-        charts.figure(studyAreaNode(), 'Study area with its location in ' +
-          'Sierra Leone inset. Boundaries from geoBoundaries (CC BY 4.0).',
-          { filename: 'study_area_map' }),
+          'read off the scale bar: the chiefdom borders, the rivers, the roads ' +
+          'and the villages around the site, the survey points and any water ' +
+          'points already found' + ((derived.waterPoints || []).length > WATER_POINTS_MARKED
+            ? ' (the ' + WATER_POINTS_MARKED + ' nearest of the ' +
+              S.thousands(derived.waterPoints.length) + ' loaded)' : '') +
+          ', with a thumbnail of the country showing where in it this is. It ' +
+          'is the map the reports open on.'),
+        charts.figure(areaNode, 'Study area with its location in Sierra Leone inset. ' +
+          C.phrase('maps.caption_sources'), { filename: 'study_area_map' }),
       ]) : null,
 
       card('Geology and aquifers', [
@@ -2386,41 +2391,11 @@
           }, { min: 5, max: 400, step: 5 })) : el('p.muted',
           'Without site coordinates the national maps are drawn unmarked; ' +
           'enter a position above for the local window.'),
-        el('div.grid.grid-2', [
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().hydrogeology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Aquifer productivity around the site'
-              : 'Aquifer productivity, Sierra Leone',
-            credit: 'BGS Africa Groundwater Atlas, CC BY-SA 4.0.',
-            sourceScale: charts.bgsSourceScale,
-            publisherNote: charts.bgsPublisherNote,
-            legendTitle: 'AQUIFER TYPE AND PRODUCTIVITY',
-            // the BGS colours ARE the classification, so they stay
-            sourceColours: true,
-            outline: nationalOutline(mapLayers()),
-            width: 560, height: 680,
-          }), 'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
+        charts.figure(unitMapNode('aquifer', local),
+          'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
           { filename: 'aquifer_map' }),
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().geology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Geology around the site' : 'Geology, Sierra Leone',
-            credit: 'USGS Geologic Map of Africa. Lithology: Geology of ' +
-              'Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000).',
-            legendTitle: 'GEOLOGICAL UNIT',
-            sourceScale: charts.usgsSourceScale,
-            outline: nationalOutline(mapLayers()),
-            nameLithology: true, district: store.get('site.district') || '',
-            width: 560, height: 680,
-          }), 'Geology (USGS Geologic Map of Africa)', { filename: 'geology_map' }),
-        ]),
+        charts.figure(unitMapNode('geology', local), 'Geology (USGS Geologic Map of Africa)',
+          { filename: 'geology_map' }),
       ]),
 
       terrainCard(),
@@ -2539,9 +2514,10 @@
 
   /* --- topography and terrain (PLAN.md step 4.1) ---------------------------
    *
-   * No elevation model is bundled with the app and none is downloaded, so
-   * the terrain is worked out from tiles the operator drops on the card. They
-   * are not kept with the sources a sheet is: a File costs nothing until it
+   * No elevation model is bundled with the app and none is downloaded (the
+   * relief behind the other maps is a picture, with no heights in it), so the
+   * terrain is worked out from tiles the operator drops on the card. They are
+   * not kept with the sources a sheet is: a File costs nothing until it
    * is read, and it is read only in the parts asked for - its directories
    * when it is added, and the blocks the window meets when the terrain is
    * analysed. Nothing of it is saved with the project, and another project,
@@ -3133,7 +3109,8 @@
     });
     return itemNode('terrain', card('Topography and terrain', [
       el('p.muted', 'No elevation model is bundled with this app and none is ' +
-        'downloaded, so the terrain is worked out from tiles you supply: ' +
+        'downloaded (the relief behind the other maps is a picture, with no ' +
+        'heights in it), so the terrain is worked out from tiles you supply: ' +
         'GeoTIFF tiles (.tif) in longitude and latitude, as Copernicus GLO-30 ' +
         'and USGS EarthExplorer SRTM tiles are published and as QGIS saves a ' +
         'clip, and SRTM-format tiles (.hgt), several tiles joined into one ' +
@@ -3223,46 +3200,35 @@
    * groundwater.mapping.area_window held to it by the parity suite, so the
    * browser report and the report the desktop toolkit writes cover the same
    * ground at the same size. The page used to work it out with rules of its
-   * own - the largest ring only, the layer's truncated chiefdom names, a
-   * district name compared as typed - and gave Dema a window a third
-   * narrower than the Python's, no map at all for Karene, Falaba, "Western
-   * Area" or "Port Loko District", and "Bureh Kasseh Ma chiefdom" in a
-   * caption.
+   * own - the largest ring only, a district name compared as typed - and gave
+   * Dema a window a third narrower than the Python's, and no map at all for
+   * "Western Area" or "Port Loko District".
    */
 
-  /* The district a location map lights, and the legend entry that names it.
-   * The fill is applied to the polygons C.homeDistrict names, and to the
-   * chiefdoms it names in place of a district the boundary layer predates;
-   * the legend names the district only when something is lit, because a key
-   * entry in a colour that is nowhere on the map is a key that lies. */
-  var HOME_FILL = '#CFE0D6';
-  var OTHER_FILL = '#EDEAE3';
-
-  function locatorHome(site, latlon) {
-    var home = C.homeDistrict(site, latlon);
-    var lit = {};
-    home.chiefdoms.forEach(function (name) { lit[name] = true; });
-    var chiefdoms = (((mapLayers() || {}).chiefdomBoundaries || {}).features || [])
-      .filter(function (f) { return lit[(f.properties || {}).name] === true; });
-    return {
-      name: home.name,
-      fill: function (feature) {
-        var props = feature.properties || {};
-        var name = String(props.name || props.shapeName || '').trim().toLowerCase();
-        return home.districts.indexOf(name) >= 0 ? HOME_FILL : OTHER_FILL;
-      },
-      highlight: chiefdoms,
-      legend: home.districts.length || chiefdoms.length
-        ? { label: C.districtLabel(home.name), colour: HOME_FILL } : null,
-    };
+  /* The site as every map marks it, or null where its position is not
+   * recorded. */
+  function siteMark() {
+    var latlon = siteLatLon();
+    return latlon ? { lon: latlon.lon, lat: latlon.lat, label: siteLabel() } : null;
   }
 
-  /* The national outline on its own. The geology and aquifer maps need it
-   * to tell sea from a hole in the source layer, and to drop units that
-   * lie wholly across the border. */
-  function nationalOutline(geo) {
-    return (((geo || {}).adminBoundaries || {}).features || []).filter(
-      function (f) { return (f.properties || {}).level === 'ADM0'; });
+  /* Where the site is in the country: its district, the rivers, the roads and
+   * the towns. The Site page and every report carry this one. */
+  function locatorNode() {
+    var site = store.get('site') || {}, home = C.homeDistrict(site, siteLatLon());
+    return charts.siteMap({
+      title: site.community ? 'Location map - ' + site.community +
+        (home.name ? ', ' + home.name + (home.districts.length > 1 ? '' : ' District') : '')
+        : 'Administrative map of Sierra Leone',
+      site: siteMark(), home: home,
+    });
+  }
+
+  /* The geology or the aquifers of an area window, or of the country without
+   * one. */
+  function unitMapNode(kind, window_) {
+    return charts.thematicMap({ kind: kind, window: window_, site: siteMark(),
+      district: (store.get('site') || {}).district || '' });
   }
 
   /* The study area map for the Site page and the reports. Everything it
@@ -3280,8 +3246,7 @@
     var surveyOnly = (options || {}).surveyOnly;
     var window_ = areaWindow(store.get('site.mapRadiusKm', 40));
     if (!window_) return null;
-    var geo = mapLayers() || {};
-    var points = [];
+    var points = [], mark = null;
     /* two points the ranking cannot separate get no star between them, as on
      * the drill-target map: the report's text calls them indistinguishable */
     var tie = surveyTie(derived.interpretations);
@@ -3299,29 +3264,26 @@
       return Math.abs(p.lat - window_.lat) < 1e-6 && Math.abs(p.lon - window_.lon) < 1e-6;
     });
     if (window_.exact && !onASounding && !surveyOnly) {
-      points.push({ lat: window_.lat, lon: window_.lon, label: siteLabel(),
-        kind: derived.log ? 'borehole' : 'site' });
+      /* once there is a drilling log the site is a borehole, and is marked as
+       * one */
+      if (derived.log) points.push(Object.assign({ kind: 'borehole' }, siteMark()));
+      else mark = siteMark();
     }
-    /* the water points the Water points page looked up, if it has run */
-    (surveyOnly ? [] : (derived.waterPoints || [])).slice(0, 40).forEach(function (wp) {
-      if (typeof wp.lat === 'number' && typeof wp.lon === 'number') {
-        points.push({ lat: wp.lat, lon: wp.lon, kind: 'water point' });
-      }
-    });
-    return charts.studyAreaMap({
-      window: window_,
-      outline: nationalOutline(geo),
-      districts: ((geo.adminBoundaries || {}).features || []).filter(
-        function (f) { return (f.properties || {}).level !== 'ADM0'; }),
-      areas: (geo.chiefdomBoundaries || {}).features || [],
-      points: points,
-      title: 'Study area — ' + window_.label +
-        (window_.exact ? '' : ' (no site position recorded)'),
-      credit: 'Boundaries: geoBoundaries, CC BY 4.0 (predates the 2017 ' +
-        'Karene and Falaba districts).',
-      legendTitle: 'ON THE MAP',
-      width: 620, height: 560,
-    });
+    if (!surveyOnly) points = points.concat(waterPointMarks(window_));
+    return charts.studyAreaMap({ window: window_, points: points, site: mark });
+  }
+
+  /* The water points the Water points page loaded, as the study area map marks
+   * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The
+   * first of the file were marked, and a file for the whole country begins
+   * with points from anywhere in it: a site with hundreds around it was drawn
+   * with two. reporting/desk_study.py _marks. */
+  var WATER_POINTS_MARKED = 40;
+
+  function waterPointMarks(at) {
+    if (!derived.waterPoints || !at) return [];
+    return C.pointsWithin(derived.waterPoints, at.lat, at.lon, Infinity).slice(0, WATER_POINTS_MARKED)
+      .map(function (wp) { return { lat: wp.lat, lon: wp.lon, kind: 'water point' }; });
   }
 
   /* The survey's one tie, as reporting/geophysical.py computes it once for the
@@ -3358,64 +3320,34 @@
     return C.areaMapNote(store.get('site') || {}, siteLatLon());
   }
 
-  /* The figures themselves, rasterised for the .docx. `detail` adds the
-   * aquifer and geological setting to the locator. */
-  async function areaFigures(detail) {
-    var geo = mapLayers() || {};
-    if (!geo.adminBoundaries) return [];
-    var site = store.get('site') || {};
-    var latlon = siteLatLon();
-    var window_ = areaWindow();
-    if (!window_) return [];
-
-    var home = locatorHome(site, latlon);
-    var legendItems = [];
-    if (latlon) {
-      legendItems.push({ label: 'Project site', kind: 'diamond',
-        colour: charts.mapPalette().secondary });
-    }
-    if (home.legend) legendItems.push(home.legend);
-    legendItems.push({ label: 'other districts', colour: OTHER_FILL });
-
+  /* The figures themselves, rasterised for the .docx: the area at a scale
+   * where its distances can be read, then where in the country it is.
+   * `detail` adds the aquifer and geological setting. `marks` are the points
+   * on the first map; null leaves it out, for the survey report, which opens
+   * on its own. */
+  async function areaFigures(detail, marks) {
+    var geo = mapLayers(), window_ = areaWindow();
+    if (!geo.adminBoundaries || !window_) return [];
     var out = [];
-    var locator = charts.siteMap({
-      context: (geo.adminBoundaries.features || []),
-      contextFill: home.fill,
-      highlight: home.highlight, highlightFill: HOME_FILL,
-      points: latlon ? [{
-        lon: latlon.lon, lat: latlon.lat, label: siteLabel(),
-        colour: charts.mapPalette().secondary, size: 6.5,
-      }] : [],
-      title: 'Location of ' + window_.label,
-      legendItems: legendItems,
-      credit: 'District boundaries: geoBoundaries (CC BY 4.0).',
-      width: 620, height: 560,
-    });
+    if (marks !== null) {
+      out.push({
+        image: await charts.toPng(charts.studyAreaMap({
+          window: window_, points: marks || [], site: window_.exact ? siteMark() : null })),
+        caption: 'Study area at ' + window_.label + ', with its location in Sierra Leone inset. ' +
+          C.phrase('maps.caption_sources'),
+        widthCm: 14,
+      });
+    }
     out.push({
-      image: await charts.toPng(locator),
-      caption: 'Location of ' + window_.label +
-        '. Boundaries from geoBoundaries (CC BY 4.0).',
+      image: await charts.toPng(locatorNode()),
+      caption: 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'),
       widthCm: 14,
     });
     if (!detail) return out;
 
-    var pane = { lat: window_.lat, lon: window_.lon, radiusKm: window_.radiusKm };
     if (geo.hydrogeology) {
       out.push({
-        image: await charts.toPng(charts.thematicMap({
-          features: geo.hydrogeology.features || [],
-          context: geo.adminBoundaries.features || [],
-          key: 'unit', window: pane,
-          points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-          title: 'Aquifer productivity around ' + window_.label,
-          legendTitle: 'AQUIFER TYPE AND PRODUCTIVITY',
-          sourceColours: true,
-          credit: 'BGS Africa Groundwater Atlas, CC BY-SA 4.0.',
-          sourceScale: charts.bgsSourceScale,
-          publisherNote: charts.bgsPublisherNote,
-          outline: nationalOutline(geo),
-          width: 620, height: 700,
-        })),
+        image: await charts.toPng(unitMapNode('aquifer', window_)),
         caption: 'Aquifer type and productivity around ' + window_.label +
           ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).',
         widthCm: 14,
@@ -3423,20 +3355,7 @@
     }
     if (geo.geology) {
       out.push({
-        image: await charts.toPng(charts.thematicMap({
-          features: geo.geology.features || [],
-          context: geo.adminBoundaries.features || [],
-          key: 'unit', window: pane,
-          points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-          title: 'Geology around ' + window_.label,
-          legendTitle: 'GEOLOGICAL UNIT',
-          credit: 'USGS Geologic Map of Africa. Lithology: Geology of ' +
-            'Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000).',
-          sourceScale: charts.usgsSourceScale,
-          outline: nationalOutline(geo),
-          nameLithology: true, district: store.get('site.district') || '',
-          width: 620, height: 700,
-        })),
+        image: await charts.toPng(unitMapNode('geology', window_)),
         caption: 'Geological setting around ' + window_.label +
           ', from the USGS Geologic Map of Africa (1:5,000,000).',
         widthCm: 14,
@@ -3527,11 +3446,9 @@
     var where = fmtLatLon(latlon.lat, latlon.lon);
     var found = latlon.chiefdom ? districtOf(latlon.chiefdom) : '';
     if (!found) {
-      /* The chiefdom polygons are the only lookup in both engines now: a
-       * point no chiefdom holds, and none is within the seam tolerance of,
-       * is a point neither engine can place. The Python used to fall back
-       * to the pre-2017 district polygons and answer with a district that
-       * no longer exists. */
+      /* The chiefdom polygons are the only lookup in both engines: a point
+       * no chiefdom holds, and none is within the drawing error of, is a
+       * point neither engine can place. */
       return 'The boundary polygons place the coordinates (' + where +
         ") in no district, so district '" + stated + "' could not be checked " +
         'against them; the point may be offshore, over the border, or in a ' +
@@ -3660,11 +3577,12 @@
       var interp = derived.interpretations[i];
       var soundingId = interp.sounding_id;
       var range = rangeFor(result);
-      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null });
+      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null,
+        sounding: derived.soundings.find(function (s) { return s.sounding_id === soundingId; }) });
       /* the depth every figure of this model is drawn to, the report's too */
       var model = charts.layeredModel(result.model, {
         maxDepth: C.modelDepthM(result.model, interp.investigation_depth_m),
-        investigationDepth: interp.investigation_depth_m,
+        investigationDepth: interp.investigation_depth_m, interpretation: interp,
         /* the fan and the drilling depth's band, as the report draws them */
         fan: range ? range.fan : null, drillBand: C.drillingDepthBand(range),
       });
@@ -3828,28 +3746,26 @@
             C.phrase('measurement.no_cost')].join(' '))];
       })()),
       located.length ? charts.figure(charts.siteMap({
-        context: (mapLayers().chiefdomBoundaries || {}).features || [],
+        title: 'Drill-target suitability', fit: 'points', named: true,
         points: located.map(function (s) {
           var ll = utmToLatLon(s.easting, s.northing,
             store.get('site.utm_zone') || C.inferZoneForSierraLeone(s.easting));
           if (!ll) return null;
           return {
-            lon: ll.lon, lat: ll.lat, label: s.sounding_id,
-            size: 4 + s.suitability / 25,
+            lon: ll.lon, lat: ll.lat, label: s.sounding_id, shape: 'o',
+            size: 7 + s.suitability / 20,
             colour: s.suitability >= 75 ? charts.mapPalette().good
               : (s.suitability >= 55 ? charts.mapPalette().cat[2]
                 : (s.suitability >= 35 ? charts.mapPalette().warning
                   : charts.mapPalette().critical)),
           };
         }).filter(Boolean),
-        title: 'Drill-target suitability',
-        legendItems: [
-          { label: 'Very good', colour: charts.mapPalette().good },
-          { label: 'Good', colour: charts.mapPalette().cat[2] },
-          { label: 'Moderate', colour: charts.mapPalette().warning },
-          { label: 'Poor', colour: charts.mapPalette().critical },
+        key: [
+          { label: 'Very good', kind: 'point', colour: charts.mapPalette().good },
+          { label: 'Good', kind: 'point', colour: charts.mapPalette().cat[2] },
+          { label: 'Moderate', kind: 'point', colour: charts.mapPalette().warning },
+          { label: 'Poor', kind: 'point', colour: charts.mapPalette().critical },
         ],
-        width: 640, height: 520,
       }), 'Candidate points scored for drilling', { filename: 'suitability_map' })
         : el('p.muted', 'Add GPS coordinates to the VES points to draw the ' +
           'drill-target map.'),
@@ -3887,7 +3803,7 @@
         field('Total depth (m)', S.numberInput(
           custom.totalDepth !== null && custom.totalDepth !== undefined
             ? custom.totalDepth : suggestedDepth,
-          function (v) { store.set('design.totalDepth', v); rebuildDesign(); rebuildCosting(); render(); }),
+          function (v) { setDesign({ totalDepth: v }); render(); }),
           derived.log && derived.log.total_depth_m
             ? 'from the drilling log'
             : (interp ? 'from the VES recommendation' : 'enter the drilled depth')),
@@ -3898,7 +3814,7 @@
         field('Pump intake (m)', S.numberInput(
           custom.pumpIntake !== null && custom.pumpIntake !== undefined
             ? custom.pumpIntake : recommendedIntake()[0],
-          function (v) { store.set('design.pumpIntake', v); rebuildDesign(); render(); }),
+          function (v) { setDesign({ pumpIntake: v }); render(); }),
           'from the yield recommendation unless overridden'),
       ]),
       uploadZone('drilling', 'Drilling log (.xlsx)',
@@ -3944,19 +3860,15 @@
       /* every flag the design raised, warnings and errors included: the thin
        * annulus and the moved pump intake used to reach no page */
       design.flags.length ? flagList(design.flags) : null,
+      designFigure(design, drawingTitle),
+      el('p.muted', design.construction_note),
       el('div.split', [
+        el('div', S.table([
+          { key: '0', label: 'Item' }, { key: '1', label: 'Detail' },
+        ], C.designSummaryRows(design).map(function (row) {
+          return { 0: row[0], 1: row[1] };
+        }))),
         el('div', [
-          charts.figure(charts.boreholeDesign(design, derived.log),
-            drawingTitle, { filename: design.as_built ? 'as_built_record'
-              : 'borehole_design' }),
-          el('p.muted', design.construction_note),
-        ]),
-        el('div', [
-          S.table([
-            { key: '0', label: 'Item' }, { key: '1', label: 'Detail' },
-          ], C.designSummaryRows(design).map(function (row) {
-            return { 0: row[0], 1: row[1] };
-          })),
           el('h4', 'Design basis'),
           el('ul', design.design_basis.map(function (b) { return el('li', b); })),
         ]),
@@ -3989,11 +3901,10 @@
         var screens = rows.filter(function (r) {
           return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
         }).map(function (r) { return [r.top, r.bottom]; });
-        store.set('design.screens', screens.length ? screens : null);
-        rebuildDesign(); rebuildCosting();
+        setDesign({ screens: screens.length ? screens : null });
       }, { addLabel: '+ Add screen interval' }),
       button('Reset to automatic placement', function () {
-        store.set('design.screens', null); rebuildDesign(); rebuildCosting(); render();
+        setDesign({ screens: null }); render();
       }, { variant: 'ghost' }),
     ]));
 
@@ -4005,6 +3916,26 @@
       'Pumping test', 'pumping'));
     return nodes;
   };
+
+  /* The drawing, across the whole card: it is a sheet of a drilling report,
+   * and in half a card its words could not be read. A phone shows it at a
+   * size that can be read and lets it scroll sideways. */
+  function designFigure(design, title) {
+    var log = derived.log;
+    var place = (log && log.site && log.site.community) || '';
+    var figure = charts.figure(charts.boreholeDesign(design, log, {
+      title: title + (place ? ' - ' + place : ''),
+      header_pairs: log ? [['Borehole', log.borehole_ref], ['Method', log.drilling_method],
+        ['Status', log.status]] : [],
+    }), title, { filename: design.as_built ? 'as_built_record' : 'borehole_design' });
+    var svg = figure.querySelector('svg');
+    svg.style.minWidth = '600px';
+    var scroller = el('div', { tabindex: '0', role: 'group', 'aria-label': title,
+      style: { overflowX: 'auto', maxWidth: '900px', margin: '0 auto' } });
+    svg.parentNode.insertBefore(scroller, svg);
+    scroller.appendChild(svg);
+    return figure;
+  }
 
   /* What the design specifies for the rising main, how often it is inspected,
    * and why: the water quality sample's corrosivity indices and pH (PLAN.md
@@ -4038,19 +3969,26 @@
   /* The sign-off layer, as a layer rather than a second application.
    *
    * Every stage produces one professional opinion. The toolkit recommends it,
-   * a named person accepts or overrides it, and an override carries a reason
-   * that travels into the report. The ledger lives in the project state, so it
-   * is saved with the project and survives a refresh - a signature that
-   * evaporated on reload would be worth nothing. */
+   * a named person accepts or overrides it, and the decision travels into the
+   * reports that carry the figure (C.signOffLines). The ledger lives in the
+   * project state, so it is saved with the project and survives a refresh - a
+   * signature that evaporated on reload would be worth nothing. */
   var SPINE_STAGES = [
     ['design', 'Design'], ['quality', 'Water quality'], ['costing', 'Costing & BoQ'],
   ];
 
   function spineLedger() { return store.get('spine.ledger') || {}; }
 
+  /* Who signs: whoever was typed last, else the project's supervisor. */
   function spineSignatory() {
-    return store.get('spine.signatory') ||
-      store.get('site.supervisor') || 'unsigned';
+    return String(store.get('spine.signatory') || store.get('site.supervisor') || '').trim();
+  }
+
+  /* Whether a decision still belongs to the figures on the page. A new pumping
+   * test, sample or rate changes what is recommended, and a signature made
+   * before it is of another figure. */
+  function decisionStands(record, view) {
+    return record.recommended === view.signOff[record.stage].recommended;
   }
 
   function spineDecide(stage, record) {
@@ -4066,34 +4004,48 @@
 
   /* Accepting is one press. Overriding costs a value and a reason, because the
    * override is the thing that ends up in front of the client with a name on
-   * it. */
-  function signOffCard(spec) {
-    var record = spineLedger()[spec.stage] || null;
+   * it. Either way a person puts their name to it. */
+  function signOffCard(view, spec) {
+    var record = spineLedger()[spec.stage] || null, said = view.signOff[spec.stage];
     if (record) {
+      var accepted = record.status === 'accepted', stands = decisionStands(record, view);
       return card('Signed off', [
-        el('div.callout' + (record.status === 'accepted' ? '.callout-ok' : '.callout-warn'), [
-          el('p', el('strong',
-            (record.status === 'accepted' ? 'Accepted' : 'Overridden') +
-            ' — ' + record.value)),
-          el('p.muted', record.signatory + ' · ' + record.at +
+        el('div.callout' + (accepted && stands ? '.callout-ok' : '.callout-warn'), [
+          el('p', el('strong', (accepted ? 'Accepted' : 'Overridden') + ': ' + record.value)),
+          el('p.muted', record.signatory + ' · ' + record.at + ' UTC' +
             (record.clean ? '' : ' · signed over an open flag')),
-          record.status === 'overridden' ? el('p', [
+          accepted ? null : el('p', [
             el('span.muted', 'The toolkit recommended ' + record.recommended + '. '),
             record.reason,
-          ]) : null,
+          ]),
+          stands ? null : el('p', 'The figures have changed since: the toolkit recommended ' +
+            record.recommended + ' then and ' + said.recommended + ' now. Reopen the decision ' +
+            'and sign again.'),
         ]),
         button('Reopen decision', function () { spineDecide(spec.stage, null); },
           { variant: 'ghost' }),
       ]);
     }
+    function sign(decision) {
+      var name = spineSignatory();
+      if (!name) {
+        S.toast('Enter who is signing first.', 'warn');
+        return;
+      }
+      store.set('spine.overriding', null);
+      spineDecide(spec.stage, Object.assign({
+        stage: spec.stage, recommended: said.recommended, signatory: name,
+        at: spineStamp(), clean: spec.clean,
+      }, decision));
+    }
     var overrideValue = { value: spec.overrideStart, reason: '' };
     var open = store.get('spine.overriding') === spec.stage;
     return card('Sign off', [
-      el('p.muted', spec.writesTo +
-        (spec.clean ? '.' : ' · one check is still flagged.')),
+      el('p.muted', 'The decision is saved with the project and printed in ' + said.printedIn + '.' +
+        (spec.clean ? '' : ' A check is still flagged.')),
       field('Signatory', S.textInput(spineSignatory(), function (value) {
         store.set('spine.signatory', value);
-      }), 'Named on the decision, and in the report.'),
+      }), 'Name and role. A decision needs one, and the reports print it.'),
       open ? el('div.section', [
         spec.overrideChoices
           ? field(spec.overrideLabel, S.selectInput(spec.overrideStart,
@@ -4102,22 +4054,23 @@
             S.numberInput(spec.overrideStart, function (value) {
               overrideValue.value = value;
             }, { step: spec.overrideStep || 0.01 })),
-        field('Reason — required, and it goes in the report',
+        field('Reason (required, and printed in the reports)',
           S.textInput('', function (value) { overrideValue.reason = value; })),
         el('div.btn-row', [
           button('Record override', function () {
-            if (!String(overrideValue.reason).trim()) {
+            var reason = String(overrideValue.reason).trim();
+            if (!spec.overrideChoices && !(S.isNum(overrideValue.value) && overrideValue.value >= 0)) {
+              S.toast('Enter the value to sign.', 'warn');
+              return;
+            }
+            if (!reason) {
               S.toast('An override needs a reason.', 'warn');
               return;
             }
-            store.set('spine.overriding', null);
-            spineDecide(spec.stage, {
-              stage: spec.stage, status: 'overridden',
+            sign({
+              status: 'overridden', reason: reason,
               value: spec.formatOverride
                 ? spec.formatOverride(overrideValue.value) : String(overrideValue.value),
-              recommended: spec.recommended,
-              reason: String(overrideValue.reason).trim(),
-              signatory: spineSignatory(), at: spineStamp(), clean: spec.clean,
             });
           }),
           button('Cancel', function () {
@@ -4126,12 +4079,8 @@
         ]),
       ]) : null,
       el('div.btn-row', [
-        button('Accept ' + (spec.acceptLabel || spec.recommended), function () {
-          spineDecide(spec.stage, {
-            stage: spec.stage, status: 'accepted', value: spec.recommended,
-            recommended: spec.recommended, signatory: spineSignatory(),
-            at: spineStamp(), clean: spec.clean,
-          });
+        button('Accept ' + spec.what, function () {
+          sign({ status: 'accepted', value: said.recommended });
         }),
         open ? null : button('Override…', function () {
           store.set('spine.overriding', spec.stage); render();
@@ -4168,16 +4117,10 @@
     }));
   }
 
-  /* Moving a screen re-runs the design and everything downstream of it, and
-   * invalidates the design and costing signatures: a signature has to belong
-   * to the numbers that were in front of the person at the time. */
+  /* The screens where the analyst left them, or null for the generated ones. */
   function commitSpineScreens(screens) {
-    store.set('design.screens', screens && screens.length
-      ? screens.map(function (s) { return [s.top, s.base]; }) : null);
-    var ledger = Object.assign({}, spineLedger());
-    delete ledger.design; delete ledger.costing;
-    store.set('spine.ledger', ledger);
-    rebuildDesign(); rebuildCosting();
+    setDesign({ screens: screens && screens.length
+      ? screens.map(function (s) { return [s.top, s.base]; }) : null });
     render();
   }
 
@@ -4279,6 +4222,8 @@
       view = C.buildSpineView({
         name: store.get('site.community') || 'Borehole',
         log: derived.log, analysis: derived.analysis,
+        /* the project's design, the one every page and report draws */
+        design: derived.design,
         assessment: derived.assessment, config: config(),
         mobilisationDistanceKm: store.get('costing.mobilisation_km') || 0,
         /* the same rates and percentages the Costing page uses: the spine's
@@ -4303,17 +4248,19 @@
     });
     if (!stages.some(function (s) { return s[0] === stage; })) stage = 'design';
     var ledger = spineLedger();
-    var signed = stages.filter(function (s) { return ledger[s[0]]; }).length;
+    var signed = stages.filter(function (s) {
+      return ledger[s[0]] && decisionStands(ledger[s[0]], view);
+    }).length;
 
     var nodes = [head, card('Stage', [
       el('div.chips', stages.map(function (s) {
         var record = ledger[s[0]];
+        var ok = record && record.status === 'accepted' && decisionStands(record, view);
         return el('button.chip' + (stage === s[0] ? '.active' : ''), {
           type: 'button',
           onclick: function () { store.set('spine.stage', s[0]); render(); },
         }, [s[1], record ? ' ' : null,
-          record ? S.badge(record.status === 'accepted' ? '✓' : '↺',
-            record.status === 'accepted' ? 'ok' : 'warn') : null]);
+          record ? S.badge(ok ? '✓' : '↺', ok ? 'ok' : 'warn') : null]);
       })),
       el('p.muted', signed + ' of ' + stages.length + ' stages signed. ' +
         (view.edited ? 'The design on this section is the analyst\'s, not the ' +
@@ -4342,13 +4289,16 @@
     var clean = !errors.length &&
       design.flags.every(function (f) { return f.level === 'info'; });
 
-    /* one holder redrawn in place, so a drag does not re-render the page */
-    var holder = el('div');
+    /* one holder redrawn in place, so a drag does not re-render the page. It
+     * scrolls sideways where the page is narrower than the words need. */
+    var holder = el('div', { style: { overflowX: 'auto', maxWidth: '1080px', margin: '0 auto' } });
     function draw(screens) {
       S.clear(holder);
-      var svg = charts.depthSpine(view, { screens: screens, width: 720, height: 640 });
+      var svg = charts.depthSpine(view, { screens: screens });
+      svg.style.display = 'block';
+      svg.style.minWidth = '880px';
       attachScreenDrag(svg, view, draw);
-      holder.appendChild(svg);
+      holder.appendChild(charts.figure(svg, 'The borehole on one depth axis.', { filename: 'depth_spine' }));
     }
     draw(null);
 
@@ -4357,7 +4307,7 @@
         S.statRow([
           S.stat('Drilled', section.totalDepth.toFixed(1) + ' m'),
           S.stat('Water strikes', section.waterStrikes.length
-            ? section.waterStrikes.map(function (s) { return s.toFixed(0); }).join(', ') + ' m'
+            ? section.waterStrikes.map(function (s) { return C.formatG(s); }).join(', ') + ' m'
             : 'none'),
           S.stat('Screened', design.totalScreenM + ' m',
             design.screenShare + '% of the hole'),
@@ -4411,14 +4361,12 @@
         flagList(design.flags, 'No flags raised on the design or the test.'),
       ]),
 
-      signOffCard({
-        stage: 'design', clean: clean,
-        recommended: y.pending ? 'a pending yield' : (y.rangeText || 'the design'),
-        acceptLabel: 'the design',
-        writesTo: 'Accepting writes to the completion and pumping-test reports',
+      signOffCard(view, {
+        stage: 'design', what: 'the design', clean: clean,
         overrideLabel: 'Certified safe yield', overrideUnit: 'm³/h',
         overrideStart: y.safeYieldM3PerH || 0, overrideStep: 0.01,
-        formatOverride: function (n) { return n + ' m³/h'; },
+        /* as the recommendation it replaces writes the unit */
+        formatOverride: function (n) { return n + ' m3/h'; },
       }),
     ];
   }
@@ -4435,15 +4383,6 @@
     var ungraded = judged.filter(function (r) {
       return r.status === 'indeterminate' || r.status === 'not_measured';
     });
-    /* Driven by the verdict state, so an unevaluable panel can never be
-     * signed off as "Complies". */
-    var headline = {
-      health_fail: 'Not suitable for drinking',
-      national_fail: 'Fails the national standard',
-      indeterminate: 'Not proven safe — results incomplete',
-      aesthetic: 'Potable — acceptability exceeded',
-      pass: 'Complies',
-    }[q.verdictState] || 'Not proven safe — results incomplete';
     var clean = q.verdictState === 'pass';
     var cor = q.corrosivity;
     var spine = charts.guidelineSpine(q.rows);
@@ -4536,15 +4475,10 @@
         flagList(q.flags, 'No flags raised on the sample.'),
       ]),
 
-      signOffCard({
-        stage: 'quality', clean: clean, recommended: headline,
-        acceptLabel: 'the verdict',
-        writesTo: 'Accepting writes to the water-quality and handover reports',
-        overrideLabel: 'Certified verdict', overrideUnit: '',
-        overrideStart: headline,
-        overrideChoices: ['Complies', 'Potable — acceptability exceeded',
-          'Potable after treatment', 'Not proven safe — results incomplete',
-          'Fails the national standard', 'Not suitable for drinking'],
+      signOffCard(view, {
+        stage: 'quality', what: 'the verdict', clean: clean,
+        overrideLabel: 'Certified verdict',
+        overrideStart: view.signOff.quality.recommended, overrideChoices: q.verdictChoices,
       }),
     ].filter(Boolean);
   }
@@ -4644,12 +4578,9 @@
         flagList(c.flags, 'No flags raised on the estimate.'),
       ]),
 
-      signOffCard({
-        stage: 'costing',
+      signOffCard(view, {
+        stage: 'costing', what: 'the price',
         clean: c.flags.every(function (f) { return f.level === 'info'; }),
-        recommended: S.money(c.price, 0),
-        acceptLabel: 'the price',
-        writesTo: 'Accepting writes to the cost estimate and the bill of quantities',
         overrideLabel: 'Price to client', overrideUnit: 'US$',
         overrideStart: Math.round(c.price), overrideStep: 50,
         formatOverride: function (n) { return S.money(n, 0); },
@@ -4766,14 +4697,20 @@
     var rec = charts.recovery(analysis);
     if (rec) methodFigures.push(charts.figure(rec, 'Theis recovery analysis',
       { filename: 'recovery' }));
+    var stepCurves = charts.stepDrawdown(test);
+    if (stepCurves) methodFigures.push(charts.figure(stepCurves,
+      'Step drawdown curves' + (C.hasDischarge(test) ? '' : ' (discharge pending)'),
+      { filename: 'step_drawdown' }));
     var stepFig = charts.stepTest(analysis);
     if (stepFig) methodFigures.push(charts.figure(stepFig,
       'Step drawdown analysis', { filename: 'step_test' }));
 
     if (methodFigures.length) {
       nodes.push(card('Analysis', [
-        el('div.split', methodFigures),
-        S.table([
+        el(methodFigures.length > 1 ? 'div.split' : 'div', methodFigures),
+        /* a test whose discharge is pending has curves and no method yet */
+        !analysis.recovery && !analysis.cooper_jacob && !analysis.theis &&
+            !analysis.papadopulos_cooper ? null : S.table([
           { key: 'method', label: 'Method' },
           { key: 'T', label: 'Transmissivity (m²/day)', align: 'right' },
           { key: 'note', label: 'Note' },
@@ -4920,8 +4857,9 @@
             months, function (v) {
               store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
                 { month: Number(v) || null, touched: true }));
-              /* the intake the design draws follows the projection */
-              rebuildDesign();
+              /* the intake the design draws, and the rising main priced to
+               * it, follow the projection */
+              rebuildDesign(); rebuildCosting();
               render();
             }), 'Read from the field sheet where it can be'),
         field('Annual water-table swing (m)',
@@ -4930,7 +4868,7 @@
           function (v) {
             store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
               { rangeM: (v === null || v === undefined) ? null : Number(v) }));
-            rebuildDesign();
+            rebuildDesign(); rebuildCosting();
             render();
           }, { min: 0, max: 30, step: 0.5 }),
         'Wet-season high to dry-season low. A single test cannot measure it'),
@@ -5101,22 +5039,24 @@
         'everything done so far on each line. The certificate works out what ' +
         'is new.'),
       S.table([
-        { key: 'code', label: 'Code' },
-        { key: 'item', label: 'Item' },
-        { key: 'unit', label: 'Unit' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 9, bare: true } },
+        { key: 'unit', label: 'Unit', format: S.units },
         { key: 'contract_quantity', label: 'Contract', align: 'right' },
         { key: 'authorised_quantity', label: 'Authorised', align: 'right' },
         { key: 'measured_quantity', label: 'Measured to date', align: 'right',
+          phone: { span: 8 },
           format: function (value, row) {
             return S.numberInput(state.measured[row.code] || 0, function (v) {
               var next = Object.assign({}, procurementState().measured);
               next[row.code] = v === null ? 0 : Number(v);
               saveProcurement({ measured: next });
-            }, { min: 0, step: 1 });
+            }, { min: 0, step: 1,
+              'aria-label': 'Measured to date, ' + row.code + ' ' + row.item });
           } },
         { key: 'payable_amount_usd', label: 'Payable', align: 'right',
           format: function (v) { return C.money0(v); } },
-      ], certificate.lines),
+      ], certificate.lines, { stack: true }),
     ]));
 
     nodes.push(variationCard(state, certificate));
@@ -5145,7 +5085,7 @@
           v.rate_usd === null || v.rate_usd === undefined ? '—'
             : C.money0(v.rate_usd),
           v.reason || '', v.authorised_by || ''];
-      })));
+      }), { stack: true, phone: [null, null, null, null, null, { span: 12 }, { span: 12 }] }));
     }
     nodes.push(el('div.field-row', [
       field('Reference', S.textInput('', function (v) {
@@ -5223,7 +5163,7 @@
           await S.withBusy(host, 'Building the certificate…', async function () {
             var builder = await GWT.docx.paymentCertificate({
               style: config().style, contract: contract,
-              certificate: certificate, signOff: signOffFor('costing'),
+              certificate: certificate, signOff: signOffFor('procurement'),
               /* a certificate makes no claim about the water, so it is not
                * held back by the costing gate's design requirements */
               readiness: reportReadiness('procurement'),
@@ -5254,7 +5194,7 @@
    * analysis, because there is then no facies to name. */
   function faciesSentence(sample) {
     var facies = sample ? C.faciesOf(sample) : null;
-    return facies ? el('p', facies.sentence) : null;
+    return facies ? el('p', S.units(facies.sentence)) : null;
   }
 
   PAGES.quality = function () {
@@ -5286,7 +5226,7 @@
 
     nodes.push(card('Verdict', [
       el('div.callout.callout-' + C.VERDICT_TONE[a.verdict_state], [
-        el('p', el('strong', C.VERDICT_LONG[a.verdict_state])),
+        el('p', el('strong', C.verdictLong(a.verdict_state))),
         el('p', a.verdict),
       ]),
       S.statRow([
@@ -5307,15 +5247,16 @@
 
     nodes.push(card('Results against guideline values', [
       S.table([
-        { key: 'parameter', label: 'Parameter' },
-        { key: 'value', label: 'Result', align: 'right',
+        { key: 'parameter', label: 'Parameter', phone: { span: 6, bare: true },
+          format: S.units },
+        { key: 'value', label: 'Result', align: 'right', phone: { span: 3, order: 1 },
           format: function (v, row) {
             return v === null ? (row.below_detection ? '< DL' : '—') : C.fmtNum(v, 4);
           } },
-        { key: 'unit', label: 'Unit' },
-        { key: 'who_health', label: 'WHO health' },
-        { key: 'sl_standard', label: 'National' },
-        { key: 'status', label: 'Status',
+        { key: 'unit', label: 'Unit', phone: { span: 3, order: 1 }, format: S.units },
+        { key: 'who_health', label: 'WHO health', phone: { span: 3, order: 1 } },
+        { key: 'sl_standard', label: 'National', phone: { span: 3, order: 1 } },
+        { key: 'status', label: 'Status', phone: { span: 6, bare: true },
           format: function (v) {
             var tone = (v === 'exceeds_health' || v === 'exceeds_national') ? 'bad'
               : (v === 'within_limits' ? 'ok'
@@ -5323,8 +5264,9 @@
                   : (v === 'indeterminate' ? 'info' : null)));
             return S.badge(docx.statusLabel(v), tone);
           } },
-        { key: 'remark', label: 'Remark' },
-      ], a.rows, { rowClass: function (row) { return toneFor[row.status] || ''; } }),
+        { key: 'remark', label: 'Remark', phone: { span: 12, bare: true, order: 2 } },
+      ], a.rows, { stack: true,
+        rowClass: function (row) { return toneFor[row.status] || ''; } }),
       provisionalStandardsNote(),
     ].filter(Boolean)));
 
@@ -5466,17 +5408,23 @@
         measurementNodes(surveyMeasurements(spreads.single))));
     }
 
+    /* where the drilling is split between the drag bit and the hammer: two
+     * rates apart, and the reader could not see which metres had which */
+    var split = derived.design ? overburdenFromBasis() : null;
     nodes.push(card('Bill of quantities', [
+      split ? el('p.muted', split.text) : null,
       S.table([
-        { key: 'Code', label: 'Code' }, { key: 'Stage', label: 'Stage' },
-        { key: 'Item', label: 'Item' }, { key: 'Unit', label: 'Unit' },
-        { key: 'Quantity', label: 'Qty', align: 'right',
+        { key: 'Code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'Stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'Item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'Unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'Quantity', label: 'Qty', align: 'right', phone: { span: 2 },
           format: function (v) { return S.thousands(v, 2); } },
-        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right',
+        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right', phone: { span: 3 },
           format: function (v) { return S.thousands(v, 2); } },
         { key: 'Amount (USD)', label: 'Amount (US$)', align: 'right',
           format: function (v) { return S.thousands(v, 2); } },
-      ], estimate.boq_rows()),
+      ], estimate.boq_rows(), { stack: true }),
       el('div.btn-row', [
         button('Download BoQ (.xlsx)', async function () {
           var rows = estimate.boq_rows();
@@ -5509,11 +5457,13 @@
         'maximum are what the cost distribution draws the rate between, and move ' +
         'in proportion with an edited rate.'),
       S.table([
-        { key: 'code', label: 'Code' }, { key: 'stage', label: 'Stage' },
-        { key: 'item', label: 'Item' }, { key: 'unit', label: 'Unit' },
-        { key: 'rate', label: 'Rate (US$)', align: 'right' },
-        { key: 'min', label: 'Min (US$)', align: 'right' },
-        { key: 'max', label: 'Max (US$)', align: 'right' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'rate', label: 'Rate (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'min', label: 'Min (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'max', label: 'Max (US$)', align: 'right', phone: { span: 3 } },
       ], C.loadRates().map(function (rate, i) {
         var working = C.rateTriangle(workingRates[i]);
         return {
@@ -5528,7 +5478,7 @@
             }, { step: 'any', class: 'input cell cell-narrow',
               'aria-label': 'Rate (US$), ' + rate.code + ' ' + rate.item }),
         };
-      })),
+      }), { stack: true }),
     ]));
 
     /* The survey's odds at its first-ranked point are offered beside the
@@ -5658,13 +5608,14 @@
     evaluation.stages.forEach(function (stage) {
       var stageItems = items.filter(function (i) { return i.checklist === stage.stage; });
       nodes.push(card(stage.title + ' — ' + stage.answered + '/' + stage.total, [
+        /* on a phone at the rig the answer is what the page is for */
         S.table([
-          { key: 'section', label: 'Section' },
-          { key: 'text', label: 'Requirement' },
-          { key: 'critical', label: 'Critical',
+          { key: 'section', label: 'Section', phone: { span: 7, bare: true } },
+          { key: 'text', label: 'Requirement', phone: { span: 12, bare: true, order: 1 } },
+          { key: 'critical', label: 'Critical', phone: { span: 5, bare: true },
             format: function (v) { return v ? S.badge('critical', 'warn') : ''; } },
-          { key: 'answer', label: 'Answer' },
-          { key: 'remark', label: 'Remark' },
+          { key: 'answer', label: 'Answer', phone: { span: 4, order: 2 } },
+          { key: 'remark', label: 'Remark', phone: { span: 8, order: 3 } },
         ], stageItems.map(function (item) {
           var response = responses[item.item_id] || {};
           /* Read the other half of the response back out of the store rather
@@ -5698,6 +5649,7 @@
             }, { class: 'input cell', 'aria-label': 'Remark: ' + item.text }),
           };
         }), {
+          stack: true,
           /* a failed item is the reason the page exists, so it is marked */
           rowClass: function (row) {
             return row.status === 'no' ? 'row-bad' : '';
@@ -5746,15 +5698,18 @@
         ]),
       ]),
       fieldChecks.length ? S.table([
-        { key: 'name', label: 'Check' },
-        { key: 'measured', label: 'Measured' },
-        { key: 'limit', label: 'Acceptance limit' },
-        { key: 'status', label: 'Result',
+        { key: 'name', label: 'Check', phone: { span: 9, bare: true } },
+        { key: 'measured', label: 'Measured', phone: { span: 6, order: 1 }, format: S.units },
+        { key: 'limit', label: 'Acceptance limit', phone: { span: 6, order: 1 },
+          format: S.units },
+        { key: 'status', label: 'Result', phone: { span: 3, bare: true },
           format: function (v) {
             return S.badge(v, v === 'pass' ? 'ok' : (v === 'fail' ? 'bad' : null));
           } },
-        { key: 'message', label: 'Note' },
+        { key: 'message', label: 'Note', phone: { span: 12, order: 2, bare: true },
+          format: S.units },
       ], fieldChecks, {
+        stack: true,
         rowClass: function (row) {
           return row.status === 'fail' ? 'row-bad' : (row.status === 'pass' ? 'row-ok' : '');
         },
@@ -6200,7 +6155,8 @@
       ], ready.map(function (r) {
         return {
           item: r[0], state: r[1],
-          action: r[1] ? '' : button('Go', function () { goto(r[2]); }, { variant: 'ghost' }),
+          /* nothing to do is a blank, where the table's own dash reads as a value */
+          action: r[1] ? el('span') : button('Go', function () { goto(r[2]); }, { variant: 'ghost' }),
         };
       })),
       el('p.muted', 'A missing input does not block the report; the section ' +
@@ -6938,27 +6894,20 @@
           el('p', decision.rationale),
         ]),
         charts.figure(charts.siteMap({
-          context: (mapLayers().chiefdomBoundaries || {}).features || [],
+          title: 'Water points near the site', fit: 'points',
+          site: { lon: latlon.lon, lat: latlon.lat, label: siteLabel() },
           points: decision.nearby.slice(0, 200).map(function (p) {
-            return {
-              lon: p.lon, lat: p.lat,
+            return { lon: p.lon, lat: p.lat, shape: 'o', size: 6,
+              label: [p.technology || p.source, p.status_text].filter(Boolean).join(', '),
               colour: p.functional === true ? charts.mapPalette().good
                 : (p.functional === false ? charts.mapPalette().critical
-                  : charts.mapPalette().muted),
-              size: 3.5,
-            };
-          }).concat([{
-            lon: latlon.lon, lat: latlon.lat, kind: 'diamond',
-            colour: charts.mapPalette().accent, size: 7, label: 'Proposed site',
-          }]),
-          title: 'Water points near the site',
-          legendItems: [
-            { label: 'Functional', colour: charts.mapPalette().good },
-            { label: 'Non-functional', colour: charts.mapPalette().critical },
-            { label: 'Unknown', colour: charts.mapPalette().muted },
-            { label: 'Proposed site', colour: charts.mapPalette().accent, kind: 'diamond' },
+                  : charts.mapPalette().muted) };
+          }),
+          key: [
+            { label: 'Functional', kind: 'point', colour: charts.mapPalette().good },
+            { label: 'Non-functional', kind: 'point', colour: charts.mapPalette().critical },
+            { label: 'Unknown', kind: 'point', colour: charts.mapPalette().muted },
           ],
-          width: 640, height: 520,
         }), 'Mapped water points around the proposed site',
           { filename: 'water_points' }),
       ]));
@@ -7127,10 +7076,11 @@
       ]),
       charts.figure(charts.choropleth({
         features: features, value: valueFor, name: nameFor,
-        title: title, legendTitle: 'people per functional water point',
+        title: title, legendTitle: 'People per functional water point',
         classes: C.loadServiceClasses(),
-        outline: nationalOutline(mapLayers()),
-        width: 640, height: 600,
+        /* the chiefdoms of one district are one colour in the district view,
+         * and a border between them would say that something changes there */
+        borders: level === 'district' ? ['district'] : ['chiefdom', 'district'],
       }), title, { filename: 'coverage_' + level }),
       el('p.muted', projection.note),
       el('p.muted', C.POPULATION_CREDIT + ' ' + C.WPDX_CREDIT),
@@ -7277,7 +7227,7 @@
 
   /* A long table is cut short on screen so the page stays readable, which is
    * fine until nobody says so. This is the ranking that decides where to drill
-   * next: 166 chiefdoms shown as 60 looks like the whole country, and the
+   * next: 209 chiefdoms shown as 60 looks like the whole country, and the
    * areas that fall off the end are by definition the ones already doing
    * worst. Say how many are not shown, and hand over the whole set as a file
    * so the cut is a display choice rather than a limit on the answer. */
@@ -8544,32 +8494,32 @@
     var points = C.portfolioPoints(summaries);
     nodes.push(card('Where they are', [
       points.length ? charts.figure(charts.siteMap({
-        context: (mapLayers().adminBoundaries || {}).features || [],
-        points: points.map(function (p) {
-          return {
-            lon: p.lon, lat: p.lat, label: p.label, size: 5.5,
-            colour: C.STATUS_COLORS[p.status],
-          };
-        }),
         title: 'Borehole portfolio',
-        legendItems: Object.keys(C.STATUS_LABELS).map(function (key) {
-          return { label: C.STATUS_LABELS[key], colour: C.STATUS_COLORS[key] };
+        points: points.map(function (p) {
+          return { lon: p.lon, lat: p.lat, label: p.label, shape: 'o', size: 7.5,
+            colour: C.STATUS_COLORS[p.status] };
         }),
-        width: 640, height: 560,
+        key: Object.keys(C.STATUS_LABELS).filter(function (key) {
+          return points.some(function (p) { return p.status === key; });
+        }).map(function (key) {
+          return { label: C.STATUS_LABELS[key], kind: 'point', size: 7, colour: C.STATUS_COLORS[key] };
+        }),
       }), 'Project status by location', { filename: 'portfolio_map' })
         : S.empty('Add GPS coordinates to the projects to place them on the map.'),
     ]));
 
     nodes.push(card('Comparison', [
       S.table([
-        { key: 'Community', label: 'Community' },
-        { key: 'District', label: 'District' },
-        { key: 'Status', label: 'Status' },
-        { key: 'Depth (m)', label: 'Depth (m)', align: 'right' },
-        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right' },
-        { key: 'Water', label: 'Water' },
-        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right' },
+        { key: 'Community', label: 'Community', phone: { span: 12, bare: true } },
+        { key: 'District', label: 'District', phone: { span: 6 } },
+        { key: 'Status', label: 'Status', phone: { span: 6 } },
+        { key: 'Depth (m)', label: 'Depth (m)', align: 'right', phone: { order: 1 } },
+        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right',
+          phone: { order: 1 } },
+        { key: 'Water', label: 'Water', phone: { span: 12, order: 2 } },
+        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right', phone: { order: 1 } },
       ], C.portfolioRows(summaries), {
+        stack: true,
         rowClass: function (row, i) {
           return C.classifyStatus(summaries[i]) === 'dry' ? 'row-bad' : '';
         },
@@ -8884,7 +8834,10 @@
       if (section.key !== 'cards' && section.key !== 'checks') return;
       section.tables.forEach(function (table) {
         body.push(el('p.muted', table.caption));
-        body.push(S.table(table.header, table.rows));
+        body.push(S.table(table.header, table.rows, { stack: true,
+          phone: table.header.map(function (_, i) {
+            return i ? { span: 6 } : { span: 12, bare: true };
+          }) }));
       });
     });
     body.push(el('div.btn-row', [
@@ -9205,7 +9158,10 @@
             'a Guide for Water Well Drilling Enterprises".'),
           el('li', 'RWSN/UNICEF "Supervising Water Well Drilling" and ' +
             '"Professional Water Well Drilling".'),
-          el('li', 'geoBoundaries administrative boundaries (CC BY 4.0).'),
+          el('li', C.phrase('maps.credit_boundaries') + '.'),
+          el('li', C.phrase('maps.credit_basemap') + '.'),
+          el('li', C.phrase('maps.credit_relief') + '. It is a picture, for the look of the ground, ' +
+            'and holds no heights.'),
           el('li', 'BGS Africa Groundwater Atlas hydrogeology of Sierra Leone (CC BY-SA 4.0).'),
           el('li', 'USGS Geologic Map of Africa.'),
           el('li', '2015 Population and Housing Census, Statistics Sierra Leone.'),
@@ -9626,28 +9582,11 @@
     ], { note: 'Photos stay on this machine and travel inside the project file.' });
   }
 
-  /* Which Depth Spine decisions belong in which report.
-   *
-   * The sign-off card tells the analyst what accepting writes to; this is the
-   * other half of that promise. A design decision certifies the yield and the
-   * construction, so it belongs in the completion and pumping-test reports; a
-   * quality decision certifies the verdict the handover carries; a costing
-   * decision certifies the price. */
-  var SIGN_OFF_REPORTS = {
-    completion: [['design', 'Design and safe yield']],
-    pumping: [['design', 'Design and safe yield']],
-    quality: [['quality', 'Water quality verdict']],
-    handover: [['design', 'Design and safe yield'],
-      ['quality', 'Water quality verdict']],
-    costing: [['costing', 'Price to client']],
-  };
-
+  /* The decisions signed on the Depth Spine that a report prints, beside the
+   * figures it prints them with. */
   function signOffFor(kind) {
-    var ledger = spineLedger();
-    return (SIGN_OFF_REPORTS[kind] || []).map(function (pair) {
-      var record = ledger[pair[0]];
-      return record ? Object.assign({ label: pair[1] }, record) : null;
-    }).filter(Boolean);
+    return C.signOffLines(kind, spineLedger(),
+      { analysis: derived.analysis, assessment: derived.assessment, estimate: derived.estimate });
   }
 
   /* Build and download a report, rasterising the on-screen figures so the
@@ -9945,20 +9884,9 @@
         ' km apart, which is unusually far for one site; the positions should ' +
         'be checked against the field notes.';
     }
-    caption += ' Boundaries from geoBoundaries (CC BY 4.0).';
+    caption += ' ' + C.phrase('maps.caption_sources');
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
-
-  /* The captions of the four subsurface maps and the pseudo-section are the
-   * engine's, written from what each figure shows (C.subsurfaceCaption,
-   * C.pseudosectionCaption), as reporting/geophysical.py writes them. This
-   * one is fixed in both engines. */
-  var GEOELECTRIC_SECTION_CAPTION = 'Interpreted geoelectric section along the ' +
-    'traverse, with the soundings at their surveyed spacing rather than evenly ' +
-    'spaced and drawn to the depth of investigation. Colour is layer ' +
-    'resistivity; the dashed lines correlate boundaries between neighbouring ' +
-    'soundings within reach of each other and are an interpretation, not a ' +
-    'measured contact.';
 
   /* A figure the chart layer returned nothing for, with no reason from the
    * engine, is a defect in the drawing rather than a refusal the survey
@@ -9977,10 +9905,13 @@
    * map. What could not be drawn is carried back with it: the reason is
    * usually a GPS position nobody recorded, which a reviewer can ask for,
    * and a figure missing without a word reads as "the survey did not attempt
-   * this". Returns null where the Python writes no section at all: with
-   * fewer than two positioned soundings there is nothing to say about the
-   * ground between them. `profileRefusal` is why the ground profile of
-   * section 3 was not drawn, listed first as the Python lists it.
+   * this". The captions of the maps and the pseudo-section are the engine's,
+   * written from what each figure shows (C.subsurfaceCaption,
+   * C.pseudosectionCaption), and the section's is shared text. Returns null
+   * where the Python writes no section at all: with fewer than two positioned
+   * soundings there is nothing to say about the ground between them.
+   * `profileRefusal` is why the ground profile of section 3 was not drawn,
+   * listed first as the Python lists it.
    *
    * Every interpretation goes to the maps and the section, positioned or
    * not: the engine places them in one zone, and a refusal can then say
@@ -10010,7 +9941,7 @@
     svg = section.reason ? null : charts.geoelectricSection(section);
     if (svg) {
       made.push({ image: await charts.toPng(svg),
-        caption: GEOELECTRIC_SECTION_CAPTION });
+        caption: C.phrase('ves.section_caption') });
     } else {
       notDrawn.push('geoelectric section: ' + figureRefusal(section.reason));
     }
@@ -10076,7 +10007,7 @@
 
   /* The ground surface along the traverse, from the level the crew recorded
    * at each sounding: reporting/geophysical.py _ground_profile_figure, drawn
-   * with mapping/terrain.py plot_ground_profile.
+   * with mapping/subsurface.py ground_profile_along_traverse.
    *
    * Returns {figure, refusal}. Omitted in silence where the Python omits it -
    * fewer than two soundings carrying a position and an elevation, so there
@@ -10137,7 +10068,8 @@
          * from the ground carry the aquifer and geology setting too */
         context.areaNote = areaNote();
         context.areaMaps = await areaFigures(
-          kind === 'geophysical' || kind === 'completion' || kind === 'handover');
+          kind === 'geophysical' || kind === 'completion' || kind === 'handover',
+          kind === 'geophysical' ? null : []);
         if (kind === 'pumping' && derived.analysis) {
           context.seasonal = currentSeasonal(derived.analysis);
         }
@@ -10154,6 +10086,7 @@
            * beside its own figures showing the Bullom Group and an
            * intergranular aquifer. */
           context.geologyNote = C.geologyParagraph(context.site, siteLatLon());
+          context.prospectsNote = C.groundProspects(siteLatLon());
           for (var i = 0; i < derived.inversions.length; i++) {
             var result = derived.inversions[i];
             /* off the interpretation, which was pushed with this inversion; a
@@ -10165,7 +10098,8 @@
             figures.push({
               soundingId: id,
               image: await charts.toPng(charts.vesCurve(result, { hover: false,
-                fan: sampled ? sampled.fan_curves : null })),
+                fan: sampled ? sampled.fan_curves : null,
+                sounding: derived.soundings.find(function (s) { return s.sounding_id === id; }) })),
               caption: 'Sounding curve and fitted model for ' + id +
                 (sampled ? '. ' + C.modelRangeCaption(sampled) : ''),
             });
@@ -10183,7 +10117,7 @@
               soundingId: id,
               image: await charts.toPng(charts.layeredModel(result.model, {
                 maxDepth: C.modelDepthM(result.model, doi),
-                investigationDepth: doi,
+                investigationDepth: doi, interpretation: derived.interpretations[i],
                 fan: sampled ? sampled.fan : null, drillBand: drillBand,
               })),
               caption: 'Layered earth model for ' + id + ', drawn ' +
@@ -10317,6 +10251,10 @@
           var recFig = charts.recovery(derived.analysis, { hover: false });
           if (recFig) figures.push({ image: await charts.toPng(recFig),
             caption: 'Theis recovery analysis' });
+          var stepCurves = charts.stepDrawdown(derived.test, { hover: false });
+          if (stepCurves) figures.push({ image: await charts.toPng(stepCurves),
+            caption: 'Step drawdown curves' +
+              (C.hasDischarge(derived.test) ? '' : ' (discharge pending)') });
           var stFig = charts.stepTest(derived.analysis);
           if (stFig) figures.push({ image: await charts.toPng(stFig),
             caption: 'Step drawdown analysis' });
@@ -10543,7 +10481,8 @@
             config: config(),
           });
         var context = { style: config().style, content: content, areaNote: areaNote(),
-          areaMaps: await areaFigures(true), figures: await deskStudyFigures(session),
+          areaMaps: await areaFigures(true, waterPointMarks(siteLatLon())),
+          figures: await deskStudyFigures(session),
           issue: issueFor('desk_study') };
         var builder = GWT.docx.deskStudyReport(context);
         /* saved first: the builder has no record until it has built the document */

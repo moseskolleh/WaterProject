@@ -1347,8 +1347,10 @@
       if (!ground) return;
       var land = boxOfLines(ground.country);
       /* more room above, for the name of the country over its straight
-       * northern border */
-      var view = [land[0] - 0.12, land[1] - 0.12, land[2] + 0.12, land[3] + 0.42];
+       * northern border, and over this map's own ground where that reaches
+       * past it */
+      var view = [land[0] - 0.12, land[1] - 0.12, land[2] + 0.12,
+        Math.max(land[3] + 0.42, box[3] + 0.4)];
       var w = wide * 0.27;
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = corner(w + 10, h + 10, spots, ['lower right', 'upper left', 'lower left', 'upper right']);

@@ -42,6 +42,7 @@ from shared import (
     report_gate,
     show_flags,
     _source_signature,
+    spine_decisions,
     workdir,
     _working,
 )
@@ -323,7 +324,8 @@ def _through_the_year(test, analysis) -> None:
       with _working("Building the pumping test report..."):
         report_path = build_pumping_report(
             PumpingReportInputs(analysis=analysis, figures_dir=workdir(),
-                                readiness=_pump_gate, seasonal=_seasonal),
+                                readiness=_pump_gate, seasonal=_seasonal,
+                                decisions=spine_decisions()),
             workdir() / "Pumping_Test_Report.docx",
             app_config(),
             issue=issue_for("pumping"),

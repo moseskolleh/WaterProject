@@ -25,6 +25,8 @@ from ..hydraulics.analysis import PumpingTestAnalysis
 from ..models import DataFlag, DrillingLog, WaterQualitySample
 from ..quality.assess import WaterQualityAssessment, assess_sample
 from ..quality.standards import Limit
+from ..signoff import recommendation
+from ..text import phrase_table
 
 
 def _flag(flag: DataFlag) -> dict[str, str]:
@@ -414,6 +416,7 @@ def _quality(assessment: WaterQualityAssessment) -> dict:
         "rows": rows,
         "verdict": assessment.verdict,
         "verdictState": assessment.verdict_state,
+        "verdictChoices": list(phrase_table("signoff.verdicts").values()),
         "uncertainties": list(assessment.uncertainties),
         "healthExceedances": [r.parameter for r in assessment.health_exceedances],
         "nationalExceedances": [r.parameter for r in assessment.national_exceedances],
@@ -605,6 +608,14 @@ def build_view(
         "design": _design_decisions(design, analysis, config),
         "costing": _costing(estimate),
         "quality": None,
+        # what is signed at each stage, and the reports that print it
+        "signOff": {
+            stage: {
+                "recommended": recommendation(stage, analysis=analysis, assessment=assessment, estimate=estimate),
+                "printedIn": printed_in,
+            }
+            for stage, printed_in in phrase_table("signoff.printed_in").items()
+        },
         "edited": screens_m is not None,
     }
 

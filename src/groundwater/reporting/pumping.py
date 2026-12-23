@@ -65,6 +65,10 @@ class PumpingReportInputs:
     #: The seasonal projection from :func:`groundwater.seasonal.seasonal_yield`.
     #: Absent, section 5 reports the single figure as before.
     seasonal: Any = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
 
 
 #: Where the levels are measured from. The sheets record depth to water from
@@ -603,6 +607,8 @@ def build_pumping_report(
             ),
         ]
     )
+
+    rb.sign_off("pumping", inputs.decisions, analysis=inputs.analysis)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("pumping"))

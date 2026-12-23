@@ -4,19 +4,26 @@
   /* The sign-off layer, as a layer rather than a second application.
    *
    * Every stage produces one professional opinion. The toolkit recommends it,
-   * a named person accepts or overrides it, and an override carries a reason
-   * that travels into the report. The ledger lives in the project state, so it
-   * is saved with the project and survives a refresh - a signature that
-   * evaporated on reload would be worth nothing. */
+   * a named person accepts or overrides it, and the decision travels into the
+   * reports that carry the figure (C.signOffLines). The ledger lives in the
+   * project state, so it is saved with the project and survives a refresh - a
+   * signature that evaporated on reload would be worth nothing. */
   var SPINE_STAGES = [
     ['design', 'Design'], ['quality', 'Water quality'], ['costing', 'Costing & BoQ'],
   ];
 
   function spineLedger() { return store.get('spine.ledger') || {}; }
 
+  /* Who signs: whoever was typed last, else the project's supervisor. */
   function spineSignatory() {
-    return store.get('spine.signatory') ||
-      store.get('site.supervisor') || 'unsigned';
+    return String(store.get('spine.signatory') || store.get('site.supervisor') || '').trim();
+  }
+
+  /* Whether a decision still belongs to the figures on the page. A new pumping
+   * test, sample or rate changes what is recommended, and a signature made
+   * before it is of another figure. */
+  function decisionStands(record, view) {
+    return record.recommended === view.signOff[record.stage].recommended;
   }
 
   function spineDecide(stage, record) {
@@ -32,34 +39,48 @@
 
   /* Accepting is one press. Overriding costs a value and a reason, because the
    * override is the thing that ends up in front of the client with a name on
-   * it. */
-  function signOffCard(spec) {
-    var record = spineLedger()[spec.stage] || null;
+   * it. Either way a person puts their name to it. */
+  function signOffCard(view, spec) {
+    var record = spineLedger()[spec.stage] || null, said = view.signOff[spec.stage];
     if (record) {
+      var accepted = record.status === 'accepted', stands = decisionStands(record, view);
       return card('Signed off', [
-        el('div.callout' + (record.status === 'accepted' ? '.callout-ok' : '.callout-warn'), [
-          el('p', el('strong',
-            (record.status === 'accepted' ? 'Accepted' : 'Overridden') +
-            ' — ' + record.value)),
-          el('p.muted', record.signatory + ' · ' + record.at +
+        el('div.callout' + (accepted && stands ? '.callout-ok' : '.callout-warn'), [
+          el('p', el('strong', (accepted ? 'Accepted' : 'Overridden') + ': ' + record.value)),
+          el('p.muted', record.signatory + ' · ' + record.at + ' UTC' +
             (record.clean ? '' : ' · signed over an open flag')),
-          record.status === 'overridden' ? el('p', [
+          accepted ? null : el('p', [
             el('span.muted', 'The toolkit recommended ' + record.recommended + '. '),
             record.reason,
-          ]) : null,
+          ]),
+          stands ? null : el('p', 'The figures have changed since: the toolkit recommended ' +
+            record.recommended + ' then and ' + said.recommended + ' now. Reopen the decision ' +
+            'and sign again.'),
         ]),
         button('Reopen decision', function () { spineDecide(spec.stage, null); },
           { variant: 'ghost' }),
       ]);
     }
+    function sign(decision) {
+      var name = spineSignatory();
+      if (!name) {
+        S.toast('Enter who is signing first.', 'warn');
+        return;
+      }
+      store.set('spine.overriding', null);
+      spineDecide(spec.stage, Object.assign({
+        stage: spec.stage, recommended: said.recommended, signatory: name,
+        at: spineStamp(), clean: spec.clean,
+      }, decision));
+    }
     var overrideValue = { value: spec.overrideStart, reason: '' };
     var open = store.get('spine.overriding') === spec.stage;
     return card('Sign off', [
-      el('p.muted', spec.writesTo +
-        (spec.clean ? '.' : ' · one check is still flagged.')),
+      el('p.muted', 'The decision is saved with the project and printed in ' + said.printedIn + '.' +
+        (spec.clean ? '' : ' A check is still flagged.')),
       field('Signatory', S.textInput(spineSignatory(), function (value) {
         store.set('spine.signatory', value);
-      }), 'Named on the decision, and in the report.'),
+      }), 'Name and role. A decision needs one, and the reports print it.'),
       open ? el('div.section', [
         spec.overrideChoices
           ? field(spec.overrideLabel, S.selectInput(spec.overrideStart,
@@ -68,22 +89,23 @@
             S.numberInput(spec.overrideStart, function (value) {
               overrideValue.value = value;
             }, { step: spec.overrideStep || 0.01 })),
-        field('Reason — required, and it goes in the report',
+        field('Reason (required, and printed in the reports)',
           S.textInput('', function (value) { overrideValue.reason = value; })),
         el('div.btn-row', [
           button('Record override', function () {
-            if (!String(overrideValue.reason).trim()) {
+            var reason = String(overrideValue.reason).trim();
+            if (!spec.overrideChoices && !(S.isNum(overrideValue.value) && overrideValue.value >= 0)) {
+              S.toast('Enter the value to sign.', 'warn');
+              return;
+            }
+            if (!reason) {
               S.toast('An override needs a reason.', 'warn');
               return;
             }
-            store.set('spine.overriding', null);
-            spineDecide(spec.stage, {
-              stage: spec.stage, status: 'overridden',
+            sign({
+              status: 'overridden', reason: reason,
               value: spec.formatOverride
                 ? spec.formatOverride(overrideValue.value) : String(overrideValue.value),
-              recommended: spec.recommended,
-              reason: String(overrideValue.reason).trim(),
-              signatory: spineSignatory(), at: spineStamp(), clean: spec.clean,
             });
           }),
           button('Cancel', function () {
@@ -92,12 +114,8 @@
         ]),
       ]) : null,
       el('div.btn-row', [
-        button('Accept ' + (spec.acceptLabel || spec.recommended), function () {
-          spineDecide(spec.stage, {
-            stage: spec.stage, status: 'accepted', value: spec.recommended,
-            recommended: spec.recommended, signatory: spineSignatory(),
-            at: spineStamp(), clean: spec.clean,
-          });
+        button('Accept ' + spec.what, function () {
+          sign({ status: 'accepted', value: said.recommended });
         }),
         open ? null : button('Override…', function () {
           store.set('spine.overriding', spec.stage); render();
@@ -134,16 +152,10 @@
     }));
   }
 
-  /* Moving a screen re-runs the design and everything downstream of it, and
-   * invalidates the design and costing signatures: a signature has to belong
-   * to the numbers that were in front of the person at the time. */
+  /* The screens where the analyst left them, or null for the generated ones. */
   function commitSpineScreens(screens) {
-    store.set('design.screens', screens && screens.length
-      ? screens.map(function (s) { return [s.top, s.base]; }) : null);
-    var ledger = Object.assign({}, spineLedger());
-    delete ledger.design; delete ledger.costing;
-    store.set('spine.ledger', ledger);
-    rebuildDesign(); rebuildCosting();
+    setDesign({ screens: screens && screens.length
+      ? screens.map(function (s) { return [s.top, s.base]; }) : null });
     render();
   }
 
@@ -245,6 +257,8 @@
       view = C.buildSpineView({
         name: store.get('site.community') || 'Borehole',
         log: derived.log, analysis: derived.analysis,
+        /* the project's design, the one every page and report draws */
+        design: derived.design,
         assessment: derived.assessment, config: config(),
         mobilisationDistanceKm: store.get('costing.mobilisation_km') || 0,
         /* the same rates and percentages the Costing page uses: the spine's
@@ -269,17 +283,19 @@
     });
     if (!stages.some(function (s) { return s[0] === stage; })) stage = 'design';
     var ledger = spineLedger();
-    var signed = stages.filter(function (s) { return ledger[s[0]]; }).length;
+    var signed = stages.filter(function (s) {
+      return ledger[s[0]] && decisionStands(ledger[s[0]], view);
+    }).length;
 
     var nodes = [head, card('Stage', [
       el('div.chips', stages.map(function (s) {
         var record = ledger[s[0]];
+        var ok = record && record.status === 'accepted' && decisionStands(record, view);
         return el('button.chip' + (stage === s[0] ? '.active' : ''), {
           type: 'button',
           onclick: function () { store.set('spine.stage', s[0]); render(); },
         }, [s[1], record ? ' ' : null,
-          record ? S.badge(record.status === 'accepted' ? '✓' : '↺',
-            record.status === 'accepted' ? 'ok' : 'warn') : null]);
+          record ? S.badge(ok ? '✓' : '↺', ok ? 'ok' : 'warn') : null]);
       })),
       el('p.muted', signed + ' of ' + stages.length + ' stages signed. ' +
         (view.edited ? 'The design on this section is the analyst\'s, not the ' +
@@ -317,7 +333,7 @@
       svg.style.display = 'block';
       svg.style.minWidth = '880px';
       attachScreenDrag(svg, view, draw);
-      holder.appendChild(svg);
+      holder.appendChild(charts.figure(svg, 'The borehole on one depth axis.', { filename: 'depth_spine' }));
     }
     draw(null);
 
@@ -326,7 +342,7 @@
         S.statRow([
           S.stat('Drilled', section.totalDepth.toFixed(1) + ' m'),
           S.stat('Water strikes', section.waterStrikes.length
-            ? section.waterStrikes.map(function (s) { return s.toFixed(0); }).join(', ') + ' m'
+            ? section.waterStrikes.map(function (s) { return C.formatG(s); }).join(', ') + ' m'
             : 'none'),
           S.stat('Screened', design.totalScreenM + ' m',
             design.screenShare + '% of the hole'),
@@ -380,14 +396,12 @@
         flagList(design.flags, 'No flags raised on the design or the test.'),
       ]),
 
-      signOffCard({
-        stage: 'design', clean: clean,
-        recommended: y.pending ? 'a pending yield' : (y.rangeText || 'the design'),
-        acceptLabel: 'the design',
-        writesTo: 'Accepting writes to the completion and pumping-test reports',
+      signOffCard(view, {
+        stage: 'design', what: 'the design', clean: clean,
         overrideLabel: 'Certified safe yield', overrideUnit: 'm³/h',
         overrideStart: y.safeYieldM3PerH || 0, overrideStep: 0.01,
-        formatOverride: function (n) { return n + ' m³/h'; },
+        /* as the recommendation it replaces writes the unit */
+        formatOverride: function (n) { return n + ' m3/h'; },
       }),
     ];
   }
@@ -404,15 +418,6 @@
     var ungraded = judged.filter(function (r) {
       return r.status === 'indeterminate' || r.status === 'not_measured';
     });
-    /* Driven by the verdict state, so an unevaluable panel can never be
-     * signed off as "Complies". */
-    var headline = {
-      health_fail: 'Not suitable for drinking',
-      national_fail: 'Fails the national standard',
-      indeterminate: 'Not proven safe — results incomplete',
-      aesthetic: 'Potable — acceptability exceeded',
-      pass: 'Complies',
-    }[q.verdictState] || 'Not proven safe — results incomplete';
     var clean = q.verdictState === 'pass';
     var cor = q.corrosivity;
     var spine = charts.guidelineSpine(q.rows);
@@ -505,15 +510,10 @@
         flagList(q.flags, 'No flags raised on the sample.'),
       ]),
 
-      signOffCard({
-        stage: 'quality', clean: clean, recommended: headline,
-        acceptLabel: 'the verdict',
-        writesTo: 'Accepting writes to the water-quality and handover reports',
-        overrideLabel: 'Certified verdict', overrideUnit: '',
-        overrideStart: headline,
-        overrideChoices: ['Complies', 'Potable — acceptability exceeded',
-          'Potable after treatment', 'Not proven safe — results incomplete',
-          'Fails the national standard', 'Not suitable for drinking'],
+      signOffCard(view, {
+        stage: 'quality', what: 'the verdict', clean: clean,
+        overrideLabel: 'Certified verdict',
+        overrideStart: view.signOff.quality.recommended, overrideChoices: q.verdictChoices,
       }),
     ].filter(Boolean);
   }
@@ -613,12 +613,9 @@
         flagList(c.flags, 'No flags raised on the estimate.'),
       ]),
 
-      signOffCard({
-        stage: 'costing',
+      signOffCard(view, {
+        stage: 'costing', what: 'the price',
         clean: c.flags.every(function (f) { return f.level === 'info'; }),
-        recommended: S.money(c.price, 0),
-        acceptLabel: 'the price',
-        writesTo: 'Accepting writes to the cost estimate and the bill of quantities',
         overrideLabel: 'Price to client', overrideUnit: 'US$',
         overrideStart: Math.round(c.price), overrideStep: 50,
         formatOverride: function (n) { return S.money(n, 0); },

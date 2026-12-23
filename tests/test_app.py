@@ -2873,6 +2873,59 @@ def test_a_signed_decision_is_shown_and_saved_with_the_project(sample_data):
     assert json.loads(drawn.proto.json_args)["ledger"]["costing"]["value"] == "US$ 9,000"
 
 
+def test_the_reports_print_the_decision_signed_on_their_figures(sample_data, monkeypatch):
+    """The page signed decisions that no report printed. The completion
+    report prints the design's as it was signed; a level typed afterwards
+    makes another design, and takes the signature with it."""
+    import sys
+
+    from docx import Document
+    from groundwater.depth_spine.kept import hole_key
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    from views import borehole_design
+
+    built = []
+    build = borehole_design.build_completion_report
+    monkeypatch.setattr(borehole_design, "build_completion_report",
+                        lambda *args, **more: built.append(build(*args, **more)) or built[-1])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Pumping test")
+    at.selectbox(key="sample_pump").select("dr_timbo/dr_timbo_constant_test.xlsx")
+    at.run()
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    recommended = json.loads(drawn.proto.json_args)["view"]["signOff"]["design"]["recommended"]
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {"design": {
+            "stage": "design", "status": "accepted", "value": recommended, "recommended": recommended,
+            "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}}}
+    at.run()
+    assert not at.exception, at.exception
+
+    def signed() -> list[list[str]]:
+        goto(at, "Borehole design")
+        at.button(key="build_completion_report").click()
+        at.run()
+        assert not at.exception, at.exception
+        document = Document(str(built.pop()))
+        # nothing the report prints has moved since it was signed
+        assert not any("to be signed again" in p.text for p in document.paragraphs)
+        return [[cell.text for cell in row.cells] for table in document.tables for row in table.rows
+                if "A. Kamara\n" in row.cells[-1].text]
+
+    assert signed() == [["Design and safe yield", "Accepted", recommended,
+                         "A. Kamara\n2026-01-15 09:30 UTC"]]
+    at.number_input(key="design_swl").set_value(12.0)
+    at.run()
+    assert signed() == []
+
+
 def test_the_scanned_sheets_page_says_what_it_could_not_read(sample_data):
     """An image-only PDF came back as an "unknown" sheet whose review said
     every value had been extracted, and a VES table the template could not

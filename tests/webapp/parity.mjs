@@ -44,7 +44,7 @@ await withPage(async (page, base, consoleErrors) => {
     window.GWT.docx);
 
   const parsed = await page.evaluate(async ([R_STREAMLIT_YAML, GATE_LOGS, WPDX_ROWS,
-    SPINE_SETTINGS]) => {
+    SPINE_SETTINGS, SIGN_OFF]) => {
     const S = GWT.support, C = GWT.core, D = GWT.data;
     async function grids(b64) {
       return GWT.support.readXlsx(S.base64ToBytes(b64));
@@ -288,6 +288,24 @@ await withPage(async (page, base, consoleErrors) => {
       edited_screens: spineEdited.design.screens.map((s) => [s.top, s.base]),
       edited_cost_direct: spineEdited.costing.directCost,
       edited: spineEdited.edited,
+      sign_off: spine.signOff,
+      verdict_choices: spine.quality.verdictChoices,
+    };
+
+    // what is signed there, and what each report prints of it
+    const signed = SIGN_OFF.decisions;
+    const signedFigures = { analysis, assessment: assessed, estimate: { price_usd: SIGN_OFF.price } };
+    const signedLines = (report, decisions) => {
+      const lines = C.signOffLines(report, decisions, signedFigures);
+      return [lines.rows, lines.notes];
+    };
+    out.sign_off = {
+      lines: Object.fromEntries(Object.keys(SIGN_OFF.lines)
+        .map((report) => [report, signedLines(report, signed)])),
+      nothing_signed: signedLines('handover', null),
+      verdicts: Object.fromEntries(Object.keys(SIGN_OFF.verdicts)
+        .map((state) => [state, C.recommendation('quality', { assessment: { verdict_state: state } })])),
+      no_figures: ['design', 'quality', 'costing'].map((stage) => C.recommendation(stage, {})),
     };
 
     // priced with the Costing page's settings, the ones the reference used
@@ -1133,7 +1151,7 @@ await withPage(async (page, base, consoleErrors) => {
     };
     return out;
   }, [reference.streamlit_project_file.yaml, reference.gate_logs, reference.wpdx_reader_rows,
-    reference.spine_costed.settings]);
+    reference.spine_costed.settings, reference.sign_off]);
 
   // The designs and logs the borehole-design review found wanting, run from
   // the specs make_reference.py wrote, so both engines see the same input.
@@ -1569,7 +1587,8 @@ await withPage(async (page, base, consoleErrors) => {
   const spineExact = ['lithology', 'bands', 'strikes', 'segments', 'screen_limits',
     'screens', 'methods', 'design_flags', 'by_stage', 'quantity_basis',
     'quality_verdict', 'quality_health', 'quality_aesthetic', 'quality_ratios',
-    'piper_percent', 'yield_range', 'edited_screens', 'edited', 'levels'];
+    'piper_percent', 'yield_range', 'edited_screens', 'edited', 'levels',
+    'sign_off', 'verdict_choices'];
   for (const key of spineExact) {
     check(`spine: ${key}`,
       JSON.stringify(parsed.spine[key]) === JSON.stringify(R.spine[key]),
@@ -2446,6 +2465,9 @@ await withPage(async (page, base, consoleErrors) => {
   deep('spine: levels', parsed.spine.levels, R.spine.levels);
   deep('spine: piper percentages', parsed.spine.piper_percent, R.spine.piper_percent);
   deep('spine: quantity basis', parsed.spine.quantity_basis, R.spine.quantity_basis);
+  for (const key of ['lines', 'nothing_signed', 'verdicts', 'no_figures']) {
+    deep(`sign-off: ${key}`, parsed.sign_off[key], R.sign_off[key]);
+  }
   deep('portfolio: statistics', parsed.portfolio.stats, R.portfolio.stats);
   deep('planning: census statistics', parsed.planning.census, R.planning.census);
 

@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import {
-  recommendation, stands, timestamp, type DecisionRecord, type StageId,
-} from '../domain/decision';
+import { stands, timestamp, type DecisionRecord, type StageId } from '../domain/decision';
+import { printed } from '../domain/text';
 import type { SpineView } from '../domain/view';
 
 /** The value signed in place of the recommendation. */
@@ -47,14 +46,16 @@ export function SignOff({
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [value, setValue] = useState(String(override.start));
-  const recommended = recommendation(stage, view);
+  const { printedIn } = view.signOff[stage];
+  /* never null for a stage that is on the page */
+  const recommended = view.signOff[stage].recommended ?? '';
 
   if (readOnly) {
     return (
       <section className="signoff">
         <h3>Sign off {what}</h3>
         <p>
-          The toolkit recommends <b>{recommended}</b>. A decision is signed in the installed application;
+          The toolkit recommends <b>{printed(recommended)}</b>. A decision is signed in the installed application;
           this page shows the figures it would be signed on.
         </p>
       </section>
@@ -67,7 +68,7 @@ export function SignOff({
     return (
       <section className={`signoff is-${accepted && current ? 'ok' : 'warn'}`}>
         <h3>
-          {accepted ? 'Accepted' : 'Signed at another value'}: {decision.value}
+          {accepted ? 'Accepted' : 'Signed at another value'}: {printed(decision.value)}
         </h3>
         <p>
           {decision.signatory} · {decision.at} UTC
@@ -75,13 +76,13 @@ export function SignOff({
         </p>
         {!accepted && (
           <p>
-            The toolkit recommended {decision.recommended}. {decision.reason}
+            The toolkit recommended {printed(decision.recommended)}. {decision.reason}
           </p>
         )}
         {!current && (
           <p role="alert">
-            The figures have changed since: the toolkit recommended {decision.recommended} then
-            and {recommended} now. Reopen the decision and sign again.
+            The figures have changed since: the toolkit recommended {printed(decision.recommended)} then
+            and {printed(recommended)} now. Reopen the decision and sign again.
           </p>
         )}
         <div className="actions">
@@ -101,8 +102,8 @@ export function SignOff({
     <section className="signoff">
       <h3>Sign off {what}</h3>
       <p>
-        The toolkit recommends <b>{recommended}</b>.{!clean && ' A check is still flagged.'} The decision
-        is kept with this borehole and saved in the project file. The reports do not print it.
+        The toolkit recommends <b>{printed(recommended)}</b>.{!clean && ' A check is still flagged.'} The
+        decision is saved with the project and printed in {printedIn}.
       </p>
       <label>
         Signed by

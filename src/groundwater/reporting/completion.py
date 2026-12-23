@@ -57,6 +57,10 @@ class CompletionReportInputs:
     #: certifiable the cover says so; when it is absent nothing is
     #: stamped, so an existing caller is unaffected.
     readiness: Any = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
 
 
 def _breached_limit(r) -> str:
@@ -587,6 +591,8 @@ def build_completion_report(
             "at least once a year."
         )
     rb.bullets(bullets)
+
+    rb.sign_off("completion", inputs.decisions, analysis=inputs.pumping)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("completion"))

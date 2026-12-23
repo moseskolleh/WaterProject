@@ -1046,15 +1046,31 @@ arrow keys, 0.1 m a press and 1 m with Shift - and the toolkit re-runs
 the design around it: the casing string, the annulus, the acceptance
 checks and the bill of quantities all come back recomputed. A screen
 moved here is a screen moved everywhere, including on the Borehole
-design page and in the completion report.
+design page and in the completion report. The drawing can be saved as a
+picture from the buttons under it.
 
 Three stages carry one professional opinion each - the design, the
-water quality verdict and the price to the client. Accepting is one
-press; overriding costs a value and a written reason, because the
+water quality verdict and the price to the client. Each is signed with
+a name and role, and the project's supervisor is offered. Accepting is
+one press; overriding costs a value and a written reason, because the
 override is what ends up in front of the client with a name on it.
-Moving a screen clears the design and costing signatures, since a
-signature has to belong to the numbers that were in front of the
-person at the time.
+Changing the design (a screen moved, or another depth, level or pump
+intake typed on the Borehole design page) clears the design and costing
+signatures, since a signature has to belong to the numbers that were in
+front of the person at the time. Where a new test, sample or unit rate
+changes what the toolkit recommends, the decision stays, and the page
+and the reports both say that the figures have changed since and that
+it needs to be signed again.
+
+The screens and the decisions are saved with the project in both apps,
+and the reports that carry a signed figure print the decision under
+*Professional Sign-off*:
+
+| Decision | Printed in |
+|---|---|
+| Design and safe yield | completion, pumping test and handover reports |
+| Water quality verdict | water quality and handover reports |
+| Price to client | cost estimate and payment certificate |
 
 The price on the costing stage is the Costing & BoQ page's price for
 the design on the section, in both apps: the unit rates as edited

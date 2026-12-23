@@ -203,6 +203,8 @@ export interface QualityBlock {
   rows: QualityRow[];
   verdict: string;
   verdictState: 'health_fail' | 'national_fail' | 'indeterminate' | 'aesthetic' | 'pass';
+  /** The verdicts a person can certify, best first. */
+  verdictChoices: string[];
   uncertainties: string[];
   healthExceedances: string[];
   nationalExceedances: string[];
@@ -267,6 +269,9 @@ export interface SpineView {
   design: DesignBlock;
   costing: CostingBlock;
   quality: QualityBlock | null;
+  /** By stage: what is signed there, as raw text, and the reports that print
+   * the decision. The recommendation is null where a stage has no figures. */
+  signOff: Record<'design' | 'quality' | 'costing', { recommended: string | null; printedIn: string }>;
   /** True when this payload was re-derived from analyst-placed screens. */
   edited: boolean;
 }

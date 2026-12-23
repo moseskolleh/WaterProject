@@ -25,6 +25,7 @@ from shared import (
     parse_source,
     report_gate,
     show_flags,
+    spine_decisions,
     table_height,
     workdir,
     _working,
@@ -110,7 +111,7 @@ def render() -> None:
           with _working("Building the water quality report - drawing the Piper and Stiff diagrams..."):
             report_path = build_quality_report(
                 QualityReportInputs(assessment=assessment, figures_dir=workdir(),
-                                    readiness=_quality_gate),
+                                    readiness=_quality_gate, decisions=spine_decisions()),
                 workdir() / "Water_Quality_Report.docx",
                 app_config(),
                 issue=issue_for("quality"),

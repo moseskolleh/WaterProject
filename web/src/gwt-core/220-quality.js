@@ -841,13 +841,12 @@
     aesthetic: 'Aesthetic only',
     pass: 'Safe',
   };
-  var VERDICT_LONG = {
-    health_fail: 'Treat before use',
-    national_fail: 'Fails the national standard',
-    indeterminate: 'Not proven safe - incomplete or unevaluable results',
-    aesthetic: 'Aesthetic issues only',
-    pass: 'Safe to drink',
-  };
+  /** The verdict in words. Read when it is asked for: the catalogue may load
+   * after this file.
+   * @param {string} state
+   * @returns {string}
+   */
+  function verdictLong(state) { return phraseTable('quality.verdict_long')[state]; }
   var VERDICT_TONE = {
     health_fail: 'bad', national_fail: 'bad', indeterminate: 'info',
     aesthetic: 'warn', pass: 'ok',
@@ -2137,7 +2136,7 @@
     unquantifiedText: unquantifiedText, readQualityCell: readQualityCell,
     STRICTER_LIMIT_UNRESOLVED: STRICTER_LIMIT_UNRESOLVED,
     WQ_STATUS_LABELS: WQ_STATUS_LABELS, VERDICT_ORDER: VERDICT_ORDER,
-    VERDICT_SHORT: VERDICT_SHORT, VERDICT_LONG: VERDICT_LONG,
+    VERDICT_SHORT: VERDICT_SHORT, verdictLong: verdictLong,
     VERDICT_TONE: VERDICT_TONE,
     ESSENTIAL_HEALTH_PARAMETERS: ESSENTIAL_HEALTH_PARAMETERS,
     ternaryXy: ternaryXy, piperPoints: piperPoints, piperFacies: piperFacies,

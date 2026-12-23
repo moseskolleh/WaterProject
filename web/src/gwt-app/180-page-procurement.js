@@ -242,7 +242,7 @@
           await S.withBusy(host, 'Building the certificate…', async function () {
             var builder = await GWT.docx.paymentCertificate({
               style: config().style, contract: contract,
-              certificate: certificate, signOff: signOffFor('costing'),
+              certificate: certificate, signOff: signOffFor('procurement'),
               /* a certificate makes no claim about the water, so it is not
                * held back by the costing gate's design requirements */
               readiness: reportReadiness('procurement'),

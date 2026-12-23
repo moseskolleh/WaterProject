@@ -99,7 +99,7 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
           unit: 'm³/h',
           start: design.yield.safeYieldM3PerH ?? 0,
           step: 0.01,
-          format: (n) => `${n} m³/h`,
+          format: (n) => `${n} m3/h`,
         }} />
     </div>
   );

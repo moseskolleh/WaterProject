@@ -27,6 +27,7 @@ from shared import (
     plain,
     procurement_variations,
     report_gate,
+    spine_decisions,
     table_height,
     workdir,
     _working,
@@ -197,7 +198,9 @@ def render() -> None:
                     PaymentCertificateInputs(
                         contract=_contract, certificate=_certificate,
                         prepared_by=st.session_state.get("meta_supervisor", ""),
-                        readiness=report_gate("procurement")),
+                        readiness=report_gate("procurement"),
+                        decisions=spine_decisions(),
+                        estimate=st.session_state.get("cost_estimate")),
                     workdir() / f"IPC_{int(_number)}.docx", app_config(),
                     issue=issue_for("procurement"))
             offer_document(_path,

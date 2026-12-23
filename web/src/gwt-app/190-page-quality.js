@@ -39,7 +39,7 @@
 
     nodes.push(card('Verdict', [
       el('div.callout.callout-' + C.VERDICT_TONE[a.verdict_state], [
-        el('p', el('strong', C.VERDICT_LONG[a.verdict_state])),
+        el('p', el('strong', C.verdictLong(a.verdict_state))),
         el('p', a.verdict),
       ]),
       S.statRow([

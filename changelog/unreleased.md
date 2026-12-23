@@ -11,6 +11,11 @@ The maps drew a coarse outline of the country from boundaries that predate 2017,
 - They stand on the real coast, rivers, roads, towns, villages and hills, in both apps and in the reports. The ground is bundled, so they still work with no network.
 - The boundaries are today's: 16 districts and 209 chiefdoms, from the common operational dataset the United Nations publishes (OCHA COD-AB, dataset date 17 January 2023; source Statistics Sierra Leone, revised by WFP). The old layer was from before the 2017 order. It put 178 of 6,607 points on an even grid of the country, 2.7% of it, in a district that is not theirs today, and left 18 in none.
 - Every map has a scale bar, a north arrow, a grid of whole or tenth minutes, a key of what is drawn on it and the sources it used. Names keep clear of each other, of the pegs and of the frame. Every district is named on the location map.
+- The browser app draws every map from the same ground and the same rules as the desktop app. Its location map had a strip of ocean east of 10.05° W and a straight edge of land at 13.55° W, wrote the name of the country where Bonthe should be named, left Pujehun unnamed and hid the Freetown peninsula behind the inset.
+- Guinea and Liberia are each named only on their own ground.
+- A survey map is framed on its own points, at one scale both ways. Two villages 20 km apart now fill the map; in the browser app they were two dots on a map of the country.
+- On a phone a map is laid out for the phone, not shrunk to it. In the dark theme it stays a light sheet, as it is saved and printed.
+- The terrain figures show the shore, the rivers, the roads and the names over the surface. The curvature maps and the shaded views from four sides carry none, because a line drawn over them would read as a feature of the ground.
 - A survey plan less than 1.5 km across carries no roads or rivers: they are placed to about 40 m, which on a small plan is a road through the wrong peg.
 - The topographic map keeps its contours off the water, colours low ground as land rather than sea and hills as hills rather than snow, and numbers its contours inside the frame.
 - A chiefdom named as it was before 2017 is still understood ("Makari Gbanti"), and a name two chiefdoms share is mapped with its district.
@@ -18,7 +23,9 @@ The maps drew a coarse outline of the country from boundaries that predate 2017,
 **Drawings.**
 
 - The borehole design is a design sheet, as a drilling report prints one: the logged formation in the usual rock symbols, the hole cut through it, grout, backfill and gravel outside the casing only, slots in the screens, the pump named in the record, water levels, strikes, diameters and a key of what is drawn. It drew cement across the inside of the casing and granite as brickwork.
-- The Depth Spine, the logs and the vertical sections use the same rock symbols.
+- The Depth Spine, the logs and the vertical sections use the same rock symbols. The desktop app's Depth Spine is drawn as the browser app's is, on one ruler with the formation, the construction and the water, and can be saved as a picture.
+- The geoelectric section and the layered model beside each sounding curve are drawn as ground. Each layer carries the symbol of the rock it is interpreted as, with its resistivity written where there is room. The ground runs on faintly between two soundings only where they are close enough to be correlated and both read it alike. A sounding nobody has interpreted keeps its resistivity colours and is given no rock.
+- The ground profile shows soil, grass and a survey peg at each level recorded. It was a blue line over a pale fill.
 
 **Charts.**
 
@@ -33,25 +40,36 @@ The maps drew a coarse outline of the country from boundaries that predate 2017,
 - The geophysical report names one rock. Its conclusions went by the district and put Rokel on the Freetown Complex, when its own maps and text have it on the sands of the Bullom Group. On sand and gravel it now looks for water in the sand and gravel, not in fractured bedrock, and says that the layers are classed by a scale made for rock.
 - It no longer says that the points were chosen "within both national and international borehole siting guidelines", which nothing in the project shows.
 
+**The Depth Spine, and what is signed on it.**
+
+- A screen moved on the desktop app's section was forgotten when the page was left, and no other page followed it. It is now kept with the borehole and saved in the project file, and the Borehole design page, the bill of quantities and the completion report follow it, as they do in the browser app.
+- The desktop app signed every decision with one fixed name. Both apps now ask who is signing and offer the project's supervisor, and take no decision without a name.
+- The desktop page said that a decision was printed in the reports, and no report printed one. The six reports that carry a signed figure now print the decision in both apps, in the same words, with the name, the time (UTC), and the recommendation and the reason where another value was signed.
+- A decision signed before a new test, sample or rate changed the figures says so, on the page and in the report, and is not counted as signed.
+- Any change to the design takes back the signatures on the design and on its price: a screen, a depth, a water level or an intake typed on the Borehole design page as well as a screen moved on the section. Loading another borehole's log clears what was set for the last one.
+
 **Pages.**
 
 - In the desktop app every page keeps the site details typed in the sidebar, and the pages of a loaded project open with the files it carries. They used to open without the first and ask again for the second.
+- The desktop app's pages use the width they have: figures across the page, small ones side by side, and a table as wide as its columns ask.
 - Tables show all their rows. A bill of quantities hid its amounts and a payment certificate its amount due.
 - Two people using the desktop app at the same moment on one server no longer break each other's charts. Streamlit closes every open figure in the process when any visitor's page has run, also one still being drawn for another.
 
 **Numbers that move.**
 
 - *Drilling costs.* The overburden is read from the drilling log, or else from the sounding ranked first, before the rule of thumb is used. Dr Timbo's borehole was priced as 65 m of overburden, although its log reaches granite at 25 m.
+- *Rising main.* A project reopened in the desktop app priced the rising main over the whole depth of the hole until the Borehole design page was opened. It is priced to the pump intake from the start. In the browser app a dry-season swing typed on the Pumping test page moves the intake, and the price now follows at once.
 - *Districts.* A site near an old border can fall in another district than before, and the district and chiefdom tables and the coverage map follow. Mara is counted in Bombali and Wollay Barawa in Falaba, as the census counts them. Port Loko City has a census count and no boundary of its own, so its people are counted in Maforki. `QUESTIONS.md` item 7 lists the pieces that need a decision.
 - *Samples.* The notes on the bundled samples count their readings and depths correctly.
 
-**Data and licences.** The boundaries are CC BY-IGO 3.0. The shore, rivers, roads and places are from OpenStreetMap under the Open Database Licence, which asks that the extract be shared under the same terms: `src/groundwater/data/sl_basemap_osm.json` is. The relief is a picture made from SRTM; no height can be read from it and nothing is calculated from it, so the rule that no elevation model is bundled stands. `web/build_basemap.py` builds all of it from the published files, and `data_provenance.yaml` and `THIRD_PARTY_NOTICES.md` name them. The browser app's map data grows from 0.8 MB to 2.6 MB (from 0.2 MB to 1.3 MB as it is sent, compressed).
+**Data and licences.** The boundaries are CC BY-IGO 3.0. The shore, rivers, roads and places are from OpenStreetMap under the Open Database Licence, which asks that the extract be shared under the same terms: `src/groundwater/data/sl_basemap_osm.json` is. The relief is a picture made from SRTM; no height can be read from it and nothing is calculated from it, so the rule that no elevation model is bundled stands. `web/build_basemap.py` builds all of it from the published files, and `data_provenance.yaml` and `THIRD_PARTY_NOTICES.md` name them. The browser app unpacks the relief once and cuts it to each map, with no network and also in a copy opened from the disk; a browser that cannot unpack it draws the map without the relief. The browser app's map data grows from 0.8 MB to 2.6 MB (from 0.2 MB to 1.3 MB as it is sent, compressed).
 
 **How it is held.**
 
 - `web/build_basemap.py` refuses boundaries with a gap or an overlap, or with more than 0.5% of their length over 50 m from the release. The bundled ones have 99.99% within 50 m, and 78 m at the worst place.
 - New tests hold what a reader needs: that no name, key or line covers another, that a map has one scale both ways, that every district is named, that a drawing's symbols are the ones in its key, and that no table, caption or signature is broken by a page.
-- Both engines draw from the same lists of shapes, sentences and rock symbols, and parity compares them.
+- A new browser suite, `tests/webapp/maps.mjs`, draws 18 maps on the page, on a phone and as a report prints them. It fails when a name covers another or leaves the map, when a district or a neighbouring country is named off its own ground, when the key or a source is missing, or when type is too small to read.
+- Both engines draw from the same lists of shapes, sentences and rock symbols, and parity compares them, with the decisions signed and what each report prints of them (`src/groundwater/signoff.py`, `web/src/gwt-core/435-signoff.js`).
 
 ### Signed statements: the part both apps share (PLAN.md step 8.2, first of three)
 

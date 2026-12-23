@@ -219,6 +219,32 @@
     }
   }
 
+  /* The analyst changes the design: its depth, its intake or its screens. The
+   * drawing and the bill follow, and the signatures on the design and on the
+   * price go: a signature has to belong to the numbers that were in front of
+   * the person at the time. */
+  function setDesign(change) {
+    store.set('design', Object.assign({}, store.get('design'), change));
+    var ledger = Object.assign({}, spineLedger());
+    delete ledger.design; delete ledger.costing;
+    store.set('spine.ledger', ledger);
+    rebuildDesign(); rebuildCosting();
+  }
+
+  /* What one hole is told from another by: hole_key in depth_spine/kept.py. */
+  function holeKey() {
+    var log = derived.log;
+    return log ? [(log.site || {}).community, log.borehole_ref, log.total_depth_m].join('|') : '';
+  }
+
+  /* A file was put into the project or taken out of it. What was set for a
+   * hole, and signed on its design, does not pass to another hole's log. */
+  async function sourceChanged(role) {
+    var hole = holeKey();
+    await recompute();
+    if (role === 'drilling' && hole && holeKey() !== hole) setDesign(blankState().design);
+  }
+
   /* The rate catalogue with the analyst's edits applied. Used by the Costing
    * page and by the Depth Spine, which signs off the number it shows. */
   function costingRates() {

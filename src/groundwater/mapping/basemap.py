@@ -1247,8 +1247,10 @@ class MapSheet:
         country = _country_rings()
         west, south, east, north = _bounds(np.concatenate(country))
         # more room above, for the name of the country over its straight
-        # northern border
-        west, south, east, north = west - 0.12, south - 0.12, east + 0.12, north + 0.42
+        # northern border, and over this map's own ground where that reaches
+        # past it
+        west, south, east = west - 0.12, south - 0.12, east + 0.12
+        north = max(north + 0.42, self.box[3] + 0.4)
         shape = (north - south) / ((east - west) * math.cos(math.radians((south + north) / 2)))
         wide, high = size, size * frame_w / frame_h * shape
         gx, gy = 5.0 / frame_w, 5.0 / frame_h

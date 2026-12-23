@@ -20,7 +20,7 @@
           ? (derived.assessment.health_exceedances.length
             ? derived.assessment.health_exceedances.length + ' health ' +
               S.plural(derived.assessment.health_exceedances.length, 'exceedance')
-            : C.VERDICT_LONG[derived.assessment.verdict_state])
+            : C.verdictLong(derived.assessment.verdict_state))
           : 'No analysis loaded'],
       ['Cost', 'costing', pageDone('costing'),
         derived.estimate ? S.money(derived.estimate.total_cost_usd, 0) + ' total cost'

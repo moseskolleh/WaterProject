@@ -21,6 +21,7 @@ from typing import Any
 from pathlib import Path
 
 from ..config import Config
+from ..costing.model import CostEstimate
 from ..verification import Issue
 from ..models import SiteMetadata
 from ..procurement import Certificate, Contract, contract_summary
@@ -42,6 +43,12 @@ class PaymentCertificateInputs:
     #: unless a directory is named.
     site: SiteMetadata | None = None
     figures_dir: Path | None = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
+    #: The estimate the price was signed on, to say whether it has moved since.
+    estimate: CostEstimate | None = None
 
 
 def build_payment_certificate(inputs: PaymentCertificateInputs,
@@ -149,4 +156,5 @@ def build_payment_certificate(inputs: PaymentCertificateInputs,
         name=inputs.prepared_by, role=inputs.prepared_role,
         organisation=(config.style.organisation if config else ""),
     )
+    rb.sign_off("procurement", inputs.decisions, estimate=inputs.estimate)
     return rb.save(out_path)

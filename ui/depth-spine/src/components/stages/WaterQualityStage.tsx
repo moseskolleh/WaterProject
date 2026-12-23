@@ -1,4 +1,4 @@
-import { headline } from '../../domain/decision';
+import { verdictTone } from '../../domain/decision';
 import { printed } from '../../domain/text';
 import type { QualityBlock } from '../../domain/view';
 import { GuidelineSpine } from '../charts/GuidelineSpine';
@@ -11,7 +11,7 @@ import { SignOff, type SignOffProps } from '../SignOff';
 const BALANCE_LIMIT = 5;
 
 export function WaterQualityStage({ quality: q, signOff }: { quality: QualityBlock; signOff: SignOffProps }) {
-  const verdict = headline(q.verdictState);
+  const verdict = signOff.view.signOff.quality.recommended ?? '';
   const judged = q.rows.filter((r) => r.status !== 'no_guideline');
   const count = (...states: string[]) => judged.filter((r) => states.includes(r.status)).length;
   /* only what was graded and found compliant is within the limits: a row that
@@ -52,8 +52,8 @@ export function WaterQualityStage({ quality: q, signOff }: { quality: QualityBlo
       </div>
 
       <div className="cards">
-        <Card title="Suitability" tone={verdict.tone}>
-          <p className="figure is-text">{verdict.label}</p>
+        <Card title="Suitability" tone={verdictTone(q.verdictState)}>
+          <p className="figure is-text">{verdict}</p>
           <p>{printed(q.verdict)}</p>
           {q.wqi && <p>Water quality index {q.wqi.value}: {q.wqi.rating}.</p>}
         </Card>
@@ -115,15 +115,8 @@ export function WaterQualityStage({ quality: q, signOff }: { quality: QualityBlo
         override={{
           kind: 'choice',
           label: 'Certified verdict',
-          options: [
-            'Complies',
-            'Potable — acceptability exceeded',
-            'Potable after treatment',
-            'Not proven safe — results incomplete',
-            'Fails the national standard',
-            'Not suitable for drinking',
-          ],
-          start: verdict.label,
+          options: q.verdictChoices,
+          start: verdict,
         }} />
     </div>
   );

@@ -1,0 +1,55 @@
+# The decisions signed on the Depth Spine, as its page and the reports word
+# them. Both engines read this file: groundwater/signoff.py and the browser's
+# 435-signoff.js. The template rules are in src/groundwater/text.py;
+# CONTRIBUTING.md says how to add an entry.
+
+# What is signed at each stage, as a report names it.
+stages:
+  design: Design and safe yield
+  quality: Water quality verdict
+  costing: Price to client
+
+# The reports that print each stage's decision: REPORT_STAGES in signoff.py.
+# The page says it under the box a person signs.
+printed_in:
+  design: the completion, pumping test and handover reports
+  quality: the water quality and handover reports
+  costing: the cost estimate and the payment certificate
+
+# What can be signed about the water, best first. The toolkit recommends one
+# by the state of its verdict, so a sample that could not be graded is never
+# "Complies". It never recommends "treated": that is a person's to certify. A
+# decision keeps these words, so changing them makes every decision already
+# signed read as out of date.
+verdicts:
+  pass: Complies
+  aesthetic: Potable — acceptability exceeded
+  treated: Potable after treatment
+  indeterminate: Not proven safe — results incomplete
+  national_fail: Fails the national standard
+  health_fail: Not suitable for drinking
+
+# What is signed on a design whose pumping test gives no yield yet.
+yield_pending: >-
+  the design, its yield still pending
+
+introduction: >-
+  Each figure below was reviewed against the toolkit's recommendation before
+  this report was issued.
+
+caption: >-
+  Decisions recorded against this borehole.
+
+# {reason} is the signatory's own, so it brings its own full stop or none.
+overridden: >-
+  {label}: the toolkit recommended {recommended}. {reason}
+
+flagged: >-
+  {label}: signed while a check on the figures was still flagged.
+
+# A new test, sample or rate changes what is recommended after a decision was
+# signed. The report says so beside the decision instead of dropping it.
+superseded: >-
+  {label}: the figures have changed since this was signed. The toolkit
+  recommended {before} then and recommends {now} now, so the decision needs
+  to be signed again.

@@ -13668,13 +13668,12 @@
     aesthetic: 'Aesthetic only',
     pass: 'Safe',
   };
-  var VERDICT_LONG = {
-    health_fail: 'Treat before use',
-    national_fail: 'Fails the national standard',
-    indeterminate: 'Not proven safe - incomplete or unevaluable results',
-    aesthetic: 'Aesthetic issues only',
-    pass: 'Safe to drink',
-  };
+  /** The verdict in words. Read when it is asked for: the catalogue may load
+   * after this file.
+   * @param {string} state
+   * @returns {string}
+   */
+  function verdictLong(state) { return phraseTable('quality.verdict_long')[state]; }
   var VERDICT_TONE = {
     health_fail: 'bad', national_fail: 'bad', indeterminate: 'info',
     aesthetic: 'warn', pass: 'ok',
@@ -14964,7 +14963,7 @@
     unquantifiedText: unquantifiedText, readQualityCell: readQualityCell,
     STRICTER_LIMIT_UNRESOLVED: STRICTER_LIMIT_UNRESOLVED,
     WQ_STATUS_LABELS: WQ_STATUS_LABELS, VERDICT_ORDER: VERDICT_ORDER,
-    VERDICT_SHORT: VERDICT_SHORT, VERDICT_LONG: VERDICT_LONG,
+    VERDICT_SHORT: VERDICT_SHORT, verdictLong: verdictLong,
     VERDICT_TONE: VERDICT_TONE,
     ESSENTIAL_HEALTH_PARAMETERS: ESSENTIAL_HEALTH_PARAMETERS,
     ternaryXy: ternaryXy, piperPoints: piperPoints, piperFacies: piperFacies,
@@ -15177,6 +15176,30 @@
       ? hostDescription(description, top, bottom) : description);
   }
 
+  /* The log cut at its named fracture zones, as lithology._split_bands: calls
+   * each(top, bottom, row, inZone) down the hole. */
+  function splitBands(intervals, each) {
+    var list = Array.isArray(intervals) ? intervals : (intervals ? [intervals] : []);
+    var named = [];
+    list.forEach(function (iv) {
+      fractureRanges(iv.description, Number(iv.top_m), Number(iv.bottom_m))
+        .forEach(function (zone) { named.push(zone); });
+    });
+    named.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    list.slice().sort(function (a, b) { return a.top_m - b.top_m; }).forEach(function (iv) {
+      var top = Number(iv.top_m), bottom = Number(iv.bottom_m);
+      var cursor = top;
+      named.forEach(function (zone) {
+        var t = Math.max(zone[0], top), b = Math.min(zone[1], bottom);
+        if (b <= Math.max(t, cursor)) return;
+        if (t > cursor) each(cursor, t, iv, false);
+        each(Math.max(t, cursor), b, iv, true);
+        cursor = b;
+      });
+      if (cursor < bottom) each(cursor, bottom, iv, false);
+    });
+  }
+
   /** The log split into bands, each with its class. A fracture zone named
    * with its depths is a band of its own wherever those depths fall, which
    * is not always the row it was written on: the driller logs "fracture zone
@@ -15187,36 +15210,1137 @@
    * @param {Rec[]|Rec|null} intervals a log's intervals, or one interval
    */
   function lithologyBands(intervals) {
-    var list = Array.isArray(intervals) ? intervals : (intervals ? [intervals] : []);
-    var named = [];
-    list.forEach(function (iv) {
-      fractureRanges(iv.description, Number(iv.top_m), Number(iv.bottom_m))
-        .forEach(function (zone) { named.push(zone); });
-    });
-    named.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
     var fracture = lithologyClass('fracture');
     var bands = [];
-    function band(top, bottom, klass) {
-      bands.push({ top_m: top, bottom_m: bottom, key: klass.key, label: klass.label,
-        colour: klass.colour, hatch: klass.hatch });
-    }
-    list.slice().sort(function (a, b) { return a.top_m - b.top_m; }).forEach(function (iv) {
-      var top = Number(iv.top_m), bottom = Number(iv.bottom_m);
+    splitBands(intervals, function (top, bottom, iv, zone) {
       /* the host rock: the description without the zone it names, so
        * "Light colour granite, fracture zone 49-52 m" is granite here */
-      var host = hostClass(iv.description, top, bottom);
-      var cursor = top;
-      named.forEach(function (zone) {
-        var t = Math.max(zone[0], top), b = Math.min(zone[1], bottom);
-        if (b <= Math.max(t, cursor)) return;
-        if (t > cursor) band(cursor, t, host);
-        band(Math.max(t, cursor), b, fracture);
-        cursor = b;
-      });
-      if (cursor < bottom) band(cursor, bottom, host);
+      var klass = zone ? fracture
+        : hostClass(iv.description, Number(iv.top_m), Number(iv.bottom_m));
+      bands.push({ top_m: top, bottom_m: bottom, key: klass.key, label: klass.label,
+        colour: klass.colour, hatch: klass.hatch });
     });
     return bands;
   }
+
+  /* ----------------------------------------------------- the drawn symbol
+   * What a drawing fills a stretch of ground with: a rock, which is a
+   * pattern of data/lithology_patterns.json, and the two states that are
+   * laid over it, so weathered granite reads as granite that is weathered
+   * and a fracture zone keeps the rock it is in. */
+
+  /* Every form of the words that name a fracture, for reading the rock
+   * around them, and the forms that say there is none. */
+  var FRACTURE_WORD_RE = /\b(?:fractur|fissur)\w*/g;
+  var NO_FRACTURE_RE = /\b(?:un|non[- ]?|not\s+)(?:fractur|fissur)\w*/g;
+
+  /* The classes whose ground is rock, which can be weathered or not. Soil,
+   * laterite and saprolite are what weathering has already made of it. */
+  var ROCK_CLASSES = ['weathered', 'basement', 'other'];
+
+  /** The symbol of a description: a finer reading of its class
+   * (lithology.lithology_symbol). The class puts granite, gneiss and dolerite
+   * together as basement rock, which is right for a design and wrong for a
+   * drawing, where each has a symbol of its own. The rock is one the words
+   * name; where they name none, "basement rock" or "other material" is
+   * drawn, never a guess.
+   * @param {*} description
+   * @returns {{rock: string, weathered: boolean, fractured: boolean}}
+   */
+  function lithologySymbol(description) {
+    var table = patternTable();
+    var text = String(description || '').toLowerCase().replace(NO_FRACTURE_RE, ' ');
+    var fractured = lithologyClass(text).key === 'fracture';
+    if (fractured) text = text.replace(FRACTURE_WORD_RE, ' ');
+    var klass = lithologyClass(text);
+    /* the names that decide it, then the symbols of its class, whose last
+     * one matches anything */
+    var rock = table.named.concat(table.classes[klass.key]).filter(function (row) {
+      return new RegExp(row[1]).test(text);
+    })[0][0];
+    var weathered = ROCK_CLASSES.indexOf(klass.key) >= 0 && rock !== 'other' &&
+      new RegExp(table.weathered).test(text.replace(new RegExp(table.not_weathered, 'g'), ' '));
+    return { rock: rock, weathered: weathered, fractured: fractured };
+  }
+
+  /** The symbol in words, for a key or a caption.
+   * @param {{rock: string, weathered: boolean, fractured: boolean}} symbol
+   * @returns {string}
+   */
+  function symbolLabel(symbol) {
+    var states = [];
+    if (symbol.weathered) states.push('weathered');
+    if (symbol.fractured) states.push('fractured');
+    var name = lithologyPattern(symbol.rock).label;
+    if (symbol.rock === 'basement' && symbol.weathered) {
+      /* the words were "weathered rock" and named no rock */
+      name = lithologyPattern('weathered').label;
+      states.shift();
+    }
+    return states.length ? name + ', ' + states.join(' and ') : name;
+  }
+
+  /** The bands of lithologyBands, with the symbol each is drawn in
+   * (lithology.drawn_bands). A named fracture zone is the rock it lies in
+   * with fractures across it. Neighbouring bands with one symbol are joined,
+   * so a rock logged over six rows is one body of rock on the drawing.
+   * @param {Rec[]|Rec|null} intervals a log's intervals, or one interval
+   * @returns {Array<{top_m: number, bottom_m: number,
+   *   symbol: {rock: string, weathered: boolean, fractured: boolean}}>}
+   */
+  function drawnBands(intervals) {
+    var bands = [];
+    splitBands(intervals, function (top, bottom, iv, zone) {
+      var named = fractureRanges(iv.description, Number(iv.top_m), Number(iv.bottom_m)).length;
+      var symbol = lithologySymbol(named
+        ? hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)) : iv.description);
+      if (zone) symbol.fractured = true;
+      var last = bands[bands.length - 1];
+      if (last && Math.abs(last.bottom_m - top) < 1e-9 && last.symbol.rock === symbol.rock &&
+          last.symbol.weathered === symbol.weathered && last.symbol.fractured === symbol.fractured) {
+        last.bottom_m = bottom;
+      } else {
+        bands.push({ top_m: top, bottom_m: bottom, symbol: symbol });
+      }
+    });
+    return bands;
+  }
+
+  /* What the drag bit cuts, and what the hammer has to break. A description
+   * is read with its fracture words out, so "Weathered granite, fractured" is
+   * the rock it names and "Fracture zone" on its own is rock too: a fracture
+   * is a break in rock. */
+  var LOOSE_KEYS = ['topsoil', 'laterite', 'saprolite', 'clay', 'sand'];
+  var ROCK_KEYS = ['weathered', 'basement'];
+  var FRACTURE_WORD_RE = /fracture\w*|fissure\w*/;
+
+  /* Rock so far gone to soil that the drag bit still cuts it. */
+  var SOFT_ROCK_RE = new RegExp('\\b(?:highly|completely|strongly|deeply|heavily|extremely|very)[\\s-]+' +
+    '(?:weathered|decomposed)|\\bdecomposed\\b');
+
+  /** ``loose``, ``rock`` or ``unknown``: how a logged row is drilled.
+   * @param {Rec} iv
+   * @returns {string}
+   */
+  function drilledGround(iv) {
+    var text = hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)).toLowerCase();
+    var key = lithologyClass(text.replace(new RegExp(FRACTURE_WORD_RE.source, 'g'), ' ')).key;
+    if (LOOSE_KEYS.indexOf(key) >= 0) return 'loose';
+    if (ROCK_KEYS.indexOf(key) >= 0) return SOFT_ROCK_RE.test(text) ? 'loose' : 'rock';
+    return FRACTURE_WORD_RE.test(String(iv.description || '').toLowerCase()) ? 'rock' : 'unknown';
+  }
+
+  /** How deep the loose ground goes, and whether the log reaches rock
+   * (lithology.overburden_thickness_m). The hammer takes over at the first
+   * row logged as rock; one row of rock with loose ground under it is a
+   * boulder and is passed over. Null when the log's words do not say.
+   * @param {Rec[]} intervals a log's intervals
+   * @returns {{depth: number, reachesRock: boolean}|null}
+   */
+  function overburdenThicknessM(intervals) {
+    var rows = (intervals || []).slice().sort(function (a, b) { return a.top_m - b.top_m; });
+    var kinds = rows.map(drilledGround);
+    for (var i = 0; i < rows.length; i++) {
+      if (kinds[i] === 'rock' && (i + 1 === rows.length || kinds[i + 1] !== 'loose')) {
+        return { depth: Number(rows[i].top_m), reachesRock: true };
+      }
+    }
+    if (rows.length && kinds[rows.length - 1] === 'loose') {
+      return { depth: Number(rows[rows.length - 1].bottom_m), reachesRock: false };
+    }
+    return null;
+  }
+
+  /* ==================================================== geological symbols
+   * groundwater/design/patterns.py. The symbols every log, section and
+   * borehole drawing is filled with: one table for both engines and the
+   * Depth Spine, data/lithology_patterns.json, which says how it is written.
+   * gwt-charts.js turns a pattern into an SVG one. */
+
+  /** The shared table, as the build emits it.
+   * @returns {Rec}
+   */
+  function patternTable() {
+    var table = (GWT.data || {}).patterns;
+    if (!table) throw new Error('The geological symbols are not loaded: gwt-data.js holds them.');
+    return table;
+  }
+
+  /** The pattern of that name: its label, colours, tile and marks.
+   * @param {string} key
+   * @returns {Rec}
+   */
+  function lithologyPattern(key) {
+    var row = patternTable().patterns[key];
+    if (!row) throw new Error('There is no geological symbol called ' + key + '.');
+    return row;
+  }
+
+  /** The colour `share` of the way from `a` to `b`.
+   * @param {string} a
+   * @param {string} b
+   * @param {number} share
+   * @returns {string}
+   */
+  function mixColours(a, b, share) {
+    var out = '#';
+    for (var i = 1; i < 7; i += 2) {
+      var x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16);
+      var hex = Math.floor(x + (y - x) * share + 0.5).toString(16).toUpperCase();
+      out += hex.length < 2 ? '0' + hex : hex;
+    }
+    return out;
+  }
+
+  /** The colours of a body of rock at its top and at its foot. A weathering
+   * profile is most altered at the top, so saprolite fades towards the
+   * colour of rock with depth, and weathered rock is stained at its top and
+   * nearly clean at its foot. Every other rock is one colour.
+   * @param {string} rock
+   * @param {boolean} [weathered]
+   * @returns {[string, string]}
+   */
+  function groundColours(rock, weathered) {
+    var spec = lithologyPattern(rock);
+    var ground = spec.ground || '#FFFFFF';
+    if (spec.fresh) return [ground, spec.fresh];
+    var stain = lithologyPattern('weathered').stain;
+    if (weathered && stain) return [mixColours(ground, stain, 0.7), mixColours(ground, stain, 0.15)];
+    return [ground, ground];
+  }
+
+  /* ================================================ the borehole design sheet
+   * groundwater/design/sheet.py, step for step: the sheet as a flat list of
+   * shapes in points from the top left corner, which gwt-charts.js paints as
+   * SVG and the Python paints with matplotlib. The two drawings used to be
+   * laid out apart and had drifted: other colours, other words, other things
+   * in the key. tests/test_design_sheet.py compares the two lists.
+   *
+   *   fill    points, pattern, scale, origin, ground
+   *   path    points, closed, fill, stroke, width, dash
+   *   circle  x, y, r, fill, stroke, width
+   *   text    x, y (baseline), text, size, colour, anchor, bold
+   *
+   * and on each a role, which says what is drawn. Depth is to scale. Widths
+   * and the headworks are not: a 5 inch casing in a 70 m hole would be a
+   * hairline.
+   */
+  var SHEET_WIDTH = 453.6, SHEET_HEIGHT = 648.0;
+  /* how much wider than sheetTextWidth bold type runs */
+  var SHEET_BOLD = 1.25;
+
+  var SHEET_INK = '#1D2629', SHEET_SOFT = '#46525A', SHEET_MUTED = '#66727A';
+  var SHEET_FRAME = '#36444A', SHEET_RULE = '#C3CACC';
+  var SHEET_COLOURS = {
+    casing: '#F4F6F6', casing_edge: '#37444A', screen: '#BFD8EA', slot: '#1F323E',
+    sump: '#A9B4B9', cap: '#3B484E', water: '#CFE5F4', water_line: '#1F6FAE',
+    strike: '#1467A8', pumping: '#B4531D', steel: '#C9D1D4', steel_dark: '#7C898F',
+    rod: '#37444A', cylinder: '#C8A052', pump_body: '#5E6C73', void: '#F3EFE6',
+    unlogged: '#E9E4D8', soil: '#7A5B3A', grass: '#5F8040', leader: '#5B676D',
+  };
+
+  /* How far the wall of the hole wanders from the bit's own diameter, in
+   * points, one step after another down the hole. */
+  var SHEET_WALL = [0.0, 0.6, -0.4, 0.9, 0.2, -0.7, 0.5, -0.2, 0.8, -0.6, 0.1, 0.7, -0.8, 0.3, -0.1, 0.6];
+  var SHEET_WALL_STEP = 5.0;
+
+  /* What lies in the annulus below the seal: its symbol and its name. */
+  var ANNULAR_FILLS = {
+    'gravel pack': ['gravel_pack', 'gravel pack'],
+    'formation stabiliser': ['stabiliser', 'formation stabiliser'],
+    'none': [null, 'no gravel pack (formation)'],
+  };
+
+  var HAND_PUMP_RE = /hand\s*-?\s*pump|india\s*mark|\bmark\s*(?:ii|iii|2|3)\b|afridev|vergnet|\bu3m\b/;
+  var SUBMERSIBLE_RE = /submers|\bsolar\b|electric/;
+
+  /** 'handpump', 'submersible' or '' for a capped wellhead. The pump somebody
+   * recorded is drawn where one is recorded. Otherwise a design that carries
+   * a handpump line's rising main is for a handpump, and one that carries
+   * none gets a casing with a cap on it.
+   * @param {Design} design
+   * @param {string} [pumpType]
+   * @returns {string}
+   */
+  function pumpKind(design, pumpType) {
+    var words = String(pumpType || '').toLowerCase();
+    if (SUBMERSIBLE_RE.test(words)) return 'submersible';
+    if (HAND_PUMP_RE.test(words) || design.rising_main) return 'handpump';
+    return '';
+  }
+
+  /* ---------------------------------------------------------- the text */
+
+  /* Roughly how wide the text is set, a little generously. */
+  function sheetTextWidth(text, size) {
+    var s = String(text), width = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if ('iljt.,:;\'`|!'.indexOf(ch) >= 0) width += 0.30;
+      else if ('fr()[]{}/\\ '.indexOf(ch) >= 0) width += 0.38;
+      else if ('mwMW@'.indexOf(ch) >= 0) width += 0.90;
+      else if (ch >= 'A' && ch <= 'Z') width += 0.68;
+      else width += 0.545;
+    }
+    return width * size;
+  }
+
+  /* The text in lines no wider than maxWidth; a long word is broken, and a
+   * unit is never left alone at the start of a line. */
+  function sheetWrap(text, maxWidth, size) {
+    var lines = [], line = '';
+    var tied = String(text).split(/\s+/).filter(Boolean).join(' ').replace(/~/g, '-')
+      .replace(/(\d) (?=(?:m|mm|in)\b)/g, '$1~');
+    tied.split(' ').forEach(function (word) {
+      var candidate = line ? line + ' ' + word : word;
+      if (sheetTextWidth(candidate, size) <= maxWidth) { line = candidate; return; }
+      if (line) lines.push(line);
+      while (sheetTextWidth(word, size) > maxWidth && word.length > 1) {
+        var cut = word.length;
+        while (cut > 1 && sheetTextWidth(word.slice(0, cut) + '-', size) > maxWidth) cut -= 1;
+        lines.push(word.slice(0, cut) + '-');
+        word = word.slice(cut);
+      }
+      line = word;
+    });
+    if (line) lines.push(line);
+    return lines.length ? lines.map(function (entry) { return entry.replace(/~/g, ' '); }) : [''];
+  }
+
+  /* The first lines, the last with an ellipsis if some are left out. */
+  function sheetShorten(lines, count, maxWidth, size) {
+    if (lines.length <= count) return lines;
+    var last = lines[count - 1];
+    while (last && sheetTextWidth(last + '…', size) > maxWidth) last = last.slice(0, -1);
+    return lines.slice(0, count - 1).concat([last.replace(/[ ,;:.-]+$/, '') + '…']);
+  }
+
+  /** Where to centre blocks of text so that none meets another: each is
+   * pushed down until it clears the one above, then the lot is pulled back
+   * up from the bottom.
+   * @param {number[]} anchors in order down the page
+   * @param {number[]} heights
+   * @param {number} pad
+   * @param {number} yMin
+   * @param {number} yMax
+   * @returns {number[]}
+   */
+  function sheetStack(anchors, heights, pad, yMin, yMax) {
+    var centres = [], level = yMin;
+    anchors.forEach(function (anchor, i) {
+      var centre = Math.max(anchor, level + heights[i] / 2);
+      centres.push(centre);
+      level = centre + heights[i] / 2 + pad;
+    });
+    var limit = yMax;
+    for (var i = centres.length - 1; i >= 0; i--) {
+      centres[i] = Math.min(centres[i], limit - heights[i] / 2);
+      limit = centres[i] - heights[i] / 2 - pad;
+    }
+    return centres;
+  }
+
+  /* The smallest round step whose labels stand `least` points apart. */
+  function sheetStep(span, points, least) {
+    var steps = [1, 2, 5, 10, 20, 25, 50, 100, 200];
+    for (var i = 0; i < steps.length; i++) {
+      if (points / span * steps[i] >= least) return steps[i];
+    }
+    return 500;
+  }
+
+  /** Blocks of wrapped lines that fit `room`, and the size they are set in.
+   * An entry is a list of [text, soft]. Where they are too many the type is
+   * made smaller, and only then are lines left out, which an ellipsis says.
+   * @param {Array<Array<[string, boolean]>>} entries
+   * @param {number} maxWidth
+   * @param {number} face how much wider than the estimate the typeface runs
+   * @param {number} room
+   * @param {number} size
+   * @param {number} most how many lines a text may take
+   * @returns {{blocks: Array<Array<[string, boolean]>>, size: number}}
+   */
+  function sheetBlocks(entries, maxWidth, face, room, size, most) {
+    /** @type {Array<Array<[string, boolean]>>} */
+    var blocks = [];
+    var factors = [1.0, 0.95, 0.9, 0.85, 0.8];
+    function block(entry, setIn, keep) {
+      /** @type {Array<[string, boolean]>} */
+      var out = [];
+      entry.forEach(function (part) {
+        sheetShorten(sheetWrap(part[0], maxWidth, setIn * face), keep, maxWidth, setIn * face)
+          .forEach(function (line) { out.push([line, part[1]]); });
+      });
+      return out;
+    }
+    for (var keep = most; keep > 0; keep--) {
+      for (var f = 0; f < factors.length; f++) {
+        var setIn = size * factors[f];
+        var lines = 0;
+        blocks = [];
+        for (var i = 0; i < entries.length; i++) {
+          blocks.push(block(entries[i], setIn, keep));
+          lines += blocks[i].length;
+        }
+        if (lines * setIn * 1.17 + 2.6 * Math.max(blocks.length - 1, 0) <= room) {
+          return { blocks: blocks, size: setIn };
+        }
+      }
+    }
+    return { blocks: blocks, size: size * 0.8 };
+  }
+
+  /* -------------------------------------------------------- the shapes */
+
+  function sheetPoint(value) { return pyRound(Number(value), 2); }
+  function sheetPoints(points) {
+    return points.map(function (p) { return [sheetPoint(p[0]), sheetPoint(p[1])]; });
+  }
+  function sheetBox(x0, y0, x1, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
+
+  /* The list being drawn, with a short way to add each shape. */
+  function sheetShapes() {
+    var s = {
+      /** @type {Rec[]} */
+      items: [],
+      /* where the grid of the patterns starts: ground level, once it is known */
+      origin: [0, 0],
+      fill: function (role, points, name, scale, origin, ground) {
+        var at = origin || s.origin;
+        s.items.push({ shape: 'fill', role: role, points: sheetPoints(points), pattern: name,
+          scale: scale || 1, origin: [sheetPoint(at[0]), sheetPoint(at[1])], ground: ground !== false });
+      },
+      path: function (role, points, paint) {
+        s.items.push({ shape: 'path', role: role, points: sheetPoints(points),
+          closed: !!paint.closed, fill: paint.fill || null, stroke: paint.stroke || null,
+          width: paint.width || 0.6, dash: paint.dash || null });
+      },
+      box: function (role, x0, y0, x1, y1, fill, stroke, width) {
+        s.path(role, sheetBox(x0, y0, x1, y1),
+          { closed: true, fill: fill, stroke: stroke, width: width || 0.6 });
+      },
+      circle: function (role, x, y, r, fill, stroke, width) {
+        s.items.push({ shape: 'circle', role: role, x: sheetPoint(x), y: sheetPoint(y), r: sheetPoint(r),
+          fill: fill || null, stroke: stroke || null, width: width || 0.5 });
+      },
+      text: function (role, x, y, text, size, colour, anchor, bold) {
+        s.items.push({ shape: 'text', role: role, x: sheetPoint(x), y: sheetPoint(y), text: text,
+          size: sheetPoint(size), colour: colour || SHEET_INK, anchor: anchor || 'start', bold: !!bold });
+      },
+    };
+    return s;
+  }
+
+  /** The wall of the hole from y0 to y1, as rough as a drilled one. `side` is
+   * -1 for the left wall and 1 for the right. The roughness hangs on the
+   * depth, so two fills that meet share one wall.
+   * @param {number} x
+   * @param {number} side
+   * @param {number} y0
+   * @param {number} y1
+   * @param {number} ground
+   * @returns {number[][]}
+   */
+  function sheetWall(x, side, y0, y1, ground) {
+    var n = SHEET_WALL.length;
+    function out(k) {
+      var index = side < 0 ? k : k * 7 + 3;
+      return x + side * SHEET_WALL[((index % n) + n) % n];
+    }
+    function at(y) {
+      var t = (y - ground) / SHEET_WALL_STEP;
+      var k = Math.floor(t);
+      return out(k) + (out(k + 1) - out(k)) * (t - k);
+    }
+    var points = [[at(y0), y0]];
+    var k = Math.floor((y0 - ground) / SHEET_WALL_STEP) + 1;
+    while (ground + k * SHEET_WALL_STEP < y1 - 1e-6) {
+      if (ground + k * SHEET_WALL_STEP > y0 + 1e-6) points.push([out(k), ground + k * SHEET_WALL_STEP]);
+      k += 1;
+    }
+    points.push([at(y1), y1]);
+    return points;
+  }
+
+  function sheetReversed(points) { return points.slice().reverse(); }
+
+  /* --------------------------------------------------------- the sheet */
+
+  /** The borehole design sheet as { width, height, ground, items }.
+   * `pumping_level_m` is the water level the pumping test reached, drawn only
+   * where a test says so. `face` is how much wider than sheetTextWidth the
+   * page's typeface runs.
+   * @param {Design} design
+   * @param {DrillingLog|null} [log]
+   * @param {{title?: string, header_pairs?: Array<[string, *]>, pump_type?: string,
+   *   pumping_level_m?: number|null, accent?: string, face?: number}} [options]
+   * @returns {{width: number, height: number, ground: number, items: Rec[]}}
+   */
+  function designSheet(design, log, options) {
+    var opts = options || {};
+    var accent = opts.accent || '#155D92', face = opts.face || 1.0;
+    var pumpingLevel = opts.pumping_level_m === undefined ? null : opts.pumping_level_m;
+    var s = sheetShapes();
+    var width = SHEET_WIDTH, height = SHEET_HEIGHT;
+    var depth = Number(design.total_depth_m);
+    var stickup = Number(design.stickup_m || 0);
+    var intervals = ((log && log.intervals) || []).slice()
+      .sort(function (a, b) { return a.top_m - b.top_m; });
+    var logged = intervals.length > 0;
+    var bands = drawnBands(intervals).filter(function (b) { return b.top_m < depth; });
+    var pump = pumpKind(design, opts.pump_type);
+    var intake = design.pump_intake_m === undefined ? null : design.pump_intake_m;
+    if (intake !== null && !(intake > 0 && intake <= depth)) intake = null;
+    var swl = design.static_water_level_m === undefined ? null : design.static_water_level_m;
+    if (swl !== null && swl >= depth) swl = null;
+    var strikes = (design.water_strikes_m || []).filter(function (w) { return w >= 0 && w <= depth; });
+    var annular = ANNULAR_FILLS[design.annular_fill] || ANNULAR_FILLS['gravel pack'];
+    var fillPattern = annular[0], fillName = annular[1];
+    var segments = (design.segments || []).slice().sort(function (a, b) { return a.top_m - b.top_m; });
+    var K = SHEET_COLOURS;
+
+    /* the columns: with a log the formation has its own, and without one the
+     * hole and its labels take the room */
+    var rulerX = 31, rockX0 = 0, rockX1 = 0, wordsX0 = 0, wordsX1 = 0;
+    var gutterX = 116, centre = 197, hole = 40, strip = 34, callX = 296;
+    if (logged) {
+      rockX0 = 37; rockX1 = 81; wordsX0 = 87; wordsX1 = 165;
+      gutterX = 205; centre = 263; hole = 32; strip = 19; callX = 325;
+    }
+    var casing = hole * 0.55, wall = 4.2;
+    var inner = casing - wall;
+    var callWidth = width - 9.0 - callX;
+
+    /* ------------------------------------------------- the title block */
+    var heading = opts.title || (design.as_built ? 'As-built borehole record' : 'Borehole design');
+    var room = width - 24.0;
+    var size = 11.5;
+    while (size > 8.0 && sheetTextWidth(heading, size * face * SHEET_BOLD) > room) size -= 0.25;
+    var y = 8.0;
+    sheetWrap(heading, room, size * face * SHEET_BOLD).forEach(function (line) {
+      y += size * 1.12;
+      s.text('title', 12.0, y, line, size, accent, 'start', true);
+    });
+    var ruleY = y + 5.5;
+    s.path('frame', [[4, ruleY], [width - 4, ruleY]], { stroke: SHEET_FRAME, width: 0.8 });
+
+    var pairs = (opts.header_pairs || []).map(function (pair) {
+      return [String(pair[0]), pair[1] === null || pair[1] === undefined ? '' : String(pair[1])];
+    }).filter(function (pair) { return pair[1].trim(); });
+    pairs.push(['Construction', formatG(design.borehole_diameter_in) + '" hole, ' +
+      formatG(design.casing_diameter_in) + '" ' + design.casing_material]);
+    /* what the drawing is: the log records no casing string, so a drawing
+     * built by the rules says so on its own face */
+    pairs.push(['Drawing', design.as_built ? 'as built'
+      : (logged ? 'design generated from the log' : 'design, before drilling')]);
+    var cellX = [12.0, 12.0 + (centre - 78.0) / 2];
+    var cellW = (centre - 78.0) / 2 - 6.0;
+    y = ruleY + 4.0;
+    for (var i = 0; i < pairs.length; i += 2) {
+      var tallest = 0;
+      for (var column = 0; column < 2 && i + column < pairs.length; column++) {
+        var value = sheetWrap(pairs[i + column][1], cellW, 6.8 * face);
+        s.text('heading', cellX[column], y + 6.0, pairs[i + column][0], 5.6, SHEET_MUTED);
+        for (var n = 0; n < value.length; n++) {
+          s.text('heading', cellX[column], y + 14.0 + 8.0 * n, value[n], 6.8);
+        }
+        tallest = Math.max(tallest, value.length);
+      }
+      y += 9.5 + 8.0 * tallest;
+    }
+    if (!logged) {
+      sheetWrap('No drilling log: the ground is not drawn.', 2 * cellW + 6.0, 6.2 * face)
+        .forEach(function (line) {
+          s.text('heading', 12.0, y + 8.0, line, 6.2, SHEET_MUTED);
+          y += 8.0;
+        });
+    }
+    var headworks = pump === 'handpump' ? 76.0 : (pump === 'submersible' ? 52.0 : 40.0);
+    var ground = Math.max(y + 24.0, ruleY + headworks);
+
+    /* ----------------------------------------------------------- the key */
+    var key = sheetKey(design, bands, segments, fillPattern, fillName, swl, strikes, intake, pump,
+      pumpingLevel);
+    var columns = 3;
+    var rows = Math.ceil(key.length / columns);
+    var rowH = 11.4, foot = 9.5;
+    var keyTop = height - 5.0 - foot - rows * rowH - 13.0;
+    var bottom = keyTop - 29.0;
+    if (bottom - ground < 230.0) {
+      /* a long header or a long key makes the page longer, never the hole
+       * too short to read */
+      var extra = 230.0 - (bottom - ground);
+      height += extra;
+      keyTop += extra;
+      bottom += extra;
+    }
+    var perM = (bottom - ground) / depth;
+    s.origin = [0.0, ground];
+
+    function fy(d) { return ground + Math.min(Math.max(d, 0.0), depth) * perM; }
+
+    /* --------------------------------------------------- the depth ruler */
+    var major = sheetStep(depth, bottom - ground, 26.0);
+    var minor = perM * major / 5 >= 4.5 ? major / 5 : major / 2;
+    s.text('heading', rulerX + 1.5, ground - 12.5, 'Depth', 6.2, SHEET_SOFT, 'end', true);
+    s.text('heading', rulerX + 1.5, ground - 5.5, '(m)', 6.2, SHEET_SOFT, 'end', true);
+    var k = 0;
+    while (k * minor < depth - 1e-9) {
+      s.box('ruler', rulerX - 2.6, fy(k * minor), rulerX, fy(Math.min((k + 1) * minor, depth)),
+        k % 2 === 0 ? SHEET_INK : '#FFFFFF', SHEET_INK, 0.4);
+      k += 1;
+    }
+    k = 0;
+    while (k * major <= depth + 1e-9) {
+      var mark = k * major;
+      if (mark === depth || (depth - mark) * perM > 8.0) {
+        s.path('ruler', [[rulerX - 5.0, fy(mark)], [rulerX - 2.6, fy(mark)]], { stroke: SHEET_INK, width: 0.6 });
+        s.text('depth', rulerX - 6.5, fy(mark) + 2.3, formatG(mark), 6.4, SHEET_INK, 'end');
+      }
+      k += 1;
+    }
+    if (Math.abs(depth / major - Math.round(depth / major)) > 1e-9) {
+      s.path('ruler', [[rulerX - 5.0, bottom], [rulerX - 2.6, bottom]], { stroke: SHEET_INK, width: 0.6 });
+      s.text('depth', rulerX - 6.5, bottom + 2.3, formatG(depth), 6.4, SHEET_INK, 'end', true);
+    }
+
+    /* ---------------------------------------------- the formation column */
+
+    /* The bands between two edges, each edge a function of a depth range. */
+    function rock(role, xLeft, xRight) {
+      function region(y0, y1) { return xLeft(y0, y1).concat(sheetReversed(xRight(y0, y1))); }
+      /* the grounds first, each reaching a little under the next, so that no
+       * light shows through at a joint */
+      bands.forEach(function (band) {
+        var y0 = fy(band.top_m), y1 = fy(band.bottom_m);
+        var shade = groundColours(band.symbol.rock, band.symbol.weathered);
+        var shades = shade[0] === shade[1] ? 1
+          : Math.max(2, Math.min(14, Math.trunc((y1 - y0) / 3)));
+        for (var n = 0; n < shades; n++) {
+          s.path(role, region(y0 + (y1 - y0) * n / shades, Math.min(y1 + 0.4, bottom)), { closed: true,
+            fill: mixColours(shade[0], shade[1], n / Math.max(shades - 1, 1)) });
+        }
+      });
+      bands.forEach(function (band) {
+        if (fy(band.bottom_m) > fy(band.top_m)) {
+          s.fill(role, region(fy(band.top_m), fy(band.bottom_m)), band.symbol.rock, 1, null, false);
+        }
+      });
+      /* what has happened to the rock runs on across a change of rock */
+      ['weathered', 'fractured'].forEach(function (state) {
+        sheetRuns(bands, state).forEach(function (run) {
+          var y0 = fy(run[0]), y1 = fy(run[1]);
+          if (y1 > y0) {
+            s.fill(role, region(y0, y1), state, 0.9, [xLeft(y0, y1)[0][0] - 2.0, y0], false);
+          }
+        });
+      });
+      for (var i = 1; i < bands.length; i++) {
+        if (bands[i - 1].symbol.rock !== bands[i].symbol.rock && bands[i].top_m > 0 && bands[i].top_m < depth) {
+          var yb = fy(bands[i].top_m);
+          s.path('contact', [[xLeft(yb, yb + 1)[0][0], yb], [xRight(yb, yb + 1)[0][0], yb]],
+            { stroke: SHEET_INK, width: 0.55 });
+        }
+      }
+    }
+
+    function edge(x) { return function (y0, y1) { return [[x, y0], [x, y1]]; }; }
+
+    if (logged) {
+      s.text('heading', rockX0, ground - 5.5, 'Formation, in the driller\'s words', 6.2, SHEET_SOFT, 'start', true);
+      rock('formation', edge(rockX0), edge(rockX1));
+      s.box('formation_edge', rockX0, fy(Number(intervals[0].top_m)), rockX1,
+        fy(Math.min(Number(intervals[intervals.length - 1].bottom_m), depth)), null, SHEET_INK, 0.7);
+      intervals.slice(1).forEach(function (iv) {
+        if (iv.top_m > 0 && iv.top_m < depth) {
+          s.path('joint', [[rockX1, fy(iv.top_m)], [rockX1 + 3.0, fy(iv.top_m)]], { stroke: SHEET_INK, width: 0.5 });
+        }
+      });
+      var shown = intervals.filter(function (iv) { return iv.top_m < depth; });
+      var anchors = shown.map(function (iv) { return (fy(iv.top_m) + fy(iv.bottom_m)) / 2; });
+      var words = sheetBlocks(shown.map(function (iv) { return [[iv.description || '', false]]; }),
+        wordsX1 - wordsX0, face, bottom + 4.0 - ground, 6.3, 4);
+      var lead = words.size * 1.16;
+      var centres = sheetStack(anchors, words.blocks.map(function (b) { return b.length * lead; }),
+        1.6, ground, bottom + 4.0);
+      words.blocks.forEach(function (block, i) {
+        s.path('leader', [[rockX1 + 0.8, anchors[i]], [wordsX0 - 1.5, centres[i]]], { stroke: SHEET_RULE, width: 0.5 });
+        var first = centres[i] - block.length * lead / 2 + words.size * 0.86;
+        block.forEach(function (line, n) {
+          s.text('log', wordsX0, first + n * lead, line[0], words.size);
+        });
+      });
+    }
+
+    /* ---------------------------------------- the ground beside the hole */
+    var leftX = centre - hole, rightX = centre + hole;
+    function wallLeft(y0, y1) { return sheetWall(leftX, -1, y0, y1, ground); }
+    function wallRight(y0, y1) { return sheetWall(rightX, 1, y0, y1, ground); }
+
+    if (!bands.length || bands[0].top_m > 0 || bands[bands.length - 1].bottom_m < depth) {
+      s.path('ground', [[leftX - strip, ground], [leftX - strip, bottom]]
+        .concat(sheetReversed(wallLeft(ground, bottom))), { closed: true, fill: K.unlogged });
+      s.path('ground', [[rightX + strip, ground], [rightX + strip, bottom]]
+        .concat(sheetReversed(wallRight(ground, bottom))), { closed: true, fill: K.unlogged });
+    }
+    rock('ground', edge(leftX - strip), wallLeft);
+    rock('ground', wallRight, edge(rightX + strip));
+
+    /* ------------------------------------------------------- the annulus
+     * from the wall of the hole to the outside of the casing on either side,
+     * and nowhere else: cement was once hatched across the inside */
+    [['grout', 'grout', design.sanitary_seal], ['backfill', 'backfill', design.backfill],
+      [fillPattern || 'open_annulus', fillPattern, design.gravel_pack]].forEach(function (row) {
+      var role = row[0], name = row[1], top = row[2][0];
+      var y0 = fy(top), y1 = fy(row[2][1]);
+      if (y1 - y0 < 0.05) return;
+      [wallLeft(y0, y1).concat([[centre - casing, y1], [centre - casing, y0]]),
+        wallRight(y0, y1).concat([[centre + casing, y1], [centre + casing, y0]])].forEach(function (region) {
+        if (name) s.fill(role, region, name);
+        else s.path(role, region, { closed: true, fill: K.void });
+      });
+      if (top > 0) {
+        [[wallLeft(y0, y0 + 1)[0][0], centre - casing],
+          [centre + casing, wallRight(y0, y0 + 1)[0][0]]].forEach(function (x) {
+          s.path('annulus_joint', [[x[0], y0], [x[1], y0]], { stroke: SHEET_INK, width: 0.5 });
+        });
+      }
+    });
+    s.path('hole', wallLeft(ground, bottom).concat(sheetReversed(wallRight(ground, bottom))),
+      { stroke: SHEET_INK, width: 1.0 });
+
+    /* -------------------------------------------- the inside of the casing */
+    s.box('casing_inside', centre - inner, ground, centre + inner, bottom, '#FFFFFF');
+    if (swl !== null) {
+      s.box('water', centre - inner, fy(swl), centre + inner, bottom, K.water);
+      s.path('water_level', [[centre - inner, fy(swl)], [centre + inner, fy(swl)]],
+        { stroke: K.water_line, width: 0.9 });
+    }
+
+    /* ---------------------------------------------------- the casing string */
+    segments.forEach(function (seg) {
+      var y0 = fy(seg.top_m), y1 = fy(seg.bottom_m);
+      if (y1 - y0 < 0.05) return;
+      var tint = seg.kind === 'screen' ? K.screen : (seg.kind === 'sump' ? K.sump : K.casing);
+      var walls = [centre - casing, centre + inner];
+      walls.forEach(function (x0) {
+        s.box(seg.kind !== 'plain' ? seg.kind : 'casing', x0, y0, x0 + wall, y1, tint, K.casing_edge, 0.6);
+      });
+      if (seg.kind !== 'screen') return;
+      var pitch = Math.min(3.1, (y1 - y0) / 3);
+      var n = Math.trunc((y1 - y0 - 1.2) / pitch);
+      for (var j = 0; j < n; j++) {
+        var ys = y0 + (y1 - y0 - (n - 1) * pitch) / 2 + j * pitch;
+        s.path('slot', [[centre - inner + 1.2, ys], [centre + inner - 1.2, ys]], { stroke: '#7FA6C2', width: 0.45 });
+        s.path('slot', [[walls[0], ys], [walls[0] + wall, ys]], { stroke: K.slot, width: 1.15 });
+        s.path('slot', [[walls[1], ys], [walls[1] + wall, ys]], { stroke: K.slot, width: 1.15 });
+      }
+    });
+    s.path('end_cap', [[centre - casing, bottom - 3.2], [centre + casing, bottom - 3.2],
+      [centre + casing, bottom - 0.6], [centre + casing - 3, bottom + 0.6],
+      [centre - casing + 3, bottom + 0.6], [centre - casing, bottom - 0.6]],
+    { closed: true, fill: K.cap, stroke: K.casing_edge, width: 0.5 });
+
+    /* --------------------------- the headworks, then the main through them */
+    var plinth = sheetApron(s, centre, ground, hole, casing, wall, inner, strip, pump,
+      rockX0 || gutterX - 40.0, logged);
+    if (intake !== null) sheetPumpLine(s, centre, plinth, fy(intake), pump, bottom);
+    if (pump === 'handpump') sheetHandpump(s, centre, plinth);
+    else sheetWellCap(s, centre, plinth, casing, pump);
+
+    /* ----------------------------------- the levels and strikes, on the left */
+    var levels = [];
+    if (swl !== null) {
+      levels.push({ at: fy(swl), lines: ['SWL ' + pyFixed(swl, 2) + ' m'], colour: K.water_line, kind: 'swl' });
+    }
+    if (pumpingLevel !== null && pumpingLevel > 0 && pumpingLevel < depth) {
+      levels.push({ at: fy(pumpingLevel), lines: ['pumping level', pyFixed(pumpingLevel, 2) + ' m'],
+        colour: K.pumping, kind: 'pumping' });
+    }
+    strikes.forEach(function (strike) {
+      levels.push({ at: fy(strike), lines: ['water strike', formatG(strike) + ' m'], colour: K.strike,
+        kind: 'strike' });
+    });
+    levels.sort(function (a, b) { return a.at - b.at; });
+    var levelCentres = sheetStack(levels.map(function (l) { return l.at; }),
+      levels.map(function (l) { return l.lines.length * 7.2; }), 2.0, ground + 1.0, bottom);
+    levels.forEach(function (level, i) {
+      var middle = levelCentres[i], at = level.at;
+      var tail = gutterX + 1.5, elbow = leftX - strip - 1.0;
+      if (level.kind === 'strike') {
+        var arrow = [[tail, middle], [elbow, at], [leftX - 4.5, at]];
+        s.path('strike', arrow, { stroke: '#FFFFFF', width: 2.2 });
+        s.path('strike', arrow, { stroke: level.colour, width: 1.1 });
+        s.path('strike', [[leftX + 0.6, at], [leftX - 6.0, at - 2.7], [leftX - 6.0, at + 2.7]],
+          { closed: true, fill: level.colour, stroke: '#FFFFFF', width: 0.4 });
+      } else {
+        var line = [[tail, middle], [elbow, at], [centre - inner, at]];
+        s.path(level.kind, line, { stroke: '#FFFFFF', width: 1.8 });
+        s.path(level.kind, line, { stroke: level.colour, width: 0.8, dash: [3.0, 1.8] });
+        if (level.kind === 'pumping') {
+          s.path(level.kind, [[centre - inner, at], [centre + inner, at]],
+            { stroke: level.colour, width: 0.9, dash: [3.0, 1.8] });
+        }
+        sheetLevelMark(s, level.kind, centre - inner + 4.9, at, level.colour);
+      }
+      level.lines.forEach(function (text, n) {
+        s.text('level', gutterX, middle - level.lines.length * 3.6 + 5.6 + n * 7.2, text, 6.3, level.colour, 'end');
+      });
+    });
+
+    /* ------------------------------------------- the callouts, on the right */
+    var calls = sheetCallouts(design, segments, fillName, intake, pump, ground, fy, centre, casing,
+      hole, strip, stickup, depth);
+    var topLimit = ruleY + 5.0;
+    var named = sheetBlocks(calls.map(function (c) { return c.lines; }), callWidth, face,
+      bottom + 3.0 - topLimit, 6.5, 3);
+    var callLead = named.size * 1.17;
+    var middles = sheetStack(calls.map(function (c) { return c.y; }),
+      named.blocks.map(function (b) { return b.length * callLead; }), 2.6, topLimit, bottom + 3.0);
+    calls.forEach(function (call, i) {
+      var block = named.blocks[i], middle = middles[i];
+      var line = [[call.x, call.y], [Math.max(rightX + strip + 2.0, call.x + 1.0), call.y], [callX - 2.5, middle]];
+      s.path('leader', line, { stroke: '#FFFFFF', width: 1.7 });
+      s.path('leader', line, { stroke: K.leader, width: 0.55 });
+      s.circle('leader', call.x, call.y, 1.05, K.leader, '#FFFFFF', 0.4);
+      var first = middle - block.length * callLead / 2 + named.size * 0.86;
+      block.forEach(function (part, n) {
+        s.text('label', callX, first + n * callLead, part[0], named.size, part[1] ? SHEET_MUTED : call.colour);
+      });
+    });
+
+    /* ------------------------------------------------ the diameters, below */
+    [[casing, formatG(design.casing_diameter_in) + '" ' + design.casing_material + ' casing'],
+      [hole, formatG(design.borehole_diameter_in) + '" hole']].forEach(function (pair, row) {
+      var half = /** @type {number} */ (pair[0]);
+      var yd = bottom + 9.0 + row * 9.5;
+      [-1, 1].forEach(function (side) {
+        var x = centre + side * half;
+        s.path('dimension', [[x, bottom + 2.4], [x, yd + 2.4]], { stroke: SHEET_SOFT, width: 0.4 });
+        s.path('dimension', [[x, yd], [x - side * 4.0, yd - 1.5], [x - side * 4.0, yd + 1.5]],
+          { closed: true, fill: SHEET_SOFT });
+      });
+      s.path('dimension', [[centre - half + 3.0, yd], [centre + half - 3.0, yd]], { stroke: SHEET_SOFT, width: 0.5 });
+      s.text('dimension', centre + hole + 6.0, yd + 2.2, pair[1], 6.3, SHEET_SOFT);
+    });
+
+    /* ----------------------------------------------------------- the key */
+    s.path('frame', [[4, keyTop], [width - 4, keyTop]], { stroke: SHEET_FRAME, width: 0.8 });
+    s.text('key', 12.0, keyTop + 9.5, 'Key', 6.8, SHEET_INK, 'start', true);
+    var columnW = (width - 20.0) / columns;
+    key.forEach(function (entry, i) {
+      var x = 12.0 + Math.floor(i / rows) * columnW;
+      var yk = keyTop + 14.0 + (i % rows) * rowH;
+      sheetSwatch(s, entry[1], entry[2], x, yk, 17.0, 8.4);
+      s.text('key', x + 21.5, yk + 6.5, entry[0], 6.3, SHEET_SOFT);
+    });
+    s.text('note', 12.0, height - 8.0,
+      'Depths are metres below ground level, to scale. Widths and headworks are not to scale.',
+      5.8, SHEET_MUTED);
+    s.box('frame', 4.0, 4.0, width - 4.0, height - 4.0, null, SHEET_FRAME, 1.0);
+    return { width: sheetPoint(width), height: sheetPoint(height), ground: sheetPoint(ground), items: s.items };
+  }
+
+  /* ------------------------------------------------------- parts of it */
+
+  /** The depths over which the rock is in a state, whatever the rock.
+   * @param {Array<{top_m: number, bottom_m: number, symbol: Rec}>} bands
+   * @param {string} state weathered or fractured
+   * @returns {number[][]}
+   */
+  function sheetRuns(bands, state) {
+    /** @type {number[][]} */
+    var runs = [];
+    bands.forEach(function (band) {
+      if (!band.symbol[state]) return;
+      var last = runs[runs.length - 1];
+      if (last && Math.abs(last[1] - band.top_m) < 1e-9) last[1] = band.bottom_m;
+      else runs.push([band.top_m, band.bottom_m]);
+    });
+    return runs;
+  }
+
+  /* The water level sign: a triangle standing on its point, lines below. */
+  function sheetLevelMark(s, role, x, y, colour) {
+    s.path(role, [[x, y - 0.4], [x - 3.2, y - 5.6], [x + 3.2, y - 5.6]],
+      { closed: true, fill: role === 'pumping' ? '#FFFFFF' : colour, stroke: colour, width: 0.7 });
+    s.path(role, [[x - 2.1, y + 1.9], [x + 2.1, y + 1.9]], { stroke: colour, width: 0.7 });
+    s.path(role, [[x - 1.0, y + 3.5], [x + 1.0, y + 3.5]], { stroke: colour, width: 0.7 });
+  }
+
+  /* The rising main from the headworks at `top` down to the pump at `y`. */
+  function sheetPumpLine(s, x, top, y, pump, bottom) {
+    var K = SHEET_COLOURS;
+    if (pump === 'submersible') {
+      var bodyTop = y - 13.0, bodyBase = Math.min(y + 13.0, bottom - 4.5);
+      s.box('rising_main', x - 2.6, top, x + 2.6, bodyTop, K.steel, K.steel_dark, 0.6);
+      s.path('cable', [[x + 4.4, top], [x + 4.4, bodyTop + 3.0]], { stroke: K.rod, width: 0.8 });
+      s.box('pump', x - 5.6, bodyTop, x + 5.6, bodyBase, K.pump_body, SHEET_INK, 0.6);
+      s.box('pump', x - 3.6, bodyTop - 3.0, x + 3.6, bodyTop, K.steel_dark, SHEET_INK, 0.5);
+      s.box('pump', x - 5.6, y - 2.4, x + 5.6, y + 2.4, K.steel, SHEET_INK, 0.5);
+      [-1.2, 0.0, 1.2].forEach(function (dy) {
+        s.path('pump', [[x - 4.4, y + dy], [x + 4.4, y + dy]], { stroke: SHEET_INK, width: 0.45 });
+      });
+      return;
+    }
+    var cylinder = y - 17.0;
+    s.box('rising_main', x - 2.8, top, x + 2.8, cylinder, K.steel, K.steel_dark, 0.6);
+    s.path('rod', [[x, top], [x, cylinder + 6.0]], { stroke: K.rod, width: 0.9 });
+    s.box('pump', x - 5.0, cylinder, x + 5.0, y - 3.6, K.cylinder, SHEET_INK, 0.6);
+    s.path('rod', [[x, cylinder], [x, cylinder + 6.0]], { stroke: K.rod, width: 0.9 });
+    s.box('pump', x - 3.8, cylinder + 5.4, x + 3.8, cylinder + 8.0, K.rod);
+    s.box('pump', x - 6.0, cylinder - 1.4, x + 6.0, cylinder + 0.8, K.pump_body, SHEET_INK, 0.4);
+    s.box('pump', x - 6.0, y - 4.6, x + 6.0, y - 2.8, K.pump_body, SHEET_INK, 0.4);
+    s.box('pump', x - 3.4, y - 2.8, x + 3.4, y + 1.2, K.steel, SHEET_INK, 0.45);
+    [-1.7, 0.0, 1.7].forEach(function (dx) {
+      s.path('pump', [[x + dx, y - 2.2], [x + dx, y + 0.7]], { stroke: SHEET_INK, width: 0.45 });
+    });
+  }
+
+  /* The ground, the apron and its drain, and the casing standing in the
+   * plinth. Returns where the pump or the cap goes on. */
+  function sheetApron(s, x, g, hole, casing, wall, inner, strip, pump, grassFrom, logged) {
+    var K = SHEET_COLOURS;
+    var half = hole + strip + 7.0;
+    var left = x - half, right = x + half;
+    /* the soil line, with grass where the ground is not covered */
+    var spans = [[grassFrom, left - 24.0]];
+    if (logged) spans.push([right, right + 2.0]);
+    spans.forEach(function (span) {
+      var a = span[0], b = span[1];
+      if (b - a < 4.0) return;
+      s.path('ground_line', [[a, g], [b, g]], { stroke: K.soil, width: 1.4 });
+      var n = Math.trunc((b - a) / 7.0);
+      for (var k = 0; k < n; k++) {
+        var gx = a + 3.0 + k * 7.0 + (k * 5 % 3) * 0.7;
+        var tall = 2.6 + (k * 7 % 4) * 0.45;
+        [-1.5, 0.0, 1.4].forEach(function (dx) {
+          s.path('grass', [[gx, g - 0.5], [gx + dx * 0.45, g - tall * 0.6], [gx + dx, g - tall]],
+            { stroke: K.grass, width: 0.55 });
+        });
+      }
+    });
+    /* the drain, falling away from the slab */
+    var drain = [[left + 0.5, g - 2.4], [left - 3.0, g - 1.6], [left - 3.6, g + 1.2], [left - 20.0, g + 1.9],
+      [left - 20.6, g - 0.9], [left - 23.4, g - 0.9], [left - 23.0, g + 4.6], [left + 0.5, g + 3.4]];
+    s.fill('apron', drain, 'concrete', 0.6);
+    s.path('apron', drain, { closed: true, stroke: SHEET_FRAME, width: 0.5 });
+    /* the slab: a raised rim, and a fall from the plinth to the drain */
+    var slab = [[left, g + 3.4], [left, g - 3.0], [x - 27.0, g - 5.6], [x + 27.0, g - 5.6], [right - 3.6, g - 4.2],
+      [right - 3.6, g - 6.6], [right, g - 6.6], [right, g + 3.4]];
+    s.fill('apron', slab, 'concrete', 0.6);
+    s.path('apron', slab, { closed: true, stroke: SHEET_FRAME, width: 0.7 });
+    /* the casing comes up through the plinth */
+    var hand = pump === 'handpump';
+    var plinthTop = hand ? g - 18.0 : g - 11.0;
+    var plinth = [[x - 28.0, g - 5.6], [x - 24.0, plinthTop], [x + 24.0, plinthTop], [x + 28.0, g - 5.6]];
+    s.fill('plinth', plinth, 'concrete', 0.6);
+    s.path('plinth', plinth, { closed: true, stroke: SHEET_FRAME, width: 0.7 });
+    var casingTop = hand ? plinthTop + 3.0 : plinthTop - 9.0;
+    s.box('casing_inside', x - inner, casingTop, x + inner, g, '#FFFFFF');
+    [x - casing, x + inner].forEach(function (x0) {
+      s.box('casing', x0, casingTop, x0 + wall, g, K.casing, K.casing_edge, 0.6);
+    });
+    return hand ? plinthTop : casingTop;
+  }
+
+  /* A casing closed with a cap, and the main leaving it where a pump is in. */
+  function sheetWellCap(s, x, cap, casing, pump) {
+    var K = SHEET_COLOURS;
+    s.box('well_cap', x - casing - 2.6, cap - 3.0, x + casing + 2.6, cap + 1.2, K.cap, SHEET_INK, 0.5);
+    if (pump !== 'submersible') return;
+    /* the main turns over the cap and leaves through a gate valve */
+    s.path('rising_main', [[x - 2.6, cap - 3.0], [x - 2.6, cap - 12.0], [x - 1.0, cap - 14.8], [x + 2.0, cap - 16.0],
+      [x + 40.0, cap - 16.0], [x + 40.0, cap - 10.8], [x + 4.2, cap - 10.8], [x + 2.6, cap - 9.2],
+      [x + 2.6, cap - 3.0]], { closed: true, fill: K.steel, stroke: K.rod, width: 0.6 });
+    s.path('valve', [[x + 18.0, cap - 17.6], [x + 28.0, cap - 9.2], [x + 28.0, cap - 17.6], [x + 18.0, cap - 9.2]],
+      { closed: true, fill: K.steel_dark, stroke: SHEET_INK, width: 0.5 });
+    s.path('valve', [[x + 23.0, cap - 13.4], [x + 23.0, cap - 21.0]], { stroke: SHEET_INK, width: 0.9 });
+    s.path('valve', [[x + 18.6, cap - 21.0], [x + 27.4, cap - 21.0]], { stroke: SHEET_INK, width: 1.4 });
+    s.path('cable', [[x + 4.4, cap - 3.0], [x + 7.0, cap - 6.6], [x + 14.0, cap - 7.2]], { stroke: K.rod, width: 0.8 });
+  }
+
+  /* A deep-well handpump: stand, water tank with its spout, head, handle. */
+  function sheetHandpump(s, x, base) {
+    var light = SHEET_COLOURS.steel, dark = SHEET_COLOURS.steel_dark;
+    var ink = SHEET_INK;
+    s.box('handpump', x - 15.0, base - 2.0, x + 15.0, base, dark, ink, 0.5);
+    [-1, 1].forEach(function (side) {
+      s.path('handpump', [[x + side * 6.0, base - 9.5], [x + side * 12.0, base - 2.0], [x + side * 6.0, base - 2.0]],
+        { closed: true, fill: dark, stroke: ink, width: 0.45 });
+      s.circle('handpump', x + side * 12.8, base - 2.6, 0.8, ink);
+    });
+    s.box('handpump', x - 6.0, base - 11.5, x + 6.0, base - 2.0, light, ink, 0.6);
+    s.box('handpump', x - 9.0, base - 13.4, x + 9.0, base - 11.5, dark, ink, 0.5);
+    /* the spout, turned down over the bucket */
+    s.path('handpump', [[x - 7.0, base - 21.6], [x - 17.0, base - 21.6], [x - 20.4, base - 20.6],
+      [x - 22.6, base - 18.0], [x - 23.0, base - 13.0], [x - 19.4, base - 13.0], [x - 19.0, base - 16.4],
+      [x - 17.6, base - 17.8], [x - 15.6, base - 18.2], [x - 7.0, base - 18.2]],
+    { closed: true, fill: light, stroke: ink, width: 0.6 });
+    s.box('handpump', x - 7.6, base - 25.4, x + 7.6, base - 13.4, light, ink, 0.6);
+    s.box('handpump', x - 9.6, base - 27.2, x + 9.6, base - 25.4, dark, ink, 0.5);
+    /* the handle runs through the head on its axle and ends in a grip */
+    s.path('handpump', [[x - 4.0, base - 38.4], [x + 10.0, base - 36.8], [x + 56.0, base - 27.0],
+      [x + 55.4, base - 24.4], [x + 9.4, base - 33.4], [x - 4.0, base - 35.0]],
+    { closed: true, fill: dark, stroke: ink, width: 0.5 });
+    s.path('handpump', [[x + 56.6, base - 30.0], [x + 54.8, base - 21.4]], { stroke: ink, width: 2.4 });
+    s.path('handpump', [[x - 8.2, base - 27.2], [x - 8.2, base - 41.4], [x - 5.6, base - 44.4], [x + 7.0, base - 44.4],
+      [x + 9.6, base - 41.4], [x + 9.6, base - 27.2]], { closed: true, fill: light, stroke: ink, width: 0.7 });
+    s.path('handpump', [[x - 5.6, base - 41.0], [x + 4.4, base - 41.0], [x + 4.4, base - 30.0], [x - 5.6, base - 30.0]],
+      { closed: true, stroke: dark, width: 0.6 });
+    s.circle('handpump', x + 7.0, base - 35.0, 1.7, dark, ink, 0.5);
+  }
+
+  /* What is written on the right, each with the point it names. */
+  function sheetCallouts(design, segments, fillName, intake, pump, ground, fy, x, casing, hole, strip,
+    stickup, depth) {
+    var calls = [];
+    function add(y, at, lines, colour) {
+      calls.push({ y: y, x: at, lines: lines.filter(function (l) { return l[0]; }),
+        colour: colour || SHEET_INK, order: calls.length });
+    }
+    function span(top, base) { return formatG(top) + '-' + formatG(base) + ' m'; }
+
+    var gap = x + (casing + hole) / 2;
+    if (pump === 'handpump') add(ground - 57.0, x + 9.0, [['handpump', false]]);
+    else if (pump === 'submersible') add(ground - 33.4, x + 38.0, [['rising main to the tank', false]]);
+    if (stickup > 0) {
+      add(ground - (pump === 'handpump' ? 12.0 : 17.0), x + casing - 1.6,
+        [['casing stick-up ' + formatG(stickup) + ' m', false]]);
+    }
+    add(ground - 3.0, x + hole + strip - 4.0, [['concrete apron, drained', false]]);
+    var seal = design.sanitary_seal, back = design.backfill, pack = design.gravel_pack;
+    if (seal[1] > seal[0]) {
+      /* above the middle, where the casing inside it is named */
+      add(fy(seal[0] + 0.38 * (seal[1] - seal[0])), gap, [['cement grout 0-' + formatG(seal[1]) + ' m', false]]);
+    }
+    /* the fill can reach the seal, which left "backfill 20-20 m" on the
+     * drawing */
+    if (back[1] > back[0]) {
+      add((fy(back[0]) + fy(back[1])) / 2, gap, [['backfill ' + span(back[0], back[1]), false]]);
+    }
+    if (pack[1] > pack[0]) {
+      add(sheetClearOfScreens(pack, segments, fy), gap,
+        [[fillName + ' ' + span(pack[0], Math.min(pack[1], depth)), false],
+          [design.annular_fill !== 'none' ? design.annular_fill_material : '', true]]);
+    }
+    segments.forEach(function (seg) {
+      var middle = (fy(seg.top_m) + fy(seg.bottom_m)) / 2;
+      if (seg.kind === 'screen') {
+        add(middle, x + casing - 1.6, [['screen ' + span(seg.top_m, seg.bottom_m), false],
+          [design.screen_slot_mm ? formatG(design.screen_slot_mm) + ' mm slots' : '', true]]);
+      } else if (seg.kind === 'sump') {
+        add(middle, x + casing - 1.6, [['sump (sediment trap) ' + span(seg.top_m, seg.bottom_m) +
+          ', bottom plug at ' + formatG(depth) + ' m', false]]);
+      } else {
+        add(middle, x + casing - 1.6, [['plain casing ' + span(seg.top_m, seg.bottom_m), false]]);
+      }
+    });
+    if (!segments.some(function (seg) { return seg.kind === 'sump'; })) {
+      add(fy(depth) - 1.4, x + casing - 1.6, [['bottom plug at ' + formatG(depth) + ' m', false]]);
+    }
+    if (intake !== null) {
+      /* the intake is always the recommended one: an as-built record carries
+       * the screens the crew set, but no record of a pump */
+      add(fy(intake), x + 3.4, [['pump intake ' + formatG(intake) + ' m (recommended)', false]],
+        SHEET_COLOURS.pumping);
+    }
+    return calls.sort(function (a, b) { return a.y - b.y || a.order - b.order; });
+  }
+
+  /* Where on the pack to point: its longest stretch beside plain casing. */
+  function sheetClearOfScreens(pack, segments, fy) {
+    var longest = 0.0, at = (fy(pack[0]) + fy(pack[1])) / 2;
+    segments.forEach(function (seg) {
+      if (seg.kind !== 'plain') return;
+      var top = Math.max(seg.top_m, pack[0]), base = Math.min(seg.bottom_m, pack[1]);
+      if (base - top > longest + 1e-9) {
+        /* a third of the way down: the casing's own label is at half */
+        longest = base - top;
+        at = fy(top + (base - top) / 3);
+      }
+    });
+    return at;
+  }
+
+  /* The key: only what is on the sheet, each once, as [label, kind, value]. */
+  function sheetKey(design, bands, segments, fillPattern, fillName, swl, strikes, intake, pump, pumpingLevel) {
+    var K = SHEET_COLOURS;
+    var key = [];
+    if (design.sanitary_seal[1] > design.sanitary_seal[0]) {
+      key.push([lithologyPattern('grout').label, 'pattern', 'grout']);
+    }
+    if (design.backfill[1] > design.backfill[0]) {
+      key.push([lithologyPattern('backfill').label, 'pattern', 'backfill']);
+    }
+    if (design.gravel_pack[1] > design.gravel_pack[0]) {
+      key.push([fillName, fillPattern ? 'pattern' : 'colour', fillPattern || K.void]);
+    }
+    [['plain', 'plain casing'], ['screen', 'slotted screen'], ['sump', 'sump and end cap']].forEach(function (row) {
+      if (segments.some(function (seg) { return seg.kind === row[0]; })) key.push([row[1], 'string', row[0]]);
+    });
+    if (intake !== null) {
+      key.push([pump === 'submersible' ? 'rising main and pump' : 'rising main, rods, cylinder', 'pump', pump]);
+    }
+    if (swl !== null) {
+      key.push(['water in the casing', 'colour', K.water]);
+      key.push(['static water level (SWL)', 'level', 'swl']);
+    }
+    if (pumpingLevel !== null) key.push(['pumping level', 'level', 'pumping']);
+    if (strikes.length) key.push(['water strike', 'strike', '']);
+    var rocks = [];
+    bands.forEach(function (band) {
+      if (rocks.indexOf(band.symbol.rock) < 0) rocks.push(band.symbol.rock);
+    });
+    rocks.forEach(function (rock) { key.push([lithologyPattern(rock).label, 'pattern', rock]); });
+    ['weathered', 'fractured'].forEach(function (state) {
+      if (bands.some(function (band) { return band.symbol[state]; })) {
+        key.push([lithologyPattern(state).label, 'state', state]);
+      }
+    });
+    return key;
+  }
+
+  function sheetSwatch(s, kind, value, x, y, w, h) {
+    var K = SHEET_COLOURS;
+    var middle = y + h / 2;
+    if (kind === 'pattern' || kind === 'state') {
+      if (kind === 'state') s.box('key_swatch', x, y, x + w, y + h, '#FFFFFF');
+      s.fill('key_swatch', sheetBox(x, y, x + w, y + h), value, 0.8);
+      s.box('key_swatch', x, y, x + w, y + h, null, SHEET_INK, 0.5);
+    } else if (kind === 'colour') {
+      s.box('key_swatch', x, y, x + w, y + h, value, SHEET_INK, 0.5);
+    } else if (kind === 'string') {
+      var tint = value === 'screen' ? K.screen : (value === 'sump' ? K.sump : K.casing);
+      [x + 3.5, x + w - 6.5].forEach(function (x0) {
+        s.box('key_swatch', x0, y, x0 + 3.0, y + h, tint, K.casing_edge, 0.5);
+        if (value !== 'screen') return;
+        for (var k = 0; k < 3; k++) {
+          s.path('key_swatch', [[x0, y + 1.7 + 2.5 * k], [x0 + 3.0, y + 1.7 + 2.5 * k]], { stroke: K.slot, width: 1.0 });
+        }
+      });
+      if (value === 'sump') s.box('key_swatch', x + 3.5, y + h - 2.2, x + w - 3.5, y + h, K.cap);
+    } else if (kind === 'level') {
+      sheetLevelMark(s, 'key_swatch', x + w / 2, y + 5.4, value === 'pumping' ? K.pumping : K.water_line);
+    } else if (kind === 'strike') {
+      s.path('key_swatch', [[x + 1.0, middle], [x + w - 5.0, middle]], { stroke: K.strike, width: 1.1 });
+      s.path('key_swatch', [[x + w - 0.5, middle], [x + w - 6.5, middle - 2.6], [x + w - 6.5, middle + 2.6]],
+        { closed: true, fill: K.strike });
+    } else if (kind === 'pump') {
+      s.box('key_swatch', x, middle - 1.6, x + 8.0, middle + 1.6, K.steel, K.steel_dark, 0.5);
+      s.box('key_swatch', x + 8.0, middle - 3.0, x + w, middle + 3.0,
+        value === 'submersible' ? K.pump_body : K.cylinder, SHEET_INK, 0.5);
+    }
+  }
+
+  Object.assign(C, {
+    patternTable: patternTable, lithologyPattern: lithologyPattern,
+    mixColours: mixColours, groundColours: groundColours,
+    lithologySymbol: lithologySymbol, symbolLabel: symbolLabel, drawnBands: drawnBands,
+    pumpKind: pumpKind, designSheet: designSheet,
+    /* the layout the other figures share with the sheet */
+    stackBlocks: sheetStack, fitBlocks: sheetBlocks, holeWall: sheetWall, symbolRuns: sheetRuns,
+  });
 
   /* ========================================================= borehole design
    * groundwater/design/designer.py. Plain casing from surface, screens against
@@ -16333,6 +17457,26 @@
   /** @param {number} depthM */
   function defaultCrewDays(depthM) { return Math.ceil(depthM / 25.0) + 4; }
 
+  /** The overburden to split the drilling at, and the sentence saying why
+   * (overburden_basis in costing/model.py): the drilling log first, because
+   * the driller saw where the rock starts, then the depth to basement of the
+   * sounding ranked first. Null leaves the split to the rule of thumb.
+   * @param {DrillingLog|null} [log]
+   * @param {Rec|null} [interpretation]
+   * @returns {{depth: number, text: string}|null}
+   */
+  function overburdenBasis(log, interpretation) {
+    var read = log ? overburdenThicknessM(log.intervals || []) : null;
+    if (read) {
+      return { depth: read.depth, text: read.reachesRock
+        ? phrase('costing.split_log', { over: read.depth })
+        : phrase('costing.split_log_no_rock', { over: read.depth }) };
+    }
+    var basement = interpretation ? interpretation.depth_to_basement_m : null;
+    if (basement === null || basement === undefined) return null;
+    return { depth: basement, text: phrase('costing.split_sounding', { over: basement }) };
+  }
+
   /** Volume of the borehole/casing annulus; the allowance covers washout and
    * placement losses (1.3 is common for gravel pack ordering).
    * @param {number} boreholeDiameterIn
@@ -17228,6 +18372,7 @@
     lithologyClass: lithologyClass, isClayey: isClayey,
     fractureRanges: fractureRanges, hostDescription: hostDescription,
     readFractures: readFractures, hostClass: hostClass, lithologyBands: lithologyBands,
+    overburdenThicknessM: overburdenThicknessM, overburdenBasis: overburdenBasis,
     /* the same table under one name, for the drawings */
     lithology: {
       CLASSES: LITHOLOGY_CLASSES, OTHER: LITHOLOGY_OTHER,
@@ -20360,7 +21505,7 @@
   var WPDX_CREDIT = 'Water point data: Water Point Data Exchange (WPdx+), ' +
     'CC BY 4.0. Downloaded from wpdx.org.';
   var POPULATION_CREDIT = 'Population: 2015 Population and Housing Census, ' +
-    'Statistics Sierra Leone. Boundaries: geoBoundaries, CC BY 4.0.';
+    'Statistics Sierra Leone.';
 
   /**
    * @param {number} lat1
@@ -20404,6 +21549,62 @@
    * them before that, it says so loudly rather than answer that a point is
    * in no district, which is the answer an empty layer gives. */
   var geoMissingSaid = false;
+
+  /* One arc of a TopoJSON file: whole numbers, its first point and then the
+   * step to each point after it, all to be multiplied by one scale. The steps
+   * are added up before they are multiplied, as the Python adds them, so both
+   * engines hold the same coordinate to the last bit. */
+  function unpackArc(arc, scale) {
+    var x = 0, y = 0;
+    return arc.map(function (step) {
+      x += step[0];
+      y += step[1];
+      return [x * scale[0], y * scale[1]];
+    });
+  }
+
+  /* One layer of the boundary file as a GeoJSON FeatureCollection. A border
+   * between two areas is stored once and named by number; a negative number is
+   * the same line read backwards. _resources.bundled_boundaries. */
+  function boundaryLayer(file, arcs, name) {
+    function joined(numbers) {
+      var line = [];
+      numbers.forEach(function (number) {
+        var points = number >= 0 ? arcs[number] : arcs[~number].slice().reverse();
+        /* every arc after the first starts on the last point of the one before */
+        for (var i = line.length ? 1 : 0; i < points.length; i += 1) line.push(points[i]);
+      });
+      return line;
+    }
+    return {
+      type: 'FeatureCollection', name: name, attribution: file.attribution,
+      features: file.objects[name].geometries.map(function (geometry) {
+        return {
+          type: 'Feature', properties: geometry.properties,
+          geometry: {
+            type: geometry.type,
+            coordinates: geometry.type === 'MultiPolygon'
+              ? geometry.arcs.map(function (polygon) { return polygon.map(joined); })
+              : geometry.arcs.map(joined),
+          },
+        };
+      }),
+    };
+  }
+
+  /* The boundary file, unpacked beside itself the first time a layer is read:
+   * the country and its sixteen districts, the chiefdoms, and every border
+   * once by kind (coast, border, district or chiefdom). */
+  function unpackBoundaries(geo) {
+    var file = geo.boundaries;
+    var arcs = file.arcs.map(function (arc) { return unpackArc(arc, file.transform.scale); });
+    var admin = boundaryLayer(file, arcs, 'country');
+    admin.features = admin.features.concat(boundaryLayer(file, arcs, 'districts').features);
+    geo.adminBoundaries = admin;
+    geo.chiefdomBoundaries = boundaryLayer(file, arcs, 'chiefdoms');
+    geo.borderLines = boundaryLayer(file, arcs, 'lines');
+  }
+
   function geoLayers() {
     var data = GWT.data || {};
     if (!data.geo && typeof GWT.loadNow === 'function') GWT.loadNow('geo');
@@ -20412,11 +21613,12 @@
       console.error('The map layers were read before gwt-geo.js was loaded; ' +
         'call GWT.load(\'geo\') first.');
     }
+    if (data.geo && data.geo.boundaries && !data.geo.borderLines) unpackBoundaries(data.geo);
     return data.geo || null;
   }
 
   /** Chiefdom polygons, with bounding boxes so the point-in-polygon scan over
-   * 166 chiefdoms stays cheap for a few thousand water points.
+   * 209 chiefdoms stays cheap for a few thousand water points.
    * @param {Rec|null} [layer] a GeoJSON FeatureCollection; the bundled chiefdoms when not given
    * @returns {Rec[]}
    */
@@ -20467,24 +21669,19 @@
   /* How far outside every chiefdom a point may fall and still be placed on the
    * chiefdom whose ring it is nearest to, in metres.
    *
-   * Each ring of the bundled layer was simplified on its own, so two rings
-   * that were once one shared border no longer meet exactly, and the thin
-   * slivers between them - about 37 km2 of ground nationally - are inside no
-   * chiefdom at all (ROADMAP data-ingestion-7). A point in one of those seams
-   * is metres from the border it belongs on, and which side of that border it
-   * fell on is below the resolution of the layer, so it is resolved to the
-   * nearest ring. Nearly every seam in the bundled layer is far narrower than
-   * this; the few places that are wider are where three chiefdoms meet, and a
-   * point there is left unplaced rather than given one of the three.
+   * The bundled layer is one topology: two chiefdoms share the line between
+   * them, with no gap and no overlap, so inside the country this is never
+   * used. It is for the outline of the country, which is drawn to within 50 m
+   * of the released boundary along 99 of every 100 kilometres. A point that
+   * close outside it can be on either side of the real one.
    *
    * The number is metres and not kilometres on purpose. Beyond it a point is
-   * not on a border at all but in a real hole in the layer - the Maforki wedge
-   * withheld pending review is 20 km2 of such ground - and there every lookup
-   * answers with nothing rather than with the name of whatever lies nearest,
-   * because an unplaced point is a flag on a report while a placed one is a
-   * district on a document somebody signs. The same number as
-   * coverage.CHIEFDOM_EDGE_TOLERANCE_M, so the two engines snap at one
-   * distance and not at two. */
+   * in the sea, on an island the boundary file leaves out, or in Guinea or
+   * Liberia, and there every lookup answers with nothing rather than with the
+   * name of whatever lies nearest, because an unplaced point is a flag on a
+   * report while a placed one is a district on a document somebody signs. The
+   * same number as coverage.CHIEFDOM_EDGE_TOLERANCE_M, so the two engines snap
+   * at one distance and not at two. */
   var CHIEFDOM_EDGE_TOLERANCE_M = 50.0;
 
   /* Metres per degree of latitude, and per degree of longitude at the equator
@@ -20498,9 +21695,9 @@
   /** Metres from a point to the nearest segment of a ring.
    *
    * Distance to the ring as a line, not to its vertices: a simplified ring can
-   * run hundreds of metres between two vertices, and a point in the seam
-   * beside that stretch is metres from the border and far from either end of
-   * it. haversineM is point to point and cannot answer this.
+   * run hundreds of metres between two vertices, and a point beside that
+   * stretch is metres from the border and far from either end of it.
+   * haversineM is point to point and cannot answer this.
    * @param {number} lon
    * @param {number} lat
    * @param {number[][]} ring
@@ -20538,7 +21735,7 @@
    * chiefdom and is left in none.
    *
    * Ties go to the earlier area, which is the rule the containment walk
-   * already follows. Interior rings are not candidates: a point in the seam
+   * already follows. Interior rings are not candidates: a point on the line
    * between an enclave and the chiefdom around it (Kenema Town inside Nongowa)
    * belongs to the enclave it is touching, not to the hole it fell in.
    * coverage.nearest_chiefdom_index.
@@ -20592,17 +21789,14 @@
   /** The chiefdom polygon holding a point, or "" when no chiefdom is near it.
    *
    * A point no polygon contains is placed on the chiefdom whose ring is
-   * nearest, when that ring is within CHIEFDOM_EDGE_TOLERANCE_M - the seams
-   * the independently simplified rings leave along their shared borders are
-   * that wide, and a point in one is on the border rather than outside the
-   * country. Further out than that it stays unplaced, because the ground the
-   * layer does not carry - the withheld Maforki wedge in Kono is 20 km2 of it
-   * - is ground this toolkit cannot place, and saying so is the honest answer
-   * (ROADMAP data-ingestion-7).
+   * nearest, when that ring is within CHIEFDOM_EDGE_TOLERANCE_M: a village on
+   * a beach is metres from the drawn coast and is not outside the country.
+   * Further out than that it stays unplaced, and saying so is the honest
+   * answer (ROADMAP data-ingestion-7).
    *
    * Every count and grouping below goes through this one function, so the
-   * browser closes a seam at one distance and in one place, as the Python
-   * does.
+   * browser places a point at the shore at one distance and in one place, as
+   * the Python does.
    * @param {number} lat
    * @param {number} lon
    * @param {Polygon[]} polys
@@ -20619,24 +21813,21 @@
   /* How far outside a stated district's drawn boundary a point may fall and
    * still not be reported as a conflict with it, in metres.
    *
-   * The chiefdom rings are simplified with Douglas-Peucker at 0.0008 degrees,
-   * so every boundary the district check judges by is drawn to within about
-   * 89 m of the line it came from. A site 40 m over the drawn line can be on
-   * either side of the real one, and a sheet naming the neighbouring district
-   * there has not been shown to be wrong. The tolerance is that drawing error
-   * and no more: the 5.5 km of slack the bounding boxes allowed is what let
-   * one wrong-district statement in fourteen through them. The same number as
+   * web/build_basemap.py thins the released chiefdom borders, and along 99.9
+   * of every 100 kilometres of district border what is left is within 50 m of
+   * the line it came from. A site 40 m over the drawn line can be on either
+   * side of the real one, and a sheet naming the neighbouring district there
+   * has not been shown to be wrong. The tolerance is that drawing error and no
+   * more: the 5.5 km of slack the bounding boxes allowed is what let one
+   * wrong-district statement in fourteen through them. The same number as
    * ingestion.checks.DISTRICT_EDGE_TOLERANCE_M. */
-  var DISTRICT_EDGE_TOLERANCE_M = 90.0;
+  var DISTRICT_EDGE_TOLERANCE_M = 50.0;
 
   /** Whether a point is inside, or within toleranceM of, these districts.
    *
-   * A district is the chiefdoms the crosswalk puts in it today, the same
-   * rings chiefdomOfPoint places a point by, and the distance is to the ring
-   * as a line. Containment is asked as well as distance because the rings
-   * were simplified one at a time and can overlap along a shared border: a
-   * point in the overlap is inside both districts as drawn, even though
-   * chiefdomOfPoint can only return the first. mapping.regional.near_districts.
+   * A district is its chiefdoms, the same rings chiefdomOfPoint places a
+   * point by, and the distance is to the ring as a line.
+   * mapping.regional.near_districts.
    * @param {number} lat
    * @param {number} lon
    * @param {string[]} districts
@@ -20646,11 +21837,10 @@
    */
   function nearDistricts(lat, lon, districts, polys, toleranceM) {
     var tolerance = toleranceM === undefined ? DISTRICT_EDGE_TOLERANCE_M : toleranceM;
-    var crosswalk = loadChiefdomDistrict();
     var rings = [];
     for (var i = 0; i < polys.length; i++) {
       var poly = polys[i];
-      if (districts.indexOf(crosswalk[poly.name] || poly.district) < 0) continue;
+      if (districts.indexOf(poly.district) < 0) continue;
       if (polyContains(poly, lon, lat)) return true;
       rings = rings.concat(poly.rings);
     }
@@ -20891,8 +22081,8 @@
 
   /** Population per chiefdom polygon, aggregated from the census through the
    * crosswalk. District totals are conserved exactly by construction, and the
-   * member list drives the reconciliation panel that shows how post-2017
-   * chiefdoms fold into the pre-2017 polygons.
+   * member list drives the reconciliation panel that shows which census rows
+   * a chiefdom's figure is the sum of.
    * @param {Rec[]|null} [censusRows]
    * @param {Rec[]|null} [crosswalkRows]
    */
@@ -20902,15 +22092,15 @@
     var crosswalk = {};
     crossSource.forEach(function (row) {
       crosswalk[String(row.district).trim() + '||' + String(row.census_chiefdom).trim()] =
-        String(row.gb_chiefdom).trim();
+        String(row.chiefdom).trim();
     });
     var population = {}, members = {}, missing = [];
     census.forEach(function (row) {
       var key = String(row.district).trim() + '||' + String(row.chiefdom).trim();
-      var gb = crosswalk[key];
-      if (gb === undefined) { missing.push(key); return; }
-      population[gb] = (population[gb] || 0) + Number(row.population);
-      (members[gb] = members[gb] || []).push(String(row.chiefdom).trim());
+      var chiefdom = crosswalk[key];
+      if (chiefdom === undefined) { missing.push(key); return; }
+      population[chiefdom] = (population[chiefdom] || 0) + Number(row.population);
+      (members[chiefdom] = members[chiefdom] || []).push(String(row.chiefdom).trim());
     });
     if (missing.length) {
       throw new Error(missing.length + ' census chiefdom(s) have no crosswalk ' +
@@ -22132,7 +23322,7 @@
   }
 
   /* The chiefdom polygons, built once: every point placed here goes through
-   * them, and 166 polygons would otherwise be rebuilt for each. */
+   * them, and 209 polygons would otherwise be rebuilt for each. */
   var regionalPolysCache = null;
 
   function regionalPolys() {
@@ -22141,29 +23331,24 @@
     return regionalPolysCache || [];
   }
 
-  /** The district a point is in today: district_of in the Python engine.
+  /** The district a point is in: district_of in the Python engine.
    *
-   * Through the chiefdom first and the crosswalk after it: the bundled
-   * district polygons are geoBoundaries as released, which predates the 2017
-   * creation of Karene and Falaba, so a point in one of those two has no
-   * district polygon to fall in. A point in the seam beside a chiefdom is
-   * placed on it, within CHIEFDOM_EDGE_TOLERANCE_M; further out it is off
-   * the layer, and "" is the answer (ROADMAP data-ingestion-7).
+   * It is the chiefdom's own district, so one lookup answers for the maps,
+   * the coverage tables and the consistency check. A point just off the drawn
+   * shore is placed on the chiefdom beside it, within
+   * CHIEFDOM_EDGE_TOLERANCE_M; further out it is off the layer, and "" is the
+   * answer (ROADMAP data-ingestion-7).
    * @param {number} lat
    * @param {number} lon
    * @returns {string}
    */
   function districtOfPoint(lat, lon) {
-    var crosswalk = loadChiefdomDistrict() || {};
     var polys = regionalPolys();
     for (var i = 0; i < polys.length; i++) {
-      if (polyContains(polys[i], lon, lat)) {
-        return crosswalk[polys[i].name] || polys[i].district || '';
-      }
+      if (polyContains(polys[i], lon, lat)) return polys[i].district;
     }
     var near = nearestChiefdomIndex(lon, lat, outerRingSets(polys));
-    if (near === null) return '';
-    return crosswalk[polys[near].name] || polys[near].district || '';
+    return near === null ? '' : polys[near].district;
   }
 
   /* The outer ring of each part of a Polygon or MultiPolygon, as the Python
@@ -22257,44 +23442,50 @@
     return [(lonMin + lonMax) / 2, (latMin + latMax) / 2, ringSpanKm(rings)];
   }
 
-  /* Layer name -> full name, for the chiefdoms the layer truncated to
-   * fifteen characters ("Bureh Kasseh Ma"). */
-  function chiefdomFullNames() {
-    var out = {};
-    ((GWT.data || {}).chiefdomNames || []).forEach(function (row) {
-      out[String(row.layer_name || '').trim()] = String(row.full_name || '').trim();
-    });
-    return out;
-  }
-
-  /** The name a chiefdom is printed under: AdminArea.label.
-   * @param {string} layerName
+  /** A chiefdom's name without the district two of a name are told apart by:
+   * chiefdom_label. There is a Koya in Kenema and another in Port Loko, so the
+   * layer calls them "Koya (Kenema)" and "Koya (Port Loko)". A map shows the
+   * district already.
+   * @param {string} name
    * @returns {string}
    */
-  function chiefdomLabel(layerName) {
-    var full = chiefdomFullNames();
-    return (own(full, layerName) && full[layerName]) || layerName;
+  function chiefdomLabel(name) {
+    return String(name || '').split(' (')[0];
   }
 
-  /** The layer's key for a chiefdom written either way: canonical_chiefdom.
-   * An operator typing "Bureh Kasseh Maconteh", the chiefdom's name, got the
-   * district window instead of the chiefdom, because the layer only knows
-   * "Bureh Kasseh Ma".
-   * @param {*} name
-   * @returns {string}
+  /** The chiefdoms of today a written name covers, in the layer's order:
+   * chiefdoms_named.
+   *
+   * Usually one. "Makari Gbanti" is two, because it was split in 2017. "Koya"
+   * is two chiefdoms in two districts, and `district`, as the sheet gives it,
+   * says which. Empty when nothing answers to the name. The names table holds
+   * the other ways a chiefdom is written: the census spells some its own way,
+   * an older boundary file cut some short, and the chiefdoms split in 2017
+   * still stand on older sheets under the name of the whole.
+   * @param {*} written
+   * @param {*} [district]
+   * @returns {string[]}
    */
-  function canonicalChiefdom(name) {
-    var written = String(name === null || name === undefined ? '' : name).trim();
-    var wanted = written.toLowerCase();
-    if (!wanted) return '';
-    var full = chiefdomFullNames();
-    var keys = Object.keys(full);
-    for (var i = 0; i < keys.length; i++) {
-      if (wanted === keys[i].toLowerCase() || wanted === full[keys[i]].toLowerCase()) {
-        return keys[i];
-      }
+  function chiefdomsNamed(written, district) {
+    var wanted = String(written === null || written === undefined ? '' : written)
+      .trim().toLowerCase();
+    if (!wanted) return [];
+    var polys = regionalPolys();
+    for (var i = 0; i < polys.length; i++) {
+      if (polys[i].name.toLowerCase() === wanted) return [polys[i].name];
     }
-    return written;
+    var covered = {};
+    ((GWT.data || {}).chiefdomNames || []).forEach(function (row) {
+      if (String(row.written || '').trim().toLowerCase() === wanted) {
+        covered[String(row.chiefdom || '').trim()] = true;
+      }
+    });
+    var found = polys.filter(function (poly) {
+      return own(covered, poly.name) || chiefdomLabel(poly.name).toLowerCase() === wanted;
+    });
+    var there = districtNamed(district).names;
+    var chosen = found.filter(function (poly) { return there.indexOf(poly.district) >= 0; });
+    return (chosen.length ? chosen : found).map(function (poly) { return poly.name; });
   }
 
   /* The district polygons of the bundled boundary layer, each with its outer
@@ -22308,21 +23499,6 @@
     });
   }
 
-  /* The rings of every chiefdom the crosswalk puts in a district today:
-   * _chiefdom_rings_of. */
-  function chiefdomRingsOf(district) {
-    var wanted = String(district || '').trim().toLowerCase();
-    var crosswalk = loadChiefdomDistrict();
-    var rings = [];
-    regionalPolys().forEach(function (poly) {
-      var current = own(crosswalk, poly.name) ? crosswalk[poly.name] : '';
-      if (String(current).trim().toLowerCase() === wanted) {
-        poly.rings.forEach(function (ring) { rings.push(ring); });
-      }
-    });
-    return rings;
-  }
-
   /* What a district written on a sheet covers, and what a map calls it:
    * _district_named. Read as the consistency check reads it, so "Port Loko
    * District" is Port Loko and "Western Area" is the region's two districts;
@@ -22334,6 +23510,17 @@
     if (!written) return { label: '', names: [] };
     var resolved = matchDistrict(written)[0];
     return { label: districtLabel(written), names: resolved.length ? resolved : [written] };
+  }
+
+  /* The outer rings of several areas, one after another. */
+  function allRings(areas) {
+    return areas.reduce(function (rings, area) { return rings.concat(area.rings); }, []);
+  }
+
+  /* "A", "A and B", "A, B and C": _joined_names. */
+  function joinedNames(names) {
+    if (names.length === 1) return names[0];
+    return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   }
 
   /** The window a local map of this site should cover, if there is one:
@@ -22354,94 +23541,72 @@
       return { lon: latlon.lon, lat: latlon.lat, radiusKm: radiusKm || 40.0,
         label: site.community || 'the site', exact: true };
     }
-    var chiefdom = canonicalChiefdom(site.chiefdom).toLowerCase();
-    if (chiefdom) {
-      var polys = regionalPolys();
-      for (var i = 0; i < polys.length; i++) {
-        if (polys[i].name.trim().toLowerCase() === chiefdom) {
-          var centre = labelPoint(polys[i].rings);
-          return { lon: centre[0], lat: centre[1],
-            radiusKm: Math.max(ringSpanKm(polys[i].rings) * 1.35, 12.0),
-            label: chiefdomLabel(polys[i].name) + ' chiefdom', exact: false };
-        }
+    var covered = chiefdomsNamed(site.chiefdom, site.district);
+    var areas = regionalPolys().filter(function (poly) {
+      return covered.indexOf(poly.name) >= 0;
+    });
+    var extent;
+    if (areas.length === 1) {
+      var centre = labelPoint(areas[0].rings);
+      return { lon: centre[0], lat: centre[1],
+        radiusKm: Math.max(ringSpanKm(areas[0].rings) * 1.35, 12.0),
+        label: chiefdomLabel(areas[0].name) + ' chiefdom', exact: false };
+    }
+    if (areas.length) {
+      /* a chiefdom split since the sheet was printed, all of its parts; or a
+       * name two chiefdoms share on a sheet that gives no district */
+      extent = extentWindow(allRings(areas));
+      var labels = areas.map(function (poly) { return chiefdomLabel(poly.name); });
+      if (labels.some(function (label, i) { return labels.indexOf(label) < i; })) {
+        labels = areas.map(function (poly) { return poly.name; });
       }
+      return { lon: extent[0], lat: extent[1], radiusKm: Math.max(extent[2] * 1.35, 12.0),
+        label: joinedNames(labels) + ' chiefdoms', exact: false };
     }
     var named = districtNamed(site.district);
-    if (!named.names.length) return null;
     var byName = {};
     adminDistricts().forEach(function (area) {
       byName[area.name.trim().toLowerCase()] = area;
     });
-    if (named.names.length === 1 && own(byName, named.names[0].toLowerCase())) {
-      var area = byName[named.names[0].toLowerCase()];
-      var point = labelPoint(area.rings);
+    var homes = named.names.filter(function (name) { return own(byName, name.toLowerCase()); })
+      .map(function (name) { return byName[name.toLowerCase()]; });
+    if (!homes.length) return null;
+    if (homes.length === 1) {
+      var point = labelPoint(homes[0].rings);
       return { lon: point[0], lat: point[1],
-        radiusKm: Math.max(ringSpanKm(area.rings) * 1.2, 20.0),
+        radiusKm: Math.max(ringSpanKm(homes[0].rings) * 1.2, 20.0),
         label: named.label, exact: false };
     }
-    /* Karene and Falaba postdate the boundary release, so they are assembled
-     * from their chiefdoms rather than looked up; a region is its districts
-     * together, framed on the middle of the whole as an assembled district
-     * is, because no one part of it is the centre. */
-    var rings = [];
-    named.names.forEach(function (name) {
-      var key = name.toLowerCase();
-      (own(byName, key) ? byName[key].rings : chiefdomRingsOf(name))
-        .forEach(function (ring) { rings.push(ring); });
-    });
-    if (!rings.length) return null;
-    var extent = extentWindow(rings);
+    /* a region is its districts together, framed on the middle of the whole,
+     * because no one part of it is the centre */
+    extent = extentWindow(allRings(homes));
     return { lon: extent[0], lat: extent[1],
       radiusKm: Math.max(extent[2] * 1.2, 20.0), label: named.label, exact: false };
   }
 
   /** Which district a location map lights, and under what name:
-   * _home_district in the Python engine. { name, districts, chiefdoms }:
-   * the name for the legend, the district polygons to light (lower case, as
-   * the layer's names compare), and the chiefdoms to light in their place.
+   * _home_district in the Python engine. { name, districts }: the name for the
+   * title, and the districts to light, in lower case.
    *
-   * The position decides when there is one: "Western Area" written on a
-   * sheet resolves to Western Area Rural from the coordinates. Without a
-   * position the written name is read as the area window reads it: "Port
-   * Loko District" is Port Loko, "Western Area" lights both halves of the
-   * peninsula, and Karene or Falaba, which the boundary layer predates, light
-   * the chiefdoms the crosswalk assigns to them. The locator used to light a
-   * polygon only when its name was typed exactly, so the legend named a
-   * district in a colour that appeared nowhere on the map.
+   * The position decides when there is one: "Western Area" written on a sheet
+   * resolves to Western Area Rural from the coordinates. Without a position
+   * the written name is used, read as the area window reads it: "Port Loko
+   * District" is Port Loko, and "Western Area" lights both halves of the
+   * peninsula. The locator used to light a polygon only when its name was
+   * typed exactly, so the legend named a district in a colour that appeared
+   * nowhere on the map.
    * @param {Rec|null} site
    * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {{name: string, districts: string[]}}
    */
   function homeDistrict(site, latlon) {
-    var none = { name: '', districts: [], chiefdoms: [] };
-    if (!site) return none;
-    var name = String(site.district || '').trim();
-    if (latlon) {
-      var found = districtOfPoint(latlon.lat, latlon.lon);
-      if (found) name = found;
-    }
-    if (!name) return none;
-    var names = districtNamed(name).names;
-    var known = {};
-    adminDistricts().forEach(function (area) {
-      known[area.name.trim().toLowerCase()] = true;
-    });
-    var lit = [], missing = [];
-    names.forEach(function (n) {
-      var key = n.toLowerCase();
-      if (own(known, key)) { if (lit.indexOf(key) < 0) lit.push(key); }
-      else if (missing.indexOf(key) < 0) missing.push(key);
-    });
-    var chiefdoms = [];
-    if (missing.length) {
-      var crosswalk = loadChiefdomDistrict();
-      regionalPolys().forEach(function (poly) {
-        var current = own(crosswalk, poly.name) ? crosswalk[poly.name] : '';
-        if (missing.indexOf(String(current).trim().toLowerCase()) >= 0) {
-          chiefdoms.push(poly.name);
-        }
-      });
-    }
-    return { name: districtDisplayName(name), districts: lit, chiefdoms: chiefdoms };
+    if (!site) return { name: '', districts: [] };
+    var name = (latlon && districtOfPoint(latlon.lat, latlon.lon)) ||
+      String(site.district || '').trim();
+    if (!name) return { name: '', districts: [] };
+    var lit = districtNamed(name).names.map(function (n) { return n.toLowerCase(); });
+    return { name: districtDisplayName(name),
+      districts: lit.filter(function (n, i) { return lit.indexOf(n) === i; }) };
   }
 
   /** One sentence placing the site, for the paragraph above the map:
@@ -22571,6 +23736,26 @@
     'Groundwater quality and quantity can be high if the borehole is properly ' +
     'located through appropriate hydrogeological and geophysical investigations.';
 
+  /** Whether the BGS map puts a position on sand and gravel, which hold water
+   * between their grains, rather than on rock: _on_sediment in
+   * reporting/geophysical.py. False without a position.
+   * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {boolean}
+   */
+  function onSediment(latlon) {
+    var aquifer = latlon ? aquiferUnitAt(latlon.lat, latlon.lon) : null;
+    return aquifer ? /intergranular/i.test(String((aquifer.properties || {}).unit || '')) : false;
+  }
+
+  /** What the soundings look for in the ground under a position, as the
+   * field-work section of the geophysical report says it.
+   * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {string}
+   */
+  function groundProspects(latlon) {
+    return phrase(onSediment(latlon) ? 'ground.prospects_sediment' : 'ground.prospects_rock');
+  }
+
   /** The geology paragraph of the geophysical report, from the map under the
    * site: _geology_for in reporting/geophysical.py.
    *
@@ -22608,10 +23793,8 @@
           (aq.geology ? ' (' + String(aq.geology).toLowerCase() + ')' : '') + '.');
       }
       if (parts.length) {
-        return parts.map(function (p) { return p.trim(); }).join(' ') +
-          ' Groundwater potential depends on the thickness of the weathered zone ' +
-          'and the degree of fracturing beneath it, which the soundings below ' +
-          'resolve.';
+        return parts.map(function (p) { return p.trim(); }).join(' ') + ' ' +
+          phrase(onSediment(latlon) ? 'ground.potential_sediment' : 'ground.potential_rock');
       }
     }
     if (lithologyRegionOf(district) === 'Western Area') return FREETOWN_GEOLOGY;
@@ -22754,12 +23937,12 @@
   Object.assign(C, {
     lithologyRegionOf: lithologyRegionOf, lithologyFor: lithologyFor,
     describeLithology: describeLithology, districtOfPoint: districtOfPoint,
-    canonicalChiefdom: canonicalChiefdom, chiefdomLabel: chiefdomLabel,
+    chiefdomsNamed: chiefdomsNamed, chiefdomLabel: chiefdomLabel,
     ringSpanKm: ringSpanKm, labelPoint: labelPoint,
     areaWindow: areaWindow, homeDistrict: homeDistrict, areaMapNote: areaMapNote,
     pointInUnit: pointInUnit, geologyUnitAt: geologyUnitAt,
     aquiferUnitAt: aquiferUnitAt, unitDistrict: unitDistrict,
-    geologyParagraph: geologyParagraph,
+    geologyParagraph: geologyParagraph, groundProspects: groundProspects,
     HONEST_WINDOW_KM: HONEST_WINDOW_KM, scaleCaveat: scaleCaveat,
     outsideCountryNote: outsideCountryNote, sitePosition: sitePosition,
     utmBoxesHoldDegrees: utmBoxesHoldDegrees, degreesInUtmBoxes: degreesInUtmBoxes,
@@ -25015,7 +26198,7 @@
     add('Safe yield', safe ? pyFixed(safe, 2) + ' m3/h' : null);
     var verdictRead = summaryVerdictState(summary);
     add('Water quality', verdictRead[0]
-      ? VERDICT_LONG[verdictRead[0]] +
+      ? verdictLong(verdictRead[0]) +
         (verdictRead[1] ? ' (read from an older project file)' : '')
       : null);
     add('Cost per metre', cost ? '$' + pyFixed(cost, 0) : null);
@@ -30029,6 +31212,75 @@
     READINESS_REPORTS: READINESS_REPORTS,
     READINESS_CHECKS: READINESS_CHECKS,
   });
+  /* ================================================================ sign-off
+   * groundwater/signoff.py. The decisions signed on the Depth Spine, as the
+   * reports print them. The words are in data/text/signoff.yaml.
+   */
+
+  /** The stages whose decisions each report prints. */
+  var REPORT_STAGES = {
+    completion: ['design'],
+    pumping: ['design'],
+    quality: ['quality'],
+    handover: ['design', 'quality'],
+    costing: ['costing'],
+    procurement: ['costing'],
+  };
+
+  /** What the toolkit recommends at a stage, in the words that are signed;
+   * null where the figures of the stage are not there.
+   * @param {string} stage design, quality or costing
+   * @param {Rec} figures the analysis, the assessment and the estimate
+   * @returns {string|null}
+   */
+  function recommendation(stage, figures) {
+    if (stage === 'design') {
+      var rec = figures.analysis ? figures.analysis.yield_recommendation : null;
+      if (!rec || !isFiniteNum(rec.safe_yield_m3_per_h)) return phrase('signoff.yield_pending');
+      return rec.yield_range_text || yieldRangeText(rec);
+    }
+    if (stage === 'quality') {
+      return figures.assessment ? phraseTable('signoff.verdicts')[figures.assessment.verdict_state] : null;
+    }
+    return figures.estimate
+      ? 'US$ ' + thousandsFixed(pyRound(figures.estimate.price_usd, 0), 0) : null;
+  }
+
+  /** The rows of a report's sign-off table, and the sentences under it. A
+   * decision signed on other figures than the report's is printed with a
+   * sentence saying so.
+   * @param {string} report
+   * @param {Rec|null} decisions the record of each signed stage
+   * @param {Rec} figures as recommendation takes them
+   * @returns {{rows: string[][], notes: string[]}}
+   */
+  function signOffLines(report, decisions, figures) {
+    /** @type {string[][]} */
+    var rows = [];
+    /** @type {string[]} */
+    var notes = [];
+    (REPORT_STAGES[report] || []).forEach(function (/** @type {string} */ stage) {
+      var record = (decisions || {})[stage];
+      if (!record) return;
+      var label = phraseTable('signoff.stages')[stage];
+      var overridden = record.status === 'overridden';
+      rows.push([label, overridden ? 'Overridden' : 'Accepted', record.value,
+        record.signatory + '\n' + record.at + ' UTC']);
+      if (overridden) {
+        notes.push(phrase('signoff.overridden',
+          { label: label, recommended: record.recommended, reason: record.reason }));
+      }
+      if (!record.clean) notes.push(phrase('signoff.flagged', { label: label }));
+      var now = recommendation(stage, figures);
+      if (now !== null && now !== record.recommended) {
+        notes.push(phrase('signoff.superseded', { label: label, before: record.recommended, now: now }));
+      }
+    });
+    return { rows: rows, notes: notes };
+  }
+
+  Object.assign(C, { recommendation: recommendation, signOffLines: signOffLines });
+
 
   /* =============================================================== depth spine
    * groundwater/depth_spine/view.py. The whole borehole on one depth axis.
@@ -30118,6 +31370,12 @@
       }),
       bands: lithologyBands((log && log.intervals) || []).map(function (b) {
         return { top: b.top_m, base: b.bottom_m, 'class': b.label, colour: b.colour };
+      }),
+      /* and the geological symbol each stretch is filled with, neighbours of
+       * one rock joined, as on the borehole design sheet */
+      drawn: drawnBands((log && log.intervals) || []).map(function (b) {
+        return { top: b.top_m, base: b.bottom_m, rock: b.symbol.rock,
+          weathered: b.symbol.weathered, fractured: b.symbol.fractured, label: symbolLabel(b.symbol) };
       }),
       waterStrikes: (design.water_strikes_m || []).slice(),
       segments: (design.segments || []).map(function (s) {
@@ -30357,6 +31615,7 @@
       rows: rows,
       verdict: assessment.verdict,
       verdictState: assessment.verdict_state,
+      verdictChoices: Object.values(phraseTable('signoff.verdicts')),
       uncertainties: (assessment.uncertainties || []).slice(),
       healthExceedances: (assessment.health_exceedances || [])
         .map(function (r) { return r.parameter; }),
@@ -30429,13 +31688,38 @@
     };
   }
 
+  /** The hole designed from its log and its pumping test alone.
+   * @param {Rec} log
+   * @param {Rec|null} analysis
+   * @param {Rec|null} assessment
+   * @param {Rec} config
+   * @param {number[][]|null} [screensM]
+   */
+  function spineDesign(log, analysis, assessment, config, screensM) {
+    var rec = analysis ? analysis.yield_recommendation : null;
+    return designBorehole({
+      log: log,
+      staticWaterLevelM: analysis && analysis.test ? analysis.test.static_water_level_m : null,
+      pumpIntakeM: rec ? rec.pump_installation_depth_m : null,
+      pumpIntakeFloorM: rec ? pumpIntakeFloor(rec, config.pumping.pump_submergence_min_m) : null,
+      rules: config.design,
+      screensM: screensM && screensM.length ? screensM : null,
+      /* the rising main, and so the bill, follow the sample */
+      quality: assessment,
+    });
+  }
+
   /** Derive the whole workspace from the analysis objects.
    *
    * ``screensM`` is the analyst's screen placement from the section. Passing it
    * re-runs the design and everything downstream of it - the annulus, the
    * checks and the bill of quantities - so the drawing and the BoQ are always
-   * the same design.
-   * @param {Rec} inputs config, analysis, log, interpretation, assessment and the rest the workspace reads
+   * the same design. ``inputs.design`` is the project's design, preferred over
+   * designing the hole here: the section, the Borehole design page and the
+   * reports are then one design, with the depth and the pump intake set for
+   * the project. It has the screens, and ``screensM`` says only that the
+   * analyst put them there.
+   * @param {Rec} inputs config, analysis, log, design, assessment and the rest the workspace reads
    * @param {number[][]|null} [screensM] the analyst's screen placement
    */
   function buildSpineView(inputs, screensM) {
@@ -30443,26 +31727,11 @@
     var analysis = inputs.analysis || null;
     var log = inputs.log;
     if (!log) throw new Error('the Depth Spine needs a drilling log');
-    var swl = null, pumpIntake = null, intakeFloor = null;
-    if (analysis) {
-      swl = analysis.test ? analysis.test.static_water_level_m : null;
-      if (analysis.yield_recommendation) {
-        pumpIntake = analysis.yield_recommendation.pump_installation_depth_m;
-        intakeFloor = pumpIntakeFloor(analysis.yield_recommendation,
-          config.pumping.pump_submergence_min_m);
-      }
-    }
 
     var assessment = inputs.assessment || null;
     if (!assessment && inputs.quality) assessment = assessSample(inputs.quality);
 
-    var design = designBorehole({
-      log: log, staticWaterLevelM: swl, pumpIntakeM: pumpIntake,
-      pumpIntakeFloorM: intakeFloor, rules: config.design,
-      screensM: screensM && screensM.length ? screensM : null,
-      /* the rising main, and so the bill, follow the sample */
-      quality: assessment,
-    });
+    var design = inputs.design || spineDesign(log, analysis, assessment, config, screensM);
 
     /* The spine's price is signed off by a named person, so it has to be the
      * price the Costing page shows. That means the rates the analyst edited
@@ -30516,8 +31785,17 @@
       design: spineDesignDecisions(design, analysis, config),
       costing: spineCosting(estimate),
       quality: null,
+      /* what is signed at each stage, and the reports that print it */
+      signOff: {},
       edited: !!(screensM && screensM.length),
     };
+    var printedIn = phraseTable('signoff.printed_in');
+    Object.keys(printedIn).forEach(function (stage) {
+      payload.signOff[stage] = {
+        recommended: recommendation(stage, { analysis: analysis, assessment: assessment, estimate: estimate }),
+        printedIn: printedIn[stage],
+      };
+    });
 
     if (assessment) payload.quality = spineQuality(assessment);
     return payload;
@@ -34053,7 +35331,7 @@
 
     var verdict = assessment ? assessment.verdict_state : null;
     if (verdict) {
-      sentences.push(phrase('sanitary.verdict', { verdict: VERDICT_LONG[verdict] }));
+      sentences.push(phrase('sanitary.verdict', { verdict: verdictLong(verdict) }));
     }
 
     return {
@@ -36611,13 +37889,152 @@
     return [lo, hi];
   }
 
-  /** subsurface.py geoelectric_section_along_traverse, plus the geometry
-   * ves/plots.py plot_geoelectric_section derives from what it is handed.
+  /** plotting.py log_ticks: the numbers a log axis is labelled at, which are
+   * 1, 2 and 5 in each decade, or the decades alone where that would be more
+   * than `most`.
+   * @param {number} low
+   * @param {number} high
+   * @param {number} [most] 12 by default
+   * @returns {number[]}
+   */
+  function logTicks(low, high, most) {
+    var ticks = [], decades = [];
+    for (var e = Math.floor(log10Of(low)); e <= Math.ceil(log10Of(high)); e += 1) {
+      [1, 2, 5].forEach(function (m) {
+        var tick = m * Math.pow(10, e);
+        if (tick < low * 0.999 || tick > high * 1.001) return;
+        ticks.push(tick);
+        if (m === 1) decades.push(tick);
+      });
+    }
+    return ticks.length > (most || 12) ? decades : ticks;
+  }
+
+  /** ves/plots.py layer_symbols: the symbol of each layer, read from the
+   * words it is interpreted as. Null where there is no interpretation of this
+   * model: a resistivity on its own names no rock, so such a sounding is
+   * drawn in the colours of its resistivity, never filled with a rock nobody
+   * read into it.
+   * @param {LayeredModel|null} model
+   * @param {Interpretation|Rec|null} [interpretation]
+   * @returns {Array<{rock: string, weathered: boolean, fractured: boolean}>|null}
+   */
+  function layerSymbols(model, interpretation) {
+    var layers = (interpretation && interpretation.layers) || [];
+    if (!model || !layers.length || layers.length !== model.resistivities.length) return null;
+    return layers.map(function (/** @type {Rec} */ layer) { return lithologySymbol(layer.unit); });
+  }
+
+  /** ves/plots.py column_half_width: how much ground either side of its peg a
+   * column of the section covers. `halfWidthM` is the sounding's own lateral
+   * reach. A column is never wider than half the ground to the nearest other
+   * peg, so that the ground between two soundings, which nobody measured,
+   * shows as wide as they do: at nearly the whole of that gap the columns
+   * read as one continuous exposure.
+   * @param {number[]} positions
+   * @param {number|null} [halfWidthM]
+   * @returns {number}
+   */
+  function columnHalfWidth(positions, halfWidthM) {
+    var span = (arrMax(positions) - arrMin(positions)) || 100.0;
+    if (!halfWidthM) return span / (positions.length * 2.6);
+    var gaps = diffs(positions.slice().sort(function (a, b) { return a - b; }));
+    var limit = gaps.length ? arrMin(gaps) / 4.0 : span;
+    return Math.max(Math.min(halfWidthM, limit), span * 0.004);
+  }
+
+  /** ves/plots.py section_ground: what a section shows of the ground, apart
+   * from how it is drawn.
+   *
+   * `columns` are, for each sounding, its layers down to the foot of the
+   * figure: their depths, the resistivity and the number written for it, the
+   * symbol of the words the layer is interpreted as (null without an
+   * interpretation), and whether the ground `continues` below the figure.
+   * `contacts` are the boundaries joined between two neighbours, the k-th of
+   * one with the k-th of the next, only across a gap that may be correlated.
+   * `fills` are the layers the ground between two neighbours is drawn as,
+   * faintly: only across such a gap, only where both soundings read the layer
+   * as the same ground, and only where its foot is joined as well (or is
+   * below both). Anywhere else the ground is left as paper. `key` is the
+   * words of the key: each symbol drawn, from the top of the section down,
+   * then the inferred contact.
+   * @param {LayeredModel[]} models
+   * @param {number} depthMax
+   * @param {Array<Interpretation|Rec|null>|null} [interpretations]
+   * @param {boolean[]|null} [correlate] one flag for each gap, all true by default
+   */
+  function sectionGround(models, depthMax, interpretations, correlate) {
+    function same(a, b) {
+      return a.rock === b.rock && a.weathered === b.weathered && a.fractured === b.fractured;
+    }
+    var read = models.map(function (model, k) {
+      return layerSymbols(model, interpretations && interpretations[k]);
+    });
+    /** @type {Rec[]} */
+    var drawn = [];
+    var columns = models.map(function (model, a) {
+      var tops = model.depths_top.map(Number);
+      /** @type {Rec[]} */
+      var layers = [];
+      model.resistivities.forEach(function (rho, k) {
+        if (k && tops[k] >= depthMax) return;
+        var foot = k + 1 < tops.length ? tops[k + 1] : null;
+        var continues = foot === null || foot >= depthMax;
+        var symbols = read[a];
+        layers.push({
+          top_m: tops[k], bottom_m: continues ? depthMax : foot, rho_ohm_m: Number(rho),
+          text: fmtNum(rho, 4), symbol: symbols ? symbols[k] : null, continues: continues,
+        });
+        if (symbols) drawn.push({ top: tops[k], order: drawn.length, symbol: symbols[k] });
+      });
+      return layers;
+    });
+    /** @type {Rec[]} */
+    var contacts = [];
+    /** @type {Rec[]} */
+    var fills = [];
+    for (var a = 0; a + 1 < models.length; a += 1) {
+      if (correlate && !correlate[a]) continue;
+      var left = models[a].depths_top.map(Number), right = models[a + 1].depths_top.map(Number);
+      var shared = Math.min(left.length, right.length), k;
+      for (k = 1; k < shared; k += 1) {
+        if (Math.min(left[k], right[k]) < depthMax) {
+          contacts.push({ gap: a, boundary: k, left_m: left[k], right_m: right[k] });
+        }
+      }
+      var one = read[a], two = read[a + 1];
+      if (!one || !two) continue;
+      for (k = 0; k < shared; k += 1) {
+        var footed = k + 1 < shared;
+        if (!same(one[k], two[k]) || Math.min(left[k], right[k]) >= depthMax) continue;
+        /* the half-space of one is a layer of the other: its foot is known
+         * under one peg only, and nothing joins it */
+        if (!footed && left.length !== right.length) continue;
+        fills.push({
+          gap: a, layer: k, symbol: one[k],
+          left_m: [left[k], footed ? left[k + 1] : depthMax],
+          right_m: [right[k], footed ? right[k + 1] : depthMax],
+        });
+      }
+    }
+    /** @type {string[]} */
+    var key = [];
+    drawn.sort(function (p, q) { return p.top - q.top || p.order - q.order; }).forEach(function (one) {
+      var label = symbolLabel(one.symbol);
+      if (key.indexOf(label) < 0) key.push(label);
+    });
+    if (contacts.length) key.push(phrase('ves.inferred_contact'));
+    return { columns: columns, contacts: contacts, fills: fills, key: key };
+  }
+
+  /** subsurface.py geoelectric_section_state: what the interpreted section
+   * along the traverse shows, apart from how it is drawn.
    *
    * Everything the section needs and nothing it draws: the stations at their
    * surveyed chainage rather than evenly spaced, the depth the figure runs
    * to, how much ground a column stands for, which gaps carry a correlated
-   * boundary, the note that says which do not, and the title.
+   * boundary, the note that says which do not, the ground itself
+   * (sectionGround) and the title.
    *
    * options: {title, depthMaxM} - the Python's two overridable arguments.
    * @param {Interpretation[]|null} interpretations
@@ -36726,17 +38143,6 @@
       });
       depthMax = arrMax(depths);
     }
-    var span = (arrMax(positions) - arrMin(positions)) || 100.0;
-    var halfWidth;
-    if (reach > 0) {
-      /* never wider than the ground to the next peg, or the columns overlap
-       * and the section reads as one continuous exposure */
-      var stepGaps = diffs(positions.slice().sort(function (a, b) { return a - b; }));
-      var limit = stepGaps.length ? arrMin(stepGaps) / 2.2 : span;
-      halfWidth = Math.max(Math.min(reach, limit), span * 0.004);
-    } else {
-      halfWidth = span / (models.length * 2.6);
-    }
     var correlate = wide.map(function (flag) { return !flag; });
     if (!correlate.length) {
       for (var k = 0; k < Math.max(models.length - 1, 0); k += 1) correlate.push(true);
@@ -36758,16 +38164,17 @@
       positions_m: positions,
       reach_m: reach,
       depth_max_m: depthMax,
-      half_width_m: halfWidth,
+      half_width_m: columnHalfWidth(positions, reach),
       gaps_m: profile.gaps_m,
       wide_gaps: wide,
       correlate: correlate,
       note: correlationNote(profile, reach, wide),
+      ground: sectionGround(models, depthMax, ordered, correlate),
       title: title,
       rho_range: rhoColourRange(models),
       x_label: 'Distance along profile (m)',
       y_label: 'Depth (m)',
-      cbar_label: 'Resistivity (ohm-m)',
+      cbar_label: 'Layer resistivity (ohm-m)',
     };
   }
 
@@ -36890,17 +38297,11 @@
       var hi = Math.max(xs[tri[0]], xs[tri[1]], xs[tri[2]]);
       return hi - lo <= maxGap;
     });
-    /* decade ticks, but only the ones the readings reach: an 80 m spread does
-     * not get a 100 m tick */
-    var decades = {}, ticks = [];
-    logY.forEach(function (value) { decades[pyRound(value, 0)] = true; });
-    Object.keys(decades).map(Number).sort(function (a, b) { return a - b; })
-      .forEach(function (tick) {
-        var spacing = Math.pow(10, tick);
-        if (arrMin(ys) / 1.5 <= spacing && spacing <= arrMax(ys) * 1.5) {
-          ticks.push([tick, formatG(spacing)]);
-        }
-      });
+    /* the spacings the readings reach, and no others: an 80 m spread does not
+     * get a 100 m tick */
+    var ticks = logTicks(arrMin(ys), arrMax(ys), 9).map(function (tick) {
+      return [log10Of(tick), tick < 1 ? formatG(tick) : commaFixed0(tick)];
+    });
     var spacing = spacingName(ordered);
     var notes = [spacingNote(spacing)];
     if (uncorrelated.length) {
@@ -37473,21 +38874,6 @@
     return [arrMin(e) - pad, arrMax(e) + pad, arrMin(n) - pad, arrMax(n) + pad];
   }
 
-  /** maps.py _figsize: a figure shaped like the ground it shows. A fixed
-   * height squashed a traverse three times longer than it is wide into a strip
-   * a third of the figure tall, beside a colour bar that ran the full height.
-   * @param {number} widthIn
-   * @param {number} x0
-   * @param {number} x1
-   * @param {number} y0
-   * @param {number} y1
-   * @returns {number}
-   */
-  function mapFigureHeightIn(widthIn, x0, x1, y0, y1) {
-    var aspect = (y1 - y0) / Math.max(x1 - x0, 1e-9);
-    return Math.min(Math.max(widthIn * 0.82 * aspect + 0.9, 3.4), 6.6);
-  }
-
   /** maps.py _format_grid's axis labels: every map says which UTM zone its
    * metres are in, because two eastings in different zones are not comparable
    * numbers.
@@ -37837,7 +39223,7 @@
     {
       key: 'bedrock_elevation', name: 'bedrock elevation map',
       attribute: null, title: 'Bedrock surface elevation',
-      cbar_label: 'Bedrock surface elevation (m)', cmap: 'terrain',
+      cbar_label: 'Bedrock surface elevation (m)', cmap: 'heights',
       log_scale: false, classed: false, need: 3,
       what: 'The bedrock surface as a landform, from the ground elevation ' +
         'recorded at each sounding less its depth to basement. A low in this ' +
@@ -38423,10 +39809,10 @@
     return caption;
   }
 
-  /** subsurface.py ground_profile_state, and mapping/terrain.py
-   * plot_ground_profile as reporting/geophysical.py _ground_profile_figure
-   * calls it: the land surface along the traverse, from the survey's own
-   * levels, against chainage, under the rules the section follows.
+  /** subsurface.py ground_profile_state, as reporting/geophysical.py
+   * _ground_profile_figure draws it: the land surface along the traverse,
+   * from the survey's own levels, against chainage, under the rules the
+   * section follows.
    *
    * Returns null where the Python says nothing - fewer than two soundings
    * carry a position and a level, so there is no profile to be missing - and
@@ -38536,10 +39922,6 @@
       open_gaps: openGaps.map(function (gap) { return [gap[0], gap[1], gap[2]]; }),
       /* station indices, each run a line of its own */
       runs: runs,
-      /* fill_between drops to nanmin(elevation) - 2.0: the ground is drawn as
-       * a solid, not as a line floating on the axis, and the base is below
-       * the lowest level so the lowest station is not drawn on the floor */
-      baseline_m: arrMin(known) - 2.0,
       /* a station with no level, and a gap the line does not cross, are both
        * said on the figure: without the words the straight line reads as a
        * slope somebody levelled */
@@ -38558,6 +39940,8 @@
     singularValues2: singularValues2, principalAxis: principalAxis,
     traverseProfile: traverseProfile, bearingText: bearingText, wideGaps: wideGaps,
     correlationNote: correlationNote, rhoColourRange: rhoColourRange,
+    logTicks: logTicks, layerSymbols: layerSymbols, columnHalfWidth: columnHalfWidth,
+    sectionGround: sectionGround,
     geoelectricSectionGeometry: geoelectricSectionGeometry,
     pseudosectionGeometry: pseudosectionGeometry,
     delaunayTriangles: delaunayTriangles, convexHull: convexHull,
@@ -38565,7 +39949,7 @@
     clipToSurveyedGround: clipToSurveyedGround, noSurfaceNote: noSurfaceNote,
     contourLevels: contourLevels, locatorTicks: locatorTicks,
     mapGridTicks: mapGridTicks, gridFrom: gridFrom, linspace: linspace,
-    mapExtent: mapExtent, mapFigureHeightIn: mapFigureHeightIn,
+    mapExtent: mapExtent,
     mapAxisLabels: mapAxisLabels,
     subsurfaceMapPoints: subsurfaceMapPoints,
     bedrockElevationPoints: bedrockElevationPoints,

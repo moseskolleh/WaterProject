@@ -515,41 +515,18 @@
     return this;
   };
 
-  /* The professional decision behind a figure, as recorded on the Depth Spine.
-   *
-   * The toolkit recommends; a named person accepts or overrides. An override
-   * is the thing that ends up in front of the client under someone's name, so
-   * it carries its reason and the figure it replaced - a report that printed
-   * only the accepted number would hide the judgement that produced it. */
-  ReportBuilder.prototype.signOff = function (records) {
-    var self = this;
-    var list = (records || []).filter(Boolean);
-    if (!list.length) return this;
+  /* The decisions signed on the figures this report carries, where there are
+   * any: sign_off in docx_utils.py. `signed` is what C.signOffLines gives. */
+  ReportBuilder.prototype.signOff = function (signed) {
+    if (!signed || !signed.rows.length) return this;
     this.heading('Professional Sign-off', 1);
-    this.paragraph('Each figure below was reviewed against the toolkit\'s ' +
-      'recommendation before this report was issued.');
-    this.table(list.map(function (record) {
-      return [
-        record.label,
-        record.status === 'accepted' ? 'Accepted' : 'Overridden',
-        record.value,
-        record.signatory + '\n' + record.at,
-      ];
-    }), {
+    this.paragraph(C.phrase('signoff.introduction'));
+    this.table(signed.rows, {
       header: ['Stage', 'Decision', 'Certified value', 'Signed'],
       colWidthsCm: [3.6, 2.6, 4.4, 5.0], fontSize: 9.5,
-      caption: 'Decisions recorded against this borehole.',
+      caption: C.phrase('signoff.caption'),
     });
-    list.forEach(function (record) {
-      if (record.status === 'overridden') {
-        self.paragraph(record.label + ': the toolkit recommended ' +
-          record.recommended + '. ' + (record.reason || 'No reason recorded.'));
-      }
-      if (!record.clean) {
-        self.paragraph(record.label + ': signed with a data check still open. ' +
-          'The flags on that stage are listed above.');
-      }
-    });
+    signed.notes.forEach(function (note) { this.paragraph(note); }, this);
     return this;
   };
 
@@ -2876,7 +2853,7 @@
       /* the safe yield and the pump intake are the decision numbers below,
        * each with its band (PLAN.md step 3.6) */
       assessment
-        ? 'Water quality: ' + C.VERDICT_LONG[assessment.verdict_state].toLowerCase()
+        ? 'Water quality: ' + C.verdictLong(assessment.verdict_state).toLowerCase()
         : null,
     ], pumpingDecisions(analysis, completionPumpingConfig(context), intake, 'design'));
 

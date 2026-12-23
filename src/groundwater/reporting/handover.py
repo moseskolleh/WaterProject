@@ -156,6 +156,10 @@ class HandoverReportInputs:
     #: certifiable the cover says so; when it is absent nothing is
     #: stamped, so an existing caller is unaffected.
     readiness: Any = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
 
 
 def build_handover_report(
@@ -383,6 +387,8 @@ def build_handover_report(
         recs.insert(0, inputs.quality.corrosivity.materials_note)
     recs.extend(inputs.extra_recommendations)
     rb.bullets(recs)
+
+    rb.sign_off("handover", inputs.decisions, analysis=inputs.pumping, assessment=inputs.quality)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("handover"))

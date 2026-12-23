@@ -1799,6 +1799,10 @@
       var m = /^(.*?\S)(\s+\(.+\))$/.exec(value);
       var head = m ? m[1] : value;
       if (m) parts = [head, el('span.stat-qualifier', m[2])];
+      /* words before the figure ("at least 40 m") may break, the figure
+       * from its unit may not */
+      var figure = m ? null : /^(.*[a-z] )(\S*\d \S+)$/.exec(value);
+      if (figure) parts = [figure[1], el('span', { style: { whiteSpace: 'nowrap' } }, figure[2])];
       words = !/\d/.test(head) || head.length > 18;
     }
     return el('div.stat', [

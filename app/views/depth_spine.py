@@ -147,7 +147,7 @@ def _show_decisions(decisions: dict[str, dict]) -> None:
     if not decisions:
         return
     st.subheader("Decisions signed for this borehole")
-    st.caption("Kept with the borehole and saved in the project file. The reports do not print them.")
+    st.caption("Saved with the project, and printed in the reports that carry the figure.")
     for stage, record in decisions.items():
         overridden = record["status"] == "overridden"
         with st.container(border=True):

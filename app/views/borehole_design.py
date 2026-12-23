@@ -15,6 +15,7 @@ from groundwater.utils import fmt_num
 from shared import (
     app_config,
     choose_input,
+    design_changed,
     figure,
     issue_for,
     offer_document,
@@ -24,6 +25,7 @@ from shared import (
     plain,
     report_gate,
     show_flags,
+    spine_decisions,
     workdir,
     _working,
 )
@@ -88,7 +90,8 @@ def render() -> None:
     # saying "Prefilled from the pumping test" while the design used the
     # test's level. shared.refresh_derived fills it in before any page runs,
     # because the test can change while this page is not on screen.
-    st.number_input("Static water level (m)", min_value=0.0, step=0.1, key="design_swl")
+    st.number_input("Static water level (m)", min_value=0.0, step=0.1, key="design_swl",
+                    on_change=design_changed)
     if _test_swl is not None:
         st.caption(
             f"Prefilled from the pumping test on this project "
@@ -147,6 +150,7 @@ def render() -> None:
                     quality=st.session_state.get("wq_assessment"),
                     figures_dir=workdir(),
                     readiness=_completion_gate,
+                    decisions=spine_decisions(),
                 ),
                 workdir() / "Borehole_Completion_Report.docx",
                 app_config(),

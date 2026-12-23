@@ -27,6 +27,7 @@ from shared import (
     report_gate,
     session_documents,
     site_from_state,
+    spine_decisions,
     workdir,
 )
 
@@ -134,6 +135,7 @@ def render() -> None:
                 pump_type=pump_type,
                 extra_recommendations=[r.strip() for r in recs_text.splitlines() if r.strip()],
                 readiness=_handover_gate,
+                decisions=spine_decisions(),
                 contractor_rep=contractor_rep,
                 client_rep=client_rep,
                 community_rep=community_rep,

@@ -1943,22 +1943,55 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify(spine.reset) === JSON.stringify(spine.before.screens),
     JSON.stringify(spine.reset));
 
+  /* A decision is signed by a named person on the figures in front of them,
+   * goes into the reports that carry the figure, and says when the figures
+   * have moved since. */
   const ledger = await page.evaluate(() => {
-    const app = window.GWT.app;
-    app.store.set('spine.signatory', 'M. Kolleh · hydrogeologist');
-    app.spineDecide('design', {
-      stage: 'design', status: 'accepted', value: '2.3 m³/h',
-      recommended: '2.3 m³/h', signatory: 'M. Kolleh · hydrogeologist',
-      at: '2024-01-01 09:00', clean: true,
-    });
-    const signed = JSON.parse(JSON.stringify(app.store.get('spine.ledger')));
+    const app = window.GWT.app, C = window.GWT.core;
+    const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === label).click();
+    const said = () => document.querySelector('#page-host').textContent.replace(/\s+/g, ' ');
+    const record = () => JSON.parse(JSON.stringify(app.store.get('spine.ledger') || {}));
+    const figures = () => ({ analysis: app.derived.analysis, assessment: app.derived.assessment,
+      estimate: app.derived.estimate });
+    const lines = () => C.signOffLines('completion', record(), figures());
+    const supervisor = app.store.get('site.supervisor');
+    app.store.set('site.supervisor', '');
+    app.store.set('spine.stage', 'design');
+    app.goto('spine');
+    press('Accept the design');
+    const unnamed = record();
+    app.store.set('site.supervisor', 'A. Kamara');
+    app.goto('spine');
+    press('Accept the design');
+    const signed = record(), printed = lines(), page = said();
+    // the same decision after a new test has moved the yield under it
+    app.store.set('spine.ledger', { design: Object.assign({}, signed.design,
+      { value: '9.9 m3/h', recommended: '9.9 m3/h' }) });
+    app.goto('spine');
+    const stale = { said: said(), notes: lines().notes };
     // moving a screen has to invalidate a signature that belonged to the old numbers
     app.commitSpineScreens([{ top: 20, base: 28 }]);
-    const after = JSON.parse(JSON.stringify(app.store.get('spine.ledger')));
+    const after = record();
     app.commitSpineScreens(null);
-    return { signed: !!signed.design, cleared: !after.design };
+    app.store.set('site.supervisor', supervisor);
+    return { unnamed: Object.keys(unnamed).length, signed: signed.design, page, printed, stale,
+      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation), cleared: !after.design };
   });
-  check('spine: a decision is recorded', ledger.signed);
+  check('spine: a decision needs a name, and is recorded with it',
+    ledger.unnamed === 0 && !!ledger.signed && ledger.signed.signatory === 'A. Kamara' &&
+    ledger.signed.value === ledger.yield && ledger.signed.recommended === ledger.yield &&
+    / · \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(ledger.page) && ledger.page.includes('1 of 3 stages signed') &&
+    ledger.page.includes('Water strikes12, 30 m'),
+    JSON.stringify(ledger));
+  check('spine: the completion report prints the decision with its name and its value',
+    ledger.printed.rows.length === 1 && ledger.printed.rows[0][2] === ledger.yield &&
+    ledger.printed.rows[0][3].startsWith('A. Kamara\n'), JSON.stringify(ledger.printed));
+  check('spine: a decision on figures that have moved says so on the page and in the report',
+    ledger.stale.said.includes('The figures have changed since') &&
+    ledger.stale.said.includes('0 of 3 stages signed') &&
+    ledger.stale.notes.some((note) => note.includes('needs to be signed again')),
+    JSON.stringify(ledger.stale));
   check('spine: moving a screen invalidates the signature', ledger.cleared);
 
   // --- Portfolio: project files from either application ---
@@ -6231,14 +6264,14 @@ await withPage(async (page, base, consoleErrors) => {
       sounded: s.result.desk.soundings.length, rose: s.result.lineaments.lineaments.length > 0 },
       moved: moved && moved.text.includes(C.phrase('desk_study.terrain_elsewhere')) };
   });
-  /* the area maps (the locator, the aquifer and the geology maps), then the
-   * relief, the candidates, their rose and the plan */
+  /* the area maps (the study area, the locator, the aquifer and the geology),
+   * then the relief, the candidates, their rose and the plan */
   check('desk study: beside the valley it saves Desk_Study.docx, stamped pre-field after the cover, with the ' +
     'terrain, the plan\'s soundings and the figures the card names; with the site moved off the plan it leaves ' +
     'the terrain out and says so',
     desk.card && !!desk.here && desk.here.name === 'Desk_Study.docx' && desk.here.stamp && desk.here.order &&
     desk.here.terrain && desk.here.sounded === 3 && desk.here.soundings &&
-    desk.here.media === 3 + 2 + (desk.here.rose ? 1 : 0) + 1 && desk.moved,
+    desk.here.media === 4 + 2 + (desk.here.rose ? 1 : 0) + 1 && desk.moved,
     JSON.stringify(desk));
 
   /* water points looked up 300 m round the site beside the valley, short

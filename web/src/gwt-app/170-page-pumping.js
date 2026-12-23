@@ -268,8 +268,9 @@
             months, function (v) {
               store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
                 { month: Number(v) || null, touched: true }));
-              /* the intake the design draws follows the projection */
-              rebuildDesign();
+              /* the intake the design draws, and the rising main priced to
+               * it, follow the projection */
+              rebuildDesign(); rebuildCosting();
               render();
             }), 'Read from the field sheet where it can be'),
         field('Annual water-table swing (m)',
@@ -278,7 +279,7 @@
           function (v) {
             store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
               { rangeM: (v === null || v === undefined) ? null : Number(v) }));
-            rebuildDesign();
+            rebuildDesign(); rebuildCosting();
             render();
           }, { min: 0, max: 30, step: 0.5 }),
         'Wet-season high to dry-season low. A single test cannot measure it'),

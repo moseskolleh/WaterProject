@@ -20,7 +20,7 @@
         field('Total depth (m)', S.numberInput(
           custom.totalDepth !== null && custom.totalDepth !== undefined
             ? custom.totalDepth : suggestedDepth,
-          function (v) { store.set('design.totalDepth', v); rebuildDesign(); rebuildCosting(); render(); }),
+          function (v) { setDesign({ totalDepth: v }); render(); }),
           derived.log && derived.log.total_depth_m
             ? 'from the drilling log'
             : (interp ? 'from the VES recommendation' : 'enter the drilled depth')),
@@ -31,7 +31,7 @@
         field('Pump intake (m)', S.numberInput(
           custom.pumpIntake !== null && custom.pumpIntake !== undefined
             ? custom.pumpIntake : recommendedIntake()[0],
-          function (v) { store.set('design.pumpIntake', v); rebuildDesign(); render(); }),
+          function (v) { setDesign({ pumpIntake: v }); render(); }),
           'from the yield recommendation unless overridden'),
       ]),
       uploadZone('drilling', 'Drilling log (.xlsx)',
@@ -118,11 +118,10 @@
         var screens = rows.filter(function (r) {
           return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
         }).map(function (r) { return [r.top, r.bottom]; });
-        store.set('design.screens', screens.length ? screens : null);
-        rebuildDesign(); rebuildCosting();
+        setDesign({ screens: screens.length ? screens : null });
       }, { addLabel: '+ Add screen interval' }),
       button('Reset to automatic placement', function () {
-        store.set('design.screens', null); rebuildDesign(); rebuildCosting(); render();
+        setDesign({ screens: null }); render();
       }, { variant: 'ghost' }),
     ]));
 

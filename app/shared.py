@@ -47,7 +47,7 @@ from groundwater.ingestion import (
 from groundwater.waterpoints import parse_wpdx_csv, parse_wpdx_records
 from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
-from groundwater.depth_spine.kept import hole_key, place_screens, placed_screens
+from groundwater.depth_spine.kept import hole_key, place_screens, placed_screens, signed_decisions
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
 from groundwater.portfolio import classify_status, STATUS_LABELS, VERDICT_SCHEMA
@@ -1763,6 +1763,22 @@ def project_design(log, analysis):
         # none of the screens fits the hole: a project file edited by hand
         place_screens(session, hole, None)
         return design_borehole(**given)
+
+
+def design_changed() -> None:
+    """The analyst typed something the design is made with: the signatures on
+    the design and on its price go, as they do when a screen is moved."""
+    log = st.session_state.get("drilling_log")
+    if log is not None:
+        hole = hole_key(log)
+        place_screens(st.session_state, hole, placed_screens(st.session_state, hole))
+
+
+def spine_decisions() -> dict:
+    """The decisions signed on the Depth Spine for the hole in hand, which
+    the reports print beside the figures they were signed on."""
+    log = st.session_state.get("drilling_log")
+    return signed_decisions(st.session_state, hole_key(log)) if log is not None else {}
 
 
 def cost_design_sig(design, use_design: bool) -> str:

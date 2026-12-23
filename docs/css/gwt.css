@@ -650,7 +650,7 @@ table.data tr.row-ok {
 }
 /* A status badge on a tinted surface sat on two tints, where its text fell
    as low as 4.0:1; it is drawn on the raised colour there instead. */
-.check .badge, .callout .badge, .wizard-step.done .badge,
+.check .badge, .callout .badge, .wizard-step.done .badge, .chip.active .badge,
 table.data tr.row-bad .badge, table.data tr.row-warn .badge,
 table.data tr.row-info .badge, table.data tr.row-ok .badge {
   background: var(--bg-raised);
@@ -912,6 +912,7 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   transition: background-color var(--ease), border-color var(--ease);
 }
 .upload-zone:hover { border-color: var(--ink-faint); background: var(--hover); }
+.upload-zone + .field { margin-top: 0.9rem; }
 /* a file held over it */
 .upload-zone.over { border-color: var(--brand); background: var(--brand-tint); }
 .upload-zone strong { display: block; font-family: var(--font); font-weight: 600;

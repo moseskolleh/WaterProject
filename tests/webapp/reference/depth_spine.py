@@ -1,19 +1,22 @@
-"""The Depth Spine's payload: the "spine" and "spine_costed" entries of
-``reference.json``.
+"""The Depth Spine's payload, and the decisions signed on it: the "spine",
+"spine_costed" and "sign_off" entries of ``reference.json``.
 """
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from groundwater.costing import load_rates
 from groundwater.depth_spine.view import build_view, SpineCosting, SpineInputs
+from groundwater.signoff import recommendation, REPORT_STAGES, sign_off_lines
 
 from .common import clean
 
 
 def fill_spine(out: dict, log, analysis, assessed) -> None:
-    """Fill "spine" and "spine_costed": the Depth Spine's payload for Dr Timbo,
-    from the log, the pumping analysis and the assessed sample build() has
-    already read and written out under their own keys.
+    """Fill "spine", "spine_costed" and "sign_off": the Depth Spine's payload
+    for Dr Timbo, from the log, the pumping analysis and the assessed sample
+    build() has already read and written out under their own keys.
 
     It fills ``out`` in place, where build() calls it: build.py says why."""
     # The Depth Spine payload: the workspace decides nothing on its own, so
@@ -69,6 +72,8 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
                            for s in spine_edited["design"]["screens"]],
         "edited_cost_direct": clean(spine_edited["costing"]["directCost"]),
         "edited": spine_edited["edited"],
+        "sign_off": spine["signOff"],
+        "verdict_choices": spine["quality"]["verdictChoices"],
     }
 
     # The spine priced with the Costing page's settings rather than its
@@ -112,4 +117,35 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
                            in spine_costed["costing"]["quantityBasis"].items()},
         "items": [[i["code"], clean(i["quantity"]), clean(i["unitCost"]),
                    clean(i["amount"])] for i in spine_costed["costing"]["items"]],
+    }
+
+    # What is signed there, and what each report prints of it. The records
+    # travel with the answer: one that stands, one signed over another value
+    # with a check flagged, and one whose figure has moved since.
+    decisions = {
+        "design": {"stage": "design", "status": "overridden", "value": "0.3 m3/h",
+                   "recommended": recommendation("design", analysis=analysis),
+                   "reason": "The dry season is still to come.",
+                   "signatory": "A. Kamara, hydrogeologist", "at": "2026-01-15 09:30", "clean": False},
+        "quality": {"stage": "quality", "status": "accepted",
+                    "value": recommendation("quality", assessment=assessed),
+                    "recommended": recommendation("quality", assessment=assessed),
+                    "signatory": "A. Kamara", "at": "2026-01-15 09:32", "clean": True},
+        "costing": {"stage": "costing", "status": "accepted", "value": "US$ 9,463",
+                    "recommended": "US$ 9,463", "signatory": "A. Kamara",
+                    "at": "2026-01-15 09:35", "clean": True},
+    }
+    # a price on the half dollar: both engines round it to the even one
+    price = 9462.5
+    figures = {"analysis": analysis, "assessment": assessed,
+               "estimate": SimpleNamespace(price_usd=price)}
+    out["sign_off"] = {
+        "decisions": decisions,
+        "price": price,
+        "lines": {report: list(sign_off_lines(report, decisions, **figures))
+                  for report in (*REPORT_STAGES, "geophysical")},
+        "nothing_signed": list(sign_off_lines("handover", None, **figures)),
+        "verdicts": {state: recommendation("quality", assessment=SimpleNamespace(verdict_state=state))
+                     for state in ("pass", "aesthetic", "indeterminate", "national_fail", "health_fail")},
+        "no_figures": [recommendation(stage) for stage in ("design", "quality", "costing")],
     }

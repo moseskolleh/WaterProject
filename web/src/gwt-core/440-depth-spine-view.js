@@ -332,6 +332,7 @@
       rows: rows,
       verdict: assessment.verdict,
       verdictState: assessment.verdict_state,
+      verdictChoices: Object.values(phraseTable('signoff.verdicts')),
       uncertainties: (assessment.uncertainties || []).slice(),
       healthExceedances: (assessment.health_exceedances || [])
         .map(function (r) { return r.parameter; }),
@@ -404,13 +405,38 @@
     };
   }
 
+  /** The hole designed from its log and its pumping test alone.
+   * @param {Rec} log
+   * @param {Rec|null} analysis
+   * @param {Rec|null} assessment
+   * @param {Rec} config
+   * @param {number[][]|null} [screensM]
+   */
+  function spineDesign(log, analysis, assessment, config, screensM) {
+    var rec = analysis ? analysis.yield_recommendation : null;
+    return designBorehole({
+      log: log,
+      staticWaterLevelM: analysis && analysis.test ? analysis.test.static_water_level_m : null,
+      pumpIntakeM: rec ? rec.pump_installation_depth_m : null,
+      pumpIntakeFloorM: rec ? pumpIntakeFloor(rec, config.pumping.pump_submergence_min_m) : null,
+      rules: config.design,
+      screensM: screensM && screensM.length ? screensM : null,
+      /* the rising main, and so the bill, follow the sample */
+      quality: assessment,
+    });
+  }
+
   /** Derive the whole workspace from the analysis objects.
    *
    * ``screensM`` is the analyst's screen placement from the section. Passing it
    * re-runs the design and everything downstream of it - the annulus, the
    * checks and the bill of quantities - so the drawing and the BoQ are always
-   * the same design.
-   * @param {Rec} inputs config, analysis, log, interpretation, assessment and the rest the workspace reads
+   * the same design. ``inputs.design`` is the project's design, preferred over
+   * designing the hole here: the section, the Borehole design page and the
+   * reports are then one design, with the depth and the pump intake set for
+   * the project. It has the screens, and ``screensM`` says only that the
+   * analyst put them there.
+   * @param {Rec} inputs config, analysis, log, design, assessment and the rest the workspace reads
    * @param {number[][]|null} [screensM] the analyst's screen placement
    */
   function buildSpineView(inputs, screensM) {
@@ -418,26 +444,11 @@
     var analysis = inputs.analysis || null;
     var log = inputs.log;
     if (!log) throw new Error('the Depth Spine needs a drilling log');
-    var swl = null, pumpIntake = null, intakeFloor = null;
-    if (analysis) {
-      swl = analysis.test ? analysis.test.static_water_level_m : null;
-      if (analysis.yield_recommendation) {
-        pumpIntake = analysis.yield_recommendation.pump_installation_depth_m;
-        intakeFloor = pumpIntakeFloor(analysis.yield_recommendation,
-          config.pumping.pump_submergence_min_m);
-      }
-    }
 
     var assessment = inputs.assessment || null;
     if (!assessment && inputs.quality) assessment = assessSample(inputs.quality);
 
-    var design = designBorehole({
-      log: log, staticWaterLevelM: swl, pumpIntakeM: pumpIntake,
-      pumpIntakeFloorM: intakeFloor, rules: config.design,
-      screensM: screensM && screensM.length ? screensM : null,
-      /* the rising main, and so the bill, follow the sample */
-      quality: assessment,
-    });
+    var design = inputs.design || spineDesign(log, analysis, assessment, config, screensM);
 
     /* The spine's price is signed off by a named person, so it has to be the
      * price the Costing page shows. That means the rates the analyst edited
@@ -491,8 +502,17 @@
       design: spineDesignDecisions(design, analysis, config),
       costing: spineCosting(estimate),
       quality: null,
+      /* what is signed at each stage, and the reports that print it */
+      signOff: {},
       edited: !!(screensM && screensM.length),
     };
+    var printedIn = phraseTable('signoff.printed_in');
+    Object.keys(printedIn).forEach(function (stage) {
+      payload.signOff[stage] = {
+        recommended: recommendation(stage, { analysis: analysis, assessment: assessment, estimate: estimate }),
+        printedIn: printedIn[stage],
+      };
+    });
 
     if (assessment) payload.quality = spineQuality(assessment);
     return payload;
