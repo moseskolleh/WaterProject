@@ -399,10 +399,12 @@ def build_handover_report(
         ("For the client", inputs.client_rep or site.client),
         ("For the community / WASH committee", inputs.community_rep),
     ):
-        rb.paragraph("")
-        rb.paragraph("." * 30)
-        rb.paragraph(f"{role}: {name}", bold=True)
-        rb.paragraph("Date: ........................")
+        rb.keep_together([
+            rb.paragraph(""),
+            rb.paragraph("." * 30),
+            rb.paragraph(f"{role}: {name}", bold=True),
+            rb.paragraph("Date: ........................"),
+        ])
 
     return rb.save(out_path)
 

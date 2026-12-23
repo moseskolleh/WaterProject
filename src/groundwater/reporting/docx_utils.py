@@ -19,6 +19,7 @@ the foot of the cover (:mod:`groundwater.verification`).
 from __future__ import annotations
 
 import io
+import math
 import re
 import zipfile
 from pathlib import Path
@@ -49,6 +50,44 @@ _CONTRACTION_RE = re.compile(
     r"you'll|they'll|i've|we've|you've|they've)\b",
     re.IGNORECASE,
 )
+
+
+#: The width between the margins of an A4 page, in centimetres.
+_TEXT_WIDTH_CM = 16.0
+#: A character of table type, in centimetres to a point of its size, and the
+#: margins inside a cell.
+_CHARACTER_CM, _CELL_MARGINS_CM = 0.0185, 0.45
+#: The longest word a column is made to hold whole, and the longest line that
+#: counts when the width left over is shared out, in characters.
+_LONGEST_WORD, _LONGEST_LINE = 22, 60
+
+
+def column_widths(rows: list[list], header: list[str] | None, font_size_pt: float) -> list[float]:
+    """How a table's columns share the page's width, in centimetres.
+
+    Every column gets its longest word whole, and what is left goes to the
+    columns with the longest lines. Equal columns gave "Diameter" as much
+    room as the driller's words for the ground, which then ran to five lines
+    a row. gwt-docx.js columnWidths is the same sum.
+    """
+    table = [*([header] if header else []), *rows]
+    count = len(header) if header else max((len(row) for row in table), default=1)
+    cells = [["" if i >= len(row) or row[i] is None else str(row[i]) for row in table] for i in range(count)]
+    word = [min(max((len(w) for text in column for w in text.split()), default=1), _LONGEST_WORD)
+            for column in cells]
+    line = [min(max((len(part) for text in column for part in text.split("\n")), default=1), _LONGEST_LINE)
+            for column in cells]
+    size = _CHARACTER_CM * font_size_pt
+    least = [n * size + _CELL_MARGINS_CM for n in word]
+    most = [max(n, m) * size + _CELL_MARGINS_CM for n, m in zip(line, word, strict=True)]
+    if sum(most) <= _TEXT_WIDTH_CM:
+        widths = [w * _TEXT_WIDTH_CM / sum(most) for w in most]
+    elif sum(least) >= _TEXT_WIDTH_CM:
+        widths = [w * _TEXT_WIDTH_CM / sum(least) for w in least]
+    else:
+        share = (_TEXT_WIDTH_CM - sum(least)) / (sum(most) - sum(least))
+        widths = [a + (b - a) * share for a, b in zip(least, most, strict=True)]
+    return [math.floor(w * 100.0 + 0.5) / 100.0 for w in widths]
 
 
 #: The children of w:settings that the WordprocessingML schema places after
@@ -483,6 +522,8 @@ class ReportBuilder:
         self._figure_no += 1
         p = self.doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        # a figure at the foot of a page takes its caption with it
+        p.paragraph_format.keep_with_next = True
         p.add_run().add_picture(str(image_path), width=Cm(width_cm))
         cap = self._caption_paragraph()
         run = cap.add_run(f"Figure {self._figure_no}. {_clean(caption)}")
@@ -519,11 +560,15 @@ class ReportBuilder:
         """Insert a styled table; returns the table number.
 
         The caption goes above the table (report convention). Cell
-        values may contain newlines for stacked layer entries.
+        values may contain newlines for stacked layer entries. A table that
+        runs over a page repeats its header there, and no row is cut in two.
+        Columns with no ``col_widths_cm`` share the page by what is in them
+        (:func:`column_widths`).
         """
         self._table_no += 1
         if caption:
             cap = self._caption_paragraph()
+            cap.paragraph_format.keep_with_next = True
             run = cap.add_run(f"Table {self._table_no}. {_clean(caption)}")
             run.font.size = Pt(9)
             run.font.bold = True
@@ -538,10 +583,14 @@ class ReportBuilder:
         accent = self.style.accent_color.lstrip("#")
 
         if header:
-            cells = table.add_row().cells
+            top = table.add_row()
+            repeated = OxmlElement("w:tblHeader")
+            top._tr.get_or_add_trPr().append(repeated)
+            cells = top.cells
             for i, text in enumerate(header):
                 cells[i].text = ""
                 para = cells[i].paragraphs[0]
+                para.paragraph_format.keep_with_next = True
                 run = para.add_run(_clean(str(text)))
                 run.font.bold = True
                 run.font.size = Pt(font_size_pt)
@@ -559,12 +608,24 @@ class ReportBuilder:
                 para = cells[i].paragraphs[0]
                 run = para.add_run(_clean("" if value is None else str(value)))
                 run.font.size = Pt(font_size_pt)
-        if col_widths_cm:
-            for row in table.rows:
-                for i, width in enumerate(col_widths_cm[:n_cols]):
-                    row.cells[i].width = Cm(width)
+        self._table_layout(table, col_widths_cm or column_widths(rows, header, font_size_pt))
         self.doc.add_paragraph()
         return self._table_no
+
+    @staticmethod
+    def _table_layout(table, widths_cm: list[float]) -> None:
+        """The columns' widths, tight rows, and no row cut by a page's foot."""
+        # Word reads the cells' widths and LibreOffice the grid's
+        for column, width in zip(table.columns, widths_cm, strict=False):
+            column.width = Cm(width)
+        for row in table.rows:
+            row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
+            for i, cell in enumerate(row.cells):
+                if i < len(widths_cm):
+                    cell.width = Cm(widths_cm[i])
+                for para in cell.paragraphs:
+                    para.paragraph_format.space_before = Pt(1.5)
+                    para.paragraph_format.space_after = Pt(1.5)
 
     def header_block_table(self, pairs: list[tuple[str, str]], font_size_pt: float = 9.5) -> None:
         """Two label/value pairs per row, like the field sheet headers."""
@@ -582,24 +643,34 @@ class ReportBuilder:
                 cell_value.text = ""
                 run_v = cell_value.paragraphs[0].add_run(_clean(str(value)))
                 run_v.font.size = Pt(font_size_pt)
+        self._table_layout(table, [3.6, 4.4, 3.6, 4.4])
         self.doc.add_paragraph()
 
     def signature_block(
         self, name: str, role: str, phone: str = "", organisation: str = "", email: str = ""
     ) -> None:
-        self.paragraph("REPORT SUBMITTED BY:", bold=True)
-        self.doc.add_paragraph()
-        self.doc.add_paragraph()
-        self.paragraph("." * 30)
-        self.paragraph(name, bold=True)
-        p = self.paragraph(role)
-        p.runs[0].font.italic = True
+        lines = [
+            self.paragraph("REPORT SUBMITTED BY:", bold=True),
+            self.doc.add_paragraph(),
+            self.doc.add_paragraph(),
+            self.paragraph("." * 30),
+            self.paragraph(name, bold=True),
+            self.paragraph(role, italic=True),
+        ]
         if organisation:
-            self.paragraph(organisation)
+            lines.append(self.paragraph(organisation))
         if phone:
-            self.paragraph(f"Cell: {phone}")
+            lines.append(self.paragraph(f"Cell: {phone}"))
         if email:
-            self.paragraph(f"Email: {email}")
+            lines.append(self.paragraph(f"Email: {email}"))
+        self.keep_together(lines)
+
+    @staticmethod
+    def keep_together(paragraphs: list) -> None:
+        """Hold these paragraphs on one page, so that a line to sign stands
+        with the name under it."""
+        for para in paragraphs[:-1]:
+            para.paragraph_format.keep_with_next = True
 
     def page_break(self) -> None:
         self.doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
