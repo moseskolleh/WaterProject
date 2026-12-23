@@ -214,7 +214,7 @@ def render() -> None:
                     plot_sounding_curve,
                     sounding, result.model, result.rho_calc, result.ab2,
                     file_name=f"curve_{sounding.sounding_id.replace(' ', '_')}.png",
-                    model_range=model_range,
+                    model_range=model_range, interpretation=interp,
                 )
                 col_fig.image(str(fig_path))
                 col_txt.metric(

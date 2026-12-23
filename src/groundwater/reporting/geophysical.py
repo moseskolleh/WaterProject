@@ -909,7 +909,7 @@ def _sounding_block(
         sounding, inversion.model, inversion.rho_calc, inversion.ab2, path=curve_path,
         depth_max=interp.investigation_depth_m or None,
         reference_model=reference_model, reference_label=reference_label,
-        model_range=model_range,
+        model_range=model_range, interpretation=interp,
     )
     rb.figure(
         curve_path,
@@ -1353,12 +1353,7 @@ def _add_subsurface_figures(rb, soundings, interpretations, inputs, site,
         made.append((
             geoelectric_section_along_traverse(
                 interpretations, path=figures_dir / f"geoelectric_section_{slug}.png"),
-            ("Interpreted geoelectric section along the traverse, with the "
-             "soundings at their surveyed spacing rather than evenly spaced "
-             "and drawn to the depth of investigation. Colour is layer "
-             "resistivity; the dashed lines correlate boundaries between "
-             "neighbouring soundings within reach of each other and are an "
-             "interpretation, not a measured contact."),
+            phrase("ves.section_caption"),
         ))
     except (ValueError, KeyError, RuntimeError) as exc:
         not_drawn.append(f"geoelectric section: {exc}")
