@@ -18,6 +18,7 @@ from matplotlib.patches import Patch
 from ..config import HouseStyle
 from ..models import PumpingTest, step_offsets_min
 from ..plotting import WARNING_COLOUR, figure_context, key_below, rule_log_axis, save_figure
+from ..utils import fmt_num
 from .analysis import (
     LEVEL_FLAGS,
     CooperJacobResult,
@@ -45,6 +46,12 @@ def _figure_title(what: str, test: PumpingTest) -> str:
     """``"Step drawdown test - BH 3, Kuntolo"``: the borehole is on the figure."""
     where = ", ".join(x for x in (test.borehole_ref, test.site.community) if x)
     return f"{what} - {where}" if where else what
+
+
+def _fitted_line_label(result: CooperJacobResult | RecoveryResult) -> str:
+    """The words a fitted straight line is named with in the key."""
+    return (f"Fitted line: {result.slope_m_per_log_cycle:.2f} m per log cycle, "
+            f"T = {fmt_num(result.transmissivity_m2_per_day)} m²/day, r² = {result.r_squared:.3f}")
 
 
 def _log_limits(values, pad: float = 0.05) -> tuple[float, float]:
@@ -146,8 +153,8 @@ def plot_test_overview(
             label = step.label or f"Step {step.step_number}"
             if len(test.steps) == 1:
                 label = "Pumping phase"
-            if step.discharge_m3_per_h:
-                label += f" ({step.discharge_m3_per_h:g} m³/h)"
+            label += (f" ({step.discharge_m3_per_h:g} m³/h)" if step.discharge_m3_per_h
+                      else " (Q pending)")
             colour = STEP_COLOURS[k % len(STEP_COLOURS)] if len(test.steps) > 1 else style.accent_color
             ax.plot(step.time_min + offset, step.water_level_m, "-o", ms=3,
                     color=colour, lw=1.2, label=label)
@@ -215,9 +222,8 @@ def plot_cooper_jacob(
             ax.axvspan(*result.fit_window_min, color=style.accent_color, alpha=0.08, lw=0)
             t_line = np.geomspace(max(result.intercept_t0_min, low), high, 50)
             s_line = result.slope_m_per_log_cycle * np.log10(t_line / result.intercept_t0_min)
-            ax.plot(t_line, s_line, "-", color=style.secondary_color, lw=1.8, zorder=2, label=(
-                f"Fitted line: {result.slope_m_per_log_cycle:.2f} m per log cycle, "
-                f"T = {result.transmissivity_m2_per_day:.1f} m²/day, r² = {result.r_squared:.3f}"))
+            ax.plot(t_line, s_line, "-", color=style.secondary_color, lw=1.8, zorder=2,
+                    label=_fitted_line_label(result))
         rule_log_axis(ax, "x")
         ax.set_xlabel("Time since pumping started (min, log scale)")
         ax.set_ylabel("Drawdown (m)")
@@ -258,7 +264,7 @@ def plot_theis(
             )
             s_line = q_day / (4.0 * np.pi * result.transmissivity_m2_per_day) * exp1(u)
             label = (
-                f"Theis fit: T = {result.transmissivity_m2_per_day:.1f} m²/day, "
+                f"Theis fit: T = {fmt_num(result.transmissivity_m2_per_day)} m²/day, "
                 f"S = {result.storativity:.1e}"
             )
             if not result.storativity_reliable:
@@ -317,9 +323,8 @@ def plot_recovery(
                 result.slope_m_per_log_cycle * np.log10(r_line)
                 + result.intercept_m
             )
-            ax.plot(r_line, s_line, "-", color=style.secondary_color, lw=1.8, zorder=2, label=(
-                f"Fitted line: {result.slope_m_per_log_cycle:.2f} m per log cycle, "
-                f"T = {result.transmissivity_m2_per_day:.1f} m²/day, r² = {result.r_squared:.3f}"))
+            ax.plot(r_line, s_line, "-", color=style.secondary_color, lw=1.8, zorder=2,
+                    label=_fitted_line_label(result))
             # where theory says the line meets t/t' = 1, and where this one does
             ax.axvline(1.0, color="#999999", lw=0.8, ls=":")
             ax.plot([1.0], [result.intercept_m], "D", color=style.secondary_color, mec="white",

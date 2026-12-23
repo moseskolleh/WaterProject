@@ -291,7 +291,8 @@
             figures.push({
               soundingId: id,
               image: await charts.toPng(charts.vesCurve(result, { hover: false,
-                fan: sampled ? sampled.fan_curves : null })),
+                fan: sampled ? sampled.fan_curves : null,
+                sounding: derived.soundings.find(function (s) { return s.sounding_id === id; }) })),
               caption: 'Sounding curve and fitted model for ' + id +
                 (sampled ? '. ' + C.modelRangeCaption(sampled) : ''),
             });
@@ -443,6 +444,10 @@
           var recFig = charts.recovery(derived.analysis, { hover: false });
           if (recFig) figures.push({ image: await charts.toPng(recFig),
             caption: 'Theis recovery analysis' });
+          var stepCurves = charts.stepDrawdown(derived.test, { hover: false });
+          if (stepCurves) figures.push({ image: await charts.toPng(stepCurves),
+            caption: 'Step drawdown curves' +
+              (C.hasDischarge(derived.test) ? '' : ' (discharge pending)') });
           var stFig = charts.stepTest(derived.analysis);
           if (stFig) figures.push({ image: await charts.toPng(stFig),
             caption: 'Step drawdown analysis' });

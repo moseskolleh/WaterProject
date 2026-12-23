@@ -85,7 +85,8 @@
       var interp = derived.interpretations[i];
       var soundingId = interp.sounding_id;
       var range = rangeFor(result);
-      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null });
+      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null,
+        sounding: derived.soundings.find(function (s) { return s.sounding_id === soundingId; }) });
       /* the depth every figure of this model is drawn to, the report's too */
       var model = charts.layeredModel(result.model, {
         maxDepth: C.modelDepthM(result.model, interp.investigation_depth_m),

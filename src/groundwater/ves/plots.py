@@ -13,7 +13,7 @@ from matplotlib import cm
 
 from ..config import HouseStyle
 from ..models import LayeredModel, VESSounding
-from ..plotting import figure_context, save_figure
+from ..plotting import figure_context, key_below, rule_log_axis, save_figure
 from ..utils import fmt_num
 from .forward import forward_schlumberger, forward_wenner
 from .splice import splice_segments
@@ -104,7 +104,8 @@ def plot_sounding_curve(
 
     Left: apparent resistivity against AB/2 with the field segments,
     the spliced curve and the model response. Right: the layered model
-    as a resistivity-depth step plot, annotated with the fit error.
+    as a resistivity-depth step plot. One key under the two panels names
+    everything drawn on either, with the fit error.
 
     ``depth_max`` is the depth of investigation; left unset it is the
     toolkit's default fraction of the largest AB/2, the same rule the
@@ -121,18 +122,22 @@ def plot_sounding_curve(
     with figure_context(style):
         if model is not None:
             fig, (ax, axm) = plt.subplots(
-                1, 2, figsize=(style.figure_width_in, 3.4), width_ratios=[1.6, 1]
+                1, 2, figsize=(style.figure_width_in, 3.5), width_ratios=[1.6, 1],
+                layout="constrained",
             )
         else:
-            fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.75, 3.4))
+            fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.75, 3.4),
+                                   layout="constrained")
             axm = None
+        ax.set_xscale("log")
+        ax.set_yscale("log")
 
         # field segments
         markers = ["o", "s", "^", "D", "v", "P"]
         for k, idx in enumerate(sounding.segments()):
             mn = sounding.mn[idx][0] if len(idx) else float("nan")
-            label = f"MN = {fmt_num(mn)} m" if np.isfinite(mn) else "field data"
-            ax.loglog(
+            label = f"Readings, MN = {fmt_num(mn)} m" if np.isfinite(mn) else "Field readings"
+            ax.plot(
                 sounding.ab2[idx],
                 sounding.rho_app[idx],
                 markers[k % len(markers)],
@@ -142,17 +147,18 @@ def plot_sounding_curve(
                 mew=1.2,
                 ls="none",
                 label=label,
+                zorder=3,
             )
         if show_splice and len(sounding.segments()) > 1:
             ab2_s, rho_s, _ = splice_segments(sounding)
-            ax.loglog(
+            ax.plot(
                 ab2_s, rho_s, "-", color=style.accent_color, lw=1.0, alpha=0.8,
-                label="spliced curve",
+                label="Spliced curve", zorder=2,
             )
         if model_range is not None:
-            for k, curve in enumerate(model_range.fan_curves):
-                ax.loglog(model_range.ab2, curve, "-", color="#999999", lw=0.6,
-                          alpha=0.4, label="models that fit" if k == 0 else None)
+            for curve in model_range.fan_curves:
+                ax.plot(model_range.ab2, curve, "-", color="#999999", lw=0.6, alpha=0.4, zorder=1)
+            ax.plot([], [], "-", color="#999999", lw=1.0, label="Models that fit")
         if model is not None:
             if rho_calc is None or ab2_calc is None:
                 ab2_calc = np.geomspace(sounding.ab2.min(), sounding.ab2.max(), 60)
@@ -164,9 +170,11 @@ def plot_sounding_curve(
                     if sounding.array_type.startswith("wenner")
                     else forward_schlumberger(model, ab2_calc)
                 )
-            ax.loglog(
-                ab2_calc, rho_calc, "-", color=style.secondary_color, lw=1.8,
-                label="model response",
+            err = model.fit_error_percent
+            ax.plot(
+                ab2_calc, rho_calc, "-", color=style.secondary_color, lw=1.8, zorder=2,
+                label=f"Fitted model, {model.n_layers} layers"
+                + (f" (fit error {err:.1f}%)" if err is not None else ""),
             )
         if reference_model is not None:
             ab2_ref = np.geomspace(sounding.ab2.min(), sounding.ab2.max(), 60)
@@ -175,18 +183,16 @@ def plot_sounding_curve(
                 if sounding.array_type.startswith("wenner")
                 else forward_schlumberger(reference_model, ab2_ref)
             )
-            ax.loglog(ab2_ref, rho_ref, "--", color="#777777", lw=1.2,
-                      label=reference_label)
+            ax.plot(ab2_ref, rho_ref, "--", color="#777777", lw=1.2, zorder=2,
+                    label=reference_label)
         # a Wenner sounding's x axis is the spacing a, not half AB
         ax.set_xlabel(
-            "a (m)" if sounding.array_type.startswith("wenner") else "AB/2 (m)"
+            ("a" if sounding.array_type.startswith("wenner") else "AB/2") + " (m, log scale)"
         )
-        ax.set_ylabel("Apparent resistivity (ohm-m)")
+        ax.set_ylabel("Apparent resistivity (Ω·m, log scale)")
         ax.set_title(f"{sounding.label} sounding curve")
-        # the curve runs from top left to bottom right, so the lower left is
-        # the one corner the legend cannot cover data in
-        ax.legend(loc="lower left", fontsize=7)
-        ax.grid(True, which="both")
+        rule_log_axis(ax, "x")
+        rule_log_axis(ax, "y")
 
         if axm is not None and model is not None:
             from .interpret import depth_of_investigation
@@ -221,16 +227,11 @@ def plot_sounding_curve(
                 z_ref, r_ref = _model_step(reference_model, depth_max)
                 axm.plot(r_ref, z_ref, "--", color="#777777", lw=1.2,
                          label=reference_label)
-                axm.legend(loc="lower right", fontsize=7)
             axm.set_xscale("log")
             axm.set_ylim(depth_max, 0)
             axm.set_xlabel("Layer resistivity (ohm-m)")
             axm.set_ylabel("Depth (m)")
-            err = model.fit_error_percent
-            title = "Layered model"
-            if err is not None:
-                title += f" (ERR = {err:.1f}%)"
-            axm.set_title(title)
+            axm.set_title("Layered model")
             tops = model.depths_top
             n = model.n_layers
             for i, row in enumerate(model.as_table()):
@@ -254,7 +255,10 @@ def plot_sounding_curve(
                     bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85),
                 )
             axm.grid(True, which="both")
-        fig.tight_layout()
+            rule_log_axis(axm, "x", most=4)
+        # one key for the two panels: the fitted model and the reference are
+        # drawn alike on both
+        key_below(fig, *ax.get_legend_handles_labels(), most=3)
         if path is not None:
             return save_figure(fig, path, style)
         return fig

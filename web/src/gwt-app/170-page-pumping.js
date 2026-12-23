@@ -108,14 +108,20 @@
     var rec = charts.recovery(analysis);
     if (rec) methodFigures.push(charts.figure(rec, 'Theis recovery analysis',
       { filename: 'recovery' }));
+    var stepCurves = charts.stepDrawdown(test);
+    if (stepCurves) methodFigures.push(charts.figure(stepCurves,
+      'Step drawdown curves' + (C.hasDischarge(test) ? '' : ' (discharge pending)'),
+      { filename: 'step_drawdown' }));
     var stepFig = charts.stepTest(analysis);
     if (stepFig) methodFigures.push(charts.figure(stepFig,
       'Step drawdown analysis', { filename: 'step_test' }));
 
     if (methodFigures.length) {
       nodes.push(card('Analysis', [
-        el('div.split', methodFigures),
-        S.table([
+        el(methodFigures.length > 1 ? 'div.split' : 'div', methodFigures),
+        /* a test whose discharge is pending has curves and no method yet */
+        !analysis.recovery && !analysis.cooper_jacob && !analysis.theis &&
+            !analysis.papadopulos_cooper ? null : S.table([
           { key: 'method', label: 'Method' },
           { key: 'T', label: 'Transmissivity (m²/day)', align: 'right' },
           { key: 'note', label: 'Note' },
