@@ -127,12 +127,14 @@ def test_bundled_population_matches_census_total():
 def test_bundled_crosswalk_covers_all_chiefdoms():
     cross = load_chiefdom_district()
     pop = load_district_population()
-    assert len(cross) == 166  # 165 geoBoundaries chiefdoms + the split Koya lobe
+    assert len(cross) == 209
     # every chiefdom maps to a district that exists in the population table
-    assert set(cross.values()) <= set(pop)
-    # the merged "Koya" feature is split so each lobe maps to its own district
-    assert cross["Koya"] == "Kenema"
+    assert set(cross.values()) == set(pop)
+    # two names are each two chiefdoms in two districts, and are kept apart
+    assert cross["Koya (Kenema)"] == "Kenema"
     assert cross["Koya (Port Loko)"] == "Port Loko"
+    assert cross["Gbanti (Bombali)"] == "Bombali"
+    assert cross["Gbanti (Karene)"] == "Karene"
 
 
 def test_real_points_assign_to_expected_districts():
@@ -166,8 +168,11 @@ def test_bundled_chiefdom_population_conserves_districts():
     population, members = chiefdom_population()
     pop = load_district_population()
     cross = load_chiefdom_district()
-    # every polygon has a population, national total is the census total
-    assert len(population) == 166
+    # every chiefdom the census counts has a population, and the national total
+    # is the census total. The two it does not count are the pieces of ground
+    # still filed under a chiefdom that was divided in 2017.
+    assert len(population) == 207
+    assert set(cross) - set(population) == {"Bureh Kasseh Maconteh", "Gbendembu Ngowahun"}
     assert all(v > 0 for v in population.values())
     assert round(sum(population.values())) == 7_092_113
     # aggregating polygon populations by district reproduces each district total
@@ -176,8 +181,9 @@ def test_bundled_chiefdom_population_conserves_districts():
         by_district[cross[chiefdom]] = by_district.get(cross[chiefdom], 0) + value
     for district, total in pop.items():
         assert round(by_district[district]) == round(total), district
-    # split chiefdoms fold into a parent (e.g. Gbanti + Kamaranka)
-    assert len(members["Gbanti Kamarank"]) >= 2
+    # the census counts Port Loko City, which has no polygon: it lies in Maforki
+    assert members["Maforki"] == ["Maforki", "Port Loko City"]
+    assert all(len(rows) == 1 for name, rows in members.items() if name != "Maforki")
 
 
 def test_census_crosswalk_keys_by_district_and_chiefdom():
@@ -193,11 +199,12 @@ def test_hand_edited_crosswalk_tolerates_whitespace(tmp_path):
 
     src = (resources.files("groundwater") / "data"
            / "sl_census_crosswalk.csv").read_text(encoding="utf-8")
-    edited = src.replace("Kenema,Koya,Koya", "Kenema, Koya , Koya")
+    edited = src.replace("Kenema,Koya,Koya (Kenema)", "Kenema, Koya , Koya (Kenema)")
+    assert edited != src
     path = tmp_path / "edited.csv"
     path.write_text(edited)
     population, _ = chiefdom_population(crosswalk_path=path)
-    assert len(population) == 166
+    assert len(population) == 207
     assert round(sum(population.values())) == 7_092_113
 
 
@@ -241,7 +248,7 @@ def test_the_vectorised_join_agrees_with_the_point_by_point_one():
     lats = rng.uniform(6.9, 10.0, 3000)
     lons = rng.uniform(-13.4, -10.2, 3000)
     points = [_wp(lat, lon, bool(i % 3)) for i, (lat, lon) in enumerate(zip(lats, lons, strict=True))]
-    # the Nongowa/Kenema Town enclave pair, the case the holes exist for
+    # the Nongowa/Kenema City enclave pair, the case the holes exist for
     points.append(_wp(7.8767, -11.1875, True))
     fast = assign_chiefdoms(points, polys)
     slow = [chiefdom_of_point(wp.lat, wp.lon, polys) for wp in points]

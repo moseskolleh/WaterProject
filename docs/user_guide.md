@@ -1679,6 +1679,18 @@ handover reports.
 
 ![A map of Sierra Leone with its districts and a marker at Rokel, with a scale bar, a north arrow and a latitude and longitude grid.](guide/site-map.png "Where the site sits. The maps are drawn from layers carried with the app, so they need no network.")
 
+**What the maps are drawn on.** Every map stands on the real ground: the
+shore, the rivers and creeks, the roads and the towns of OpenStreetMap,
+the shape of the land from the SRTM elevation survey, and the borders of
+the country, its sixteen districts and its chiefdoms as they have been
+since 2017 (OCHA COD-AB, from Statistics Sierra Leone). It is all carried
+with the app, so a map needs no network, and its sources are named under
+it. A wide map shows the trunk roads and the main towns; a closer one
+adds the smaller roads, creeks and villages. The key names only what is on
+the map in front of you. The ground is drawn to about 40 m: it is there to
+find a place by, not to measure from, and a survey less than 1.5 km across
+leaves it out rather than draw a road through the wrong peg.
+
 **Study area & setting** - the study area at a scale where the
 distances can be read off the scale bar, with the chiefdom boundaries
 around the site, the survey points, any water points already looked
@@ -1740,7 +1752,9 @@ none, not that nobody checked.
 
 **Topography** - no elevation model is bundled with this toolkit and
 none is downloaded, so the terrain is worked out from files you supply,
-and every figure names their source. Both apps read GeoTIFF and `.hgt`
+and every figure names their source. (The hills behind the other maps are
+a shaded picture. It holds no height that can be read off or worked
+with, and nothing is calculated from it.) Both apps read GeoTIFF and `.hgt`
 tiles and analyse the ground around the site: the Python app on its
 Topography tab, the browser app on the *Topography and terrain* card
 ([`#/site/terrain`](index.html#/site/terrain)).

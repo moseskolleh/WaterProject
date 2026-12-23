@@ -57,7 +57,7 @@
 # WHERE THE PROPORTIONS IN THIS FILE COME FROM. Any figure quoted below is
 # a cross-tabulation of the bundled USGS layer against the bundled BGS
 # hydrogeology layer (sl_hydrogeology_bgs.geojson) on a 0.0125 degree
-# (~1.4 km) national grid, clipped to the geoBoundaries ADM0 rings. Both
+# (~1.4 km) national grid, clipped to the bundled national outline. Both
 # layers are committed, so the numbers are reproducible from a checkout;
 # tests/test_study_area_maps.py pins them. The BGS layer is an independent
 # source at a different scale, which is the point: it can corroborate or

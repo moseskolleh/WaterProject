@@ -21,6 +21,7 @@ from ..mapping import (
     plot_study_area_map,
 )
 from ..models import SiteMetadata
+from ..text import phrase
 from ..utils import sum_in_order
 
 
@@ -241,12 +242,12 @@ def add_area_section(
         rb.figure(
             maps["study_area"],
             f"Study area at {where}, with its location in Sierra Leone "
-            "inset. Boundaries from geoBoundaries (CC BY 4.0).",
+            f"inset. {phrase('maps.caption_sources')}",
             width_cm=14.0,
         )
     rb.figure(
         maps["admin"],
-        f"Location of {where}. Boundaries from geoBoundaries (CC BY 4.0).",
+        f"Location of {where}. {phrase('maps.caption_sources')}",
         width_cm=14.0,
     )
     if detail:

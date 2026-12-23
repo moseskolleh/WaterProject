@@ -1,8 +1,8 @@
 # Third-party notices
 
 The toolkit's own source code is MIT licensed (see `LICENSE`). The datasets
-and documents distributed with it are not: they keep their own terms, and one
-of them is copyleft. This file lists each one, what it is used for, and what
+and documents distributed with it are not: they keep their own terms, and two
+of them are copyleft. This file lists each one, what it is used for, and what
 its licence requires.
 
 Where a licence could not be evidenced from the material in this repository,
@@ -30,15 +30,40 @@ committed file so a silent substitution is detectable.
 > That includes the two published web bundles, which embed it verbatim. Do not
 > relicense them, and do not add terms that restrict what CC BY-SA 4.0 permits.
 
-### geoBoundaries — Sierra Leone ADM0 / ADM2 / ADM3 · **CC BY 4.0**
+### OpenStreetMap — shore, water, rivers, roads and places · **ODbL 1.0**
 
 | | |
 |---|---|
-| **Files** | `src/groundwater/data/sl_admin_geoboundaries.geojson`, `src/groundwater/data/sl_chiefdoms_geoboundaries.geojson` |
-| **Source** | geoBoundaries gbOpen, `geoBoundaries-SLE-ADM0/ADM2/ADM3_simplified.geojson`, https://github.com/wmgeolab/geoBoundaries — **release version unrecorded, needs confirmation** |
-| **Licence** | CC BY 4.0 — asserted in the files' own attribution fields and at `web/build_geodata.py` |
-| **Required attribution** | "Runfola, D. et al. (2020). geoBoundaries: A global database of political administrative boundaries. PLoS ONE 15(4): e0231866. CC BY 4.0" |
-| **Changes made** | Clipped, simplified, and each chiefdom tagged with its parent district. The merged "Koya" feature is split by longitude into two chiefdoms (`split_koya_feature`). The district set predates the 2017 creation of Karene and Falaba, so it carries 14 districts; the file's own `description` says so. Chiefdom geometry that cannot place a borehole — a fragment an implausible distance from the rest of its chiefdom — is withheld from the lookup layer by `web/build_boundary_review.py` and written instead to `src/groundwater/data/boundary_review.geojson` with the measurements behind the decision; nothing is reassigned, and a point there comes back unplaced. |
+| **Files** | `src/groundwater/data/sl_basemap_osm.json`; embedded in `docs/js/gwt-geo.js` and `docs/wasm/index.html` |
+| **Source** | OpenStreetMap, read from the Protomaps daily build of 22 December 2026 (https://build.protomaps.com/20261222.pmtiles) |
+| **Licence** | Open Database License 1.0, https://www.openstreetmap.org/copyright |
+| **Required attribution** | "© OpenStreetMap contributors", with the licence named. Every map drawn from it carries the line. |
+| **Changes made** | Land, inland water, rivers, roads, towns, protected areas and peaks cut to Sierra Leone and its surroundings, joined across tiles, simplified to about 30 m and river names spelt one way, by `web/build_basemap.py`. |
+
+> **The ODbL is share-alike for the data.** This extract is a derived
+> database, so it stays under the ODbL: whoever changes the file and gives it
+> to others offers the changed file under the same licence. A map or a report
+> made with it is not a database; it owes the attribution and nothing more.
+
+### OCHA COD-AB — Sierra Leone administrative boundaries · **CC BY 3.0 IGO**
+
+| | |
+|---|---|
+| **Files** | `src/groundwater/data/sl_boundaries_cod_ab.topojson`, `src/groundwater/data/sl_chiefdom_district.csv`; embedded in `docs/js/gwt-geo.js` and `docs/wasm/index.html` |
+| **Source** | Sierra Leone - Subnational Administrative Boundaries, Common Operational Dataset v01, https://data.humdata.org/dataset/cod-ab-sle, dataset date 17 January 2023, file updated 18 December 2026 |
+| **Licence** | CC BY 3.0 IGO, from the dataset's own page |
+| **Required attribution** | "Administrative boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by the World Food Programme), CC BY 3.0 IGO" |
+| **Changes made** | Simplified so that neighbours still share their borders (97 m from the release at the worst place) and stored with each border once. Eighteen names respelt, and the two pairs of chiefdoms that share a name told apart by their district. Mara and Wollay Barawa are placed in Bombali and Falaba, where the 2015 census counts them, instead of Tonkolili and Koinadugu. |
+
+### AWS Terrain Tiles — the shaded relief pictures · **public domain sources**
+
+| | |
+|---|---|
+| **Files** | `src/groundwater/data/sl_relief_shade.jpg`, `src/groundwater/data/sl_relief_tint.jpg`; embedded in `docs/js/gwt-geo.js` and `docs/wasm/index.html` |
+| **Source** | Terrain Tiles on the Registry of Open Data on AWS, https://registry.opendata.aws/terrain-tiles/: SRTM on land, ETOPO1 at sea |
+| **Licence** | Public domain (NASA and USGS; NOAA), from the attribution page of Joerd, which makes the tiles |
+| **Credit used** | "Relief: SRTM (NASA/USGS)" |
+| **Changes made** | Shaded and tinted into two pictures by `web/build_basemap.py`. No height can be read back out of them and nothing is calculated from them. |
 
 ### USGS Geologic Map of Africa · **US Government work, public domain**
 
@@ -54,7 +79,7 @@ committed file so a silent substitution is detectable.
 
 | | |
 |---|---|
-| **Files** | `src/groundwater/data/sl_population_district.csv`, `sl_population_chiefdom.csv`, and the derived `sl_chiefdom_district.csv` and `sl_census_crosswalk.csv` |
+| **Files** | `src/groundwater/data/sl_population_district.csv`, `sl_population_chiefdom.csv`, and the derived `sl_census_crosswalk.csv` |
 | **Source** | 2015 PHC, "Distribution of Total Population by Regions, Districts and Chiefdoms"; the chiefdom table via the github.com/timothy-horton/SL_Map mirror |
 | **Licence** | **Unverified.** Official government statistics; no licence statement was found in this repository or asserted upstream. Confirm with Statistics Sierra Leone before redistributing. |
 | **Required attribution** | "Statistics Sierra Leone (2015). Population and Housing Census." |
@@ -93,7 +118,7 @@ committed file so a silent substitution is detectable.
 
 | | |
 |---|---|
-| **Files** | none — the operator supplies the tiles; no elevation model is bundled or downloaded |
+| **Files** | none — the operator supplies the tiles; no elevation model is bundled or downloaded (the bundled relief is a picture, see AWS Terrain Tiles above) |
 | **Licence** | The licence each GLO-30 tile folder carries as `INFO/eula_F.pdf` ("Licence for the use of the Copernicus WorldDEM-30", 117,522 bytes, MD5 `cbe4c15f0b316b4ba78addc2eee88022`), read for PLAN.md step 4.1. |
 | **Notice for the data shown unchanged** (Art. 6(a)) | "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved." |
 | **Notice for data adapted or modified** (Art. 6(b)) | "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved" |
@@ -164,15 +189,17 @@ cited standard - so a project should replace them with its regulator's
 figures. The district file is now just the sixteen districts and their
 provinces; it used to carry hand-drawn longitude and latitude boxes that the
 district consistency check was judged against, and that check reads the
-geoBoundaries polygons now.
+boundary polygons now.
 
-### Chiefdom name crosswalk - boundary layer to census spelling · **CC BY 4.0 / unverified**
+### Chiefdom name crosswalk - other spellings and former names · **this repository's own licence**
 
-`src/groundwater/data/sl_chiefdom_names.csv` maps the ten chiefdom names that
-the geoBoundaries ADM3 layer truncates to fifteen characters onto the
-spellings the 2015 census tables use, so a map label reads "Wara Wara Yagala"
-rather than "Wara Wara Yagal". The crosswalk is written here; the two datasets
-it maps between carry their own licences, recorded above.
+`src/groundwater/data/sl_chiefdom_names.csv` lists the other ways a chiefdom is
+written: as the OCHA boundary file spells it, as the 2015 census tables spell
+it, and under the name it had before the chiefdoms were divided in 2017, so a
+field sheet that says "Makari Gbanti" is still understood. The table is written
+here. The ground of the former chiefdoms was read once from geoBoundaries
+(gbOpen SLE ADM3, CC BY 4.0; Runfola, D. et al. (2020). PLoS ONE 15(4):
+e0231866), none of which is bundled any more.
 
 
 ## Reference documents
