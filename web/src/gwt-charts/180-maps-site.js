@@ -87,7 +87,7 @@
     }).forEach(function (point) {
       if (!point.label) return;
       map.markerName(point.lon, point.lat, String(point.label), 7.2, '#222222',
-        { weight: 'bold', gap: 6, must: true, kind: 'point' });
+        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5), must: true, kind: 'point' });
     });
   }
 
@@ -120,8 +120,9 @@
     map.drawGround({ reliefColour: true });
     /* the chiefdom borders are the ones a community is found by */
     map.reference();
-    markSite(map, site);
+    /* the site last: forty water points around it would bury its star */
     markPoints(map, points);
+    markSite(map, site);
     map.inset(spots);
     map.scaleAndNorth(spots);
     nameSite(map, site);

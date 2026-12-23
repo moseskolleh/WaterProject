@@ -1,5 +1,4 @@
-
-  /* ------------------------------------------------------- subsurface maps */
+  /* ------------------------------------------------------- maps of a survey */
 
   /* maps.py _format_grid's tick labels: plain metres, no thousands separator
    * and no offset, because a grid reference is copied off the axis onto a
@@ -9,75 +8,72 @@
       ? String(Math.round(value)) : C.formatG(value);
   }
 
-  /* Which band of `levels` a value falls in.
+  /* The surface as one filled outline to a band, its edges where the
+   * interpolation crosses the level, as contourf draws them. Whole cells of
+   * one band in a row are one rectangle; a cell the hull clip blanked is left
+   * out, so that the ground shows through where nothing was measured.
    *
-   * contourf draws nothing outside its outermost levels. The engine's levels
-   * always span the data - that is what ContourSet._autolev guarantees and
-   * what contourLevels mirrors - so this only ever bites on a rounding error
-   * at the very edge of the range, and there a blank cell in the middle of a
-   * surface would read as "not surveyed", which is a worse lie than the end
-   * band's colour. */
-  function bandIndex(value, levels) {
-    var k;
-    for (k = levels.length - 2; k > 0; k -= 1) {
-      if (value >= levels[k]) return k;
-    }
-    return 0;
-  }
+   * The opacity goes on the group, and each band has a hairline of its own
+   * colour round it. Two shapes that only touch are each blended with the page
+   * along the join, and a pale seam showed between every two of them. */
+  function surfaceBands(grid, levels, colours, opacity, fx, fy) {
+    var group = svgEl('g', { opacity: opacity, 'data-surface': 'bands' });
+    var paths = colours.map(function () { return []; }), nx = grid.nx, z = grid.z;
 
-  /* The banded surface, as one rectangle per run of cells sharing a band.
-   *
-   * The grid is 220 cells square, which is 48,400 rectangles drawn one at a
-   * time and an SVG no reader would wait for. Cells in a row that fall in the
-   * same band are one rectangle instead, which a smooth interpolated surface
-   * reduces to a couple of dozen a row. Cells the hull clip blanked are left
-   * out entirely, so the page shows through exactly where the Python's mask
-   * shows the page. */
-  function drawSurfaceBands(parent, f, grid, levels, colours, opacity) {
-    /* The alpha goes on the group, not on each cell, and neighbouring cells
-     * are grown a half pixel so they overlap. Abutting SVG rectangles are
-     * anti-aliased against the page and leave a pale seam along every join,
-     * which drew a hatched surface of white hairlines across the map; making
-     * them overlap at full alpha inside one translucent group closes the
-     * seam without the overlap printing as a darker line.
-     *
-     * The attribute has to be `opacity` and not `fill-opacity`: a group's
-     * fill-opacity is inherited by each child and applied to each shape on
-     * its own, so every overlap composited twice and the hairlines came back
-     * as darker ones. `opacity` composites the group once, which is what
-     * contourf's one tessellated polygon per band amounts to. */
-    var group = svgEl('g', { opacity: opacity });
-    parent.appendChild(group);
-    var dx = grid.nx > 1 ? (grid.x[grid.nx - 1] - grid.x[0]) / (grid.nx - 1) : 1;
-    var dy = grid.ny > 1 ? (grid.y[grid.ny - 1] - grid.y[0]) / (grid.ny - 1) : 1;
-    var bleed = 0.5, j, i;
-    for (j = 0; j < grid.ny; j += 1) {
-      var yTop = f.fy(Math.min(grid.y[j] + dy / 2, grid.y[grid.ny - 1]));
-      var yBot = f.fy(Math.max(grid.y[j] - dy / 2, grid.y[0]));
-      var runStart = -1, runBand = -1;
-      for (i = 0; i <= grid.nx; i += 1) {
-        var value = i < grid.nx ? grid.z[j * grid.nx + i] : null;
-        var band = value === null || value === undefined
-          ? -1 : bandIndex(value, levels);
-        if (band === runBand) continue;
-        if (runBand >= 0) {
-          var xa = f.fx(Math.max(grid.x[runStart] - dx / 2, grid.x[0]));
-          var xb = f.fx(Math.min(grid.x[i - 1] + dx / 2, grid.x[grid.nx - 1]));
-          /* the run being closed is coloured by the band it held, not by the
-           * band of the cell that ended it: painting it with `band` shifted
-           * every run one band along the ramp and left the last run of each
-           * row with no colour at all */
-          group.appendChild(svgEl('rect', {
-            x: xa - bleed, y: yTop - bleed,
-            width: Math.max(xb - xa, 0.6) + 2 * bleed,
-            height: Math.max(yBot - yTop, 0.6) + 2 * bleed,
-            fill: colours[runBand],
-          }));
+    function bandOf(value) {
+      for (var k = levels.length - 2; k > 0; k--) if (value >= levels[k]) return k;
+      return 0;
+    }
+    function add(band, points) {
+      if (points.length < 3) return;
+      paths[band].push('M' + points.map(function (point) {
+        return tenth(fx(point[0]), 100) + ' ' + tenth(fy(point[1]), 100);
+      }).join('L') + 'Z');
+    }
+    /* the part of a cell on one side of a level */
+    function cut(points, level, above) {
+      var out = [];
+      points.forEach(function (b, i) {
+        var a = points[(i + points.length - 1) % points.length];
+        var before = above ? a[2] >= level : a[2] <= level, now = above ? b[2] >= level : b[2] <= level;
+        if (before !== now) {
+          var t = (level - a[2]) / (b[2] - a[2]);
+          out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, level]);
         }
-        runBand = band;
-        runStart = i;
+        if (now) out.push(b);
+      });
+      return out;
+    }
+
+    for (var j = 0; j < grid.ny - 1; j++) {
+      var run = -1, from = 0;
+      for (var i = 0; i < nx; i++) {
+        var corners = i === nx - 1 ? [] : [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(corner).filter(known);
+        var bands = corners.map(function (at) { return bandOf(at[2]); });
+        var low = Math.min.apply(null, bands), high = Math.max.apply(null, bands);
+        var whole = corners.length === 4 && low === high ? low : -1;
+        if (run >= 0 && whole !== run) {
+          add(run, [[grid.x[from], grid.y[j]], [grid.x[i], grid.y[j]], [grid.x[i], grid.y[j + 1]],
+            [grid.x[from], grid.y[j + 1]]]);
+        }
+        if (whole !== run) { run = whole; from = i; }
+        if (whole >= 0 || corners.length < 3) continue;
+        for (var band = low; band <= high; band++) {
+          var part = band > low ? cut(corners, levels[band], true) : corners;
+          add(band, band < high ? cut(part, levels[band + 1], false) : part);
+        }
       }
     }
+    paths.forEach(function (parts, band) {
+      if (parts.length) {
+        group.appendChild(svgEl('path', { d: parts.join(''), fill: colours[band], stroke: colours[band],
+          'stroke-width': 0.3, 'stroke-linejoin': 'round' }));
+      }
+    });
+    return group;
+
+    function corner(at) { return [grid.x[at[0]], grid.y[at[1]], z[at[1] * nx + at[0]]]; }
+    function known(at) { return at[2] !== null && at[2] !== undefined; }
   }
 
   /* The white contour lines matplotlib draws over the bands.
@@ -141,245 +137,324 @@
     return paths;
   }
 
-  /* maps.py _scale_bar: a bar a round number of metres long, near a quarter of
-   * the width of the map.
+  /* What the maps of one survey share: _lay_out in groundwater/mapping/maps.py.
    *
-   * `floorY` is how far down the bar may be drawn. A survey on one line gets
-   * a two-line note across the foot of the axes, and the Python's fixed 5%
-   * of the height puts the bar straight through it - the one figure where
-   * the bar matters most, because the map has no surface on it to read. */
-  function utmScaleBar(f, extent, floorY) {
-    var p = f.palette;
-    var x0 = extent[0], x1 = extent[1], y0 = extent[2], y1 = extent[3];
-    var span = x1 - x0;
-    var nice = Math.pow(10, Math.floor(Math.log(span / 4.0) / Math.LN10));
-    var mults = [5, 2, 1], m;
-    for (m = 0; m < mults.length; m += 1) {
-      if (nice * mults[m] <= span / 4.0) { nice *= mults[m]; break; }
+   * The frame is the ground round the pegs, a metre east drawn as long as a
+   * metre north, with the grid of the survey's own UTM zone along it. Under the
+   * survey lies the ground of the region, where the map is wide enough to carry
+   * it. The colour bar is exactly as tall as the map; the key, the notes and the
+   * credits stand under the frame, where they cover none of it.
+   *
+   * `spec`: `title`; `zone`; `extent`, [x0, x1, y0, y1] in that zone's metres;
+   * `surface`, {grid, levels, colours, opacity, lines}; `scale`, what mapBands
+   * gives, for the bar; `pegs`, in the order their labels are placed, each
+   * {easting, northing, name, shape, size, colour, edge, edgeWidth, lines,
+   * shorter, bold}; `key` and `keyTitle`; `notes`; and `width`.
+   *
+   * On a phone it is drawn on a narrower page, whose type can be read there,
+   * unless the labels of a dense survey have no room on it: then on the
+   * report's page (`page`), to be read by enlarging it.
+   */
+  function surveySheet(spec, page) {
+    page = page || mapPage(spec.width);
+    var LEFT = 33, TOP = 24.5, TALLEST = 421;
+    var paper = mapPaper(page, spec.title), sheet = paper.sheet;
+    var x0 = spec.extent[0], x1 = spec.extent[1], y0 = spec.extent[2], y1 = spec.extent[3];
+    var shape = (y1 - y0) / Math.max(x1 - x0, 1e-9);
+    var thick = 12.5, label = !spec.scale ? [] : typeLines(spec.scale.label,
+      Math.max(64, Math.min(TALLEST, (page.points - LEFT - 62) * shape) - 6), 7.4);
+    /* without a bar, room for half the number of an easting at the frame's edge */
+    var beside = spec.scale ? mapBarRoom(spec.scale, label, thick) : 14;
+    var wide = Math.min(page.points - LEFT - beside, TALLEST / shape), high = wide * shape;
+    var scale = wide / (x1 - x0), left = LEFT + (page.points - LEFT - beside - wide) / 2;
+    function fx(easting) { return (easting - x0) * scale; }
+    function fy(northing) { return high - (northing - y0) * scale; }
+
+    if (spec.title) mapTitle(paper, spec.title, page.points / 2, page.points - 14.4);
+    var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high),
+      transform: 'translate(' + tenth(left) + ' ' + TOP + ')' });
+    sheet.appendChild(host);
+
+    var corners = [[x0, y0], [x0, y1], [x1, y0], [x1, y1]].map(function (at) {
+      return C.utmToGeographic(at[0], at[1], spec.zone);
+    });
+    var box = corners.reduce(function (sum, at) { return boxJoined(sum, [at.lon, at.lat, at.lon, at.lat]); },
+      [Infinity, Infinity, -Infinity, -Infinity]);
+    var ground = groundShown(box);
+    var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high, zone: spec.zone, extent: [x0, y0, x1, y1],
+      plain: !ground });
+    frame_.drawGround({ reliefColour: true });
+    frame_.reference({ borders: [], surface: spec.surface ? surveySurface(spec.surface, fx, fy) : null });
+    utmGrid();
+    var spots = spec.pegs.map(function (peg) {
+      var at = C.utmToGeographic(peg.easting, peg.northing, spec.zone);
+      frame_.layer.marks.appendChild(mapMarker(fx(peg.easting), fy(peg.northing), peg.shape || 'o', peg.size,
+        peg.colour, peg.edge || MAP_INK, peg.edgeWidth || 1.2));
+      return [at.lon, at.lat];
+    });
+    frame_.scaleAndNorth(spots);
+    frame_.neatline();
+    var placed = placePegLabels(spec.pegs.map(function (peg) {
+      return { at: [fx(peg.easting), high - fy(peg.northing)], reach: peg.size / 2 + 0.6, lines: peg.lines,
+        shorter: peg.shorter, bold: peg.bold };
+    }), frame_.board);
+    if (!placed.clear && page.points < reportPage().points) return surveySheet(spec, reportPage(spec.width));
+    placed.labels.forEach(function (item, i) { drawPegLabel(frame_.layer.top, item, spec.pegs[i], high); });
+    if (ground) {
+      placed.labels.forEach(function (item) {
+        frame_.board.take(item.box[0] - 2, item.box[1] - 2, item.box[2] + 2, item.box[3] + 2);
+      });
+      spec.pegs.forEach(function (peg) {
+        var x = fx(peg.easting), y = high - fy(peg.northing);
+        frame_.board.take(x - 9, y - 9, x + 9, y + 9);
+      });
+      frame_.places({ most: 8 });
+      frame_.riverNames({ most: 3 });
+      frame_.countryNames();
     }
-    var bx = x0 + span * 0.06;
-    var by = y0 + (y1 - y0) * 0.05;
-    var py = floorY === undefined ? f.fy(by) : Math.min(f.fy(by), floorY);
-    f.svg.appendChild(svgEl('line', {
-      x1: f.fx(bx), y1: py, x2: f.fx(bx + nice), y2: py,
-      stroke: p.ink, 'stroke-width': 3.2, 'stroke-linecap': 'butt',
-    }));
-    f.svg.appendChild(svgEl('line', {
-      x1: f.fx(bx), y1: py, x2: f.fx(bx + nice / 2), y2: py,
-      stroke: p.surface, 'stroke-width': 1.5, 'stroke-linecap': 'butt',
-    }));
-    f.svg.appendChild(svgEl('text', {
-      x: f.fx(bx + nice / 2), y: py - 5,
-      'text-anchor': 'middle', 'font-size': 9, fill: p.ink,
-      stroke: p.surface, 'stroke-width': 2.6, 'paint-order': 'stroke',
-      text: nice >= 1000 ? C.formatG(nice / 1000) + ' km' : C.formatG(nice) + ' m',
-    }));
-    /* the ground it covers, so a label can be kept off it */
-    return { x0: f.fx(bx) - 2, y0: py - 16, x1: f.fx(bx + nice) + 2, y1: py + 3 };
+    if (spec.scale) {
+      mapBar(host, { scale: spec.scale, x: wide + 5.8, y: 0, length: high, thick: thick, lines: label });
+    }
+    return paper.finish(smallPrint(TOP + high + 32), frame_.waits);
+
+    /* Round numbers of metres, no more than their figures leave room for: a
+     * seven-digit northing is half an inch long, and lies on its side. There is
+     * none where the two axes meet, or the two run into each other. */
+    function utmGrid() {
+      function ticks(lo, hi, most) {
+        return C.locatorTicks(lo, hi, most, [1, 2, 2.5, 5, 10], 2).filter(function (at) {
+          return at > lo + 0.05 * (hi - lo) && at <= hi;
+        });
+      }
+      function line(at) {
+        frame_.layer.over.appendChild(svgEl('line', Object.assign(at,
+          { stroke: '#000000', 'stroke-opacity': 0.125, 'stroke-width': 0.5 })));
+      }
+      function tick(at) {
+        frame_.layer.top.appendChild(svgEl('line', Object.assign(at, { stroke: MAP_INK_FAINT, 'stroke-width': 0.6 })));
+      }
+      function type(text, x, y, size, onEnd) {
+        frame_.layer.top.appendChild(svgEl('text', { x: tenth(x), y: tenth(y), 'text-anchor': 'middle',
+          'font-size': size, fill: MAP_INK_MUTED, text: text,
+          transform: onEnd ? 'rotate(-90 ' + tenth(x) + ' ' + tenth(y) + ')' : null }));
+      }
+      var names = C.mapAxisLabels(spec.zone);
+      ticks(x0, x1, 5).forEach(function (at) {
+        var x = tenth(fx(at), 100);
+        line({ x1: x, y1: 0, x2: x, y2: tenth(high, 100) });
+        tick({ x1: x, y1: tenth(high, 100), x2: x, y2: tenth(high + 3, 100) });
+        type(utmTickLabel(at), x, high + 10.4, 7);
+      });
+      ticks(y0, y1, Math.min(5, Math.max(1, Math.floor(high / 43.2)))).forEach(function (at) {
+        var y = tenth(fy(at), 100);
+        line({ x1: 0, y1: y, x2: tenth(wide, 100), y2: y });
+        tick({ x1: -3, y1: y, x2: 0, y2: y });
+        type(utmTickLabel(at), -6, y, 7, true);
+      });
+      type(names.x, wide / 2, high + 21.5, 7.5);
+      type(names.y, -17.5, high / 2, 7.5, true);
+    }
+
+    /* The key, the notes in red and the credits, from `top` down: returned is
+     * where they end. */
+    function smallPrint(top) {
+      var middle = left + wide / 2, centred = { 'text-anchor': 'middle' };
+      var key = centredKey(spec.key || [], page.points - 14.4);
+      if (key.high) {
+        if (spec.keyTitle) paper.small([spec.keyTitle], page.points / 2, top - 1, 7.2, 0, MAP_INK, centred);
+        top += spec.keyTitle ? 12 : 0;
+        key.draw(sheet, page.points / 2, top);
+        top += key.high + 2;
+      }
+      (spec.notes || []).filter(Boolean).forEach(function (note) {
+        var lines = typeLines(note, page.points - 60, 7);
+        paper.small(lines, middle, top, 7, 9.6, '#B00020', Object.assign({ 'data-note': 'survey' }, centred));
+        top += lines.length * 9.6 + 2;
+      });
+      var credit = !ground ? [] : typeLines(creditLine([C.phrase('maps.note_generalised'),
+        C.phrase('maps.credit_basemap'), frame_.reliefShows ? C.phrase('maps.credit_relief') : '']),
+      page.points - 60, 5.6);
+      paper.small(credit, page.points / 2, top, 5.6, 7.7, MAP_INK_FAINT, centred);
+      return top + credit.length * 7.7 + 5;
+    }
   }
 
-  /* maps.py _north_arrow. */
-  function utmNorthArrow(f, extent) {
-    var p = f.palette;
-    var x0 = extent[0], x1 = extent[1], y0 = extent[2], y1 = extent[3];
-    var x = x1 - (x1 - x0) * 0.07;
-    var y = y1 - (y1 - y0) * 0.16;
-    var dy = (y1 - y0) * 0.09;
-    var px = f.fx(x), pyBase = f.fy(y), pyTip = f.fy(y + dy);
-    f.svg.appendChild(svgEl('line', {
-      x1: px, y1: pyBase, x2: px, y2: pyTip + 5,
-      stroke: p.ink, 'stroke-width': 1.6,
-    }));
-    f.svg.appendChild(svgEl('path', {
-      d: 'M' + px + ' ' + pyTip + 'L' + (px - 4) + ' ' + (pyTip + 8) +
-        'L' + (px + 4) + ' ' + (pyTip + 8) + 'Z',
-      fill: p.ink,
-    }));
-    f.svg.appendChild(svgEl('text', {
-      x: px, y: pyTip - 4, 'text-anchor': 'middle', 'font-size': 10,
-      'font-weight': 700, fill: p.ink, stroke: p.surface, 'stroke-width': 2.6,
-      'paint-order': 'stroke', text: 'N',
-    }));
-    return { x0: px - 8, y0: pyTip - 15, x1: px + 8, y1: pyBase + 1 };
+  function surveySurface(surface, fx, fy) {
+    var group = svgEl('g');
+    group.appendChild(surfaceBands(surface.grid, surface.levels, surface.colours, surface.opacity, fx, fy));
+    if (surface.lines) {
+      contourLinePaths(surface.grid, surface.levels).forEach(function (segments) {
+        if (!segments.length) return;
+        group.appendChild(svgEl('path', { fill: 'none', stroke: ON_RAMP_INK, 'stroke-width': 0.5,
+          d: segments.map(function (seg) {
+            return 'M' + tenth(fx(seg[0][0]), 100) + ' ' + tenth(fy(seg[0][1]), 100) +
+              'L' + tenth(fx(seg[1][0]), 100) + ' ' + tenth(fy(seg[1][1]), 100);
+          }).join('') }));
+      });
+    }
+    return group;
   }
+
+  /* ----------------------------------------------------- the pegs' labels */
+
+  /* Where a label may sit round its peg, in the order it is tried, as
+   * [dx, dy] in points with dy up (maps.py _LABEL_SLOTS): the diagonals and the
+   * four quarters first and every ten degrees after them, nearest first. Before
+   * any of them it is tried where every label is written, up and to the right
+   * of its peg, so a label with room there stays. */
+  var LABEL_SLOTS = (function () {
+    /** @type {Array<*>} */
+    var slots = [null];
+    var angles = [30, 150, -30, -150, 90, -90, 0, 180];
+    for (var a = -170; a < 180; a += 10) {
+      if (angles.indexOf(a) < 0) angles.push(a);
+    }
+    for (var radius = 12; radius < 330; radius += 8) {
+      angles.forEach(function (angle) {
+        slots.push([radius * Math.cos(angle * RADIAN), 0.6 * radius * Math.sin(angle * RADIAN)]);
+      });
+    }
+    return slots;
+  }());
+  /* past this distance from its peg, in points, a label has a leader line */
+  var LEADER_FROM = 16;
+  /* what a leader across a peg or a label costs: far less than any overlap,
+   * because a crossed leader is untidy and overlapping words cannot be read */
+  var LEADER_CROSSING = 0.01;
+  var PEG_TYPE = 8, PEG_ROW = 9.6;
+
+  /* maps.py _separate_labels. On a dense survey the labels, all written to the
+   * right of their pegs, ran through each other and through the next pegs, and
+   * the map named nobody. In the order given, each goes to the first place
+   * inside the frame that covers no peg, no plate and no label already placed,
+   * and whose leader line, if it needs one, crosses none of them, or else as
+   * few as it can. Where nothing is clear it goes where it covers least.
+   *
+   * A survey too dense for every label in full is placed again with the shorter
+   * wording of each (`shorter`): the grade line, which the table above the map
+   * carries for every point, gives way, except at the target.
+   *
+   * `pegs`: {at, reach, lines, shorter, bold}, the places in points from the
+   * frame's lower left; so are the `labels` returned, `clear` when each was
+   * placed in full and over nothing. */
+  function placePegLabels(pegs, board) {
+    var frame = [0, 0, board.wide, board.high];
+    var pegBoxes = pegs.map(function (peg) {
+      return [peg.at[0] - peg.reach, peg.at[1] - peg.reach, peg.at[0] + peg.reach, peg.at[1] + peg.reach];
+    });
+    function shared(a, b) {
+      var w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+      return w > 0 && h > 0 ? w * h : 0;
+    }
+    /* whether a leader passes through a box */
+    function meets(line, box) {
+      var lo = 0, hi = 1, dx = line[2] - line[0], dy = line[3] - line[1];
+      return [[-dx, line[0] - box[0]], [dx, box[2] - line[0]], [-dy, line[1] - box[1]], [dy, box[3] - line[1]]]
+        .every(function (side) {
+          if (side[0] === 0) return side[1] >= 0;
+          var t = side[1] / side[0];
+          if (side[0] < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t);
+          return lo <= hi;
+        });
+    }
+    function laid(peg, lines, slot) {
+      var w = widestOf(lines, PEG_TYPE, peg.bold ? 'bold' : null), h = lines.length * PEG_ROW;
+      var x = peg.at[0], y = peg.at[1], dx = slot ? slot[0] : 11, dy = slot ? slot[1] : 6;
+      var anchor = dx > 1 ? 'start' : dx < -1 ? 'end' : 'middle', far = Math.hypot(dx, dy);
+      var from = x + dx - (anchor === 'start' ? 0 : anchor === 'end' ? w : w / 2);
+      /* the first line's foot stands at `dy` where the label is written; in any
+       * other place the label stands on it, hangs from it or is halved by it */
+      var top = y + dy + (!slot ? 7 : dy > 1 ? h : dy < -1 ? 0 : h / 2);
+      return { lines: lines, anchor: anchor, x: x + dx, top: top, box: [from, top - h, from + w, top],
+        leader: slot && far > LEADER_FROM ? [x + dx * 9 / far, y + dy * 9 / far, x + dx, y + dy] : null };
+    }
+    function place(short) {
+      var taken = pegBoxes.concat(board.taken), clear = true;
+      var chosen = pegs.map(function (peg) {
+        var lines = short && peg.shorter ? peg.shorter : peg.lines, least = Infinity;
+        /** @type {any} */
+        var best = null;
+        for (var i = 0; i < LABEL_SLOTS.length && least > 0; i++) {
+          var at = laid(peg, lines, LABEL_SLOTS[i]), b = at.box;
+          var cost = (b[2] - b[0]) * (b[3] - b[1]) - shared(b, frame);
+          taken.forEach(function (other) {
+            cost += shared(b, other);
+            if (at.leader && meets(at.leader, other)) cost += LEADER_CROSSING;
+          });
+          if (cost < 1e-9) cost = 0;
+          if (cost < least) { best = at; least = cost; }
+        }
+        /* a crossed leader is untidy but legible; only words that would run
+         * into something make the survey too dense for full labels */
+        if (least >= 1) clear = false;
+        /* two labels side by side need a space between them, as two words do */
+        taken.push([best.box[0] - 2.5, best.box[1], best.box[2] + 2.5, best.box[3]]);
+        return best;
+      });
+      return clear || short ? { labels: chosen, clear: clear && !short } : place(true);
+    }
+    return place(false);
+  }
+
+  function drawPegLabel(host, item, peg, high) {
+    if (item.leader) {
+      host.appendChild(svgEl('line', { x1: tenth(item.leader[0]), y1: tenth(high - item.leader[1]),
+        x2: tenth(item.leader[2]), y2: tenth(high - item.leader[3]), stroke: '#555555', 'stroke-width': 0.6,
+        'data-leader': peg.name }));
+    }
+    item.lines.forEach(function (line, i) {
+      host.appendChild(svgEl('text', { x: tenth(item.x), y: tenth(high - item.top + 7 + i * PEG_ROW),
+        'text-anchor': item.anchor, 'font-size': PEG_TYPE, 'font-weight': peg.bold ? 700 : null, fill: MAP_INK,
+        stroke: '#FFFFFF', 'stroke-width': 2.2, 'stroke-opacity': 0.9, 'stroke-linejoin': 'round',
+        'paint-order': 'stroke', 'data-peg': peg.name, text: line }));
+    });
+  }
+
+  /* ------------------------------------------------------- subsurface maps */
 
   /* One of the four subsurface maps of mapping/subsurface.py: depth to
    * bedrock, interpreted aquifer thickness, bedrock surface elevation and
    * aquifer protective capacity. `data` is one entry of C.subsurfaceMapSet, so
-   * the grid, the levels, the class table, the station text and the on-figure
-   * note are all the Python's; this draws them.
+   * the grid, the levels, the class table, the station text and the note are
+   * all the engine's; this draws them.
    *
    * The three continuous maps are a banded fill on their own colour ramp with
-   * a bar beside them; protective capacity is drawn in its five standard
-   * classes with a key instead, because the decision it informs is
-   * categorical and a smooth ramp invites reading a difference between 0.68
-   * and 0.71 siemens that the method does not support.
+   * a bar beside them. Protective capacity is drawn in its standard classes
+   * with a key instead, because the decision it informs is categorical and a
+   * smooth ramp invites reading a difference between 0.68 and 0.71 siemens
+   * that the method does not support. Every class is in the key: which ones a
+   * survey found none of is part of what the map says.
    *
    * options: {width, zone} - the UTM zone goes on the axis, because two
-   * eastings in different zones are not comparable numbers.
-   */
+   * eastings in different zones are not comparable numbers. */
   function subsurfaceMap(data, options) {
-    if (!data || data.reason) return null;
-    var opts = options || {};
-    var extent = data.extent;
-    if (!extent) return null;
-    var x0 = extent[0], x1 = extent[1], y0 = extent[2], y1 = extent[3];
-
-    var width = opts.width || 680;
-    var height = Math.round(width *
-      C.mapFigureHeightIn(FIGURE_WIDTH_IN, x0, x1, y0, y1) / FIGURE_WIDTH_IN);
-    /* the classed map keys itself in a legend inside the frame, so it needs
-     * no room beside the axes for a bar */
-    var margin = { top: 30, right: data.classed ? 22 : 104, bottom: 52, left: 74 };
-    var availW = width - margin.left - margin.right;
-    var availH = height - margin.top - margin.bottom;
-    /* _format_grid's set_aspect("equal"): a metre east is a metre north, so
-     * the box shrinks to the shape of the ground rather than stretching it. A
-     * map whose two axes are drawn at different scales is not a map, and a
-     * scale bar on one is wrong in one direction. */
-    var want = (y1 - y0) / Math.max(x1 - x0, 1e-9);
-    var boxW = availW, boxH = availW * want;
-    if (boxH > availH) { boxH = availH; boxW = availH / Math.max(want, 1e-9); }
-    margin.left += (availW - boxW) / 2;
-    margin.right += (availW - boxW) / 2;
-    margin.top += (availH - boxH) / 2;
-    margin.bottom += (availH - boxH) / 2;
-
-    var labels = (opts.zone === null || opts.zone === undefined)
-      ? { x: 'Easting (m)', y: 'Northing (m)' } : C.mapAxisLabels(opts.zone);
-    function tickSet(lo, hi) {
-      return C.mapGridTicks(lo, hi).filter(function (v) {
-        return v >= lo && v <= hi;
-      }).map(function (v) {
-        return { value: v, label: utmTickLabel(v) };
+    if (!data || data.reason || !data.extent) return null;
+    var opts = options || {}, levels = data.levels || [], drawn = !!data.grid && levels.length > 1;
+    var last = levels[levels.length - 1];
+    var colours = data.classed ? (data.classes || []).map(function (klass) { return klass[3]; })
+      : levels.slice(1).map(function (level, k) {
+        return rampColour(data.cmap, last > levels[0]
+          ? ((level + levels[k]) / 2 - levels[0]) / (last - levels[0]) : 0.5);
       });
-    }
-    var f = frame({
-      width: width, height: height, margin: margin,
-      title: opts.title || data.title,
-      xLabel: labels.x, yLabel: labels.y,
-      xDomain: [x0, x1], yDomain: [y0, y1],
-      xTicks: tickSet(x0, x1), yTicks: tickSet(y0, y1),
+    return surveySheet({
+      title: opts.title || data.title, width: opts.width, extent: data.extent,
+      zone: opts.zone || C.inferZoneForSierraLeone(data.extent[0]),
+      surface: drawn ? { grid: data.grid, levels: levels, colours: colours, opacity: data.classed ? 0.8 : 0.86,
+        lines: !data.classed } : null,
+      scale: drawn && !data.classed ? mapBands(levels, colours, data.level_labels, data.cbar_label) : null,
+      /* the ring is the measurement, and the surface between two of them is an
+       * interpolation: the map has to let a reader tell the two apart */
+      pegs: (data.points || []).map(function (point) {
+        return { easting: point.easting, northing: point.northing, name: point.label, bold: true,
+          size: point.colour ? 11 : 7, colour: point.colour || '#FFFFFF', edge: point.colour ? '#222222' : MAP_INK,
+          edgeWidth: point.colour ? 1.3 : 1.2,
+          lines: String(point.text === undefined ? point.label : point.text).split('\n') };
+      }),
+      key: data.classed ? (data.legend || []).map(function (item) {
+        return { label: item.label, kind: 'area', colour: item.colour, edge: '#222222' };
+      }) : [],
+      keyTitle: data.legend_title, notes: [data.note],
     });
-    var p = f.palette;
-
-    var levels = data.levels || [];
-    var colours = [];
-    var k;
-    if (data.classed) {
-      (data.classes || []).forEach(function (klass) { colours.push(klass[3]); });
-    } else {
-      for (k = 0; k < levels.length - 1; k += 1) {
-        var mid = (levels[k] + levels[k + 1]) / 2;
-        var spread = levels[levels.length - 1] - levels[0];
-        colours.push(rampColour(data.cmap,
-          spread > 0 ? (mid - levels[0]) / spread : 0.5));
-      }
-    }
-
-    if (data.grid && levels.length > 1) {
-      /* the same alpha the Python fills with, so the coordinate grid reads
-       * through the surface on both figures */
-      drawSurfaceBands(f.plot, f, data.grid, levels, colours,
-        data.classed ? 0.8 : 0.9);
-      if (!data.classed) {
-        contourLinePaths(data.grid, levels).forEach(function (segments) {
-          if (!segments.length) return;
-          var d = '';
-          segments.forEach(function (seg) {
-            d += 'M' + f.fx(seg[0][0]).toFixed(1) + ' ' + f.fy(seg[0][1]).toFixed(1) +
-              'L' + f.fx(seg[1][0]).toFixed(1) + ' ' + f.fy(seg[1][1]).toFixed(1);
-          });
-          f.plot.appendChild(svgEl('path', {
-            d: d, fill: 'none', stroke: ON_RAMP_INK, 'stroke-width': 0.7,
-          }));
-        });
-      }
-    }
-
-    /* The stations, as _interpolated_map draws them: a white-faced ring at
-     * every peg, its label beside it, and the value under the label only when
-     * no surface was drawn to carry it. The station is the measurement; the
-     * surface between the stations is an interpolation, and the figure has to
-     * let a reader tell the two apart. */
-    (data.points || []).forEach(function (point) {
-      var px = f.fx(point.easting), py = f.fy(point.northing);
-      f.svg.appendChild(marker(px, py, 'circle',
-        point.colour || p.surface, p.ink, point.colour ? 7 : 4.5));
-      var lines = String(point.text === undefined ? point.label : point.text)
-        .split('\n');
-      /* a label on the right-hand edge runs off the frame, so it is written
-       * back into the map instead - the same rule drawMapPoints follows */
-      var offset = point.colour ? 9 : 6;
-      var widest = lines.reduce(function (m, line) {
-        return Math.max(m, textWidth(line, 9));
-      }, 0);
-      var flip = px + offset + widest > f.margin.left + f.plotW;
-      lines.forEach(function (line, i) {
-        f.svg.appendChild(svgEl('text', {
-          x: px + (flip ? -offset : offset), y: py - 6 + i * 11,
-          'text-anchor': flip ? 'end' : 'start', 'font-size': 9,
-          'font-weight': 700, fill: p.ink, stroke: p.surface,
-          'stroke-width': 2.8, 'paint-order': 'stroke', text: line,
-        }));
-      });
-    });
-
-    /* The note is on the figure, not in a caption: a caption can be skipped,
-     * and "the survey points lie on one line and enclose no area" is the
-     * difference between a map and a row of numbers. */
-    var noteLines = data.note ? wrapText(data.note, f.plotW - 16, 9) : [];
-    noteLines.forEach(function (line, i) {
-      f.svg.appendChild(svgEl('text', {
-        x: f.margin.left + f.plotW / 2,
-        y: f.margin.top + f.plotH - 6 - (noteLines.length - 1 - i) * 11,
-        'text-anchor': 'middle', 'font-size': 9, fill: p.critical,
-        stroke: p.surface, 'stroke-width': 2.8, 'paint-order': 'stroke',
-        text: line,
-      }));
-    });
-
-    utmScaleBar(f, extent, f.margin.top + f.plotH - 6 - noteLines.length * 11 - 6);
-    utmNorthArrow(f, extent);
-
-    if (data.classed) {
-      /* PROTECTIVE_CLASSES is one table: the class a sounding is rated
-       * against, the colour of its peg and the words in this key all read
-       * from it, so the map and the report cannot disagree about what
-       * "moderate" means. */
-      var entries = (data.legend || []).map(function (item) {
-        return { label: item.label, kind: 'square', colour: item.colour };
-      });
-      if (entries.length) {
-        var boxWide = 30 + entries.reduce(function (m, e) {
-          return Math.max(m, textWidth(e.label, 11));
-        }, 0) + 7;
-        /* the corner is chosen for a box that already includes the title
-         * line, or the key lands on the pegs it is meant to explain */
-        var spot = freeCorner(f, (data.points || []).map(function (point) {
-          return { px: f.fx(point.easting), py: f.fy(point.northing) };
-        }), boxWide, entries.length * 17 + 6 + (data.legend_title ? 18 : 0));
-        /* in a top corner the key starts at a fixed inset, so the title line
-         * has to make its own room or it is written across the figure's */
-        var legendY = spot.y + (spot.cy === 0 && data.legend_title ? 18 : 0);
-        legend(f, entries, { x: spot.x, y: legendY });
-        if (data.legend_title) {
-          f.svg.appendChild(svgEl('text', {
-            x: spot.x - 7, y: legendY - 18, 'font-size': 9, fill: p.muted,
-            'letter-spacing': '0.04em', text: data.legend_title,
-          }));
-        }
-      }
-    } else if (data.grid && levels.length > 1) {
-      colourBar(f, {
-        x: f.margin.left + f.plotW + Math.max(10, f.plotW * 0.02),
-        top: f.margin.top + f.plotH * 0.075, height: f.plotH * 0.85,
-        levels: levels, colours: colours, labels: data.level_labels,
-        label: data.cbar_label,
-      });
-    }
-
-    return f.svg;
   }
 
   /* All four maps in the order reporting/geophysical.py plans them, each

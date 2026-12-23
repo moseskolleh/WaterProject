@@ -513,8 +513,7 @@
    */
   function onSediment(latlon) {
     var aquifer = latlon ? aquiferUnitAt(latlon.lat, latlon.lon) : null;
-    return Boolean(aquifer) &&
-      /intergranular/i.test(String((aquifer.properties || {}).unit || ''));
+    return aquifer ? /intergranular/i.test(String((aquifer.properties || {}).unit || '')) : false;
   }
 
   /** What the soundings look for in the ground under a position, as the

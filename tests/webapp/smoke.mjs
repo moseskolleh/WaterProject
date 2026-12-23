@@ -4814,6 +4814,7 @@ await withPage(async (page, base, consoleErrors) => {
   // and an image the rasteriser dropped would leave only the furniture.
   const terrain = await page.evaluate(async () => {
     await window.GWT.load('charts');
+    await window.GWT.load('geo');
     const C = window.GWT.core, charts = window.GWT.charts;
     const rows = 90, cols = 90, step = 1 / 3600, n = rows * cols;
     const lons = new Float64Array(cols), lats = new Float64Array(rows);
@@ -4848,6 +4849,12 @@ await withPage(async (page, base, consoleErrors) => {
     const opts = { parts: analysis.parts, summary: analysis.summary, captions, figureCredit: credit,
       site: { lon: lons[50], lat: lats[45], label: 'Testville' }, cfg: settings };
     const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
+    /* where a box or a point of a drawn figure falls on its PNG, `scale`
+     * pixels to a unit: the figure is drawn in points, inside scaled groups */
+    const onPng = (svg, scale) => {
+      const page = svg.getBoundingClientRect(), k = Number(svg.getAttribute('viewBox').split(' ')[2]) / page.width * scale;
+      return { x: (x) => (x - page.x) * k, y: (y) => (y - page.y) * k, size: (s) => s * k };
+    };
     const decode = async (src) => {
       const img = new Image();
       img.src = src;
@@ -4886,11 +4893,12 @@ await withPage(async (page, base, consoleErrors) => {
       const png = await charts.toPng(svg, { scale: 2 });
       const picture = await decode(png.dataUrl);
       const ground = picture.at(4, 4);
+      document.body.appendChild(svg);
+      const at = onPng(svg, 2);
       const painted = images.map((image) => {
-        const x = Math.round(Number(image.getAttribute('x')) * 2) + 2;
-        const y = Math.round(Number(image.getAttribute('y')) * 2) + 2;
-        const data = picture.region(x, y, Math.round(Number(image.getAttribute('width')) * 2) - 4,
-          Math.round(Number(image.getAttribute('height')) * 2) - 4);
+        const box = image.getBoundingClientRect();
+        const data = picture.region(Math.round(at.x(box.x)) + 2, Math.round(at.y(box.y)) + 2,
+          Math.round(at.size(box.width)) - 4, Math.round(at.size(box.height)) - 4);
         let count = 0;
         for (let i = 0; i < data.length; i += 4) {
           if (Math.abs(data[i] - ground[0]) + Math.abs(data[i + 1] - ground[1]) +
@@ -4898,14 +4906,17 @@ await withPage(async (page, base, consoleErrors) => {
         }
         return Math.round(1000 * count / (data.length / 4)) / 1000;
       });
+      svg.remove();
       const viewBox = svg.getAttribute('viewBox').split(' ').map(Number);
       out.figures[name] = {
         layers: images.map((image) => image.getAttribute('data-layer')), want: want.layers,
         sizes: sizes, title: flat(texts.join(' ')).includes(flat(captions[want.title])),
         panelTitles: name !== 'hillshadeDirections' ||
           settings.hillshade_panel_azimuths_deg.every((a, t) => texts.includes(captions['panel_' + t])),
-        credit: note('credit') === credit, caveat: note('caveat') === flat(captions.figure_caveat),
-        stars: svg.querySelectorAll('[data-site]').length,
+        /* a figure of one map carries the roads and the towns, and their credit */
+        credit: note('credit') === (images.length > 1 ? credit : credit + ' ' + C.phrase('maps.credit_basemap') + '.'),
+        caveat: note('caveat') === flat(captions.figure_caveat),
+        stars: svg.querySelectorAll('[data-marker="site"]').length,
         north: texts.filter((t) => t === 'N').length,
         scale: texts.filter((t) => /^\d+(\.\d+)? k?m$/.test(t)).length,
         png: [png.width, png.height, viewBox[2] * 2, viewBox[3] * 2], painted: painted,
@@ -4974,39 +4985,41 @@ await withPage(async (page, base, consoleErrors) => {
         .map((name) => svgs[name].querySelectorAll('path[data-link], path[data-contour]').length),
     };
 
-    /* a line of order 5, 2.6 units wide, on a relief 218 units wide, whose
-     * map is 60 units across for the 60 cells shown, so a cell is drawn one
-     * unit across, as a window's cells are at the cap: two stretches routed
-     * by slope, one across a flat and two more by slope. The map alone,
-     * without the graticule, scale bar and north arrow drawn over it, and
-     * rasterised at 8 times: the flat stretch keeps its 45% at its middle,
-     * which round ends on the stretches beside it would cover, and those
-     * stretches are drawn in the line's full colour. */
-    const line = { id: 1, part: 0, strahler: 5, edge_contaminated: false, outlet: 'edge',
+    /* a line two and a half cells wide, as a line of order 5 is on a window
+     * at the cap, whose cells are a point across: two stretches routed by
+     * slope, one across a flat and two more by slope. The map alone, without
+     * the roads, the type and the plates over it, and rasterised at 8 times:
+     * the flat stretch keeps its 45% at its middle, which round ends on the
+     * stretches beside it would cover, and those stretches are drawn in the
+     * line's full colour. */
+    const line = { id: 1, part: 0, strahler: 32, edge_contaminated: false, outlet: 'edge',
       vertices: [30, 31, 32, 33, 34, 35].map((c) => [45, c]), stretch_flat: [false, false, true, false, false] };
     const narrow = (parts) => {
       const svg = charts.terrainRelief(display, Object.assign({}, opts,
-        { parts, summary: {}, site: null, width: 218 }));
-      Array.from(svg.children).forEach((node) => {
-        if (node.tagName !== 'defs' && !node.querySelector('[data-layer]')) node.setAttribute('data-export', 'skip');
-      });
+        { parts, summary: {}, site: null }));
+      svg.querySelectorAll('[data-furniture], [data-ground], text').forEach((node) =>
+        node.setAttribute('data-export', 'skip'));
       return svg;
     };
     const lined = narrow([line]);
     const runsOf = Array.from(lined.querySelectorAll('path[data-link]'));
     const [withLine, ground] = await Promise.all([lined, narrow([])].map(async (svg) =>
       decode((await charts.toPng(svg, { scale: 8 })).dataUrl)));
+    document.body.appendChild(lined);
+    const place = onPng(lined, 8);
     const middle = (p) => {
-      const at = p.getPointAtLength(p.getTotalLength() / 2);
-      return [Math.floor(at.x * 8), Math.floor(at.y * 8)];
+      const at = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM());
+      return [Math.floor(place.x(at.x)), Math.floor(place.y(at.y))];
     };
     out.caps = runsOf.length !== 3 ? { runs: runsOf.length } : {
       runs: runsOf.length, unit: Number(runsOf[1].getTotalLength().toFixed(2)),
+      wide: Number(runsOf[1].getAttribute('stroke-width')),
       flat: withLine.at(...middle(runsOf[1])).slice(0, 3),
       pale: ground.at(...middle(runsOf[1])).slice(0, 3)
         .map((g, i) => Math.round(0.45 * [31, 92, 153][i] + 0.55 * g)),
       solid: [runsOf[0], runsOf[2]].map((p) => withLine.at(...middle(p)).slice(0, 3)),
     };
+    lined.remove();
     return out;
   });
   const terrainFigures = Object.entries(terrain.figures);
@@ -5037,7 +5050,7 @@ await withPage(async (page, base, consoleErrors) => {
     terrain.dashes.later > 0 && terrain.dashes.off.length === 0, JSON.stringify(terrain.dashes));
   const apart = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0);
   check('terrain figures: a flat-routed stretch shorter than the line is wide is still drawn paler',
-    terrain.caps.runs === 3 && terrain.caps.unit < 2 && apart(terrain.caps.flat, terrain.caps.pale) <= 9 &&
+    terrain.caps.runs === 3 && terrain.caps.unit < terrain.caps.wide / 2 && apart(terrain.caps.flat, terrain.caps.pale) <= 9 &&
     terrain.caps.solid.every((c) => apart(c, [31, 92, 153]) <= 6), JSON.stringify(terrain.caps));
   check('terrain figures: toPng of each gives a PNG whose maps are painted',
     terrainFigures.every(([, f]) => f.png[0] === f.png[2] && f.png[1] === f.png[3] &&
@@ -5109,10 +5122,11 @@ await withPage(async (page, base, consoleErrors) => {
       candidates: lin.lineaments.map((l) => [l.kind, Math.round(l.strike_deg)]), lines,
       layer: Array.from(map.querySelectorAll('image')).map((i) => i.getAttribute('data-layer')).join(),
       key: ['Straight valley', 'Straight ridge'].every((label) => texts(map).includes(label)),
-      furniture: [map.querySelectorAll('[data-site]').length, texts(map).filter((t) => t === 'N').length,
+      furniture: [map.querySelectorAll('[data-marker="site"]').length, texts(map).filter((t) => t === 'N').length,
         texts(map).filter((t) => /^\d+(\.\d+)? k?m$/.test(t)).length].join(),
       inside: [map, rose].map((svg) => [flat(texts(svg).join(' ')).includes(flat(captions['title_' +
-        (svg === map ? 'lineaments' : 'rose')])), notes(svg, 'credit') === credit,
+        (svg === map ? 'lineaments' : 'rose')])),
+      notes(svg, 'credit') === (svg === map ? credit + ' ' + C.phrase('maps.credit_basemap') + '.' : credit),
       notes(svg, 'caveat') === flat(captions.figure_note + ' ' + captions.figure_caveat)].join()),
       petals, headings: [captions.rose_valleys, captions.rose_ridges].every((h) => texts(rose).includes(h)),
       rings: rose.querySelectorAll('text[data-ring]').length,
@@ -5932,10 +5946,13 @@ await withPage(async (page, base, consoleErrors) => {
         layers: Array.from(svg.querySelectorAll('image'))
           .map((image) => image.getAttribute('data-layer')).join() === (layers[name] || []).join(),
         title: flat(texts.join(' ')).includes(flat(captions['title_' + name])),
-        credit: note('credit') === flat(s.read.figureCredit),
+        /* the roads and the towns are on the figures of one map, but for the
+         * plan, which is too narrow for them */
+        credit: note('credit') === flat(s.read.figureCredit) + (['relief', 'wetness', 'lineaments'].includes(name)
+          ? ' ' + window.GWT.core.phrase('maps.credit_basemap') + '.' : ''),
         caveat: note('caveat') === flat(lineament(name) ? captions.figure_note + ' ' + captions.figure_caveat
           : name === 'plan' ? captions.plan_note + ' ' + captions.figure_caveat : captions.figure_caveat),
-        stars: svg.querySelectorAll('[data-site]').length === (layers[name] || []).length &&
+        stars: svg.querySelectorAll('[data-marker="site"]').length === (layers[name] || []).length &&
           (name === 'rose' || texts.includes(label)),
         buttons: Array.from(node.querySelectorAll('.figure-actions button')).map((b) => b.textContent).join() };
     });
@@ -6037,14 +6054,15 @@ await withPage(async (page, base, consoleErrors) => {
       const g = canvas.getContext('2d');
       g.drawImage(bitmap, 0, 0);
       const ground = Array.from(g.getImageData(4, 4, 1, 1).data);
+      const onPage = svg.getBoundingClientRect(), k = bitmap.width / onPage.width;
       const painted = Array.from(svg.querySelectorAll('image')).map((image) => {
-        const box = ['x', 'y', 'width', 'height'].map((key) => Number(image.getAttribute(key)) * 2);
-        const data = g.getImageData(Math.round(box[0]) + 2, Math.round(box[1]) + 2,
-          Math.round(box[2]) - 4, Math.round(box[3]) - 4).data;
+        const box = image.getBoundingClientRect();
+        const data = g.getImageData(Math.round((box.x - onPage.x) * k) + 2, Math.round((box.y - onPage.y) * k) + 2,
+          Math.round(box.width * k) - 4, Math.round(box.height * k) - 4).data;
         let count = 0;
-        for (let k = 0; k < data.length; k += 4) {
-          if (Math.abs(data[k] - ground[0]) + Math.abs(data[k + 1] - ground[1]) +
-              Math.abs(data[k + 2] - ground[2]) > 24) count++;
+        for (let i = 0; i < data.length; i += 4) {
+          if (Math.abs(data[i] - ground[0]) + Math.abs(data[i + 1] - ground[1]) +
+              Math.abs(data[i + 2] - ground[2]) > 24) count++;
         }
         return Math.round(1000 * count / (data.length / 4)) / 1000;
       });
@@ -6350,7 +6368,7 @@ await withPage(async (page, base, consoleErrors) => {
         figures.every((f) => !!(f.compareDocumentPosition(notices[0]) & Node.DOCUMENT_POSITION_FOLLOWING)),
       credit: s().read.figureCredit.includes(C.phrase('terrain.credit_copernicus_modified')) &&
         figures.every((f) => flat(Array.from(f.querySelectorAll('text[data-note="credit"]'))
-          .map((t) => t.textContent).join(' ')) === flat(s().read.figureCredit)),
+          .map((t) => t.textContent).join(' ')).startsWith(flat(s().read.figureCredit))),
       geojson: JSON.parse(s().result.geojson).notice, lineaments: JSON.parse(s().result.lineamentGeojson).notice,
       drawn: 5 + (s().result.lineaments.lineaments.length ? 1 : 0),
     };

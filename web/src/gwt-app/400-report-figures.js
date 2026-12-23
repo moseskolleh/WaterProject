@@ -255,7 +255,8 @@
          * from the ground carry the aquifer and geology setting too */
         context.areaNote = areaNote();
         context.areaMaps = await areaFigures(
-          kind === 'geophysical' || kind === 'completion' || kind === 'handover');
+          kind === 'geophysical' || kind === 'completion' || kind === 'handover',
+          kind === 'geophysical' ? null : []);
         if (kind === 'pumping' && derived.analysis) {
           context.seasonal = currentSeasonal(derived.analysis);
         }

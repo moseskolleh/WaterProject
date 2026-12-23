@@ -1455,21 +1455,6 @@
     return [arrMin(e) - pad, arrMax(e) + pad, arrMin(n) - pad, arrMax(n) + pad];
   }
 
-  /** maps.py _figsize: a figure shaped like the ground it shows. A fixed
-   * height squashed a traverse three times longer than it is wide into a strip
-   * a third of the figure tall, beside a colour bar that ran the full height.
-   * @param {number} widthIn
-   * @param {number} x0
-   * @param {number} x1
-   * @param {number} y0
-   * @param {number} y1
-   * @returns {number}
-   */
-  function mapFigureHeightIn(widthIn, x0, x1, y0, y1) {
-    var aspect = (y1 - y0) / Math.max(x1 - x0, 1e-9);
-    return Math.min(Math.max(widthIn * 0.82 * aspect + 0.9, 3.4), 6.6);
-  }
-
   /** maps.py _format_grid's axis labels: every map says which UTM zone its
    * metres are in, because two eastings in different zones are not comparable
    * numbers.
@@ -1819,7 +1804,7 @@
     {
       key: 'bedrock_elevation', name: 'bedrock elevation map',
       attribute: null, title: 'Bedrock surface elevation',
-      cbar_label: 'Bedrock surface elevation (m)', cmap: 'terrain',
+      cbar_label: 'Bedrock surface elevation (m)', cmap: 'heights',
       log_scale: false, classed: false, need: 3,
       what: 'The bedrock surface as a landform, from the ground elevation ' +
         'recorded at each sounding less its depth to basement. A low in this ' +
@@ -2545,7 +2530,7 @@
     clipToSurveyedGround: clipToSurveyedGround, noSurfaceNote: noSurfaceNote,
     contourLevels: contourLevels, locatorTicks: locatorTicks,
     mapGridTicks: mapGridTicks, gridFrom: gridFrom, linspace: linspace,
-    mapExtent: mapExtent, mapFigureHeightIn: mapFigureHeightIn,
+    mapExtent: mapExtent,
     mapAxisLabels: mapAxisLabels,
     subsurfaceMapPoints: subsurfaceMapPoints,
     bedrockElevationPoints: bedrockElevationPoints,

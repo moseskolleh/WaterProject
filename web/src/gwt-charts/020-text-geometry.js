@@ -76,18 +76,3 @@
     }
     return placed;
   }
-
-  /* Black or white, whichever stays readable on `hex`. Used wherever a label
-   * is written straight onto a fill whose colour comes from the data. */
-  function readableInk(hex) {
-    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
-    if (!m) return '#FFFFFF';
-    var n = parseInt(m[1], 16);
-    function lin(v) {
-      var c = v / 255;
-      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    }
-    var L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) +
-      0.0722 * lin(n & 255);
-    return (L + 0.05) / 0.05 > 1.05 / (L + 0.05) ? '#12191A' : '#FFFFFF';
-  }

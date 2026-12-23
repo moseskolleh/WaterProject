@@ -191,9 +191,10 @@
       'H' + x + 'Z';
   }
 
-  /* The activities of a borehole package on one rig: each with the week it
+  /** The activities of a borehole package on one rig: each with the week it
    * starts, from 1, and the weeks it takes. costing/plots.py
-   * _programme_rows, rule for rule. */
+   * _programme_rows, rule for rule.
+   * @returns {[string, number, number][]} */
   function programmeRows(programme) {
     var perWell = programme.well_estimate.inputs.crew_days || 6.0;
     var drilling = Math.max(1, Math.ceil(programme.n_attempted * perWell / 6.0));

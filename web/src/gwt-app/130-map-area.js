@@ -81,13 +81,21 @@
       if (derived.log) points.push(Object.assign({ kind: 'borehole' }, siteMark()));
       else mark = siteMark();
     }
-    /* the water points the Water points page looked up, if it has run */
-    (surveyOnly ? [] : (derived.waterPoints || [])).slice(0, 40).forEach(function (wp) {
-      if (typeof wp.lat === 'number' && typeof wp.lon === 'number') {
-        points.push({ lat: wp.lat, lon: wp.lon, kind: 'water point' });
-      }
-    });
+    if (!surveyOnly) points = points.concat(waterPointMarks(window_));
     return charts.studyAreaMap({ window: window_, points: points, site: mark });
+  }
+
+  /* The water points the Water points page loaded, as the study area map marks
+   * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The
+   * first of the file were marked, and a file for the whole country begins
+   * with points from anywhere in it: a site with hundreds around it was drawn
+   * with two. reporting/desk_study.py _marks. */
+  var WATER_POINTS_MARKED = 40;
+
+  function waterPointMarks(at) {
+    if (!derived.waterPoints || !at) return [];
+    return C.pointsWithin(derived.waterPoints, at.lat, at.lon, Infinity).slice(0, WATER_POINTS_MARKED)
+      .map(function (wp) { return { lat: wp.lat, lon: wp.lon, kind: 'water point' }; });
   }
 
   /* The survey's one tie, as reporting/geophysical.py computes it once for the
@@ -124,16 +132,29 @@
     return C.areaMapNote(store.get('site') || {}, siteLatLon());
   }
 
-  /* The figures themselves, rasterised for the .docx. `detail` adds the
-   * aquifer and geological setting to the locator. */
-  async function areaFigures(detail) {
+  /* The figures themselves, rasterised for the .docx: the area at a scale
+   * where its distances can be read, then where in the country it is.
+   * `detail` adds the aquifer and geological setting. `marks` are the points
+   * on the first map; null leaves it out, for the survey report, which opens
+   * on its own. */
+  async function areaFigures(detail, marks) {
     var geo = mapLayers(), window_ = areaWindow();
     if (!geo.adminBoundaries || !window_) return [];
-    var out = [{
+    var out = [];
+    if (marks !== null) {
+      out.push({
+        image: await charts.toPng(charts.studyAreaMap({
+          window: window_, points: marks || [], site: window_.exact ? siteMark() : null })),
+        caption: 'Study area at ' + window_.label + ', with its location in Sierra Leone inset. ' +
+          C.phrase('maps.caption_sources'),
+        widthCm: 14,
+      });
+    }
+    out.push({
       image: await charts.toPng(locatorNode()),
       caption: 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'),
       widthCm: 14,
-    }];
+    });
     if (!detail) return out;
 
     if (geo.hydrogeology) {

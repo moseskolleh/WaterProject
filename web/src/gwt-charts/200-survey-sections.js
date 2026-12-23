@@ -265,7 +265,7 @@
           label: spec.scale.label });
       } else {
         colourBar(f, { x: f.margin.left + f.plotW + 14, top: f.margin.top, height: f.plotH, size: NUMBER_SIZE,
-          range: spec.scale.range, ramp: 'viridis', label: spec.scale.label });
+          range: spec.scale.range, label: spec.scale.label });
       }
     }
     notes.forEach(function (line, i) {

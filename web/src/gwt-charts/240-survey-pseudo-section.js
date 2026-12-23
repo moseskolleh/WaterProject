@@ -89,7 +89,7 @@
 
     colourBar(f, {
       x: f.margin.left + f.plotW + 14, top: f.margin.top, height: f.plotH,
-      range: range, ramp: 'viridis', label: 'Resistivity (ohm-m)',
+      range: range, label: 'Resistivity (ohm-m)',
     });
     return f.svg;
   }
