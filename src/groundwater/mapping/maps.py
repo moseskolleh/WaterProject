@@ -772,19 +772,19 @@ def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
     if not annotations:
         return True, []
     # drawn once so the frame is measured where it will be: the equal aspect
-    # and the colour bar are only applied when the figure is drawn
-    fig.canvas.draw()
-    renderer = fig.canvas.get_renderer()
-    frame = ax.get_window_extent(renderer)
+    # and the colour bar are only applied when the figure is drawn. Not through
+    # the figure's canvas, which may be gone by now, as figure_context says
+    fig.draw_without_rendering()
+    frame = ax.get_window_extent()
     own = set(map(id, annotations))
-    boxes = [line.get_window_extent(renderer) for line in ax.get_lines()]
+    boxes = [line.get_window_extent() for line in ax.get_lines()]
     boxes += [
-        t.get_window_extent(renderer) for t in ax.texts
+        t.get_window_extent() for t in ax.texts
         if id(t) not in own and (t.get_text() or getattr(t, "arrow_patch", None))
     ]
     legend = ax.get_legend()
     if legend is not None:
-        boxes.append(legend.get_window_extent(renderer))
+        boxes.append(legend.get_window_extent())
     obstacles = np.array([[b.x0, b.y0, b.x1, b.y1] for b in boxes] + [*taken]).reshape(-1, 4)
     scale = fig.dpi / 72.0
 
@@ -820,7 +820,7 @@ def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
         ann.xyann = _LABEL_WRITTEN
         ann.set_horizontalalignment("left")
         ann.set_verticalalignment("baseline")
-        written = ann.get_window_extent(renderer)
+        written = ann.get_window_extent()
         box = np.array([[written.x0, written.y0, written.x1, written.y1]])
         cost = overlap(box, obstacles)[0] + written.width * written.height - overlap(
             box, np.array([[frame.x0, frame.y0, frame.x1, frame.y1]]))[0]
@@ -859,7 +859,7 @@ def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
                 )
                 leader.set_in_layout(False)
                 leaders.append(leader)
-            written = ann.get_window_extent(renderer)
+            written = ann.get_window_extent()
         # two labels side by side need a space between them, as two words do
         apart = 2.5 * scale
         obstacles = np.vstack([obstacles, [[written.x0 - apart, written.y0,

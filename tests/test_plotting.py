@@ -6,6 +6,7 @@ import contextlib
 import threading
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 
 from groundwater.plotting import figure_context, save_figure
@@ -91,3 +92,52 @@ def test_the_community_sheet_picture_waits_its_turn_too(tmp_path):
         assert not done.wait(0.2)
     thread.join(30)
     assert done.is_set()
+
+
+def _a_sounding(path):
+    from groundwater.models import LayeredModel, SiteMetadata, VESSounding
+    from groundwater.ves.plots import plot_sounding_curve
+
+    ab2 = np.geomspace(1.0, 80.0, 12)
+    sounding = VESSounding(site=SiteMetadata(community="Rokel"), sounding_id="A (1)", ab2=ab2,
+                           mn=np.full(12, 0.4), rho_app=np.geomspace(1100.0, 48.0, 12))
+    model = LayeredModel(resistivities=np.array([1105.0, 1637.0, 47.28]),
+                         thicknesses=np.array([1.02, 7.08]), sounding_id="A (1)")
+    plot_sounding_curve(sounding, model, sounding.rho_app, ab2, path=path)
+
+
+def _a_survey(path):
+    from groundwater.mapping.maps import MapPoint, site_location_map
+
+    site_location_map([MapPoint("A (1)", 708958, 926355), MapPoint("A (2)", 709020, 926340),
+                       MapPoint("B (2)", 709158, 926305)], zone=28, path=path)
+
+
+def _a_district(path):
+    from groundwater.mapping import plot_admin_map
+    from groundwater.models import SiteMetadata
+
+    plot_admin_map(SiteMetadata(community="Rokel", easting=708958, northing=926355, utm_zone=28), path=path)
+
+
+@pytest.mark.parametrize("draws", [_a_sounding, _a_survey, _a_district])
+def test_a_figure_closed_while_it_is_drawn_comes_out_the_same(draws, tmp_path, monkeypatch):
+    """Streamlit closes every figure in the process when a visitor's page has
+    run, one that another visitor's page is still drawing among them. The
+    sounding page failed with "object has no attribute 'get_renderer'"."""
+    draws(tmp_path / "alone.png")
+    made = []
+
+    def closed_at_once(make):
+        def closing(*args, **kwargs):
+            result = make(*args, **kwargs)
+            plt.close("all")
+            made.append(make)
+            return result
+        return closing
+
+    monkeypatch.setattr(plt, "subplots", closed_at_once(plt.subplots))
+    monkeypatch.setattr(plt, "figure", closed_at_once(plt.figure))
+    draws(tmp_path / "disturbed.png")
+    assert made
+    assert (tmp_path / "disturbed.png").read_bytes() == (tmp_path / "alone.png").read_bytes()

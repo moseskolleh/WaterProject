@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colors as mcolors
 from matplotlib import cm
+from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.font_manager import FontProperties
 from matplotlib.patches import PathPatch
 from matplotlib.path import Path as MplPath
@@ -103,10 +104,12 @@ def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
         # layers of nearly one resistivity: an axis from 299 to 311 ohm-m drew
         # them far apart, and had no round number to be labelled at
         low, high = (low + high) / 2 - 0.35, (low + high) / 2 + 0.35
-    renderer = fig.canvas.get_renderer()
+    # a rule of its own to measure with: the figure's may be gone by now, as
+    # figure_context says
+    rule = RendererAgg(1, 1, fig.dpi)
 
     def width(text: str, size: float) -> float:
-        wide, _high, _under = renderer.get_text_width_height_descent(text, FontProperties(size=size), False)
+        wide, _high, _under = rule.get_text_width_height_descent(text, FontProperties(size=size), False)
         return wide * points
 
     tops = [min(float(z), depth_max) for z in model.depths_top]

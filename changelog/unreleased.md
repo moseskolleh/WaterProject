@@ -37,7 +37,7 @@ The maps drew a coarse outline of the country from boundaries that predate 2017,
 
 - In the desktop app every page keeps the site details typed in the sidebar, and the pages of a loaded project open with the files it carries. They used to open without the first and ask again for the second.
 - Tables show all their rows. A bill of quantities hid its amounts and a payment certificate its amount due.
-- Two people drawing a chart at the same moment on one server no longer break each other's.
+- Two people using the desktop app at the same moment on one server no longer break each other's charts. Streamlit closes every open figure in the process when any visitor's page has run, also one still being drawn for another.
 
 **Numbers that move.**
 
