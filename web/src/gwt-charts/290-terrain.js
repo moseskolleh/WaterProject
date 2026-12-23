@@ -733,7 +733,7 @@
         }));
         var spot = at(cx, cy, reach, 22.5);
         svg.appendChild(svgEl('text', {
-          x: spot[0] + 2, y: spot[1] - 2, 'font-size': 8, fill: p.inkSoft, stroke: p.surface,
+          x: spot[0] + 2, y: spot[1] - 2, 'font-size': 11, fill: p.inkSoft, stroke: p.surface,
           'stroke-width': 2.4, 'paint-order': 'stroke', 'data-ring': share, text: roseLabel(share * longest),
         }));
       });
