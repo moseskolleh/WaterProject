@@ -373,7 +373,7 @@
     var mode = opts.mode || 'stage';
     var data = mode === 'stage' ? estimate.by_stage() : estimate.by_category();
     var p = palette();
-    var width = opts.width || 700;
+    var width = opts.width || figureWidth(700, 620);
     var barH = 26, gap = 14;
     var height = 62 + data.length * (barH + gap);
     var labelW = 160;
@@ -438,24 +438,66 @@
     return svg;
   }
 
+  /* Where the labels over a set of upright lines go: for each, whether it
+   * reads leftwards from its line, and how many rows up it stands. Every
+   * label reads leftwards but the last, which reads rightwards, so two of
+   * them meet only where one has no room at an edge of the plot. Those are
+   * stacked, in the order that keeps each label clear of the others' lines.
+   * costing/plots.py label_rows is the same rule. */
+  function labelRows(spots, widths, left, right, gap) {
+    var order = spots.map(function (_, i) { return i; })
+      .sort(function (a, b) { return spots[a] - spots[b] || a - b; });
+    if (!order.length) return [];
+    var first = order[0], last = order[order.length - 1];
+    var back = spots[first] - widths[first] >= left;
+    var places = spots.map(function () { return { leftwards: back, row: 0 }; });
+    if (back && spots[last] + widths[last] <= right) places[last].leftwards = false;
+    if (!back) order.reverse();
+    var placed = [];
+    order.forEach(function (i) {
+      var low = places[i].leftwards ? spots[i] - widths[i] : spots[i];
+      var high = low + widths[i];
+      placed.forEach(function (other) {
+        if (low < other.high + gap && other.low < high + gap) {
+          places[i].row = Math.max(places[i].row, other.row + 1);
+        }
+      });
+      placed.push({ low: low, high: high, row: places[i].row });
+    });
+    return places;
+  }
+
   /* The cost as a distribution (PLAN.md step 3.4): the share of the sampled
    * costs at or under each cost, from the distribution's curve (the cost at
    * every percent), with P50 and P80 read off it and the deterministic
    * figures in `marks` ([label, usd] pairs) drawn as lines across it. The
    * same figure as costing/plots.py plot_cost_distribution. A cumulative
    * curve rather than a histogram, because P50, P80 and how much of the
-   * spread a budget covers are read straight off it. */
+   * spread a budget covers are read straight off it. The marks are named
+   * above the plot and P50 and P80 on their reading lines, where no line
+   * runs through either. */
   function costDistribution(curve, marks, options) {
     var opts = options || {};
     var xs = curve.concat(marks.map(function (m) { return m[1]; }));
     var lo = Math.min.apply(null, xs), hi = Math.max.apply(null, xs);
     var pad = 0.04 * ((hi - lo) || Math.abs(hi) || 1);
-    var f = frame({
-      width: opts.width || 720, height: opts.height || 340,
-      margin: { top: 34, right: 26, bottom: 52, left: 66 },
-      xDomain: [lo - pad, hi + pad], yDomain: [0, 100],
+    var domain = [lo - pad, hi + pad];
+    var width = opts.width || figureWidth(720, 620), left = 66, right = width - 26;
+    var names = marks.map(function (m) { return m[0] + ' ' + S.thousands(m[1], 0); });
+    var places = labelRows(marks.map(function (m) {
+      return left + (m[1] - domain[0]) / (domain[1] - domain[0]) * (right - left);
+    }), names.map(function (name) { return textWidth(name, 11) + 5; }), left, right, 8);
+    var rows = places.reduce(function (most, place) { return Math.max(most, place.row + 1); }, 0);
+    var tones = palette();
+    var f = keyedFrame({
+      width: width, height: (opts.height || 330) + rows * 15,
+      margin: { top: 32 + rows * 15, right: 26, bottom: 50, left: left },
+      xDomain: domain, yDomain: [0, 100],
+      xTicks: plainLinTicks(domain, width < 560 ? 4 : 6), yTicks: [0, 20, 40, 60, 80, 100],
       title: opts.title || '',
       xLabel: 'US$ (contract price with any VAT)', yLabel: 'Sampled at or under (%)',
+      key: [{ kind: 'line', colour: tones.accent, label: 'Sampled costs' },
+        { kind: 'shade', colour: tones.accent, label: 'P10 to P90 of the sample' }],
     });
     var p = f.palette;
     var steps = curve.length - 1;
@@ -467,34 +509,40 @@
       width: Math.max(f.fx(curve[steps - tenth]) - f.fx(curve[tenth]), 1),
       height: f.fy(0) - f.fy(100), fill: p.accent, 'fill-opacity': 0.12,
     }));
-    var d = curve.map(function (x, k) {
-      return (k ? 'L' : 'M') + f.fx(x).toFixed(1) + ' ' + f.fy(100 * k / steps).toFixed(1);
-    }).join('');
-    f.plot.appendChild(svgEl('path', { d: d, fill: 'none', stroke: p.accent,
-      'stroke-width': 2 }));
-    [50, 80].forEach(function (q) {
-      var x = curve[Math.round(q * steps / 100)];
-      f.plot.appendChild(svgEl('path', {
-        d: 'M' + f.fx(curve[0]) + ' ' + f.fy(q) + 'H' + f.fx(x) + 'V' + f.fy(0),
-        fill: 'none', stroke: p.neutral, 'stroke-width': 0.9, 'stroke-dasharray': '2 3',
-      }));
-      f.plot.appendChild(svgEl('text', {
-        x: f.fx(x) + 5, y: f.fy(q) + 13, 'font-size': 10.5, fill: p.neutral,
-        text: 'P' + q + ' ' + S.thousands(x, 0),
-      }));
-    });
     marks.forEach(function (mark, i) {
-      var x = f.fx(mark[1]);
-      f.plot.appendChild(svgEl('line', { x1: x, y1: f.fy(0), x2: x, y2: f.fy(100),
+      var x = f.fx(mark[1]), place = places[i], top = f.fy(100) - 12 - 15 * place.row;
+      f.svg.appendChild(svgEl('line', { x1: x, y1: f.fy(0), x2: x, y2: top,
         stroke: p.secondary, 'stroke-width': 1.2,
         'stroke-dasharray': i ? '5 3' : null }));
-      var label = mark[0] + ' ' + S.thousands(mark[1], 0);
-      var right = x + 5 + textWidth(label, 10.5) > f.margin.left + f.plotW;
-      f.plot.appendChild(svgEl('text', {
-        x: right ? x - 5 : x + 5, y: f.fy(100) + 13 + 13 * i,
-        'text-anchor': right ? 'end' : 'start', 'font-size': 10.5, fill: p.secondary,
-        text: label,
+      f.svg.appendChild(svgEl('text', {
+        x: place.leftwards ? x - 5 : x + 5, y: top + 8,
+        'text-anchor': place.leftwards ? 'end' : 'start', 'font-size': 11, fill: p.secondary,
+        text: names[i],
       }));
+    });
+    var points = [50, 80].map(function (q) { return [curve[Math.round(q * steps / 100)], q]; });
+    points.forEach(function (at) {
+      f.plot.appendChild(svgEl('path', {
+        d: 'M' + left + ' ' + f.fy(at[1]) + 'H' + f.fx(at[0]) + 'V' + f.fy(0),
+        fill: 'none', stroke: p.neutral, 'stroke-width': 0.9, 'stroke-dasharray': '2 3',
+      }));
+    });
+    f.plot.appendChild(polyline(curve.map(function (x, k) {
+      return [f.fx(x), f.fy(100 * k / steps)];
+    }), { stroke: p.accent, 'stroke-width': 2 }));
+    points.forEach(function (at) {
+      var end = f.fx(at[0]), name = 'P' + at[1] + ' ' + S.thousands(at[0], 0);
+      f.plot.appendChild(marker(end, f.fy(at[1]), 'circle', p.accent, p.surface, 4));
+      /* in the first stretch of the reading line that no mark cuts short */
+      var stops = [left].concat(marks.map(function (m) { return f.fx(m[1]); })
+        .filter(function (x) { return x > left && x < end; }), [end])
+        .sort(function (a, b) { return a - b; });
+      var spot = left;
+      for (var i = 0; i + 1 < stops.length; i++) {
+        if (stops[i + 1] - stops[i] >= textWidth(name, 11) + 10) { spot = stops[i]; break; }
+      }
+      f.plot.appendChild(svgEl('text', { x: spot + 5, y: f.fy(at[1]) - 4, 'font-size': 11,
+        fill: p.inkSoft, stroke: p.surface, 'stroke-width': 3, 'paint-order': 'stroke', text: name }));
     });
     return f.svg;
   }

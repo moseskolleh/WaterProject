@@ -221,6 +221,13 @@
     return ticks;
   }
 
+  /* linTicks with the thousands marked: 9,500 beside 10,000. */
+  function plainLinTicks(domain, count) {
+    return linTicks(domain, count).map(function (v) {
+      return { value: v, label: Math.abs(v) >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
+    });
+  }
+
   /* logTicks written out in full, with the thousands marked: 0.1, 1, 10 and
    * 1,000, as plain_number writes them on the Python's axes. */
   function plainLogTicks(domain) {
@@ -475,6 +482,16 @@
       }));
     }
     if (entry.kind === 'line') return;
+    if (entry.kind === 'tick') {
+      g.appendChild(svgEl('line', { x1: mid, y1: y - 5, x2: mid, y2: y + 5, stroke: entry.colour,
+        'stroke-width': 1.6 }));
+      return;
+    }
+    if (entry.kind === 'shade') {
+      g.appendChild(svgEl('rect', { x: x, y: y - 6, width: KEY.mark, height: 11, fill: entry.colour,
+        'fill-opacity': 0.14 }));
+      return;
+    }
     if (entry.kind === 'hollow' || entry.hollow) {
       g.appendChild(marker(mid, y, entry.kind === 'hollow' ? 'circle' : entry.kind,
         p.surface, entry.colour, 3.6));
