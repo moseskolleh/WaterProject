@@ -76,7 +76,7 @@ from .basemap import (
     BASEMAP_CREDIT,
     MapSheet,
     dry_ground,
-    ground_covers,
+    ground_shown,
     height_ramp,
     roads_shown,
     style_colour,
@@ -432,7 +432,7 @@ def plot_topographic_map(
     # the model gives the sea and an estuary heights as well, of a metre or
     # two either way: the colours and the contours are the dry ground's
     box = (frame[0], frame[2], frame[1], frame[3])
-    known = ground_covers(box)
+    known = ground_shown(box)
     ground = np.where(dry_ground(grid.lons, grid.lats), grid.z, np.nan) if known else grid.z
     if np.isfinite(ground).any():
         finite = ground[np.isfinite(ground)]
@@ -443,9 +443,12 @@ def plot_topographic_map(
 
     with figure_context(style):
         fig, ax = plt.subplots(figsize=(style.figure_width_in, 5.6))
+        # the cells' outer edges, half a cell past their centres
+        half_x = float(grid.lons.max() - grid.lons.min()) / (2 * (len(grid.lons) - 1))
+        half_y = float(grid.lats.max() - grid.lats.min()) / (2 * (len(grid.lats) - 1))
         extent = (
-            float(grid.lons.min()), float(grid.lons.max()),
-            float(grid.lats.min()), float(grid.lats.max()),
+            float(grid.lons.min()) - half_x, float(grid.lons.max()) + half_x,
+            float(grid.lats.min()) - half_y, float(grid.lats.max()) + half_y,
         )
         land = height_ramp()
         ax.imshow(
@@ -478,7 +481,8 @@ def plot_topographic_map(
         ax.set_title(title if title is not None
                      else f"Topographic map - {where}" if where else "Topographic map")
         # the square asked for, whatever part of it the model covers
-        sheet = _laid_out(fig, ax, frame, f"{credit} {ADMIN_CREDIT}. {BASEMAP_CREDIT}.", style)
+        sheet = _laid_out(fig, ax, frame,
+                          f"{credit} {ADMIN_CREDIT}. {BASEMAP_CREDIT}." if known else credit, style)
         if known:
             sheet.reference(relief=0.0, wash=False, borders=("district",), own=_own_lines(admin_path))
         stated = ax.text(
@@ -494,8 +498,7 @@ def plot_topographic_map(
         if contours is not None:
             # numbered now that the frame is the size it is drawn at, which
             # the gap a number stands in is measured by
-            sheet.keep_clear_of(ax.clabel(contours, np.asarray(contours.levels)[::2], fmt="%g",
-                                          fontsize=6.5, inline=True))
+            sheet.keep_clear_of(_contour_numbers(ax, contours))
         # the survey's own levelled points, over the modelled surface
         levelled = list(spot_heights or [])
         for lon, lat, _ in levelled:
@@ -505,12 +508,36 @@ def plot_topographic_map(
         _name_sites(sheet, site)
         for lon, lat, label in levelled:
             sheet.marker_name(lon, lat, label, 7.2, "#222222", weight="bold", gap=5.0, must=True)
-        sheet.places(most=_PLACES)
-        sheet.peaks()
-        sheet.river_names(3)
+        if known:
+            sheet.places(most=_PLACES)
+            sheet.peaks()
+            sheet.river_names(3)
         if path is not None:
             return save_figure(fig, path, style)
         return fig
+
+
+def _contour_numbers(ax, contours) -> list:
+    """Every second contour's height, where the whole number is on the map.
+
+    matplotlib puts a number wherever a contour is straight, and one near
+    the frame is cut by it. So the numbers are placed once to see which of
+    them fit, and then those alone, each in a gap of its own.
+    """
+    numbered = {"levels": np.asarray(contours.levels)[::2], "fmt": "%g", "fontsize": 6.5}
+    frame = ax.get_window_extent()
+    whole = []
+    for text in list(ax.clabel(contours, inline=False, **numbered)):
+        box = text.get_window_extent()
+        if (box.x0 > frame.x0 + 3 and box.x1 < frame.x1 - 3
+                and box.y0 > frame.y0 + 3 and box.y1 < frame.y1 - 3):
+            whole.append(text.get_position())
+        text.remove()
+    if not whole:
+        return []
+    before = len(contours.labelTexts)
+    ax.clabel(contours, inline=True, manual=whole, **numbered)
+    return list(contours.labelTexts[before:])
 
 
 def _where_label(site: SiteMetadata | None, window: AreaWindow | None) -> str:
@@ -742,7 +769,7 @@ def _terrain_credit(analysis: TerrainAnalysis, credit: str | None,
                     frame: tuple[float, float, float, float]) -> str:
     """The elevation model's credit line, then the roads' and the towns'."""
     model = credit or _grid_credit(analysis.grid)
-    known = ground_covers((frame[0], frame[2], frame[1], frame[3]))
+    known = ground_shown((frame[0], frame[2], frame[1], frame[3]))
     return f"{model} {BASEMAP_CREDIT}." if known else model
 
 
@@ -786,12 +813,13 @@ def _laid_out(fig, ax, frame: tuple[float, float, float, float], credit: str, st
 def _on_the_ground(sheet: MapSheet, site: SiteMetadata | None, places: int = _PLACES) -> None:
     """The roads and the towns over an analysis, and the site, so that a
     reader can find on the ground what it shows (:meth:`.MapSheet.outline`)."""
-    if ground_covers(sheet.box):
+    known = ground_shown(sheet.box)
+    if known:
         sheet.outline()
     spots = _mark_sites(sheet, site)
     sheet.scale_and_north(spots)
     _name_sites(sheet, site)
-    if ground_covers(sheet.box):
+    if known:
         sheet.places(most=places)
 
 
@@ -799,7 +827,7 @@ def _road_key(frame: tuple[float, float, float, float]) -> list[Line2D]:
     """The key entry for the roads, where the map shows one. A road, and the
     cutting it runs in, is straight too."""
     box = (frame[0], frame[2], frame[1], frame[3])
-    if not ground_covers(box) or not roads_shown(box):
+    if not ground_shown(box) or not roads_shown(box):
         return []
     return [Line2D([0], [0], color=style_colour("road_plain"), lw=1.3, label="Road")]
 
