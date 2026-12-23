@@ -29,7 +29,7 @@ from ..models import DataFlag, DrillingLog
 from ..text import phrase
 from ..utils import sum_in_order
 from ..ves.interpret import SiteInterpretation
-from .lithology import is_clayey, read_fractures
+from .lithology import affirmed, is_clayey, read_fractures
 from .materials import rising_main_choice
 
 # Lithology phrases that mark an interval as a screening target, and phrases
@@ -93,6 +93,9 @@ class BoreholeDesign:
     annular_fill: str = "gravel pack"
     annular_fill_material: str = ""
     annulus_mm: float = 0.0
+    # the hole as it was drilled, (top, bottom, diameter) down it: more than
+    # one where the log records a narrower bit further down
+    drilled_sections: list[tuple[float, float, float]] = field(default_factory=list)
     # True when the screens are the ones recorded as installed on the log
     as_built: bool = False
     construction_note: str = DESIGN_NOTE
@@ -126,7 +129,9 @@ class BoreholeDesign:
         # 14.5 m to "14" beside a drawing that said 14.5
         rows = [
             ("Total depth", f"{self.total_depth_m:g} m"),
-            ("Drilled diameter", f'{self.borehole_diameter_in:g}"'),
+            ("Drilled diameter", ", ".join(
+                f'{size:g}" to {bottom:g} m' for _, bottom, size in self.drilled_sections)
+             if len(self.drilled_sections) > 1 else f'{self.borehole_diameter_in:g}"'),
             (
                 "Casing",
                 (f'{self.casing_diameter_in:g}" {self.casing_material}, stick-up '
@@ -196,6 +201,33 @@ def logged_diameter_in(log: DrillingLog | None) -> float | None:
     return float(max(with_diameter, key=lambda iv: iv.bottom_m).bit_diameter_in)
 
 
+def drilled_sections(
+    log: DrillingLog | None, total_depth_m: float, default_in: float,
+) -> list[tuple[float, float, float]]:
+    """The hole as it was drilled: ``(top, bottom, diameter)`` down it.
+
+    From the diameter column of the log. A row with none was drilled with the
+    bit of the row above it, and the rows above the first diameter with that
+    one. A log that records no diameter is one hole of the default. The
+    drawing used to take one diameter for the whole hole, so 10 inches to
+    20 m over 6.5 inches was drawn as 6.5 inches from the surface.
+    """
+    sections: list[list[float]] = []
+    rows = sorted((iv for iv in (log.intervals if log else []) if iv.bit_diameter_in),
+                  key=lambda iv: iv.top_m)
+    for iv in rows:
+        size = float(iv.bit_diameter_in)
+        if iv.top_m >= total_depth_m or (sections and sections[-1][2] == size):
+            continue
+        top = float(iv.top_m) if sections else 0.0
+        if sections:
+            sections[-1][1] = top
+        sections.append([top, float(total_depth_m), size])
+    if not sections:
+        return [(0.0, float(total_depth_m), float(default_in))]
+    return [(top, bottom, size) for top, bottom, size in sections]
+
+
 def _interval_at(log: DrillingLog | None, depth: float):
     if log is None:
         return None
@@ -214,7 +246,8 @@ def _annular_fill(log: DrillingLog | None, rules: DesignRules) -> tuple[str, str
     ``"formation stabiliser"`` or ``"gravel pack"``.
     """
     bore_in = logged_diameter_in(log) or rules.borehole_diameter_in
-    annulus_mm = (bore_in - rules.casing_diameter_in) * 25.4 / 2.0
+    # a casing wider than the hole leaves no annulus, not a negative one
+    annulus_mm = max(bore_in - rules.casing_diameter_in, 0.0) * 25.4 / 2.0
     if annulus_mm < ANNULUS_PACK_MIN_MM:
         return "none", "", annulus_mm, bore_in
     if annulus_mm < ANNULUS_FILTER_MIN_MM:
@@ -342,9 +375,10 @@ def _target_zones(
             targets.append(target("strike", f"{strike:g} m", strike,
                                   (max(strike - 1.0, 0.0), strike + 5.0)))
         for interval in log.intervals:
-            text = interval.description.lower()
-            if any(neg in text for neg in _NEGATION_PHRASES):
+            if any(neg in interval.description.lower() for neg in _NEGATION_PHRASES):
                 continue  # e.g. "dry, no water struck" is not an aquifer
+            # and "fresh granite, no fractures" is no fracture to screen
+            text = affirmed(interval.description)
             words = set(re.findall(r"[a-z]+", text))
             hinted = (words & _AQUIFER_WORDS) or any(p in text for p in _AQUIFER_PHRASES)
             if not hinted:
@@ -809,7 +843,17 @@ def _assemble(
     # carried a 2-4 mm pack that cannot be poured through 19 mm. The fill
     # now follows the annulus, and every document follows the fill.
     fill, material, annulus_mm, bore_in = _annular_fill(log, rules)
-    if fill == "none":
+    sections = drilled_sections(log, total_depth_m, bore_in)
+    # Hard rock is often left open under a casing set at its top, in a hole
+    # drilled through that casing. The rules put the string to the bottom,
+    # and it does not go there.
+    narrow = next((s for s in sections if s[2] <= rules.casing_diameter_in), None)
+    if narrow is not None:
+        values = {"casing": rules.casing_diameter_in, "hole": narrow[2]}
+        flags.append(DataFlag("error", "casing_too_wide", (
+            phrase("design.casing_too_wide", top=narrow[0], **values) if narrow[0] > 0
+            else phrase("design.casing_too_wide_all", **values))))
+    elif fill == "none":
         flags.append(
             DataFlag(
                 "warning",
@@ -846,7 +890,10 @@ def _assemble(
             )
         )
 
-    if fill == "none":
+    if narrow is not None:
+        fill_sentence = phrase("design.fill_no_room", casing=rules.casing_diameter_in, hole=narrow[2],
+                               top=narrow[0])
+    elif fill == "none":
         fill_sentence = (
             f"no gravel pack: the {annulus_mm:.0f} mm annulus between the "
             f"{rules.casing_diameter_in:g} inch casing and the {bore_in:g} inch hole "
@@ -878,16 +925,23 @@ def _assemble(
             f"cement sanitary seal from surface to {seal_depth:g} m with "
             + rules.apron_note
         )
-    basis.extend(
-        [
-            (f"{rules.casing_diameter_in:g} inch {rules.casing_material} casing in a "
-            f"{bore_in:g} inch hole{diameter_source}"),
-            fill_sentence,
-            seal_sentence,
-            (f"screens kept at least {rules.min_screen_below_swl_m:g} m below the "
-            "static water level"),
-        ]
-    )
+    hole_sentence = (f"{rules.casing_diameter_in:g} inch {rules.casing_material} casing in a "
+                     f"{bore_in:g} inch hole{diameter_source}")
+    if len(sections) > 1:
+        hole_sentence = phrase(
+            "design.hole_sections", casing=rules.casing_diameter_in, material=rules.casing_material,
+            sections=", ".join(f"{size:g} inch to {bottom:g} m" for _, bottom, size in sections))
+    # what the screens were held to, which is nothing where no static level is
+    # recorded, and what a screen somebody else set does not always keep
+    level_sentence = (f"screens kept at least {rules.min_screen_below_swl_m:g} m below the "
+                      "static water level")
+    if swl is None:
+        level_sentence = phrase("design.swl_unknown")
+    elif top_screen - swl < rules.min_screen_below_swl_m - 1e-9:
+        level_sentence = phrase(
+            "design.screen_near_swl" if top_screen >= swl else "design.screen_over_swl",
+            distance=round(abs(top_screen - swl), 2), rule=rules.min_screen_below_swl_m)
+    basis.extend([hole_sentence, fill_sentence, seal_sentence, level_sentence])
 
     if swl is not None and top_screen < swl:
         flags.append(
@@ -1018,6 +1072,7 @@ def _assemble(
         annular_fill=fill,
         annular_fill_material=material,
         annulus_mm=annulus_mm,
+        drilled_sections=sections,
         as_built=as_built,
         construction_note=AS_BUILT_NOTE if as_built else DESIGN_NOTE,
         rising_main=rising_main_choice(quality, rules),

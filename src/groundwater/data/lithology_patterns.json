@@ -11,12 +11,22 @@
     "colour a weathered profile fades to at its foot, \"stain\" the colour weathering turns rock at its top.",
     "\"named\" are rock names that decide the symbol whatever else is written; \"classes\" are the symbols",
     "of each class of design/lithology.py, first match first, the empty match last. No rule names a",
-    "rock that the driller's words do not."
+    "rock that the driller's words do not. \"reading\" says what in a description names no ground: what it",
+    "denies (\"no fractures\"), what it mentions in passing (what fills a joint, the size of the cuttings)",
+    "and pieces of a rock in something else; then the nouns that name rock and the ones that name loose ground."
   ],
+  "reading": {
+    "denied": "\\b(?:un|non[- ]?)(?:fractur|fissur|joint|weather)\\w*|\\b(?:no|not|without|lacks?|lacking|free\\s+(?:of|from)|absence\\s+of)\\s+(?:(?:any|open|visible|obvious|clear|major|significant|further|other|more|(?:signs?|evidence|traces?)\\s+of)\\s+)*(?:(?:fractur|fissur|joint|weather|clay|sand|gravel|silt)\\w*|aquifers?|water[- ]?bearing)(?:\\s+zones?)?(?:\\s*(?:,|or|and|nor)\\s*(?:(?:(?:fractur|fissur|joint|weather|clay|sand|gravel|silt)\\w*|aquifers?|water[- ]?bearing))(?=\\s*(?:$|[,;.]|or\\b|nor\\b|and\\b)))*|\\b(?:(?:fractur|fissur|joint|weather|clay|sand|gravel|silt)\\w*|aquifers?|water[- ]?bearing)(?:\\s+zones?)?\\s*[:,]?\\s*(?:(?:is|are|was|were)\\s+)?(?:absent|nil|none|not\\s+(?:seen|observed|found|encountered|present|noted))\\b",
+    "in_passing": "\\b(?:in)?fill(?:ed|ings?)?\\s+(?:with|by|of)\\s+(?:\\w+\\s+){0,2}?(?:clay|sand|silt|gravel)\\w*|\\b(?:coated|lined|smeared|plugged|sealed)\\s+(?:with|by)\\s+(?:\\w+\\s+){0,2}?(?:clay|sand|silt)\\w*|\\b(?:clay|sand|silt|gravel)[- ]?(?:in)?fill(?:ed|ings?)?\\b|\\bclay[- ](?:coat(?:ed|ings?)|lin(?:ed|ings?)|smear(?:ed|s)?|gouge)\\b|\\b(?:clay|sand|silt)\\s+(?:in|on|along|between)\\s+(?:the\\s+)?(?:joints?|fractures?|fissures?|cracks?)\\b|\\b(?:(?:very\\s+)?(?:coarse|medium|fine)\\s+)?(?:clay|sand|silt|gravel)[- ]siz(?:e|ed)\\b|\\b(?:slightly|traces?\\s+of|minor)\\s+(?:clay|sand|silt|gravel)\\w*",
+    "rock": "\\b(?:granites?|granitoids?|granodiorites?|gneiss(?:es)?|migmatites?|schists?|phyllites?|dolerites?|gabbros?|diabases?|norites?|basalts?|andesites?|volcanics?|lavas?|tuffs?|quartzites?|amphibolites?|pegmatites?|sandstones?|siltstones?|mudstones?|claystones?|shales?|limestones?|dolomites?|basement|bedrock|rocks?)\\b",
+    "pieces": "\\b(?:fragments?|boulders?|cobbles?|pebbles?|pieces?|clasts?|lumps?)\\s+of\\s+(?:\\w+\\s+){0,3}?\\b(?:granites?|granitoids?|granodiorites?|gneiss(?:es)?|migmatites?|schists?|phyllites?|dolerites?|gabbros?|diabases?|norites?|basalts?|andesites?|volcanics?|lavas?|tuffs?|quartzites?|amphibolites?|pegmatites?|sandstones?|siltstones?|mudstones?|claystones?|shales?|limestones?|dolomites?|basement|bedrock|rocks?)\\b|\\b(?:granites?|granitoids?|granodiorites?|gneiss(?:es)?|migmatites?|schists?|phyllites?|dolerites?|gabbros?|diabases?|norites?|basalts?|andesites?|volcanics?|lavas?|tuffs?|quartzites?|amphibolites?|pegmatites?|sandstones?|siltstones?|mudstones?|claystones?|shales?|limestones?|dolomites?|basement|bedrock|rocks?)\\b\\s+(?:fragments?|boulders?|cobbles?|pebbles?|pieces?|clasts?|lumps?)\\b",
+    "loose": "\\b(?:clays?|sands?|gravels?|silts?)\\b"
+  },
   "named": [
     ["sandstone", "sandstone"],
     ["shale", "\\bshale|mudstone|siltstone|claystone"],
-    ["limestone", "limestone|\\bdolomit"]
+    ["limestone", "limestone|\\bdolomit"],
+    ["laterite", "duricrust|ferricrete"]
   ],
   "classes": {
     "topsoil": [["topsoil", ""]],
@@ -25,10 +35,11 @@
     "clay": [["sandy_clay", "\\bsand"], ["clay", ""]],
     "sand": [["sand_gravel", "\\bsand[^;]*gravel|gravel[^;]*\\bsand"], ["gravel", "gravel"], ["sand", ""]],
     "weathered": [["granite", "granit|granodiorite"], ["gneiss", "gneiss|migmatite"], ["schist", "schist|phyllite"], ["dolerite", "doler|gabbro|diabase|norite"], ["volcanic", "basalt|andesite|volcanic|\\blava|\\btuff"], ["quartzite", "quartzite"], ["basement", ""]],
+    "sedimentary": [["sedimentary", ""]],
     "basement": [["granite", "granit|granodiorite"], ["gneiss", "gneiss|migmatite"], ["schist", "schist|phyllite"], ["dolerite", "doler|gabbro|diabase|norite"], ["volcanic", "basalt|andesite|volcanic|\\blava|\\btuff"], ["quartzite", "quartzite"], ["basement", ""]],
     "other": [["granite", "granit|granodiorite"], ["gneiss", "gneiss|migmatite"], ["schist", "schist|phyllite"], ["dolerite", "doler|gabbro|diabase|norite"], ["volcanic", "basalt|andesite|volcanic|\\blava|\\btuff"], ["quartzite", "quartzite"], ["silt", "\\bsilt"], ["other", ""]]
   },
-  "weathered": "weather",
+  "weathered": "weather|\\bdecompos",
   "not_weathered": "(?:\\bun|\\bnon[- ]?|\\bnot\\s+|\\bslightly\\s+|\\bless\\s+)weather",
   "patterns": {
     "topsoil": {"label": "topsoil", "ground": "#A5835F", "ink": "#3E2A17", "tile": [30, 24], "marks": [
@@ -298,6 +309,10 @@
         ["line",0.45,3.99,13.17,5.59,10.87,7.19,13.17],["line",0.45,0.19,25.33,1.79,23.03,3.39,25.33],
         ["line",0.45,13.15,19.71,14.75,17.41,16.35,19.71],["line",0.45,26.67,15.41,28.27,13.11,29.87,15.41],
         ["line",0.45,9.38,2.66,10.98,0.36,12.58,2.66]
+      ]},
+    "sedimentary": {"label": "sedimentary rock", "ground": "#E2D8BC", "ink": "#6B5F45", "tile": [36, 20], "marks": [
+        ["line",0.6,0,3,36,3],["line",0.6,3,8,17,8],["line",0.6,22,8,33,8],["line",0.6,0,13,36,13],
+        ["line",0.6,-6,18,8,18],["line",0.6,13,18,26,18],["line",0.6,30,18,44,18]
       ]},
     "sandstone": {"label": "sandstone", "ground": "#E7CD98", "ink": "#7A5E2B", "tile": [32, 20], "marks": [
         ["dot",0.36,11.26,8.6],["dot",0.38,14.52,6.87],["dot",0.46,1.31,8.37],["dot",0.38,0.76,2.05],

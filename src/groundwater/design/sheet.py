@@ -36,8 +36,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from ..models import DrillingLog
-from .designer import BoreholeDesign
+from ..models import DrillingLog, LithologyInterval
+from .designer import BoreholeDesign, CasingSegment
 from .lithology import DrawnBand, drawn_bands
 from .patterns import ground_colours, mix, pattern
 
@@ -63,6 +63,7 @@ COLOURS = {
     "strike": "#1467A8", "pumping": "#B4531D", "steel": "#C9D1D4", "steel_dark": "#7C898F",
     "rod": "#37444A", "cylinder": "#C8A052", "pump_body": "#5E6C73", "void": "#F3EFE6",
     "unlogged": "#E9E4D8", "soil": "#7A5B3A", "grass": "#5F8040", "leader": "#5B676D",
+    "warning": "#A3271F",
 }
 
 #: How far the wall of the hole wanders from the bit's own diameter, in
@@ -77,23 +78,46 @@ ANNULAR_FILLS = {
     "none": (None, "no gravel pack (formation)"),
 }
 
-_HAND_PUMP_RE = re.compile(r"hand\s*-?\s*pump|india\s*mark|\bmark\s*(?:ii|iii|2|3)\b|afridev|vergnet|\bu3m\b")
-_SUBMERSIBLE_RE = re.compile(r"submers|\bsolar\b|electric")
+#: What a recorded pump is, from the words and the makes it is known by.
+_NO_PUMP_RE = re.compile(
+    r"^\s*(?:none|nil|no|n/?a)\s*(?:$|[,;(])|^\s*none\b|\bno\s+pump|\bnot\s+(?:yet\s+)?(?:installed|fitted)"
+    r"|\bwithout\s+(?:a\s+)?pump"
+    r"|\bcapped\b")
+_HAND_PUMP_RE = re.compile(
+    r"hand\s*-?\s*pump|india\s*mark|\bmark\s*(?:ii|iii|2|3)\b|afridev|vergnet|\bu3m\b|kardia|volanta|blue\s*pump"
+    r"|\brope\s+pump|\bfoot\s*-?\s*pump")
+_SURFACE_RE = re.compile(r"\bsurface\b|\bsuction\b|\bjet\b")
+_SUBMERSIBLE_RE = re.compile(
+    r"submers|\bsolar|electric|\bmotor|\bpv\b|lorentz|grundfos|sq\s*-?\s*flex|franklin|pedrollo|dayliff")
+
+
+def is_motor_pump(pump_type: str) -> bool:
+    """Whether the pump on record is driven by a motor, in the hole or beside
+    it: what the care of it follows."""
+    words = (pump_type or "").lower()
+    if _HAND_PUMP_RE.search(words):
+        return False
+    return bool(_SUBMERSIBLE_RE.search(words) or _SURFACE_RE.search(words))
 
 
 def pump_kind(design: BoreholeDesign, pump_type: str = "") -> str:
     """``handpump``, ``submersible`` or ``""`` for a capped wellhead.
 
-    The pump somebody recorded is drawn where one is recorded. Otherwise a
-    design that carries a handpump line's rising main is for a handpump, and
-    one that carries none gets a casing with a cap on it.
+    The pump somebody recorded is drawn where one is recorded, and a name
+    that says neither kind is not drawn as a guess: the casing has a cap on
+    it and the name beside it. Every name the rules did not know used to be
+    drawn as a handpump, "None installed, capped" with it. Where nothing is
+    recorded, a design that carries a handpump line's rising main is for a
+    handpump, and one that carries none is capped.
     """
     words = (pump_type or "").lower()
-    if _SUBMERSIBLE_RE.search(words):
-        return "submersible"
-    if _HAND_PUMP_RE.search(words) or design.rising_main:
-        return "handpump"
-    return ""
+    if words.strip():
+        if _NO_PUMP_RE.search(words):
+            return ""
+        if _HAND_PUMP_RE.search(words):
+            return "handpump"
+        return "submersible" if _SUBMERSIBLE_RE.search(words) and not _SURFACE_RE.search(words) else ""
+    return "handpump" if design.rising_main else ""
 
 
 # ------------------------------------------------------------------ the text
@@ -289,6 +313,7 @@ def design_sheet(
     stickup = float(design.stickup_m or 0.0)
     intervals = sorted(log.intervals, key=lambda iv: iv.top_m) if log is not None else []
     bands = [b for b in drawn_bands(intervals) if b.top_m < depth] if intervals else []
+    gaps = _unlogged(intervals, depth) if intervals else []
     pump = pump_kind(design, pump_type)
     intake = design.pump_intake_m
     if intake is not None and not 0 < intake <= depth:
@@ -298,7 +323,16 @@ def design_sheet(
         swl = None
     strikes = [w for w in design.water_strikes_m if 0 <= w <= depth]
     fill_pattern, fill_name = ANNULAR_FILLS.get(design.annular_fill, ANNULAR_FILLS["gravel pack"])
-    segments = sorted(design.segments, key=lambda seg: seg.top_m)
+    # the hole as drilled, and how far down it the casing goes: a string is
+    # not drawn in a hole it does not fit into
+    casing_in = float(design.casing_diameter_in)
+    sections = [s for s in design.drilled_sections if s[0] < depth] or [
+        (0.0, depth, float(design.borehole_diameter_in))]
+    narrow = next((s for s in sections if s[2] <= casing_in), None)
+    foot_of_string = narrow[0] if narrow else depth
+    segments = [
+        CasingSegment(seg.top_m, min(seg.bottom_m, foot_of_string), seg.kind)
+        for seg in sorted(design.segments, key=lambda seg: seg.top_m) if seg.top_m < foot_of_string]
 
     # the columns: with a log the formation has its own, and without one the
     # hole and its labels take the room
@@ -310,6 +344,18 @@ def design_sheet(
         gutter_x, centre, hole, strip, call_x = 116.0, 197.0, 40.0, 34.0, 296.0
     casing, wall = hole * 0.55, 4.2
     inner = casing - wall
+    # a narrower hole keeps its share of the annulus, and enough of one to
+    # see what is in it
+    widest = max(size for _, _, size in sections)
+
+    def half_of(size: float) -> float:
+        if size <= casing_in:
+            return casing * size / casing_in
+        return hole if size == widest else casing + max(
+            7.0, (hole - casing) * (size - casing_in) / (widest - casing_in))
+
+    def half_at(d: float) -> float:
+        return half_of(next((size for _, base, size in sections if d < base), sections[-1][2]))
     call_width = width - 9.0 - call_x
 
     # ---------------------------------------------------- the title block
@@ -327,8 +373,10 @@ def design_sheet(
     s.path("frame", [(4, rule_y), (width - 4, rule_y)], stroke=FRAME, width=0.8)
 
     pairs = [(str(k), str(v)) for k, v in (header_pairs or []) if str(v).strip()]
-    pairs.append(("Construction", (f'{number(design.borehole_diameter_in)}" hole, '
-                                   f'{number(design.casing_diameter_in)}" {design.casing_material}')))
+    drilled = ", ".join(f'{number(size)}" to {number(base)} m' for _, base, size in sections)
+    if len(sections) == 1:
+        drilled = f'{number(sections[0][2])}"'
+    pairs.append(("Construction", f'{drilled} hole, {number(casing_in)}" {design.casing_material}'))
     # what the drawing is: the log records no casing string, so a drawing
     # built by the rules says so on its own face
     pairs.append(("Drawing", "as built" if design.as_built else (
@@ -339,23 +387,26 @@ def design_sheet(
     for i in range(0, len(pairs), 2):
         tallest = 0
         for column, (name, value) in enumerate(pairs[i:i + 2]):
-            lines = wrap_text(value, cell_w, 6.8 * face)
-            s.text("heading", cell_x[column], y + 6.0, name, 5.6, MUTED)
+            lines = wrap_text(value, cell_w, 7.0 * face)
+            s.text("heading", cell_x[column], y + 6.0, name, 6.3, MUTED)
             for n, line in enumerate(lines):
-                s.text("heading", cell_x[column], y + 14.0 + 8.0 * n, line, 6.8, INK)
+                s.text("heading", cell_x[column], y + 14.4 + 8.2 * n, line, 7.0, INK)
             tallest = max(tallest, len(lines))
-        y += 9.5 + 8.0 * tallest
+        y += 10.0 + 8.2 * tallest
     note = "" if intervals else "No drilling log: the ground is not drawn."
     if note:
-        for line in wrap_text(note, 2 * cell_w + 6.0, 6.2 * face):
-            s.text("heading", 12.0, y + 8.0, line, 6.2, MUTED)
+        for line in wrap_text(note, 2 * cell_w + 6.0, 6.6 * face):
+            s.text("heading", 12.0, y + 8.0, line, 6.6, MUTED)
             y += 8.0
     headworks = {"handpump": 76.0, "submersible": 52.0}.get(pump, 40.0)
     ground = max(y + 24.0, rule_y + headworks)
 
     # ------------------------------------------------------------- the key
-    key = _key_entries(design, bands, segments, fill_pattern, fill_name, swl, strikes, intake,
-                       pump, pumping_level_m)
+    fills = [(role, (top, min(base, foot_of_string))) for role, (top, base) in (
+        ("grout", design.sanitary_seal), ("backfill", design.backfill), ("pack", design.gravel_pack))]
+    seal, back, pack = (span if span[1] > span[0] else (span[0], span[0]) for _, span in fills)
+    key = _key_entries((seal, back, pack), bands, segments, fill_pattern, fill_name, swl, strikes,
+                       intake if pump else None, pump, pumping_level_m, bool(gaps))
     columns = 3
     rows = (len(key) + columns - 1) // columns
     row_h = 11.4
@@ -378,8 +429,8 @@ def design_sheet(
     # ----------------------------------------------------- the depth ruler
     major = _step(depth, bottom - ground, 26.0)
     minor = major / 5 if per_m * major / 5 >= 4.5 else major / 2
-    s.text("heading", ruler_x + 1.5, ground - 12.5, "Depth", 6.2, SOFT, "end", True)
-    s.text("heading", ruler_x + 1.5, ground - 5.5, "(m)", 6.2, SOFT, "end", True)
+    s.text("heading", ruler_x + 1.5, ground - 13.0, "Depth", 6.6, SOFT, "end", True)
+    s.text("heading", ruler_x + 1.5, ground - 5.5, "(m)", 6.6, SOFT, "end", True)
     k = 0
     while k * minor < depth - 1e-9:
         a, b = k * minor, min((k + 1) * minor, depth)
@@ -391,11 +442,11 @@ def design_sheet(
         d = k * major
         if d == depth or (depth - d) * per_m > 8.0:
             s.path("ruler", [(ruler_x - 5.0, fy(d)), (ruler_x - 2.6, fy(d))], stroke=INK, width=0.6)
-            s.text("depth", ruler_x - 6.5, fy(d) + 2.3, number(d), 6.4, INK, "end")
+            s.text("depth", ruler_x - 6.5, fy(d) + 2.4, number(d), 6.8, INK, "end")
         k += 1
     if abs(depth / major - round(depth / major)) > 1e-9:
         s.path("ruler", [(ruler_x - 5.0, bottom), (ruler_x - 2.6, bottom)], stroke=INK, width=0.6)
-        s.text("depth", ruler_x - 6.5, bottom + 2.3, number(depth), 6.4, INK, "end", True)
+        s.text("depth", ruler_x - 6.5, bottom + 2.4, number(depth), 6.8, INK, "end", True)
 
     # ------------------------------------------------- the formation column
     def rock(role: str, x_left, x_right) -> None:
@@ -431,19 +482,33 @@ def design_sheet(
         return lambda y0, y1: [(x, y0), (x, y1)]
 
     if intervals:
-        s.text("heading", rock_x0, ground - 5.5, "Formation, in the driller's words", 6.2, SOFT, bold=True)
+        s.text("heading", rock_x0, ground - 5.5, "Formation, in the driller's words", 6.6, SOFT, bold=True)
+        for top, base in gaps:
+            s.box("unlogged", rock_x0, fy(top), rock_x1, fy(base), COLOURS["unlogged"])
         rock("formation", edge(rock_x0), edge(rock_x1))
-        logged = min(float(intervals[-1].bottom_m), depth)
-        s.box("formation_edge", rock_x0, fy(float(intervals[0].top_m)), rock_x1, fy(logged), None, INK, 0.7)
-        for interval in intervals[1:]:
-            if 0 < interval.top_m < depth:
-                s.path("joint", [(rock_x1, fy(interval.top_m)), (rock_x1 + 3.0, fy(interval.top_m))],
-                       stroke=INK, width=0.5)
-        shown = [iv for iv in intervals if iv.top_m < depth]
-        anchors = [(fy(iv.top_m) + fy(iv.bottom_m)) / 2 for iv in shown]
-        blocks, words_size = _fit_blocks(
-            [[(iv.description, False)] for iv in shown], words_x1 - words_x0, face,
-            bottom + 4.0 - ground, 6.3, 4)
+        s.box("formation_edge", rock_x0, ground, rock_x1, bottom, None, INK, 0.7)
+        # a log of one row a metre says one thing many times: the words stand
+        # once, against the metres they are true of
+        beds = _word_rows(intervals, gaps, depth)
+        for row_top, _, _, _ in beds[1:]:
+            if row_top > 0:
+                s.path("joint", [(rock_x1, fy(row_top)), (rock_x1 + 3.0, fy(row_top))], stroke=INK, width=0.5)
+        words_room = bottom + 4.0 - ground
+
+        def fitted(rows):
+            return _fit_blocks([[(words, soft)] for _, _, words, soft in rows], words_x1 - words_x0, face,
+                               words_room, 6.8, 4)
+
+        blocks, words_size, whole = fitted(beds)
+        # where the words of every bed do not fit, those of some are written
+        # whole: the first words of every bed said the same of all of them
+        most = int((words_room + 2.6) / (2 * 6.8 * 0.85 * 1.17 + 2.6))
+        if not whole and len(beds) > most:
+            s.text("note", rock_x0, bottom + 13.0,
+                   f"The words of {most} of the {len(beds)} beds logged are written.", 6.3, MUTED)
+            beds = _spread_rows(beds, most, depth)
+            blocks, words_size, whole = fitted(beds)
+        anchors = [(fy(top) + fy(base)) / 2 for top, base, _, _ in beds]
         lead = words_size * 1.16
         for iv_block, anchor, middle in zip(
                 blocks, anchors,
@@ -452,19 +517,29 @@ def design_sheet(
             s.path("leader", [(rock_x1 + 0.8, anchor), (words_x0 - 1.5, middle)],
                    stroke=RULE, width=0.5)
             first = middle - len(iv_block) * lead / 2 + words_size * 0.86
-            for n, (line, _) in enumerate(iv_block):
-                s.text("log", words_x0, first + n * lead, line, words_size, INK)
+            for n, (line, soft) in enumerate(iv_block):
+                s.text("log", words_x0, first + n * lead, line, words_size, MUTED if soft else INK)
 
     # ------------------------------------------- the ground beside the hole
     left_x, right_x = centre - hole, centre + hole
 
+    def wall_line(side: int, y0: float, y1: float) -> list[tuple[float, float]]:
+        """The wall over a stretch of the page, stepped where the bit changed."""
+        points: list[tuple[float, float]] = []
+        for i, (top, base, size) in enumerate(sections):
+            a = y0 if i == 0 else max(y0, fy(top))
+            b = y1 if i == len(sections) - 1 else min(y1, fy(base))
+            if b > a:
+                points.extend(_wall_line(centre + side * half_of(size), side, a, b, ground))
+        return points
+
     def wall_left(y0: float, y1: float) -> list[tuple[float, float]]:
-        return _wall_line(left_x, -1, y0, y1, ground)
+        return wall_line(-1, y0, y1)
 
     def wall_right(y0: float, y1: float) -> list[tuple[float, float]]:
-        return _wall_line(right_x, 1, y0, y1, ground)
+        return wall_line(1, y0, y1)
 
-    if not bands or bands[0].top_m > 0 or bands[-1].bottom_m < depth:
+    if gaps or not bands:
         for region in ([(left_x - strip, ground), (left_x - strip, bottom), *reversed(wall_left(ground, bottom))],
                        [(right_x + strip, ground), (right_x + strip, bottom), *reversed(wall_right(ground, bottom))]):
             s.path("ground", region, closed=True, fill=COLOURS["unlogged"])
@@ -475,9 +550,9 @@ def design_sheet(
     # from the wall of the hole to the outside of the casing on either side,
     # and nowhere else: cement was once hatched across the inside
     annulus: list[tuple[str, str | None, tuple[float, float]]] = [
-        ("grout", "grout", design.sanitary_seal),
-        ("backfill", "backfill", design.backfill),
-        (fill_pattern or "open_annulus", fill_pattern, design.gravel_pack),
+        ("grout", "grout", seal),
+        ("backfill", "backfill", back),
+        (fill_pattern or "open_annulus", fill_pattern, pack),
     ]
     for role, name, (top, base) in annulus:
         y0, y1 = fy(top), fy(base)
@@ -497,10 +572,21 @@ def design_sheet(
            stroke=INK, width=1.0)
 
     # ---------------------------------------------- the inside of the casing
-    s.box("casing_inside", centre - inner, ground, centre + inner, bottom, "#FFFFFF")
-    if swl is not None:
-        s.box("water", centre - inner, fy(swl), centre + inner, bottom, COLOURS["water"])
-        s.path("water_level", [(centre - inner, fy(swl)), (centre + inner, fy(swl))],
+    string_foot = fy(foot_of_string)
+    if string_foot > ground:
+        s.box("casing_inside", centre - inner, ground, centre + inner, string_foot, "#FFFFFF")
+    if swl is not None and fy(swl) < string_foot:
+        s.box("water", centre - inner, fy(swl), centre + inner, string_foot, COLOURS["water"])
+    if narrow is not None:
+        # below the string the hole stands open, and the water fills it
+        wet = bottom if swl is None else max(string_foot, fy(swl))
+        for role, y0, y1, colour in (("open_hole", string_foot, wet, "#FFFFFF"),
+                                     ("open_water", wet, bottom, COLOURS["water"])):
+            if y1 - y0 > 0.05:
+                s.path(role, [*wall_left(y0, y1), *reversed(wall_right(y0, y1))], closed=True, fill=colour)
+    if swl is not None and swl >= 0:
+        reach = inner if fy(swl) < string_foot else half_at(swl) - 1.0
+        s.path("water_level", [(centre - reach, fy(swl)), (centre + reach, fy(swl))],
                stroke=COLOURS["water_line"], width=0.9)
 
     # ------------------------------------------------------ the casing string
@@ -521,41 +607,54 @@ def design_sheet(
                        stroke="#7FA6C2", width=0.45)
                 for x0 in (centre - casing, centre + inner):
                     s.path("slot", [(x0, ys), (x0 + wall, ys)], stroke=COLOURS["slot"], width=1.15)
-    s.path("end_cap", [(centre - casing, bottom - 3.2), (centre + casing, bottom - 3.2),
-                       (centre + casing, bottom - 0.6), (centre + casing - 3, bottom + 0.6),
-                       (centre - casing + 3, bottom + 0.6), (centre - casing, bottom - 0.6)],
-           closed=True, fill=COLOURS["cap"], stroke=COLOURS["casing_edge"], width=0.5)
+    if narrow is None:
+        s.path("end_cap", [(centre - casing, bottom - 3.2), (centre + casing, bottom - 3.2),
+                           (centre + casing, bottom - 0.6), (centre + casing - 3, bottom + 0.6),
+                           (centre - casing + 3, bottom + 0.6), (centre - casing, bottom - 0.6)],
+               closed=True, fill=COLOURS["cap"], stroke=COLOURS["casing_edge"], width=0.5)
 
     # ----------------------------- the headworks, then the main through them
     plinth = _apron(s, centre, ground, hole, casing, wall, inner, strip, pump, rock_x0 or gutter_x - 40.0,
-                    bool(intervals))
-    if intake is not None:
+                    bool(intervals), swl is not None and swl < 0)
+    if intake is not None and pump:
         _pump_line(s, centre, plinth, fy(intake), pump, bottom)
+    elif intake is not None:
+        # no pump is drawn where none is in, or where the record does not say
+        # which kind: the depth the design recommends is marked instead
+        s.path("intake", [(centre - inner, fy(intake)), (centre + inner, fy(intake))],
+               stroke=COLOURS["pumping"], width=0.9, dash=(1.2, 1.4))
     if pump == "handpump":
         _handpump(s, centre, plinth)
     else:
         _well_cap(s, centre, plinth, casing, pump)
 
     # ------------------------------------- the levels and strikes, on the left
-    levels: list[tuple[float, list[str], str, str]] = []
-    if swl is not None:
-        levels.append((fy(swl), [f"SWL {swl:.2f} m"], COLOURS["water_line"], "swl"))
+    levels: list[tuple[float, list[str], str, str, float]] = []
+    if swl is not None and swl < 0:
+        # the water stands in the casing above the ground, or runs out of it
+        levels.append((ground, [f"SWL {-swl:.2f} m", "above ground"], COLOURS["water_line"], "artesian", hole))
+    elif swl is not None:
+        levels.append((fy(swl), [f"SWL {swl:.2f} m"], COLOURS["water_line"], "swl", hole))
     if pumping_level_m is not None and 0 < pumping_level_m < depth:
         levels.append((fy(pumping_level_m), ["pumping level", f"{pumping_level_m:.2f} m"],
-                       COLOURS["pumping"], "pumping"))
+                       COLOURS["pumping"], "pumping", hole))
     for strike in strikes:
-        levels.append((fy(strike), ["water strike", f"{number(strike)} m"], COLOURS["strike"], "strike"))
+        levels.append((fy(strike), ["water strike", f"{number(strike)} m"], COLOURS["strike"], "strike",
+                       half_at(strike)))
     levels.sort(key=lambda item: item[0])
-    centres = stack_blocks([a for a, *_ in levels], [len(t) * 7.2 for _, t, *_ in levels], 2.0,
-                           ground + 1.0, bottom)
-    for (at, lines, colour, kind), middle in zip(levels, centres, strict=True):
+    # they start under the drain, whose outline went through a level near the
+    # ground
+    centres = stack_blocks([a for a, *_ in levels], [len(t) * 7.4 for _, t, *_ in levels], 2.0,
+                           ground + 6.0, bottom)
+    for (at, lines, colour, kind, half), middle in zip(levels, centres, strict=True):
         tail, elbow = gutter_x + 1.5, left_x - strip - 1.0
         if kind == "strike":
-            s.path("strike", [(tail, middle), (elbow, at), (left_x - 4.5, at)], stroke="#FFFFFF", width=2.2)
-            s.path("strike", [(tail, middle), (elbow, at), (left_x - 4.5, at)], stroke=colour, width=1.1)
-            s.path("strike", [(left_x + 0.6, at), (left_x - 6.0, at - 2.7), (left_x - 6.0, at + 2.7)],
+            wall_x = centre - half
+            s.path("strike", [(tail, middle), (elbow, at), (wall_x - 4.5, at)], stroke="#FFFFFF", width=2.2)
+            s.path("strike", [(tail, middle), (elbow, at), (wall_x - 4.5, at)], stroke=colour, width=1.1)
+            s.path("strike", [(wall_x + 0.6, at), (wall_x - 6.0, at - 2.7), (wall_x - 6.0, at + 2.7)],
                    closed=True, fill=colour, stroke="#FFFFFF", width=0.4)
-        else:
+        elif kind != "artesian":
             s.path(kind, [(tail, middle), (elbow, at), (centre - inner, at)], stroke="#FFFFFF", width=1.8)
             s.path(kind, [(tail, middle), (elbow, at), (centre - inner, at)], stroke=colour, width=0.8,
                    dash=(3.0, 1.8))
@@ -564,14 +663,14 @@ def design_sheet(
                        dash=(3.0, 1.8))
             _level_mark(s, kind, centre - inner + 4.9, at, colour)
         for n, line in enumerate(lines):
-            s.text("level", gutter_x, middle - len(lines) * 3.6 + 5.6 + n * 7.2, line, 6.3, colour, "end")
+            s.text("level", gutter_x, middle - len(lines) * 3.7 + 5.8 + n * 7.4, line, 6.5, colour, "end")
 
     # --------------------------------------------- the callouts, on the right
-    calls = _callouts(design, segments, fill_name, intake, pump, ground, fy, centre, casing, hole,
-                      strip, stickup, depth)
+    calls = _callouts(design, (seal, back, pack), segments, sections, narrow, fill_name, intake, pump,
+                      pump_type, ground, fy, half_at, centre, casing, hole, strip, stickup, depth)
     top_limit = rule_y + 5.0
-    blocks, call_size = _fit_blocks([c["lines"] for c in calls], call_width, face,
-                                    bottom + 3.0 - top_limit, 6.5, 3)
+    blocks, call_size, _ = _fit_blocks([c["lines"] for c in calls], call_width, face,
+                                       bottom + 3.0 - top_limit, 6.9, 3)
     lead = call_size * 1.17
     middles = stack_blocks([c["y"] for c in calls], [len(b) * lead for b in blocks], 2.6,
                            top_limit, bottom + 3.0)
@@ -587,9 +686,11 @@ def design_sheet(
                    MUTED if soft else call["colour"])
 
     # -------------------------------------------------- the diameters, below
-    for row, (half, text) in enumerate((
-            (casing, f'{number(design.casing_diameter_in)}" {design.casing_material} casing'),
-            (hole, f'{number(design.borehole_diameter_in)}" hole'))):
+    last = sections[-1]
+    dimensions = [(casing, f'{number(casing_in)}" {design.casing_material} casing')] if segments else []
+    dimensions.append((half_of(last[2]), f'{number(last[2])}" hole'
+                       + (f" from {number(last[0])} m" if len(sections) > 1 else "")))
+    for row, (half, text) in enumerate(dimensions):
         yd = bottom + 9.0 + row * 9.5
         for side in (-1, 1):
             x = centre + side * half
@@ -597,25 +698,77 @@ def design_sheet(
             s.path("dimension", [(x, yd), (x - side * 4.0, yd - 1.5), (x - side * 4.0, yd + 1.5)],
                    closed=True, fill=SOFT)
         s.path("dimension", [(centre - half + 3.0, yd), (centre + half - 3.0, yd)], stroke=SOFT, width=0.5)
-        s.text("dimension", centre + hole + 6.0, yd + 2.2, text, 6.3, SOFT)
+        s.text("dimension", centre + hole + 6.0, yd + 2.3, text, 6.6, SOFT)
 
     # --------------------------------------------------------------- the key
     s.path("frame", [(4, key_top), (width - 4, key_top)], stroke=FRAME, width=0.8)
-    s.text("key", 12.0, key_top + 9.5, "Key", 6.8, INK, bold=True)
+    s.text("key", 12.0, key_top + 9.5, "Key", 7.0, INK, bold=True)
     column_w = (width - 20.0) / columns
     for i, (label, kind, value) in enumerate(key):
         x = 12.0 + (i // rows) * column_w
         yk = key_top + 14.0 + (i % rows) * row_h
         _key_swatch(s, kind, value, x, yk, 17.0, 8.4)
-        s.text("key", x + 21.5, yk + 6.5, label, 6.3, SOFT)
+        s.text("key", x + 21.5, yk + 6.6, label, 6.6, SOFT)
     s.text("note", 12.0, height - 8.0,
            "Depths are metres below ground level, to scale. Widths and headworks are not to scale.",
-           5.8, MUTED)
+           6.3, MUTED)
     s.box("frame", 4.0, 4.0, width - 4.0, height - 4.0, None, FRAME, 1.0)
     return {"width": _r(width), "height": _r(height), "ground": _r(ground), "items": s.items}
 
 
 # ------------------------------------------------------------ parts of it
+
+
+def _unlogged(intervals: Sequence[LithologyInterval], depth: float) -> list[tuple[float, float]]:
+    """The depths of the hole that no row of the log covers."""
+    gaps: list[tuple[float, float]] = []
+    reached = 0.0
+    for iv in intervals:
+        if min(iv.top_m, depth) - reached > 0.05:
+            gaps.append((reached, float(min(iv.top_m, depth))))
+        reached = max(reached, float(iv.bottom_m))
+    if depth - reached > 0.05:
+        gaps.append((reached, depth))
+    return gaps
+
+
+def _word_rows(intervals: Sequence[LithologyInterval], gaps: Sequence[tuple[float, float]],
+               depth: float) -> list[tuple[float, float, str, bool]]:
+    """What is written beside the column: ``(top, bottom, words, soft)``.
+
+    Neighbouring rows with the same words are one, and a stretch with no row
+    says so.
+    """
+    rows: list[tuple[float, float, str, bool]] = []
+    entries = [(float(iv.top_m), float(iv.bottom_m), " ".join(str(iv.description or "").split()), False)
+               for iv in intervals if iv.top_m < depth]
+    entries.extend((top, base, "not logged", True) for top, base in gaps)
+    for top, base, words, soft in sorted(entries, key=lambda row: row[0]):
+        last = rows[-1] if rows else None
+        if last and last[2].lower() == words.lower() and abs(last[1] - top) < 1e-9:
+            rows[-1] = (last[0], base, last[2], soft)
+        else:
+            rows.append((top, base, words, soft))
+    return rows
+
+
+def _spread_rows(rows: list[tuple[float, float, str, bool]], most: int, depth: float,
+                 ) -> list[tuple[float, float, str, bool]]:
+    """``most`` of the rows, spread down the hole: where a page has no room
+    for every row, words at even steps say more than the first ones do. The
+    thickest of the others take what room is left."""
+    kept: set[int] = set()
+    for k in range(most):
+        at = depth * (k + 0.5) / most
+        for i, (top, base, _, _) in enumerate(rows):
+            if top <= at < base:
+                kept.add(i)
+                break
+    for i in sorted(range(len(rows)), key=lambda i: (rows[i][0] - rows[i][1], i)):
+        if len(kept) >= most:
+            break
+        kept.add(i)
+    return [rows[i] for i in sorted(kept)]
 
 
 def _runs(bands: Sequence[DrawnBand], state: str) -> list[tuple[float, float]]:
@@ -632,8 +785,9 @@ def _runs(bands: Sequence[DrawnBand], state: str) -> list[tuple[float, float]]:
 
 
 def _fit_blocks(entries, max_width: float, face: float, room: float, size: float,
-                most: int) -> tuple[list[list[tuple[str, bool]]], float]:
-    """Blocks of wrapped lines that fit ``room``, and the size they are set in.
+                most: int) -> tuple[list[list[tuple[str, bool]]], float, bool]:
+    """Blocks of wrapped lines that fit ``room``, the size they are set in,
+    and whether every word is there.
 
     An entry is a list of ``(text, soft)``. Where they are too many the type
     is made smaller, and only then are lines left out, which an ellipsis
@@ -643,18 +797,18 @@ def _fit_blocks(entries, max_width: float, face: float, room: float, size: float
     for keep in range(most, 0, -1):
         for factor in (1.0, 0.95, 0.9, 0.85, 0.8):
             set_in = size * factor
-            blocks = []
+            blocks, whole = [], True
             for entry in entries:
                 block: list[tuple[str, bool]] = []
                 for text, soft in entry:
-                    lines = shorten_lines(wrap_text(text, max_width, set_in * face), keep,
-                                          max_width, set_in * face)
-                    block.extend((line, soft) for line in lines)
+                    lines = wrap_text(text, max_width, set_in * face)
+                    whole = whole and len(lines) <= keep
+                    block.extend((line, soft) for line in shorten_lines(lines, keep, max_width, set_in * face))
                 blocks.append(block)
             total = sum(len(b) for b in blocks) * set_in * 1.17 + 2.6 * max(len(blocks) - 1, 0)
             if total <= room:
-                return blocks, set_in
-    return blocks, size * 0.8
+                return blocks, set_in, whole
+    return blocks, size * 0.8, False
 
 
 def _level_mark(s: _Shapes, role: str, x: float, y: float, colour: str) -> None:
@@ -691,7 +845,7 @@ def _pump_line(s: _Shapes, x: float, top: float, y: float, pump: str, bottom: fl
 
 
 def _apron(s: _Shapes, x: float, g: float, hole: float, casing: float, wall: float, inner: float,
-           strip: float, pump: str, grass_from: float, logged: bool) -> float:
+           strip: float, pump: str, grass_from: float, logged: bool, artesian: bool) -> float:
     """The ground, the apron and its drain, and the casing standing in the plinth.
 
     Returns where the pump or the cap goes on.
@@ -729,7 +883,7 @@ def _apron(s: _Shapes, x: float, g: float, hole: float, casing: float, wall: flo
     s.fill("plinth", plinth, "concrete", 0.6)
     s.path("plinth", plinth, closed=True, stroke=FRAME, width=0.7)
     casing_top = plinth_top + 3.0 if pump == "handpump" else plinth_top - 9.0
-    s.box("casing_inside", x - inner, casing_top, x + inner, g, "#FFFFFF")
+    s.box("casing_inside", x - inner, casing_top, x + inner, g, COLOURS["water"] if artesian else "#FFFFFF")
     for x0 in (x - casing, x + inner):
         s.box("casing", x0, casing_top, x0 + wall, g, COLOURS["casing"], COLOURS["casing_edge"], 0.6)
     return plinth_top if pump == "handpump" else casing_top
@@ -784,8 +938,8 @@ def _handpump(s: _Shapes, x: float, base: float) -> None:
     s.circle("handpump", x + 7.0, base - 35.0, 1.7, dark, INK, 0.5)
 
 
-def _callouts(design, segments, fill_name, intake, pump, ground, fy, x, casing, hole, strip,
-              stickup, depth) -> list[dict]:
+def _callouts(design, fills, segments, sections, narrow, fill_name, intake, pump, pump_type, ground, fy,
+              half_at, x, casing, hole, strip, stickup, depth) -> list[dict]:
     """What is written on the right, each with the point it names."""
     calls: list[dict] = []
 
@@ -796,27 +950,42 @@ def _callouts(design, segments, fill_name, intake, pump, ground, fy, x, casing, 
     def span(top: float, base: float) -> str:
         return f"{number(top)}-{number(base)} m"
 
-    gap = x + (casing + hole) / 2
+    def gap(d: float) -> float:
+        return x + (casing + half_at(d)) / 2
+
+    named = " ".join(str(pump_type or "").split())
     if pump == "handpump":
-        add(ground - 57.0, x + 9.0, ("handpump", False))
+        add(ground - 57.0, x + 9.0, ("handpump", False),
+            (named if re.sub(r"[\s-]", "", named.lower()) != "handpump" else "", True))
     elif pump == "submersible":
         add(ground - 33.4, x + 38.0, ("rising main to the tank", False))
+    elif named:
+        add(ground - 21.6, x + casing, ("casing capped", False), (f"pump on record: {named}", True))
     if stickup > 0:
         add(ground - (12.0 if pump == "handpump" else 17.0), x + casing - 1.6,
             (f"casing stick-up {number(stickup)} m", False))
     add(ground - 3.0, x + hole + strip - 4.0, ("concrete apron, drained", False))
-    seal, back, pack = design.sanitary_seal, design.backfill, design.gravel_pack
+    seal, back, pack = fills
     if seal[1] > seal[0]:
         # above the middle, where the casing inside it is named
-        add(fy(seal[0] + 0.38 * (seal[1] - seal[0])), gap, (f"cement grout 0-{number(seal[1])} m", False))
+        at = seal[0] + 0.38 * (seal[1] - seal[0])
+        add(fy(at), gap(at), (f"cement grout 0-{number(seal[1])} m", False))
     # the fill can reach the seal, which left "backfill 20-20 m" on the
     # drawing
     if back[1] > back[0]:
-        add((fy(back[0]) + fy(back[1])) / 2, gap, (f"backfill {span(*back)}", False))
+        add((fy(back[0]) + fy(back[1])) / 2, gap((back[0] + back[1]) / 2), (f"backfill {span(*back)}", False))
     if pack[1] > pack[0]:
-        add(_clear_of_screens(pack, segments, fy), gap,
+        at = _clear_of_screens(pack, segments)
+        add(fy(at), gap(at),
             (f"{fill_name} {span(pack[0], min(pack[1], depth))}", False),
             (design.annular_fill_material if design.annular_fill != "none" else "", True))
+    for (_, base, size), (_, _, below) in zip(sections, sections[1:], strict=False):
+        add(fy(base), x + min(half_at(base - 1e-6), half_at(base)) + 1.2,
+            (f'{number(size)}" hole to {number(base)} m, {number(below)}" below', False))
+    if narrow is not None:
+        words = (f'the {number(design.casing_diameter_in)}" casing does not go into the '
+                 f'{number(narrow[2])}" hole: the string designed here is not drawn')
+        add((fy(narrow[0]) + fy(depth)) / 2, x, (words, False), colour=COLOURS["warning"])
     for seg in segments:
         middle = (fy(seg.top_m) + fy(seg.bottom_m)) / 2
         if seg.kind == "screen":
@@ -827,38 +996,40 @@ def _callouts(design, segments, fill_name, intake, pump, ground, fy, x, casing, 
             add(middle, x + casing - 1.6, (text, False))
         else:
             add(middle, x + casing - 1.6, (f"plain casing {span(seg.top_m, seg.bottom_m)}", False))
-    if not any(seg.kind == "sump" for seg in segments):
+    if narrow is None and not any(seg.kind == "sump" for seg in segments):
         add(fy(depth) - 1.4, x + casing - 1.6, (f"bottom plug at {number(depth)} m", False))
     if intake is not None:
         # the intake is always the recommended one: an as-built record carries
         # the screens the crew set, but no record of a pump
         add(fy(intake), x + 3.4, (f"pump intake {number(intake)} m (recommended)", False),
-            colour=COLOURS["pumping"])
+            (named if pump == "submersible" else "", True), colour=COLOURS["pumping"])
     order = sorted(range(len(calls)), key=lambda i: (calls[i]["y"], i))
     return [calls[i] for i in order]
 
 
-def _clear_of_screens(pack, segments, fy) -> float:
-    """Where on the pack to point: its longest stretch beside plain casing."""
-    best = (0.0, (fy(pack[0]) + fy(pack[1])) / 2)
+def _clear_of_screens(pack, segments) -> float:
+    """The depth on the pack to point at: its longest stretch beside plain
+    casing."""
+    best = (0.0, (pack[0] + pack[1]) / 2)
     for seg in segments:
         if seg.kind == "plain":
             top, base = max(seg.top_m, pack[0]), min(seg.bottom_m, pack[1])
             if base - top > best[0] + 1e-9:
                 # a third of the way down: the casing's own label is at half
-                best = (base - top, fy(top + (base - top) / 3))
+                best = (base - top, top + (base - top) / 3)
     return best[1]
 
 
-def _key_entries(design, bands, segments, fill_pattern, fill_name, swl, strikes, intake, pump,
-                 pumping_level_m) -> list[tuple[str, str, str]]:
+def _key_entries(fills, bands, segments, fill_pattern, fill_name, swl, strikes, intake, pump,
+                 pumping_level_m, unlogged) -> list[tuple[str, str, str]]:
     """The key: only what is on the sheet, each once."""
+    seal, back, pack = fills
     key: list[tuple[str, str, str]] = []
-    if design.sanitary_seal[1] > design.sanitary_seal[0]:
+    if seal[1] > seal[0]:
         key.append((pattern("grout").label, "pattern", "grout"))
-    if design.backfill[1] > design.backfill[0]:
+    if back[1] > back[0]:
         key.append((pattern("backfill").label, "pattern", "backfill"))
-    if design.gravel_pack[1] > design.gravel_pack[0]:
+    if pack[1] > pack[0]:
         key.append((fill_name, "pattern" if fill_pattern else "colour", fill_pattern or COLOURS["void"]))
     kinds = [seg.kind for seg in segments]
     for kind, label in (("plain", "plain casing"), ("screen", "slotted screen"),
@@ -870,7 +1041,8 @@ def _key_entries(design, bands, segments, fill_pattern, fill_name, swl, strikes,
                     "pump", pump))
     if swl is not None:
         key.append(("water in the casing", "colour", COLOURS["water"]))
-        key.append(("static water level (SWL)", "level", "swl"))
+        if swl >= 0:
+            key.append(("static water level (SWL)", "level", "swl"))
     if pumping_level_m is not None:
         key.append(("pumping level", "level", "pumping"))
     if strikes:
@@ -884,6 +1056,8 @@ def _key_entries(design, bands, segments, fill_pattern, fill_name, swl, strikes,
         key.append((pattern("weathered").label, "state", "weathered"))
     if any(band.symbol.fractured for band in bands):
         key.append((pattern("fractured").label, "state", "fractured"))
+    if unlogged:
+        key.append(("not logged", "colour", COLOURS["unlogged"]))
     return key
 
 

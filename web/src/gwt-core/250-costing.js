@@ -165,8 +165,22 @@
   /* bags of cement for a grout seal over sealM of annulus: about 20 bags per
    * cubic metre, never fewer than four */
   function cementBagsForSeal(boreholeIn, casingIn, sealM) {
-    var volume = annulusVolumeM3(boreholeIn, casingIn, sealM);
-    return Math.max(4.0, Math.ceil(volume * 20.0));
+    return cementBags(annulusVolumeM3(boreholeIn, casingIn, sealM));
+  }
+
+  function cementBags(volumeM3) { return Math.max(4.0, Math.ceil(volumeM3 * 20.0)); }
+
+  /* The annulus the drawn seal fills, at each diameter the hole was drilled
+   * at: a hole of 10 inches to 20 m over 6.5 inches used to be priced for
+   * the cement of a 6.5 inch one (costing/model.py _seal_volume_m3). */
+  function sealVolumeM3(design) {
+    var seal = design.sanitary_seal;
+    var sections = (design.drilled_sections || []).length ? design.drilled_sections
+      : [[0.0, design.total_depth_m, design.borehole_diameter_in]];
+    return sections.reduce(function (sum, row) {
+      return sum + annulusVolumeM3(row[2], design.casing_diameter_in,
+        Math.min(seal[1], row[1]) - Math.max(seal[0], row[0]));
+    }, 0.0);
   }
 
   /** @param {Rec} inputs what costingInputs returns */
@@ -247,10 +261,7 @@
       casing_diameter_in: design.casing_diameter_in,
       gravel_interval_m: packed
         ? Math.max(0.0, design.gravel_pack[1] - design.gravel_pack[0]) : 0.0,
-      cement_bags: cementBagsForSeal(
-        design.borehole_diameter_in, design.casing_diameter_in,
-        Math.max(0.0, design.sanitary_seal[1] - design.sanitary_seal[0])
-      ),
+      cement_bags: cementBags(sealVolumeM3(design)),
       mobilisation_distance_km: opts.mobilisationDistanceKm || 0.0,
       rising_main_material: upgraded ? String(choice.material || '') : '',
       rising_main_m: upgraded && design.pump_intake_m !== undefined

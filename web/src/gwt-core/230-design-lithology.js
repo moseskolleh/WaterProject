@@ -11,6 +11,13 @@
    * fracture zone 49-52 m") is a band of its own: the range is the fracture
    * zone, the rest of the interval is the rock it is in, and the drawing
    * used to hatch the whole five metres.
+   *
+   * What a description says is not there, and what it mentions only in
+   * passing, names no ground: "Fresh granite, no fractures" was drawn as
+   * fractured granite and screened, and "Fresh granite, joints filled with
+   * clay" was clay. Rock that is named before any clay or sand decides, too:
+   * "Sandstone, hard" was sand. The words that say so are the "reading" of
+   * data/lithology_patterns.json, which both engines read.
    */
   var LITHOLOGY_RANGE_SOURCE =
     '(\\d+(?:\\.\\d+)?)\\s*(?:-|–|to)\\s*(\\d+(?:\\.\\d+)?)\\s*m\\b';
@@ -62,9 +69,13 @@
     ['saprolite', 'Saprolite', '#D2B48C', '..', 'saprolit|regolith'],
     ['clay', 'Clay', '#B8860B', '--', '\\bclay'],
     ['sand', 'Sand and gravel', '#E8D8A0', '..', '\\bsand|gravel'],
-    ['weathered', 'Weathered rock', '#A98F63', '//', 'weather'],
+    ['weathered', 'Weathered rock', '#A98F63', '//', 'weather|\\bdecompos'],
+    ['sedimentary', 'Sedimentary rock', '#CDBB8C', '..',
+      'sandstone|siltstone|mudstone|claystone|\\bshale|limestone|\\bdolomit|sedimentary'],
     ['basement', 'Basement rock', '#A9A9A9', '++',
-      'granite|gneiss|schist|basement|bedrock|\\brock\\b|fresh'],
+      'granit|granodiorite|gneiss|migmatite|schist|phyllite|doler|gabbro|diabase|norite' +
+      '|basalt|andesite|volcanic|\\blava|\\btuff|quartzite|amphibolite|pegmatite' +
+      '|basement|bedrock|\\brock\\b|fresh'],
   ].map(function (row) {
     return { key: row[0], label: row[1], colour: row[2], hatch: row[3],
       pattern: new RegExp(row[4], 'i') };
@@ -75,27 +86,65 @@
 
   /* Words that make an interval clayey ground: a seepage in it is cased and
    * grouted off, not screened, whatever the strike column says. */
-  var CLAYEY_RE = /\bclay|laterit|topsoil|top soil/i;
+  var CLAYEY_RE = /\bclay(?!stone)|laterit|topsoil|top soil/i;
+
+  /* A rule of the shared table on how the driller's words are read, as a
+   * fresh expression that finds every match. */
+  function readingRule(name) { return new RegExp(patternTable().reading[name], 'gi'); }
+
+  /** The words of a description, in lower case, less what they deny
+   * (lithology.affirmed). "Fresh granite, no fractures" says "fresh granite".
+   * The designer reads what is worth screening from this, and every drawing
+   * its symbol.
+   * @param {*} description
+   * @returns {string}
+   */
+  function affirmed(description) {
+    return String(description || '').toLowerCase().replace(readingRule('denied'), ' ');
+  }
+
+  /* What is left once the mentions in passing are out as well: the clay in a
+   * joint, the size of the cuttings, a trace of sand. */
+  function groundWords(description) {
+    return affirmed(description).replace(readingRule('in_passing'), ' ');
+  }
+
+  /* Whether the ground is a rock the words name, and not loose ground. The
+   * noun that comes first decides: "Granite with clay" is granite and "Clay
+   * with granite" is clay. "Clayey" and "sandy" are no nouns, and a boulder
+   * of rock in something else is not the ground. */
+  function namesRock(text) {
+    var whole = text.replace(readingRule('pieces'), ' ');
+    var rock = readingRule('rock').exec(whole);
+    var loose = readingRule('loose').exec(whole);
+    return !!rock && (!loose || rock.index < loose.index);
+  }
+
+  /**
+   * @param {string} text the words that name the ground
+   * @returns {{key: string, label: string, colour: string, hatch: string, pattern?: RegExp}}
+   */
+  function classOfWords(text) {
+    var rock = namesRock(text);
+    for (var i = 0; i < LITHOLOGY_CLASSES.length; i++) {
+      var klass = LITHOLOGY_CLASSES[i];
+      if (rock && (klass.key === 'clay' || klass.key === 'sand')) continue;
+      if (klass.pattern.test(text)) return klass;
+    }
+    return LITHOLOGY_OTHER;
+  }
 
   /** The class of a description as a whole.
    * @param {*} description
    * @returns {{key: string, label: string, colour: string, hatch: string, pattern?: RegExp}}
    */
-  function lithologyClass(description) {
-    var text = String(description || '').toLowerCase();
-    for (var i = 0; i < LITHOLOGY_CLASSES.length; i++) {
-      if (LITHOLOGY_CLASSES[i].pattern.test(text)) return LITHOLOGY_CLASSES[i];
-    }
-    return LITHOLOGY_OTHER;
-  }
+  function lithologyClass(description) { return classOfWords(groundWords(description)); }
 
-  /**
+  /** Whether the interval is clayey ground, which clay in a joint is not.
    * @param {*} description
    * @returns {boolean}
    */
-  function isClayey(description) {
-    return CLAYEY_RE.test(String(description || '').toLowerCase());
-  }
+  function isClayey(description) { return CLAYEY_RE.test(groundWords(description)); }
 
   /** Read every depth range a fracture phrase names, to the end of its clause
    * (lithology.read_fractures). Only the first range right after the phrase
@@ -117,10 +166,19 @@
   function readFractures(description, top, bottom) {
     var text = normaliseDashes(String(description || ''));
     var ranges = [], cuts = [], unread = false;
+    /* "no fractures 40-50 m" names none */
+    var denied = [];
+    text.replace(readingRule('denied'), function (said) {
+      var at = arguments[arguments.length - 2];
+      denied.push([at, at + said.length]);
+      return said;
+    });
     var phraseRe = new RegExp(FRACTURE_PHRASE_RE.source, 'gi');
     var phrases = [], m;
     while ((m = phraseRe.exec(text)) !== null) {
-      phrases.push({ start: m.index, end: m.index + m[0].length });
+      var from = m.index;
+      if (denied.some(function (span) { return span[0] <= from && from < span[1]; })) continue;
+      phrases.push({ start: from, end: from + m[0].length });
     }
     var hasRow = top !== null && top !== undefined && bottom !== null && bottom !== undefined;
     phrases.forEach(function (phrase, i) {
@@ -259,13 +317,12 @@
    * and a fracture zone keeps the rock it is in. */
 
   /* Every form of the words that name a fracture, for reading the rock
-   * around them, and the forms that say there is none. */
-  var FRACTURE_WORD_RE = /\b(?:fractur|fissur)\w*/g;
-  var NO_FRACTURE_RE = /\b(?:un|non[- ]?|not\s+)(?:fractur|fissur)\w*/g;
+   * around them. */
+  var FRACTURE_WORDS_RE = /\b(?:fractur|fissur)\w*/g;
 
   /* The classes whose ground is rock, which can be weathered or not. Soil,
    * laterite and saprolite are what weathering has already made of it. */
-  var ROCK_CLASSES = ['weathered', 'basement', 'other'];
+  var ROCK_CLASSES = ['weathered', 'sedimentary', 'basement', 'other'];
 
   /** The symbol of a description: a finer reading of its class
    * (lithology.lithology_symbol). The class puts granite, gneiss and dolerite
@@ -278,10 +335,10 @@
    */
   function lithologySymbol(description) {
     var table = patternTable();
-    var text = String(description || '').toLowerCase().replace(NO_FRACTURE_RE, ' ');
-    var fractured = lithologyClass(text).key === 'fracture';
-    if (fractured) text = text.replace(FRACTURE_WORD_RE, ' ');
-    var klass = lithologyClass(text);
+    var text = groundWords(description);
+    var fractured = classOfWords(text).key === 'fracture';
+    if (fractured) text = text.replace(FRACTURE_WORDS_RE, ' ');
+    var klass = classOfWords(text);
     /* the names that decide it, then the symbols of its class, whose last
      * one matches anything */
     var rock = table.named.concat(table.classes[klass.key]).filter(function (row) {
@@ -340,29 +397,41 @@
    * the rock it names and "Fracture zone" on its own is rock too: a fracture
    * is a break in rock. */
   var LOOSE_KEYS = ['topsoil', 'laterite', 'saprolite', 'clay', 'sand'];
-  var ROCK_KEYS = ['weathered', 'basement'];
-  var FRACTURE_WORD_RE = /fracture\w*|fissure\w*/;
+  var ROCK_KEYS = ['weathered', 'sedimentary', 'basement'];
 
   /* Rock so far gone to soil that the drag bit still cuts it. */
   var SOFT_ROCK_RE = new RegExp('\\b(?:highly|completely|strongly|deeply|heavily|extremely|very)[\\s-]+' +
     '(?:weathered|decomposed)|\\bdecomposed\\b');
+
+  /* Loose ground that has no class of its own. */
+  var OTHER_LOOSE_RE = /\b(?:silts?|silty|peat|alluvi\w*|colluvi\w*)\b/;
+
+  /* How thick one row of rock over loose ground may be and still be a
+   * boulder. */
+  var BOULDER_MAX_M = 5.0;
 
   /** ``loose``, ``rock`` or ``unknown``: how a logged row is drilled.
    * @param {Rec} iv
    * @returns {string}
    */
   function drilledGround(iv) {
-    var text = hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)).toLowerCase();
-    var key = lithologyClass(text.replace(new RegExp(FRACTURE_WORD_RE.source, 'g'), ' ')).key;
+    var text = groundWords(hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)));
+    var key = classOfWords(text.replace(FRACTURE_WORDS_RE, ' ')).key;
     if (LOOSE_KEYS.indexOf(key) >= 0) return 'loose';
-    if (ROCK_KEYS.indexOf(key) >= 0) return SOFT_ROCK_RE.test(text) ? 'loose' : 'rock';
-    return FRACTURE_WORD_RE.test(String(iv.description || '').toLowerCase()) ? 'rock' : 'unknown';
+    if (ROCK_KEYS.indexOf(key) >= 0) {
+      /* weathered rock that is clayey as well is cut like the clay it is
+       * turning into */
+      return SOFT_ROCK_RE.test(text) || (key === 'weathered' && CLAYEY_RE.test(text)) ? 'loose' : 'rock';
+    }
+    if (affirmed(iv.description).search(FRACTURE_WORDS_RE) >= 0) return 'rock';
+    return OTHER_LOOSE_RE.test(text) ? 'loose' : 'unknown';
   }
 
   /** How deep the loose ground goes, and whether the log reaches rock
    * (lithology.overburden_thickness_m). The hammer takes over at the first
-   * row logged as rock; one row of rock with loose ground under it is a
-   * boulder and is passed over. Null when the log's words do not say.
+   * row logged as rock; one row of rock, no thicker than BOULDER_MAX_M, with
+   * loose ground under it is a boulder and is passed over. Null when the
+   * log's words do not say.
    * @param {Rec[]} intervals a log's intervals
    * @returns {{depth: number, reachesRock: boolean}|null}
    */
@@ -370,7 +439,9 @@
     var rows = (intervals || []).slice().sort(function (a, b) { return a.top_m - b.top_m; });
     var kinds = rows.map(drilledGround);
     for (var i = 0; i < rows.length; i++) {
-      if (kinds[i] === 'rock' && (i + 1 === rows.length || kinds[i + 1] !== 'loose')) {
+      var boulder = kinds[i + 1] === 'loose' &&
+        Number(rows[i].bottom_m) - Number(rows[i].top_m) <= BOULDER_MAX_M + 1e-9;
+      if (kinds[i] === 'rock' && !boulder) {
         return { depth: Number(rows[i].top_m), reachesRock: true };
       }
     }

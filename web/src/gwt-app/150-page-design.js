@@ -144,6 +144,7 @@
       title: title + (place ? ' - ' + place : ''),
       header_pairs: log ? [['Borehole', log.borehole_ref], ['Method', log.drilling_method],
         ['Status', log.status]] : [],
+      pump_type: store.get('handover.pumpType') || '',
     }), title, { filename: design.as_built ? 'as_built_record' : 'borehole_design' });
     var svg = figure.querySelector('svg');
     svg.style.minWidth = '600px';

@@ -112,6 +112,7 @@ def render() -> None:
             draw_borehole_design, design, log,
             title=("As-built borehole record" if design.as_built else "Borehole design")
             + f" - {log.site.community or 'site'}",
+            pump_type=st.session_state.get("ho_pump_type") or "",
             file_name="design.png",
         )
         st.image(str(drawing))
@@ -148,6 +149,7 @@ def render() -> None:
                     design=design,
                     pumping=st.session_state.get("pump_analysis"),
                     quality=st.session_state.get("wq_assessment"),
+                    pump_type=st.session_state.get("ho_pump_type") or "",
                     figures_dir=workdir(),
                     readiness=_completion_gate,
                     decisions=spine_decisions(),

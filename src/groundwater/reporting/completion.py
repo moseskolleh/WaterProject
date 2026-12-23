@@ -19,7 +19,7 @@ from ..config import Config
 from ..verification import Issue
 from ..decisions import pump_decision, yield_decision
 from ..design.designer import BoreholeDesign
-from ..design.drawing import draw_borehole_design
+from ..design.drawing import draw_borehole_design, sheet_heading
 from ..hydraulics.analysis import PumpingTestAnalysis
 from ..hydraulics.analysis import METHOD_LABELS, test_type_text
 from ..hydraulics.plots import plot_diagnostic, plot_test_overview
@@ -354,16 +354,8 @@ def build_completion_report(
         rb.heading("5. Borehole Construction" + ("" if design.as_built else " Design"), 1)
         design_fig = figures / f"borehole_design_{slug}.png"
         draw_borehole_design(
-            inputs.design, log, path=design_fig, style=config.style,
-            # named for what it is, as the header under it and the browser
-            # drawing already were: an as-built drawing was titled a design
-            title=(("As-built borehole record" if design.as_built else "Borehole design")
-                   + f" - {site.community} ({log.borehole_ref})"),
-            header_pairs=[
-                ("Client", site.client), ("Contractor", site.contractor or ""),
-                ("Method", log.drilling_method), ("Status", log.status),
-            ],
-            pump_type=inputs.pump_type,
+            inputs.design, log, path=design_fig, style=config.style, pump_type=inputs.pump_type,
+            **sheet_heading(design, log, site),
         )
         # The drilling template records the grout depth and, when the crew
         # fills it in, the screens installed; without those the drawing is a
@@ -382,7 +374,9 @@ def build_completion_report(
              if design.as_built
              else "Borehole construction design generated from the drilling log, "
              "with lithology and construction columns."),
-            width_cm=13.5,
+            # the width it is laid out at, which is what its lettering is
+            # sized for: at 13.5 cm the driller's words printed at 5 point
+            width_cm=16.0,
         )
         if design.design_basis:
             rb.paragraph("Design basis:", bold=True)

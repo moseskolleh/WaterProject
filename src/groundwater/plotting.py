@@ -173,8 +173,12 @@ def key_below(fig, handles: Sequence, labels: Sequence[str], notes: Sequence[str
     return legend
 
 
-def save_figure(fig, path: str | Path, style: HouseStyle | None = None, svg: bool = False) -> Path:
+def save_figure(fig, path: str | Path, style: HouseStyle | None = None, svg: bool = False,
+                trim: bool = True) -> Path:
     """Save with consistent DPI and tight layout; return the path.
+
+    Without ``trim`` the picture is the figure as it was sized, for one that
+    fills its own page and has its own frame.
 
     With ``svg`` the figure is also written as ``path.with_suffix(".svg")``,
     before it is closed, for a figure a reader will want to scale or edit:
@@ -188,9 +192,10 @@ def save_figure(fig, path: str | Path, style: HouseStyle | None = None, svg: boo
     path.parent.mkdir(parents=True, exist_ok=True)
     # saving draws the whole figure, so it waits its turn as well
     with DRAWING:
-        fig.savefig(path, dpi=style.figure_dpi, bbox_inches="tight", metadata={"Software": None})
+        bounds = "tight" if trim else None
+        fig.savefig(path, dpi=style.figure_dpi, bbox_inches=bounds, metadata={"Software": None})
         if svg:
-            fig.savefig(path.with_suffix(".svg"), format="svg", dpi=style.figure_dpi, bbox_inches="tight",
+            fig.savefig(path.with_suffix(".svg"), format="svg", dpi=style.figure_dpi, bbox_inches=bounds,
                         metadata={"Creator": None, "Date": None})
         plt.close(fig)
     return path

@@ -383,7 +383,7 @@ def test_an_as_built_drawing_is_titled_and_labelled_as_one(tmp_path, monkeypatch
     design = design_borehole(log=log, static_water_level_m=4.0, pump_intake_m=33.0)
     figure = draw_borehole_design(design, log)
     texts = [t.get_text() for ax in figure.axes for t in ax.texts]
-    assert "pump intake 33 m (recommended)" in texts
+    assert "pump intake 33 m (recommended)" in " ".join(texts)
 
     titles = []
 

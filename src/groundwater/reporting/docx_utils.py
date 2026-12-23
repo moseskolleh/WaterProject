@@ -55,6 +55,8 @@ _CONTRACTION_RE = re.compile(
 
 #: The width between the margins of an A4 page, in centimetres.
 _TEXT_WIDTH_CM = 16.0
+#: How tall a picture may be and still share its page with its caption.
+FIGURE_HEIGHT_CM = 23.0
 #: A character of table type, in centimetres to a point of its size, and the
 #: margins inside a cell.
 _CHARACTER_CM, _CELL_MARGINS_CM = 0.0185, 0.45
@@ -497,6 +499,9 @@ class ReportBuilder:
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         elif align == "justify":
             p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        if bold and text.rstrip().endswith(":"):
+            # the words over a list go to the next page with it
+            p.paragraph_format.keep_with_next = True
         return p
 
     def bullets(self, items: list[str]) -> None:
@@ -551,7 +556,14 @@ class ReportBuilder:
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         # a figure at the foot of a page takes its caption with it
         p.paragraph_format.keep_with_next = True
-        p.add_run().add_picture(str(image_path), width=Cm(width_cm))
+        # the spacing of the text is for lines of text, not for a picture
+        p.paragraph_format.line_spacing = 1.0
+        shape = p.add_run().add_picture(str(image_path), width=Cm(width_cm))
+        if shape.height > Cm(FIGURE_HEIGHT_CM):
+            # a tall one is made narrower: past the foot of the page it is
+            # cut off, or takes a page of its own away from its caption
+            shape.width = round(shape.width * Cm(FIGURE_HEIGHT_CM) / shape.height)
+            shape.height = Cm(FIGURE_HEIGHT_CM)
         cap = self._caption_paragraph()
         run = cap.add_run(f"Figure {self._figure_no}. {_clean(caption)}")
         run.font.size = Pt(9)

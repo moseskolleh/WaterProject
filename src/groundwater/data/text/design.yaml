@@ -34,3 +34,42 @@ fill_short: >-
 # has no room for a screen ("The ... leaves no room").
 under_seal: >-
   the {seal:g} m grouted interval with the {pack:g} m of {fill} under it
+
+# A hole drilled narrower than the casing below some depth, which is how hard
+# rock is left open under a casing set at its top. The design puts the string
+# to the bottom of the hole, so it cannot be built in this one.
+casing_too_wide: >-
+  The {casing:g} inch casing does not go into the {hole:g} inch hole logged
+  below {top:g} m, so the string and its screens cannot be set there as
+  designed. Ream the hole, use a smaller casing, or end the casing at {top:g} m
+  and leave the rock below it open.
+
+# The same where the whole hole is that narrow.
+casing_too_wide_all: >-
+  The {casing:g} inch casing does not go into the {hole:g} inch hole the log
+  records, so the string and its screens cannot be set as designed. Ream the
+  hole, use a smaller casing, or check the diameter on the log.
+
+# The annular fill in the basis of such a design.
+fill_no_room: >-
+  no annular fill below {top:g} m: the {casing:g} inch casing does not go into
+  the {hole:g} inch hole drilled there
+
+# The hole in the basis where the log records more than one diameter.
+# {sections} is "10 inch to 20 m, 6.5 inch to 70 m".
+hole_sections: >-
+  {casing:g} inch {material} casing in a hole drilled {sections}, as logged
+
+# What the basis says of the static water level where the design's own rule
+# does not hold: no level is recorded, or somebody else set the screens.
+swl_unknown: >-
+  no static water level is recorded, so the depth of the screens below it is
+  not checked
+
+screen_near_swl: >-
+  top screen {distance:g} m below the static water level, where the design
+  rules keep {rule:g} m
+
+screen_over_swl: >-
+  top screen {distance:g} m above the static water level, where the design
+  rules keep it {rule:g} m below

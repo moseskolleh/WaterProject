@@ -18,7 +18,8 @@ from ..config import Config
 from ..verification import Issue
 from ..decisions import pump_decision, yield_decision
 from ..design.designer import BoreholeDesign
-from ..design.drawing import draw_borehole_design
+from ..design.drawing import draw_borehole_design, sheet_heading
+from ..design.sheet import is_motor_pump
 from ..hydraulics.analysis import PumpingTestAnalysis
 from ..models import DrillingLog, SiteMetadata
 from ..quality.assess import (
@@ -118,10 +119,9 @@ _OM_GUIDANCE_MOTORISED = [
 
 def om_guidance(pump_type: str) -> list:
     """The care list for the pump that was actually installed."""
-    kind = (pump_type or "").lower()
-    if any(word in kind for word in ("submersible", "solar", "motor", "electric")):
-        return _OM_GUIDANCE_MOTORISED
-    return _OM_GUIDANCE
+    # read by the rule the drawing of the borehole reads it by, so the care
+    # list and the pump drawn are of one pump
+    return _OM_GUIDANCE_MOTORISED if is_motor_pump(pump_type) else _OM_GUIDANCE
 
 
 @dataclass
@@ -278,17 +278,15 @@ def build_handover_report(
     if inputs.design is not None:
         design_fig = figures / f"borehole_design_{slug}.png"
         draw_borehole_design(
-            inputs.design, log, path=design_fig, style=config.style,
-            title=(f"As-built borehole record - {site.community}" if inputs.design.as_built
-                   else f"Borehole design - {site.community}"),
-            pump_type=inputs.pump_type,
+            inputs.design, log, path=design_fig, style=config.style, pump_type=inputs.pump_type,
+            **sheet_heading(inputs.design, log, site),
         )
         rb.figure(
             design_fig,
             ("As-built borehole diagram." if inputs.design.as_built
              else "Borehole construction design generated from the drilling log; "
              "the log records no casing string, so this is not an as-built record."),
-            width_cm=13.0,
+            width_cm=16.0,
         )
         notes = [str(f) for f in inputs.design.flags if f.level in ("warning", "error")]
         if notes:

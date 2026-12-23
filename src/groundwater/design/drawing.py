@@ -17,7 +17,7 @@ from matplotlib.patches import Circle, PathPatch
 from matplotlib.path import Path as MplPath
 
 from ..config import HouseStyle
-from ..models import DrillingLog
+from ..models import DrillingLog, SiteMetadata
 from ..plotting import figure_context, save_figure
 from .designer import BoreholeDesign
 from .patterns import draw_pattern
@@ -66,6 +66,25 @@ def paint_sheet(ax, sheet: dict, scale: float = 1.0) -> None:
                     fontweight="bold" if item["bold"] else "normal", zorder=z)
 
 
+def sheet_heading(design: BoreholeDesign, log: DrillingLog | None, site: SiteMetadata) -> dict:
+    """The title and the header the sheet carries in a report.
+
+    Named for what it is, an as-built record or a design, and for the
+    borehole it is of. One function for the reports that print the drawing:
+    one of them left the borehole's reference and its driller off the sheet.
+    """
+    reference = (log.borehole_ref if log is not None else "") or ""
+    return {
+        "title": ("As-built borehole record" if design.as_built else "Borehole design")
+        + (f" - {site.community}" if site.community else "") + (f" ({reference})" if reference else ""),
+        "header_pairs": [
+            ("Client", site.client or ""), ("Contractor", site.contractor or ""),
+            ("Method", (log.drilling_method if log is not None else "") or ""),
+            ("Status", (log.status if log is not None else "") or ""),
+        ],
+    }
+
+
 def draw_borehole_design(
     design: BoreholeDesign,
     log: DrillingLog | None = None,
@@ -96,5 +115,7 @@ def draw_borehole_design(
         ax.set_axis_off()
         paint_sheet(ax, sheet, scale)
         if path is not None:
-            return save_figure(fig, path, style)
+            # the sheet has its own frame, and a border round it took a
+            # thirtieth off every letter once it was set to the page
+            return save_figure(fig, path, style, trim=False)
         return fig

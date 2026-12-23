@@ -44,6 +44,23 @@
     return widest / 1000.0;
   }
 
+  /* The borehole sheet as both drilling reports carry it: named for what it
+   * is and for the borehole, with who had it drilled, who drilled it and how,
+   * and the pump on record (design/drawing.py sheet_heading). It went out with
+   * none of them, and with a handpump whatever pump was recorded. */
+  function designSheetFigure(site) {
+    var design = derived.design, log = derived.log;
+    var place = site || {};
+    var reference = (log && log.borehole_ref) || '';
+    return charts.boreholeDesign(design, log, {
+      title: (design.as_built ? 'As-built borehole record' : 'Borehole design') +
+        (place.community ? ' - ' + place.community : '') + (reference ? ' (' + reference + ')' : ''),
+      header_pairs: [['Client', place.client], ['Contractor', place.contractor],
+        ['Method', log && log.drilling_method], ['Status', log && log.status]],
+      pump_type: store.get('handover.pumpType') || '',
+    });
+  }
+
   /* The study-area map that opens the Python geophysical report, with the
    * caption reporting/geophysical.py gives it. The browser drew this map for
    * the Site page but no report carried it, so the browser's geophysical
@@ -397,12 +414,14 @@
           /* tagged design: true so the writer finds it whatever its caption;
            * a drawing the rules generated is not captioned as-built */
           figures.push({
-            image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log)),
+            image: await charts.toPng(designSheetFigure(context.site)),
             caption: derived.design.as_built
               ? 'As-built borehole record with lithology and construction columns.'
               : 'Borehole construction design generated from the drilling log, ' +
                 'with lithology and construction columns.',
-            widthCm: 12, design: true,
+            /* the width it is laid out at, which is what its lettering is
+             * sized for: at 12 cm the driller's words printed at 5 point */
+            widthCm: 16, design: true,
           });
           GWT.imageSlot.collect(store.get('photos.completion'), 'completion')
             .forEach(function (photo) {
@@ -546,12 +565,12 @@
             /* an as-built diagram only when the log records the screens
              * installed; otherwise the design the rules generated */
             figures.push({
-              image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log)),
+              image: await charts.toPng(designSheetFigure(context.site)),
               caption: derived.design.as_built
                 ? 'As-built borehole diagram.'
                 : 'Borehole construction design generated from the drilling log; ' +
                   'the log records no casing string, so this is not an as-built record.',
-              widthCm: 11, design: true,
+              widthCm: 16, design: true,
             });
           }
           GWT.imageSlot.collect(store.get('photos.handover'), 'handover')

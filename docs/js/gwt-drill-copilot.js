@@ -59,7 +59,7 @@
    * in weathered basement. The classes and the words they are read by are
    * the engines' own; only the order of the list is this page's. */
   var CLASS_ORDER = ['topsoil', 'laterite', 'clay', 'sand', 'saprolite', 'weathered',
-    'fracture', 'basement', 'other'];
+    'fracture', 'sedimentary', 'basement', 'other'];
 
   /* ---------------------------------------------------------------- clock */
 

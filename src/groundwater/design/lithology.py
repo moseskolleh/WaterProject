@@ -10,6 +10,13 @@ depth range inside a longer interval ("Light colour granite, fracture zone
 49-52 m") is a band of its own: the range is the fracture zone, the rest
 of the interval is the rock it is in, and the drawing used to hatch the
 whole five metres.
+
+What a description says is not there, and what it mentions only in passing,
+names no ground: "Fresh granite, no fractures" was drawn as fractured granite
+and screened, and "Fresh granite, joints filled with clay" was clay. Rock that
+is named before any clay or sand decides, too: "Sandstone, hard" was sand.
+The words that say so are the "reading" of ``data/lithology_patterns.json``,
+which both engines read.
 """
 
 from __future__ import annotations
@@ -17,6 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from functools import cache
 
 from ..ingestion.common import normalise_dashes
 from ..models import LithologyInterval
@@ -81,9 +89,13 @@ LITHOLOGY_CLASSES: tuple[tuple[LithologyClass, re.Pattern], ...] = tuple(
         ("saprolite", "Saprolite", "#D2B48C", "..", r"saprolit|regolith"),
         ("clay", "Clay", "#B8860B", "--", r"\bclay"),
         ("sand", "Sand and gravel", "#E8D8A0", "..", r"\bsand|gravel"),
-        ("weathered", "Weathered rock", "#A98F63", "//", r"weather"),
+        ("weathered", "Weathered rock", "#A98F63", "//", r"weather|\bdecompos"),
+        ("sedimentary", "Sedimentary rock", "#CDBB8C", "..",
+         r"sandstone|siltstone|mudstone|claystone|\bshale|limestone|\bdolomit|sedimentary"),
         ("basement", "Basement rock", "#A9A9A9", "++",
-         r"granite|gneiss|schist|basement|bedrock|\brock\b|fresh"),
+         (r"granit|granodiorite|gneiss|migmatite|schist|phyllite|doler|gabbro|diabase|norite"
+          r"|basalt|andesite|volcanic|\blava|\btuff|quartzite|amphibolite|pegmatite"
+          r"|basement|bedrock|\brock\b|fresh")),
     )
 )
 
@@ -91,20 +103,61 @@ OTHER = LithologyClass("other", "Other material", "#CCCCCC", "")
 
 #: Words that make an interval clayey ground: a seepage in it is cased and
 #: grouted off, not screened, whatever the strike column says.
-CLAYEY_RE = re.compile(r"\bclay|laterit|topsoil|top soil")
+CLAYEY_RE = re.compile(r"\bclay(?!stone)|laterit|topsoil|top soil")
 
 
-def lithology_class(description: str) -> LithologyClass:
-    """The class of a description as a whole."""
-    text = (description or "").lower()
+@cache
+def _reading(name: str) -> re.Pattern:
+    """A rule of the shared table on how the driller's words are read."""
+    return re.compile(pattern_table()["reading"][name], re.IGNORECASE)
+
+
+def affirmed(description: str) -> str:
+    """The words of a description, in lower case, less what they deny.
+
+    "Fresh granite, no fractures" says "fresh granite". The designer reads
+    what is worth screening from this, and every drawing its symbol.
+    """
+    return _reading("denied").sub(" ", (description or "").lower())
+
+
+def _ground_words(description: str) -> str:
+    """What is left once the mentions in passing are out as well: the clay in
+    a joint, the size of the cuttings, a trace of sand."""
+    return _reading("in_passing").sub(" ", affirmed(description))
+
+
+def _names_rock(text: str) -> bool:
+    """Whether the ground is a rock the words name, and not loose ground.
+
+    The noun that comes first decides: "Granite with clay" is granite and
+    "Clay with granite" is clay. "Clayey" and "sandy" are no nouns, and a
+    boulder of rock in something else is not the ground.
+    """
+    whole = _reading("pieces").sub(" ", text)
+    rock = _reading("rock").search(whole)
+    loose = _reading("loose").search(whole)
+    return rock is not None and (loose is None or rock.start() < loose.start())
+
+
+def _class_of(text: str) -> LithologyClass:
+    rock = _names_rock(text)
     for klass, words in LITHOLOGY_CLASSES:
+        if rock and klass.key in ("clay", "sand"):
+            continue
         if words.search(text):
             return klass
     return OTHER
 
 
+def lithology_class(description: str) -> LithologyClass:
+    """The class of a description as a whole."""
+    return _class_of(_ground_words(description))
+
+
 def is_clayey(description: str) -> bool:
-    return bool(CLAYEY_RE.search((description or "").lower()))
+    """Whether the interval is clayey ground, which clay in a joint is not."""
+    return bool(CLAYEY_RE.search(_ground_words(description)))
 
 
 @dataclass(frozen=True)
@@ -140,7 +193,10 @@ def read_fractures(
     ranges: list[tuple[float, float]] = []
     cuts: list[tuple[int, int]] = []
     unread = False
-    phrases = list(FRACTURE_PHRASE_RE.finditer(text))
+    # "no fractures 40-50 m" names none
+    denied = [m.span() for m in _reading("denied").finditer(text)]
+    phrases = [m for m in FRACTURE_PHRASE_RE.finditer(text)
+               if not any(a <= m.start() < b for a, b in denied)]
     for i, phrase in enumerate(phrases):
         limit = phrases[i + 1].start() if i + 1 < len(phrases) else len(text)
         end = _CLAUSE_END_RE.search(text, phrase.end(), limit)
@@ -293,13 +349,12 @@ class LithologySymbol:
 
 
 #: Every form of the words that name a fracture, for reading the rock around
-#: them, and the forms that say there is none.
+#: them.
 _FRACTURE_WORD_RE = re.compile(r"\b(?:fractur|fissur)\w*")
-_NO_FRACTURE_RE = re.compile(r"\b(?:un|non[- ]?|not\s+)(?:fractur|fissur)\w*")
 
 #: The classes whose ground is rock, which can be weathered or not. Soil,
 #: laterite and saprolite are what weathering has already made of it.
-_ROCK_CLASSES = frozenset({"weathered", "basement", "other"})
+_ROCK_CLASSES = frozenset({"weathered", "sedimentary", "basement", "other"})
 
 
 def lithology_symbol(description: str) -> LithologySymbol:
@@ -312,11 +367,11 @@ def lithology_symbol(description: str) -> LithologySymbol:
     drawn, never a guess.
     """
     table = pattern_table()
-    text = _NO_FRACTURE_RE.sub(" ", (description or "").lower())
-    fractured = lithology_class(text).key == "fracture"
+    text = _ground_words(description)
+    fractured = _class_of(text).key == "fracture"
     if fractured:
         text = _FRACTURE_WORD_RE.sub(" ", text)
-    klass = lithology_class(text)
+    klass = _class_of(text)
     # the names that decide it, then the symbols of its class, whose last
     # one matches anything
     rock = next(name for name, words in (*table["named"], *table["classes"][klass.key])
@@ -366,8 +421,7 @@ def drawn_bands(
 # rock it names and "Fracture zone" on its own is rock too: a fracture is a
 # break in rock.
 _LOOSE_KEYS = frozenset({"topsoil", "laterite", "saprolite", "clay", "sand"})
-_ROCK_KEYS = frozenset({"weathered", "basement"})
-_FRACTURE_WORD_RE = re.compile(r"fracture\w*|fissure\w*")
+_ROCK_KEYS = frozenset({"weathered", "sedimentary", "basement"})
 
 #: Rock so far gone to soil that the drag bit still cuts it.
 SOFT_ROCK_RE = re.compile(
@@ -375,16 +429,27 @@ SOFT_ROCK_RE = re.compile(
     r"(?:weathered|decomposed)|\bdecomposed\b"
 )
 
+#: Loose ground that has no class of its own.
+_OTHER_LOOSE_RE = re.compile(r"\b(?:silts?|silty|peat|alluvi\w*|colluvi\w*)\b")
+
+#: How thick one row of rock over loose ground may be and still be a boulder.
+BOULDER_MAX_M = 5.0
+
 
 def _ground(interval: LithologyInterval) -> str:
     """``loose``, ``rock`` or ``unknown``: how a logged row is drilled."""
-    text = host_description(interval.description, interval.top_m, interval.bottom_m).lower()
-    key = lithology_class(_FRACTURE_WORD_RE.sub(" ", text)).key
+    text = _ground_words(host_description(interval.description, interval.top_m, interval.bottom_m))
+    key = _class_of(_FRACTURE_WORD_RE.sub(" ", text)).key
     if key in _LOOSE_KEYS:
         return "loose"
     if key in _ROCK_KEYS:
-        return "loose" if SOFT_ROCK_RE.search(text) else "rock"
-    return "rock" if _FRACTURE_WORD_RE.search((interval.description or "").lower()) else "unknown"
+        # weathered rock that is clayey as well is cut like the clay it is
+        # turning into
+        soft = SOFT_ROCK_RE.search(text) or (key == "weathered" and CLAYEY_RE.search(text))
+        return "loose" if soft else "rock"
+    if _FRACTURE_WORD_RE.search(affirmed(interval.description)):
+        return "rock"
+    return "loose" if _OTHER_LOOSE_RE.search(text) else "unknown"
 
 
 def overburden_thickness_m(intervals: list[LithologyInterval]) -> tuple[float, bool] | None:
@@ -392,8 +457,9 @@ def overburden_thickness_m(intervals: list[LithologyInterval]) -> tuple[float, b
 
     The overburden is what a drag bit cuts (soil, laterite, clay, sand,
     saprolite, and rock logged as highly weathered or decomposed); the hammer
-    takes over at the first row logged as rock. One row of rock with loose
-    ground under it is a boulder and is passed over. The bill used to be
+    takes over at the first row logged as rock. One row of rock, no thicker
+    than :data:`BOULDER_MAX_M`, with loose ground under it is a boulder and is
+    passed over. The bill used to be
     split at the first row whose description said "fresh", so a log that
     entered granite at 25 m and called only its last row fresh was priced as
     65 m of overburden in a 70 m hole.
@@ -404,7 +470,9 @@ def overburden_thickness_m(intervals: list[LithologyInterval]) -> tuple[float, b
     rows = sorted(intervals or [], key=lambda iv: iv.top_m)
     kinds = [_ground(iv) for iv in rows]
     for i, kind in enumerate(kinds):
-        if kind == "rock" and (i + 1 == len(rows) or kinds[i + 1] != "loose"):
+        boulder = (i + 1 < len(rows) and kinds[i + 1] == "loose"
+                   and rows[i].bottom_m - rows[i].top_m <= BOULDER_MAX_M + 1e-9)
+        if kind == "rock" and not boulder:
             return float(rows[i].top_m), True
     if kinds and kinds[-1] == "loose":
         return float(rows[-1].bottom_m), False

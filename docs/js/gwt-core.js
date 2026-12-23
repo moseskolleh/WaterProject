@@ -14982,6 +14982,13 @@
    * fracture zone 49-52 m") is a band of its own: the range is the fracture
    * zone, the rest of the interval is the rock it is in, and the drawing
    * used to hatch the whole five metres.
+   *
+   * What a description says is not there, and what it mentions only in
+   * passing, names no ground: "Fresh granite, no fractures" was drawn as
+   * fractured granite and screened, and "Fresh granite, joints filled with
+   * clay" was clay. Rock that is named before any clay or sand decides, too:
+   * "Sandstone, hard" was sand. The words that say so are the "reading" of
+   * data/lithology_patterns.json, which both engines read.
    */
   var LITHOLOGY_RANGE_SOURCE =
     '(\\d+(?:\\.\\d+)?)\\s*(?:-|–|to)\\s*(\\d+(?:\\.\\d+)?)\\s*m\\b';
@@ -15033,9 +15040,13 @@
     ['saprolite', 'Saprolite', '#D2B48C', '..', 'saprolit|regolith'],
     ['clay', 'Clay', '#B8860B', '--', '\\bclay'],
     ['sand', 'Sand and gravel', '#E8D8A0', '..', '\\bsand|gravel'],
-    ['weathered', 'Weathered rock', '#A98F63', '//', 'weather'],
+    ['weathered', 'Weathered rock', '#A98F63', '//', 'weather|\\bdecompos'],
+    ['sedimentary', 'Sedimentary rock', '#CDBB8C', '..',
+      'sandstone|siltstone|mudstone|claystone|\\bshale|limestone|\\bdolomit|sedimentary'],
     ['basement', 'Basement rock', '#A9A9A9', '++',
-      'granite|gneiss|schist|basement|bedrock|\\brock\\b|fresh'],
+      'granit|granodiorite|gneiss|migmatite|schist|phyllite|doler|gabbro|diabase|norite' +
+      '|basalt|andesite|volcanic|\\blava|\\btuff|quartzite|amphibolite|pegmatite' +
+      '|basement|bedrock|\\brock\\b|fresh'],
   ].map(function (row) {
     return { key: row[0], label: row[1], colour: row[2], hatch: row[3],
       pattern: new RegExp(row[4], 'i') };
@@ -15046,27 +15057,65 @@
 
   /* Words that make an interval clayey ground: a seepage in it is cased and
    * grouted off, not screened, whatever the strike column says. */
-  var CLAYEY_RE = /\bclay|laterit|topsoil|top soil/i;
+  var CLAYEY_RE = /\bclay(?!stone)|laterit|topsoil|top soil/i;
+
+  /* A rule of the shared table on how the driller's words are read, as a
+   * fresh expression that finds every match. */
+  function readingRule(name) { return new RegExp(patternTable().reading[name], 'gi'); }
+
+  /** The words of a description, in lower case, less what they deny
+   * (lithology.affirmed). "Fresh granite, no fractures" says "fresh granite".
+   * The designer reads what is worth screening from this, and every drawing
+   * its symbol.
+   * @param {*} description
+   * @returns {string}
+   */
+  function affirmed(description) {
+    return String(description || '').toLowerCase().replace(readingRule('denied'), ' ');
+  }
+
+  /* What is left once the mentions in passing are out as well: the clay in a
+   * joint, the size of the cuttings, a trace of sand. */
+  function groundWords(description) {
+    return affirmed(description).replace(readingRule('in_passing'), ' ');
+  }
+
+  /* Whether the ground is a rock the words name, and not loose ground. The
+   * noun that comes first decides: "Granite with clay" is granite and "Clay
+   * with granite" is clay. "Clayey" and "sandy" are no nouns, and a boulder
+   * of rock in something else is not the ground. */
+  function namesRock(text) {
+    var whole = text.replace(readingRule('pieces'), ' ');
+    var rock = readingRule('rock').exec(whole);
+    var loose = readingRule('loose').exec(whole);
+    return !!rock && (!loose || rock.index < loose.index);
+  }
+
+  /**
+   * @param {string} text the words that name the ground
+   * @returns {{key: string, label: string, colour: string, hatch: string, pattern?: RegExp}}
+   */
+  function classOfWords(text) {
+    var rock = namesRock(text);
+    for (var i = 0; i < LITHOLOGY_CLASSES.length; i++) {
+      var klass = LITHOLOGY_CLASSES[i];
+      if (rock && (klass.key === 'clay' || klass.key === 'sand')) continue;
+      if (klass.pattern.test(text)) return klass;
+    }
+    return LITHOLOGY_OTHER;
+  }
 
   /** The class of a description as a whole.
    * @param {*} description
    * @returns {{key: string, label: string, colour: string, hatch: string, pattern?: RegExp}}
    */
-  function lithologyClass(description) {
-    var text = String(description || '').toLowerCase();
-    for (var i = 0; i < LITHOLOGY_CLASSES.length; i++) {
-      if (LITHOLOGY_CLASSES[i].pattern.test(text)) return LITHOLOGY_CLASSES[i];
-    }
-    return LITHOLOGY_OTHER;
-  }
+  function lithologyClass(description) { return classOfWords(groundWords(description)); }
 
-  /**
+  /** Whether the interval is clayey ground, which clay in a joint is not.
    * @param {*} description
    * @returns {boolean}
    */
-  function isClayey(description) {
-    return CLAYEY_RE.test(String(description || '').toLowerCase());
-  }
+  function isClayey(description) { return CLAYEY_RE.test(groundWords(description)); }
 
   /** Read every depth range a fracture phrase names, to the end of its clause
    * (lithology.read_fractures). Only the first range right after the phrase
@@ -15088,10 +15137,19 @@
   function readFractures(description, top, bottom) {
     var text = normaliseDashes(String(description || ''));
     var ranges = [], cuts = [], unread = false;
+    /* "no fractures 40-50 m" names none */
+    var denied = [];
+    text.replace(readingRule('denied'), function (said) {
+      var at = arguments[arguments.length - 2];
+      denied.push([at, at + said.length]);
+      return said;
+    });
     var phraseRe = new RegExp(FRACTURE_PHRASE_RE.source, 'gi');
     var phrases = [], m;
     while ((m = phraseRe.exec(text)) !== null) {
-      phrases.push({ start: m.index, end: m.index + m[0].length });
+      var from = m.index;
+      if (denied.some(function (span) { return span[0] <= from && from < span[1]; })) continue;
+      phrases.push({ start: from, end: from + m[0].length });
     }
     var hasRow = top !== null && top !== undefined && bottom !== null && bottom !== undefined;
     phrases.forEach(function (phrase, i) {
@@ -15230,13 +15288,12 @@
    * and a fracture zone keeps the rock it is in. */
 
   /* Every form of the words that name a fracture, for reading the rock
-   * around them, and the forms that say there is none. */
-  var FRACTURE_WORD_RE = /\b(?:fractur|fissur)\w*/g;
-  var NO_FRACTURE_RE = /\b(?:un|non[- ]?|not\s+)(?:fractur|fissur)\w*/g;
+   * around them. */
+  var FRACTURE_WORDS_RE = /\b(?:fractur|fissur)\w*/g;
 
   /* The classes whose ground is rock, which can be weathered or not. Soil,
    * laterite and saprolite are what weathering has already made of it. */
-  var ROCK_CLASSES = ['weathered', 'basement', 'other'];
+  var ROCK_CLASSES = ['weathered', 'sedimentary', 'basement', 'other'];
 
   /** The symbol of a description: a finer reading of its class
    * (lithology.lithology_symbol). The class puts granite, gneiss and dolerite
@@ -15249,10 +15306,10 @@
    */
   function lithologySymbol(description) {
     var table = patternTable();
-    var text = String(description || '').toLowerCase().replace(NO_FRACTURE_RE, ' ');
-    var fractured = lithologyClass(text).key === 'fracture';
-    if (fractured) text = text.replace(FRACTURE_WORD_RE, ' ');
-    var klass = lithologyClass(text);
+    var text = groundWords(description);
+    var fractured = classOfWords(text).key === 'fracture';
+    if (fractured) text = text.replace(FRACTURE_WORDS_RE, ' ');
+    var klass = classOfWords(text);
     /* the names that decide it, then the symbols of its class, whose last
      * one matches anything */
     var rock = table.named.concat(table.classes[klass.key]).filter(function (row) {
@@ -15311,29 +15368,41 @@
    * the rock it names and "Fracture zone" on its own is rock too: a fracture
    * is a break in rock. */
   var LOOSE_KEYS = ['topsoil', 'laterite', 'saprolite', 'clay', 'sand'];
-  var ROCK_KEYS = ['weathered', 'basement'];
-  var FRACTURE_WORD_RE = /fracture\w*|fissure\w*/;
+  var ROCK_KEYS = ['weathered', 'sedimentary', 'basement'];
 
   /* Rock so far gone to soil that the drag bit still cuts it. */
   var SOFT_ROCK_RE = new RegExp('\\b(?:highly|completely|strongly|deeply|heavily|extremely|very)[\\s-]+' +
     '(?:weathered|decomposed)|\\bdecomposed\\b');
+
+  /* Loose ground that has no class of its own. */
+  var OTHER_LOOSE_RE = /\b(?:silts?|silty|peat|alluvi\w*|colluvi\w*)\b/;
+
+  /* How thick one row of rock over loose ground may be and still be a
+   * boulder. */
+  var BOULDER_MAX_M = 5.0;
 
   /** ``loose``, ``rock`` or ``unknown``: how a logged row is drilled.
    * @param {Rec} iv
    * @returns {string}
    */
   function drilledGround(iv) {
-    var text = hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)).toLowerCase();
-    var key = lithologyClass(text.replace(new RegExp(FRACTURE_WORD_RE.source, 'g'), ' ')).key;
+    var text = groundWords(hostDescription(iv.description, Number(iv.top_m), Number(iv.bottom_m)));
+    var key = classOfWords(text.replace(FRACTURE_WORDS_RE, ' ')).key;
     if (LOOSE_KEYS.indexOf(key) >= 0) return 'loose';
-    if (ROCK_KEYS.indexOf(key) >= 0) return SOFT_ROCK_RE.test(text) ? 'loose' : 'rock';
-    return FRACTURE_WORD_RE.test(String(iv.description || '').toLowerCase()) ? 'rock' : 'unknown';
+    if (ROCK_KEYS.indexOf(key) >= 0) {
+      /* weathered rock that is clayey as well is cut like the clay it is
+       * turning into */
+      return SOFT_ROCK_RE.test(text) || (key === 'weathered' && CLAYEY_RE.test(text)) ? 'loose' : 'rock';
+    }
+    if (affirmed(iv.description).search(FRACTURE_WORDS_RE) >= 0) return 'rock';
+    return OTHER_LOOSE_RE.test(text) ? 'loose' : 'unknown';
   }
 
   /** How deep the loose ground goes, and whether the log reaches rock
    * (lithology.overburden_thickness_m). The hammer takes over at the first
-   * row logged as rock; one row of rock with loose ground under it is a
-   * boulder and is passed over. Null when the log's words do not say.
+   * row logged as rock; one row of rock, no thicker than BOULDER_MAX_M, with
+   * loose ground under it is a boulder and is passed over. Null when the
+   * log's words do not say.
    * @param {Rec[]} intervals a log's intervals
    * @returns {{depth: number, reachesRock: boolean}|null}
    */
@@ -15341,7 +15410,9 @@
     var rows = (intervals || []).slice().sort(function (a, b) { return a.top_m - b.top_m; });
     var kinds = rows.map(drilledGround);
     for (var i = 0; i < rows.length; i++) {
-      if (kinds[i] === 'rock' && (i + 1 === rows.length || kinds[i + 1] !== 'loose')) {
+      var boulder = kinds[i + 1] === 'loose' &&
+        Number(rows[i].bottom_m) - Number(rows[i].top_m) <= BOULDER_MAX_M + 1e-9;
+      if (kinds[i] === 'rock' && !boulder) {
         return { depth: Number(rows[i].top_m), reachesRock: true };
       }
     }
@@ -15437,6 +15508,7 @@
     strike: '#1467A8', pumping: '#B4531D', steel: '#C9D1D4', steel_dark: '#7C898F',
     rod: '#37444A', cylinder: '#C8A052', pump_body: '#5E6C73', void: '#F3EFE6',
     unlogged: '#E9E4D8', soil: '#7A5B3A', grass: '#5F8040', leader: '#5B676D',
+    warning: '#A3271F',
   };
 
   /* How far the wall of the hole wanders from the bit's own diameter, in
@@ -15451,25 +15523,51 @@
     'none': [null, 'no gravel pack (formation)'],
   };
 
-  var HAND_PUMP_RE = /hand\s*-?\s*pump|india\s*mark|\bmark\s*(?:ii|iii|2|3)\b|afridev|vergnet|\bu3m\b/;
-  var SUBMERSIBLE_RE = /submers|\bsolar\b|electric/;
+  /* What a recorded pump is, from the words and the makes it is known by. */
+  var NO_PUMP_RE = new RegExp('^\\s*(?:none|nil|no|n/?a)\\s*(?:$|[,;(])|^\\s*none\\b|\\bno\\s+pump' +
+    '|\\bnot\\s+(?:yet\\s+)?(?:installed|fitted)|\\bwithout\\s+(?:a\\s+)?pump|\\bcapped\\b');
+  var HAND_PUMP_RE = new RegExp('hand\\s*-?\\s*pump|india\\s*mark|\\bmark\\s*(?:ii|iii|2|3)\\b|afridev' +
+    '|vergnet|\\bu3m\\b|kardia|volanta|blue\\s*pump|\\brope\\s+pump|\\bfoot\\s*-?\\s*pump');
+  var SURFACE_RE = /\bsurface\b|\bsuction\b|\bjet\b/;
+  var SUBMERSIBLE_RE = new RegExp('submers|\\bsolar|electric|\\bmotor|\\bpv\\b|lorentz|grundfos' +
+    '|sq\\s*-?\\s*flex|franklin|pedrollo|dayliff');
+
+  /** Whether the pump on record is driven by a motor, in the hole or beside
+   * it: what the care of it follows (sheet.is_motor_pump).
+   * @param {string|null} [pumpType]
+   * @returns {boolean}
+   */
+  function isMotorPump(pumpType) {
+    var words = String(pumpType || '').toLowerCase();
+    if (HAND_PUMP_RE.test(words)) return false;
+    return SUBMERSIBLE_RE.test(words) || SURFACE_RE.test(words);
+  }
 
   /** 'handpump', 'submersible' or '' for a capped wellhead. The pump somebody
-   * recorded is drawn where one is recorded. Otherwise a design that carries
-   * a handpump line's rising main is for a handpump, and one that carries
-   * none gets a casing with a cap on it.
+   * recorded is drawn where one is recorded, and a name that says neither
+   * kind is not drawn as a guess: the casing has a cap on it and the name
+   * beside it. Every name the rules did not know used to be drawn as a
+   * handpump, "None installed, capped" with it. Where nothing is recorded, a
+   * design that carries a handpump line's rising main is for a handpump, and
+   * one that carries none is capped.
    * @param {Design} design
    * @param {string} [pumpType]
    * @returns {string}
    */
   function pumpKind(design, pumpType) {
     var words = String(pumpType || '').toLowerCase();
-    if (SUBMERSIBLE_RE.test(words)) return 'submersible';
-    if (HAND_PUMP_RE.test(words) || design.rising_main) return 'handpump';
-    return '';
+    if (words.trim()) {
+      if (NO_PUMP_RE.test(words)) return '';
+      if (HAND_PUMP_RE.test(words)) return 'handpump';
+      return SUBMERSIBLE_RE.test(words) && !SURFACE_RE.test(words) ? 'submersible' : '';
+    }
+    return design.rising_main ? 'handpump' : '';
   }
 
   /* ---------------------------------------------------------- the text */
+
+  /* The text with one space between its words. */
+  function sheetWords(text) { return String(text || '').split(/\s+/).filter(Boolean).join(' '); }
 
   /* Roughly how wide the text is set, a little generously. */
   function sheetTextWidth(text, size) {
@@ -15489,7 +15587,7 @@
    * unit is never left alone at the start of a line. */
   function sheetWrap(text, maxWidth, size) {
     var lines = [], line = '';
-    var tied = String(text).split(/\s+/).filter(Boolean).join(' ').replace(/~/g, '-')
+    var tied = sheetWords(text).replace(/~/g, '-')
       .replace(/(\d) (?=(?:m|mm|in)\b)/g, '$1~');
     tied.split(' ').forEach(function (word) {
       var candidate = line ? line + ' ' + word : word;
@@ -15564,11 +15662,14 @@
     /** @type {Array<Array<[string, boolean]>>} */
     var blocks = [];
     var factors = [1.0, 0.95, 0.9, 0.85, 0.8];
+    var whole = true;
     function block(entry, setIn, keep) {
       /** @type {Array<[string, boolean]>} */
       var out = [];
       entry.forEach(function (part) {
-        sheetShorten(sheetWrap(part[0], maxWidth, setIn * face), keep, maxWidth, setIn * face)
+        var lines = sheetWrap(part[0], maxWidth, setIn * face);
+        whole = whole && lines.length <= keep;
+        sheetShorten(lines, keep, maxWidth, setIn * face)
           .forEach(function (line) { out.push([line, part[1]]); });
       });
       return out;
@@ -15578,16 +15679,17 @@
         var setIn = size * factors[f];
         var lines = 0;
         blocks = [];
+        whole = true;
         for (var i = 0; i < entries.length; i++) {
           blocks.push(block(entries[i], setIn, keep));
           lines += blocks[i].length;
         }
         if (lines * setIn * 1.17 + 2.6 * Math.max(blocks.length - 1, 0) <= room) {
-          return { blocks: blocks, size: setIn };
+          return { blocks: blocks, size: setIn, whole: whole };
         }
       }
     }
-    return { blocks: blocks, size: size * 0.8 };
+    return { blocks: blocks, size: size * 0.8, whole: false };
   }
 
   /* -------------------------------------------------------- the shapes */
@@ -15688,6 +15790,7 @@
       .sort(function (a, b) { return a.top_m - b.top_m; });
     var logged = intervals.length > 0;
     var bands = drawnBands(intervals).filter(function (b) { return b.top_m < depth; });
+    var gaps = logged ? sheetGaps(intervals, depth) : [];
     var pump = pumpKind(design, opts.pump_type);
     var intake = design.pump_intake_m === undefined ? null : design.pump_intake_m;
     if (intake !== null && !(intake > 0 && intake <= depth)) intake = null;
@@ -15696,7 +15799,18 @@
     var strikes = (design.water_strikes_m || []).filter(function (w) { return w >= 0 && w <= depth; });
     var annular = ANNULAR_FILLS[design.annular_fill] || ANNULAR_FILLS['gravel pack'];
     var fillPattern = annular[0], fillName = annular[1];
-    var segments = (design.segments || []).slice().sort(function (a, b) { return a.top_m - b.top_m; });
+    /* the hole as drilled, and how far down it the casing goes: a string is
+     * not drawn in a hole it does not fit into */
+    var casingIn = Number(design.casing_diameter_in);
+    var sections = (design.drilled_sections || []).filter(function (row) { return row[0] < depth; });
+    if (!sections.length) sections = [[0.0, depth, Number(design.borehole_diameter_in)]];
+    var narrow = sections.filter(function (row) { return row[2] <= casingIn; })[0] || null;
+    var stringFootM = narrow ? narrow[0] : depth;
+    var segments = (design.segments || []).slice().sort(function (a, b) { return a.top_m - b.top_m; })
+      .filter(function (seg) { return seg.top_m < stringFootM; })
+      .map(function (seg) {
+        return { top_m: seg.top_m, bottom_m: Math.min(seg.bottom_m, stringFootM), kind: seg.kind };
+      });
     var K = SHEET_COLOURS;
 
     /* the columns: with a log the formation has its own, and without one the
@@ -15709,6 +15823,18 @@
     }
     var casing = hole * 0.55, wall = 4.2;
     var inner = casing - wall;
+    /* a narrower hole keeps its share of the annulus, and enough of one to
+     * see what is in it */
+    var widest = Math.max.apply(null, sections.map(function (row) { return row[2]; }));
+    function halfOf(size) {
+      if (size <= casingIn) return casing * size / casingIn;
+      return size === widest ? hole
+        : casing + Math.max(7.0, (hole - casing) * (size - casingIn) / (widest - casingIn));
+    }
+    function halfAt(d) {
+      for (var i = 0; i < sections.length; i++) if (d < sections[i][1]) return halfOf(sections[i][2]);
+      return halfOf(sections[sections.length - 1][2]);
+    }
     var callWidth = width - 9.0 - callX;
 
     /* ------------------------------------------------- the title block */
@@ -15727,8 +15853,9 @@
     var pairs = (opts.header_pairs || []).map(function (pair) {
       return [String(pair[0]), pair[1] === null || pair[1] === undefined ? '' : String(pair[1])];
     }).filter(function (pair) { return pair[1].trim(); });
-    pairs.push(['Construction', formatG(design.borehole_diameter_in) + '" hole, ' +
-      formatG(design.casing_diameter_in) + '" ' + design.casing_material]);
+    var drilled = sections.length === 1 ? formatG(sections[0][2]) + '"'
+      : sections.map(function (row) { return formatG(row[2]) + '" to ' + formatG(row[1]) + ' m'; }).join(', ');
+    pairs.push(['Construction', drilled + ' hole, ' + formatG(casingIn) + '" ' + design.casing_material]);
     /* what the drawing is: the log records no casing string, so a drawing
      * built by the rules says so on its own face */
     pairs.push(['Drawing', design.as_built ? 'as built'
@@ -15739,19 +15866,19 @@
     for (var i = 0; i < pairs.length; i += 2) {
       var tallest = 0;
       for (var column = 0; column < 2 && i + column < pairs.length; column++) {
-        var value = sheetWrap(pairs[i + column][1], cellW, 6.8 * face);
-        s.text('heading', cellX[column], y + 6.0, pairs[i + column][0], 5.6, SHEET_MUTED);
+        var value = sheetWrap(pairs[i + column][1], cellW, 7.0 * face);
+        s.text('heading', cellX[column], y + 6.0, pairs[i + column][0], 6.3, SHEET_MUTED);
         for (var n = 0; n < value.length; n++) {
-          s.text('heading', cellX[column], y + 14.0 + 8.0 * n, value[n], 6.8);
+          s.text('heading', cellX[column], y + 14.4 + 8.2 * n, value[n], 7.0);
         }
         tallest = Math.max(tallest, value.length);
       }
-      y += 9.5 + 8.0 * tallest;
+      y += 10.0 + 8.2 * tallest;
     }
     if (!logged) {
-      sheetWrap('No drilling log: the ground is not drawn.', 2 * cellW + 6.0, 6.2 * face)
+      sheetWrap('No drilling log: the ground is not drawn.', 2 * cellW + 6.0, 6.6 * face)
         .forEach(function (line) {
-          s.text('heading', 12.0, y + 8.0, line, 6.2, SHEET_MUTED);
+          s.text('heading', 12.0, y + 8.0, line, 6.6, SHEET_MUTED);
           y += 8.0;
         });
     }
@@ -15759,8 +15886,12 @@
     var ground = Math.max(y + 24.0, ruleY + headworks);
 
     /* ----------------------------------------------------------- the key */
-    var key = sheetKey(design, bands, segments, fillPattern, fillName, swl, strikes, intake, pump,
-      pumpingLevel);
+    var fills = [design.sanitary_seal, design.backfill, design.gravel_pack].map(function (span) {
+      var base = Math.min(span[1], stringFootM);
+      return [span[0], Math.max(base, span[0])];
+    });
+    var key = sheetKey(fills, bands, segments, fillPattern, fillName, swl, strikes, pump ? intake : null, pump,
+      pumpingLevel, gaps.length > 0);
     var columns = 3;
     var rows = Math.ceil(key.length / columns);
     var rowH = 11.4, foot = 9.5;
@@ -15782,8 +15913,8 @@
     /* --------------------------------------------------- the depth ruler */
     var major = sheetStep(depth, bottom - ground, 26.0);
     var minor = perM * major / 5 >= 4.5 ? major / 5 : major / 2;
-    s.text('heading', rulerX + 1.5, ground - 12.5, 'Depth', 6.2, SHEET_SOFT, 'end', true);
-    s.text('heading', rulerX + 1.5, ground - 5.5, '(m)', 6.2, SHEET_SOFT, 'end', true);
+    s.text('heading', rulerX + 1.5, ground - 13.0, 'Depth', 6.6, SHEET_SOFT, 'end', true);
+    s.text('heading', rulerX + 1.5, ground - 5.5, '(m)', 6.6, SHEET_SOFT, 'end', true);
     var k = 0;
     while (k * minor < depth - 1e-9) {
       s.box('ruler', rulerX - 2.6, fy(k * minor), rulerX, fy(Math.min((k + 1) * minor, depth)),
@@ -15795,13 +15926,13 @@
       var mark = k * major;
       if (mark === depth || (depth - mark) * perM > 8.0) {
         s.path('ruler', [[rulerX - 5.0, fy(mark)], [rulerX - 2.6, fy(mark)]], { stroke: SHEET_INK, width: 0.6 });
-        s.text('depth', rulerX - 6.5, fy(mark) + 2.3, formatG(mark), 6.4, SHEET_INK, 'end');
+        s.text('depth', rulerX - 6.5, fy(mark) + 2.4, formatG(mark), 6.8, SHEET_INK, 'end');
       }
       k += 1;
     }
     if (Math.abs(depth / major - Math.round(depth / major)) > 1e-9) {
       s.path('ruler', [[rulerX - 5.0, bottom], [rulerX - 2.6, bottom]], { stroke: SHEET_INK, width: 0.6 });
-      s.text('depth', rulerX - 6.5, bottom + 2.3, formatG(depth), 6.4, SHEET_INK, 'end', true);
+      s.text('depth', rulerX - 6.5, bottom + 2.4, formatG(depth), 6.8, SHEET_INK, 'end', true);
     }
 
     /* ---------------------------------------------- the formation column */
@@ -15847,19 +15978,34 @@
     function edge(x) { return function (y0, y1) { return [[x, y0], [x, y1]]; }; }
 
     if (logged) {
-      s.text('heading', rockX0, ground - 5.5, 'Formation, in the driller\'s words', 6.2, SHEET_SOFT, 'start', true);
+      s.text('heading', rockX0, ground - 5.5, 'Formation, in the driller\'s words', 6.6, SHEET_SOFT, 'start', true);
+      gaps.forEach(function (gap) { s.box('unlogged', rockX0, fy(gap[0]), rockX1, fy(gap[1]), K.unlogged); });
       rock('formation', edge(rockX0), edge(rockX1));
-      s.box('formation_edge', rockX0, fy(Number(intervals[0].top_m)), rockX1,
-        fy(Math.min(Number(intervals[intervals.length - 1].bottom_m), depth)), null, SHEET_INK, 0.7);
-      intervals.slice(1).forEach(function (iv) {
-        if (iv.top_m > 0 && iv.top_m < depth) {
-          s.path('joint', [[rockX1, fy(iv.top_m)], [rockX1 + 3.0, fy(iv.top_m)]], { stroke: SHEET_INK, width: 0.5 });
+      s.box('formation_edge', rockX0, ground, rockX1, bottom, null, SHEET_INK, 0.7);
+      /* a log of one row a metre says one thing many times: the words stand
+       * once, against the metres they are true of */
+      var beds = sheetWordRows(intervals, gaps, depth);
+      beds.slice(1).forEach(function (bed) {
+        if (bed.top > 0) {
+          s.path('joint', [[rockX1, fy(bed.top)], [rockX1 + 3.0, fy(bed.top)]], { stroke: SHEET_INK, width: 0.5 });
         }
       });
-      var shown = intervals.filter(function (iv) { return iv.top_m < depth; });
-      var anchors = shown.map(function (iv) { return (fy(iv.top_m) + fy(iv.bottom_m)) / 2; });
-      var words = sheetBlocks(shown.map(function (iv) { return [[iv.description || '', false]]; }),
-        wordsX1 - wordsX0, face, bottom + 4.0 - ground, 6.3, 4);
+      var wordsRoom = bottom + 4.0 - ground;
+      var fitted = function (rows) {
+        return sheetBlocks(rows.map(function (bed) { return [[bed.words, bed.soft]]; }), wordsX1 - wordsX0, face,
+          wordsRoom, 6.8, 4);
+      };
+      var words = fitted(beds);
+      /* where the words of every bed do not fit, those of some are written
+       * whole: the first words of every bed said the same of all of them */
+      var most = Math.trunc((wordsRoom + 2.6) / (2 * 6.8 * 0.85 * 1.17 + 2.6));
+      if (!words.whole && beds.length > most) {
+        s.text('note', rockX0, bottom + 13.0, 'The words of ' + most + ' of the ' + beds.length +
+          ' beds logged are written.', 6.3, SHEET_MUTED);
+        beds = sheetSpreadRows(beds, most, depth);
+        words = fitted(beds);
+      }
+      var anchors = beds.map(function (bed) { return (fy(bed.top) + fy(bed.base)) / 2; });
       var lead = words.size * 1.16;
       var centres = sheetStack(anchors, words.blocks.map(function (b) { return b.length * lead; }),
         1.6, ground, bottom + 4.0);
@@ -15867,17 +16013,29 @@
         s.path('leader', [[rockX1 + 0.8, anchors[i]], [wordsX0 - 1.5, centres[i]]], { stroke: SHEET_RULE, width: 0.5 });
         var first = centres[i] - block.length * lead / 2 + words.size * 0.86;
         block.forEach(function (line, n) {
-          s.text('log', wordsX0, first + n * lead, line[0], words.size);
+          s.text('log', wordsX0, first + n * lead, line[0], words.size, line[1] ? SHEET_MUTED : SHEET_INK);
         });
       });
     }
 
     /* ---------------------------------------- the ground beside the hole */
     var leftX = centre - hole, rightX = centre + hole;
-    function wallLeft(y0, y1) { return sheetWall(leftX, -1, y0, y1, ground); }
-    function wallRight(y0, y1) { return sheetWall(rightX, 1, y0, y1, ground); }
 
-    if (!bands.length || bands[0].top_m > 0 || bands[bands.length - 1].bottom_m < depth) {
+    /* The wall over a stretch of the page, stepped where the bit changed. */
+    function wallLine(side, y0, y1) {
+      /** @type {number[][]} */
+      var points = [];
+      sections.forEach(function (row, i) {
+        var a = i === 0 ? y0 : Math.max(y0, fy(row[0]));
+        var b = i === sections.length - 1 ? y1 : Math.min(y1, fy(row[1]));
+        if (b > a) points = points.concat(sheetWall(centre + side * halfOf(row[2]), side, a, b, ground));
+      });
+      return points;
+    }
+    function wallLeft(y0, y1) { return wallLine(-1, y0, y1); }
+    function wallRight(y0, y1) { return wallLine(1, y0, y1); }
+
+    if (gaps.length || !bands.length) {
       s.path('ground', [[leftX - strip, ground], [leftX - strip, bottom]]
         .concat(sheetReversed(wallLeft(ground, bottom))), { closed: true, fill: K.unlogged });
       s.path('ground', [[rightX + strip, ground], [rightX + strip, bottom]]
@@ -15889,8 +16047,8 @@
     /* ------------------------------------------------------- the annulus
      * from the wall of the hole to the outside of the casing on either side,
      * and nowhere else: cement was once hatched across the inside */
-    [['grout', 'grout', design.sanitary_seal], ['backfill', 'backfill', design.backfill],
-      [fillPattern || 'open_annulus', fillPattern, design.gravel_pack]].forEach(function (row) {
+    [['grout', 'grout', fills[0]], ['backfill', 'backfill', fills[1]],
+      [fillPattern || 'open_annulus', fillPattern, fills[2]]].forEach(function (row) {
       var role = row[0], name = row[1], top = row[2][0];
       var y0 = fy(top), y1 = fy(row[2][1]);
       if (y1 - y0 < 0.05) return;
@@ -15910,10 +16068,26 @@
       { stroke: SHEET_INK, width: 1.0 });
 
     /* -------------------------------------------- the inside of the casing */
-    s.box('casing_inside', centre - inner, ground, centre + inner, bottom, '#FFFFFF');
-    if (swl !== null) {
-      s.box('water', centre - inner, fy(swl), centre + inner, bottom, K.water);
-      s.path('water_level', [[centre - inner, fy(swl)], [centre + inner, fy(swl)]],
+    var stringFoot = fy(stringFootM);
+    if (stringFoot > ground) {
+      s.box('casing_inside', centre - inner, ground, centre + inner, stringFoot, '#FFFFFF');
+    }
+    if (swl !== null && fy(swl) < stringFoot) {
+      s.box('water', centre - inner, fy(swl), centre + inner, stringFoot, K.water);
+    }
+    if (narrow) {
+      /* below the string the hole stands open, and the water fills it */
+      var wet = swl === null ? bottom : Math.max(stringFoot, fy(swl));
+      [['open_hole', stringFoot, wet, '#FFFFFF'], ['open_water', wet, bottom, K.water]].forEach(function (row) {
+        var y0 = /** @type {number} */ (row[1]), y1 = /** @type {number} */ (row[2]);
+        if (y1 - y0 > 0.05) {
+          s.path(row[0], wallLeft(y0, y1).concat(sheetReversed(wallRight(y0, y1))), { closed: true, fill: row[3] });
+        }
+      });
+    }
+    if (swl !== null && swl >= 0) {
+      var reach = fy(swl) < stringFoot ? inner : halfAt(swl) - 1.0;
+      s.path('water_level', [[centre - reach, fy(swl)], [centre + reach, fy(swl)]],
         { stroke: K.water_line, width: 0.9 });
     }
 
@@ -15936,44 +16110,61 @@
         s.path('slot', [[walls[1], ys], [walls[1] + wall, ys]], { stroke: K.slot, width: 1.15 });
       }
     });
-    s.path('end_cap', [[centre - casing, bottom - 3.2], [centre + casing, bottom - 3.2],
-      [centre + casing, bottom - 0.6], [centre + casing - 3, bottom + 0.6],
-      [centre - casing + 3, bottom + 0.6], [centre - casing, bottom - 0.6]],
-    { closed: true, fill: K.cap, stroke: K.casing_edge, width: 0.5 });
+    if (!narrow) {
+      s.path('end_cap', [[centre - casing, bottom - 3.2], [centre + casing, bottom - 3.2],
+        [centre + casing, bottom - 0.6], [centre + casing - 3, bottom + 0.6],
+        [centre - casing + 3, bottom + 0.6], [centre - casing, bottom - 0.6]],
+      { closed: true, fill: K.cap, stroke: K.casing_edge, width: 0.5 });
+    }
 
     /* --------------------------- the headworks, then the main through them */
     var plinth = sheetApron(s, centre, ground, hole, casing, wall, inner, strip, pump,
-      rockX0 || gutterX - 40.0, logged);
-    if (intake !== null) sheetPumpLine(s, centre, plinth, fy(intake), pump, bottom);
+      rockX0 || gutterX - 40.0, logged, swl !== null && swl < 0);
+    if (intake !== null && pump) {
+      sheetPumpLine(s, centre, plinth, fy(intake), pump, bottom);
+    } else if (intake !== null) {
+      /* no pump is drawn where none is in, or where the record does not say
+       * which kind: the depth the design recommends is marked instead */
+      s.path('intake', [[centre - inner, fy(intake)], [centre + inner, fy(intake)]],
+        { stroke: K.pumping, width: 0.9, dash: [1.2, 1.4] });
+    }
     if (pump === 'handpump') sheetHandpump(s, centre, plinth);
     else sheetWellCap(s, centre, plinth, casing, pump);
 
     /* ----------------------------------- the levels and strikes, on the left */
     var levels = [];
-    if (swl !== null) {
-      levels.push({ at: fy(swl), lines: ['SWL ' + pyFixed(swl, 2) + ' m'], colour: K.water_line, kind: 'swl' });
+    if (swl !== null && swl < 0) {
+      /* the water stands in the casing above the ground, or runs out of it */
+      levels.push({ at: ground, lines: ['SWL ' + pyFixed(-swl, 2) + ' m', 'above ground'], colour: K.water_line,
+        kind: 'artesian', half: hole });
+    } else if (swl !== null) {
+      levels.push({ at: fy(swl), lines: ['SWL ' + pyFixed(swl, 2) + ' m'], colour: K.water_line, kind: 'swl',
+        half: hole });
     }
     if (pumpingLevel !== null && pumpingLevel > 0 && pumpingLevel < depth) {
       levels.push({ at: fy(pumpingLevel), lines: ['pumping level', pyFixed(pumpingLevel, 2) + ' m'],
-        colour: K.pumping, kind: 'pumping' });
+        colour: K.pumping, kind: 'pumping', half: hole });
     }
     strikes.forEach(function (strike) {
       levels.push({ at: fy(strike), lines: ['water strike', formatG(strike) + ' m'], colour: K.strike,
-        kind: 'strike' });
+        kind: 'strike', half: halfAt(strike) });
     });
     levels.sort(function (a, b) { return a.at - b.at; });
+    /* they start under the drain, whose outline went through a level near the
+     * ground */
     var levelCentres = sheetStack(levels.map(function (l) { return l.at; }),
-      levels.map(function (l) { return l.lines.length * 7.2; }), 2.0, ground + 1.0, bottom);
+      levels.map(function (l) { return l.lines.length * 7.4; }), 2.0, ground + 6.0, bottom);
     levels.forEach(function (level, i) {
       var middle = levelCentres[i], at = level.at;
       var tail = gutterX + 1.5, elbow = leftX - strip - 1.0;
       if (level.kind === 'strike') {
-        var arrow = [[tail, middle], [elbow, at], [leftX - 4.5, at]];
+        var wallX = centre - level.half;
+        var arrow = [[tail, middle], [elbow, at], [wallX - 4.5, at]];
         s.path('strike', arrow, { stroke: '#FFFFFF', width: 2.2 });
         s.path('strike', arrow, { stroke: level.colour, width: 1.1 });
-        s.path('strike', [[leftX + 0.6, at], [leftX - 6.0, at - 2.7], [leftX - 6.0, at + 2.7]],
+        s.path('strike', [[wallX + 0.6, at], [wallX - 6.0, at - 2.7], [wallX - 6.0, at + 2.7]],
           { closed: true, fill: level.colour, stroke: '#FFFFFF', width: 0.4 });
-      } else {
+      } else if (level.kind !== 'artesian') {
         var line = [[tail, middle], [elbow, at], [centre - inner, at]];
         s.path(level.kind, line, { stroke: '#FFFFFF', width: 1.8 });
         s.path(level.kind, line, { stroke: level.colour, width: 0.8, dash: [3.0, 1.8] });
@@ -15984,16 +16175,16 @@
         sheetLevelMark(s, level.kind, centre - inner + 4.9, at, level.colour);
       }
       level.lines.forEach(function (text, n) {
-        s.text('level', gutterX, middle - level.lines.length * 3.6 + 5.6 + n * 7.2, text, 6.3, level.colour, 'end');
+        s.text('level', gutterX, middle - level.lines.length * 3.7 + 5.8 + n * 7.4, text, 6.5, level.colour, 'end');
       });
     });
 
     /* ------------------------------------------- the callouts, on the right */
-    var calls = sheetCallouts(design, segments, fillName, intake, pump, ground, fy, centre, casing,
-      hole, strip, stickup, depth);
+    var calls = sheetCallouts(design, fills, segments, sections, narrow, fillName, intake, pump, opts.pump_type,
+      ground, fy, halfAt, centre, casing, hole, strip, stickup, depth);
     var topLimit = ruleY + 5.0;
     var named = sheetBlocks(calls.map(function (c) { return c.lines; }), callWidth, face,
-      bottom + 3.0 - topLimit, 6.5, 3);
+      bottom + 3.0 - topLimit, 6.9, 3);
     var callLead = named.size * 1.17;
     var middles = sheetStack(calls.map(function (c) { return c.y; }),
       named.blocks.map(function (b) { return b.length * callLead; }), 2.6, topLimit, bottom + 3.0);
@@ -16010,8 +16201,12 @@
     });
 
     /* ------------------------------------------------ the diameters, below */
-    [[casing, formatG(design.casing_diameter_in) + '" ' + design.casing_material + ' casing'],
-      [hole, formatG(design.borehole_diameter_in) + '" hole']].forEach(function (pair, row) {
+    var lowest = sections[sections.length - 1];
+    /** @type {Array<[number, string]>} */
+    var dimensions = segments.length ? [[casing, formatG(casingIn) + '" ' + design.casing_material + ' casing']] : [];
+    dimensions.push([halfOf(lowest[2]), formatG(lowest[2]) + '" hole' +
+      (sections.length > 1 ? ' from ' + formatG(lowest[0]) + ' m' : '')]);
+    dimensions.forEach(function (pair, row) {
       var half = /** @type {number} */ (pair[0]);
       var yd = bottom + 9.0 + row * 9.5;
       [-1, 1].forEach(function (side) {
@@ -16021,27 +16216,82 @@
           { closed: true, fill: SHEET_SOFT });
       });
       s.path('dimension', [[centre - half + 3.0, yd], [centre + half - 3.0, yd]], { stroke: SHEET_SOFT, width: 0.5 });
-      s.text('dimension', centre + hole + 6.0, yd + 2.2, pair[1], 6.3, SHEET_SOFT);
+      s.text('dimension', centre + hole + 6.0, yd + 2.3, pair[1], 6.6, SHEET_SOFT);
     });
 
     /* ----------------------------------------------------------- the key */
     s.path('frame', [[4, keyTop], [width - 4, keyTop]], { stroke: SHEET_FRAME, width: 0.8 });
-    s.text('key', 12.0, keyTop + 9.5, 'Key', 6.8, SHEET_INK, 'start', true);
+    s.text('key', 12.0, keyTop + 9.5, 'Key', 7.0, SHEET_INK, 'start', true);
     var columnW = (width - 20.0) / columns;
     key.forEach(function (entry, i) {
       var x = 12.0 + Math.floor(i / rows) * columnW;
       var yk = keyTop + 14.0 + (i % rows) * rowH;
       sheetSwatch(s, entry[1], entry[2], x, yk, 17.0, 8.4);
-      s.text('key', x + 21.5, yk + 6.5, entry[0], 6.3, SHEET_SOFT);
+      s.text('key', x + 21.5, yk + 6.6, entry[0], 6.6, SHEET_SOFT);
     });
     s.text('note', 12.0, height - 8.0,
       'Depths are metres below ground level, to scale. Widths and headworks are not to scale.',
-      5.8, SHEET_MUTED);
+      6.3, SHEET_MUTED);
     s.box('frame', 4.0, 4.0, width - 4.0, height - 4.0, null, SHEET_FRAME, 1.0);
     return { width: sheetPoint(width), height: sheetPoint(height), ground: sheetPoint(ground), items: s.items };
   }
 
   /* ------------------------------------------------------- parts of it */
+
+  /* The depths of the hole that no row of the log covers. */
+  function sheetGaps(intervals, depth) {
+    /** @type {number[][]} */
+    var gaps = [];
+    var reached = 0.0;
+    intervals.forEach(function (iv) {
+      if (Math.min(iv.top_m, depth) - reached > 0.05) gaps.push([reached, Math.min(iv.top_m, depth)]);
+      reached = Math.max(reached, iv.bottom_m);
+    });
+    if (depth - reached > 0.05) gaps.push([reached, depth]);
+    return gaps;
+  }
+
+  /* What is written beside the column. Neighbouring rows with the same words
+   * are one, and a stretch with no row says so. */
+  function sheetWordRows(intervals, gaps, depth) {
+    /** @type {Array<{top: number, base: number, words: string, soft: boolean}>} */
+    var rows = [];
+    intervals.filter(function (iv) { return iv.top_m < depth; }).map(function (iv) {
+      return { top: iv.top_m, base: iv.bottom_m, words: sheetWords(iv.description), soft: false };
+    }).concat(gaps.map(function (gap) {
+      return { top: gap[0], base: gap[1], words: 'not logged', soft: true };
+    })).sort(function (a, b) { return a.top - b.top; }).forEach(function (row) {
+      var last = rows[rows.length - 1];
+      if (last && last.words.toLowerCase() === row.words.toLowerCase() && Math.abs(last.base - row.top) < 1e-9) {
+        last.base = row.base;
+        last.soft = row.soft;
+      } else rows.push(row);
+    });
+    return rows;
+  }
+
+  /* `most` of the rows, spread down the hole: where a page has no room for
+   * every row, words at even steps say more than the first ones do. The
+   * thickest of the others take what room is left. */
+  function sheetSpreadRows(rows, most, depth) {
+    /** @type {Object<string, boolean>} */
+    var kept = {};
+    var count = 0, i;
+    function keep(index) {
+      if (!kept[index]) { kept[index] = true; count += 1; }
+    }
+    for (var k = 0; k < most; k++) {
+      var at = depth * (k + 0.5) / most;
+      for (i = 0; i < rows.length; i++) {
+        if (rows[i].top <= at && at < rows[i].base) { keep(i); break; }
+      }
+    }
+    var order = rows.map(function (_, index) { return index; }).sort(function (a, b) {
+      return (rows[a].top - rows[a].base) - (rows[b].top - rows[b].base) || a - b;
+    });
+    for (i = 0; i < order.length && count < most; i++) keep(order[i]);
+    return rows.filter(function (_, index) { return kept[index]; });
+  }
 
   /** The depths over which the rock is in a state, whatever the rock.
    * @param {Array<{top_m: number, bottom_m: number, symbol: Rec}>} bands
@@ -16099,7 +16349,7 @@
 
   /* The ground, the apron and its drain, and the casing standing in the
    * plinth. Returns where the pump or the cap goes on. */
-  function sheetApron(s, x, g, hole, casing, wall, inner, strip, pump, grassFrom, logged) {
+  function sheetApron(s, x, g, hole, casing, wall, inner, strip, pump, grassFrom, logged, artesian) {
     var K = SHEET_COLOURS;
     var half = hole + strip + 7.0;
     var left = x - half, right = x + half;
@@ -16137,7 +16387,7 @@
     s.fill('plinth', plinth, 'concrete', 0.6);
     s.path('plinth', plinth, { closed: true, stroke: SHEET_FRAME, width: 0.7 });
     var casingTop = hand ? plinthTop + 3.0 : plinthTop - 9.0;
-    s.box('casing_inside', x - inner, casingTop, x + inner, g, '#FFFFFF');
+    s.box('casing_inside', x - inner, casingTop, x + inner, g, artesian ? K.water : '#FFFFFF');
     [x - casing, x + inner].forEach(function (x0) {
       s.box('casing', x0, casingTop, x0 + wall, g, K.casing, K.casing_edge, 0.6);
     });
@@ -16192,8 +16442,8 @@
   }
 
   /* What is written on the right, each with the point it names. */
-  function sheetCallouts(design, segments, fillName, intake, pump, ground, fy, x, casing, hole, strip,
-    stickup, depth) {
+  function sheetCallouts(design, fills, segments, sections, narrow, fillName, intake, pump, pumpType, ground, fy,
+    halfAt, x, casing, hole, strip, stickup, depth) {
     var calls = [];
     function add(y, at, lines, colour) {
       calls.push({ y: y, x: at, lines: lines.filter(function (l) { return l[0]; }),
@@ -16201,28 +16451,49 @@
     }
     function span(top, base) { return formatG(top) + '-' + formatG(base) + ' m'; }
 
-    var gap = x + (casing + hole) / 2;
-    if (pump === 'handpump') add(ground - 57.0, x + 9.0, [['handpump', false]]);
-    else if (pump === 'submersible') add(ground - 33.4, x + 38.0, [['rising main to the tank', false]]);
+    function gap(d) { return x + (casing + halfAt(d)) / 2; }
+
+    var named = sheetWords(pumpType);
+    if (pump === 'handpump') {
+      add(ground - 57.0, x + 9.0, [['handpump', false],
+        [named.toLowerCase().replace(/[\s-]/g, '') !== 'handpump' ? named : '', true]]);
+    } else if (pump === 'submersible') {
+      add(ground - 33.4, x + 38.0, [['rising main to the tank', false]]);
+    } else if (named) {
+      add(ground - 21.6, x + casing, [['casing capped', false], ['pump on record: ' + named, true]]);
+    }
     if (stickup > 0) {
       add(ground - (pump === 'handpump' ? 12.0 : 17.0), x + casing - 1.6,
         [['casing stick-up ' + formatG(stickup) + ' m', false]]);
     }
     add(ground - 3.0, x + hole + strip - 4.0, [['concrete apron, drained', false]]);
-    var seal = design.sanitary_seal, back = design.backfill, pack = design.gravel_pack;
+    var seal = fills[0], back = fills[1], pack = fills[2];
     if (seal[1] > seal[0]) {
       /* above the middle, where the casing inside it is named */
-      add(fy(seal[0] + 0.38 * (seal[1] - seal[0])), gap, [['cement grout 0-' + formatG(seal[1]) + ' m', false]]);
+      var inSeal = seal[0] + 0.38 * (seal[1] - seal[0]);
+      add(fy(inSeal), gap(inSeal), [['cement grout 0-' + formatG(seal[1]) + ' m', false]]);
     }
     /* the fill can reach the seal, which left "backfill 20-20 m" on the
      * drawing */
     if (back[1] > back[0]) {
-      add((fy(back[0]) + fy(back[1])) / 2, gap, [['backfill ' + span(back[0], back[1]), false]]);
+      add((fy(back[0]) + fy(back[1])) / 2, gap((back[0] + back[1]) / 2),
+        [['backfill ' + span(back[0], back[1]), false]]);
     }
     if (pack[1] > pack[0]) {
-      add(sheetClearOfScreens(pack, segments, fy), gap,
+      var inPack = sheetClearOfScreens(pack, segments);
+      add(fy(inPack), gap(inPack),
         [[fillName + ' ' + span(pack[0], Math.min(pack[1], depth)), false],
           [design.annular_fill !== 'none' ? design.annular_fill_material : '', true]]);
+    }
+    sections.slice(1).forEach(function (below, i) {
+      var base = sections[i][1];
+      add(fy(base), x + Math.min(halfAt(base - 1e-6), halfAt(base)) + 1.2,
+        [[formatG(sections[i][2]) + '" hole to ' + formatG(base) + ' m, ' + formatG(below[2]) + '" below', false]]);
+    });
+    if (narrow) {
+      add((fy(narrow[0]) + fy(depth)) / 2, x, [['the ' + formatG(design.casing_diameter_in) +
+        '" casing does not go into the ' + formatG(narrow[2]) + '" hole: the string designed here is not drawn',
+      false]], SHEET_COLOURS.warning);
     }
     segments.forEach(function (seg) {
       var middle = (fy(seg.top_m) + fy(seg.bottom_m)) / 2;
@@ -16236,46 +16507,42 @@
         add(middle, x + casing - 1.6, [['plain casing ' + span(seg.top_m, seg.bottom_m), false]]);
       }
     });
-    if (!segments.some(function (seg) { return seg.kind === 'sump'; })) {
+    if (!narrow && !segments.some(function (seg) { return seg.kind === 'sump'; })) {
       add(fy(depth) - 1.4, x + casing - 1.6, [['bottom plug at ' + formatG(depth) + ' m', false]]);
     }
     if (intake !== null) {
       /* the intake is always the recommended one: an as-built record carries
        * the screens the crew set, but no record of a pump */
-      add(fy(intake), x + 3.4, [['pump intake ' + formatG(intake) + ' m (recommended)', false]],
-        SHEET_COLOURS.pumping);
+      add(fy(intake), x + 3.4, [['pump intake ' + formatG(intake) + ' m (recommended)', false],
+        [pump === 'submersible' ? named : '', true]], SHEET_COLOURS.pumping);
     }
     return calls.sort(function (a, b) { return a.y - b.y || a.order - b.order; });
   }
 
-  /* Where on the pack to point: its longest stretch beside plain casing. */
-  function sheetClearOfScreens(pack, segments, fy) {
-    var longest = 0.0, at = (fy(pack[0]) + fy(pack[1])) / 2;
+  /* The depth on the pack to point at: its longest stretch beside plain
+   * casing. */
+  function sheetClearOfScreens(pack, segments) {
+    var longest = 0.0, at = (pack[0] + pack[1]) / 2;
     segments.forEach(function (seg) {
       if (seg.kind !== 'plain') return;
       var top = Math.max(seg.top_m, pack[0]), base = Math.min(seg.bottom_m, pack[1]);
       if (base - top > longest + 1e-9) {
         /* a third of the way down: the casing's own label is at half */
         longest = base - top;
-        at = fy(top + (base - top) / 3);
+        at = top + (base - top) / 3;
       }
     });
     return at;
   }
 
   /* The key: only what is on the sheet, each once, as [label, kind, value]. */
-  function sheetKey(design, bands, segments, fillPattern, fillName, swl, strikes, intake, pump, pumpingLevel) {
+  function sheetKey(fills, bands, segments, fillPattern, fillName, swl, strikes, intake, pump, pumpingLevel,
+    unlogged) {
     var K = SHEET_COLOURS;
     var key = [];
-    if (design.sanitary_seal[1] > design.sanitary_seal[0]) {
-      key.push([lithologyPattern('grout').label, 'pattern', 'grout']);
-    }
-    if (design.backfill[1] > design.backfill[0]) {
-      key.push([lithologyPattern('backfill').label, 'pattern', 'backfill']);
-    }
-    if (design.gravel_pack[1] > design.gravel_pack[0]) {
-      key.push([fillName, fillPattern ? 'pattern' : 'colour', fillPattern || K.void]);
-    }
+    if (fills[0][1] > fills[0][0]) key.push([lithologyPattern('grout').label, 'pattern', 'grout']);
+    if (fills[1][1] > fills[1][0]) key.push([lithologyPattern('backfill').label, 'pattern', 'backfill']);
+    if (fills[2][1] > fills[2][0]) key.push([fillName, fillPattern ? 'pattern' : 'colour', fillPattern || K.void]);
     [['plain', 'plain casing'], ['screen', 'slotted screen'], ['sump', 'sump and end cap']].forEach(function (row) {
       if (segments.some(function (seg) { return seg.kind === row[0]; })) key.push([row[1], 'string', row[0]]);
     });
@@ -16284,7 +16551,7 @@
     }
     if (swl !== null) {
       key.push(['water in the casing', 'colour', K.water]);
-      key.push(['static water level (SWL)', 'level', 'swl']);
+      if (swl >= 0) key.push(['static water level (SWL)', 'level', 'swl']);
     }
     if (pumpingLevel !== null) key.push(['pumping level', 'level', 'pumping']);
     if (strikes.length) key.push(['water strike', 'strike', '']);
@@ -16298,6 +16565,7 @@
         key.push([lithologyPattern(state).label, 'state', state]);
       }
     });
+    if (unlogged) key.push(['not logged', 'colour', K.unlogged]);
     return key;
   }
 
@@ -16337,7 +16605,7 @@
     patternTable: patternTable, lithologyPattern: lithologyPattern,
     mixColours: mixColours, groundColours: groundColours,
     lithologySymbol: lithologySymbol, symbolLabel: symbolLabel, drawnBands: drawnBands,
-    pumpKind: pumpKind, designSheet: designSheet,
+    pumpKind: pumpKind, isMotorPump: isMotorPump, designSheet: designSheet,
     /* the layout the other figures share with the sheet */
     stackBlocks: sheetStack, fitBlocks: sheetBlocks, holeWall: sheetWall, symbolRuns: sheetRuns,
   });
@@ -16416,13 +16684,40 @@
     return deepest === null ? null : Number(deepest.bit_diameter_in);
   }
 
+  /** The hole as it was drilled: [top, bottom, diameter] down it, from the
+   * diameter column of the log. A row with none was drilled with the bit of
+   * the row above it, and the rows above the first diameter with that one. A
+   * log that records no diameter is one hole of the default. The drawing used
+   * to take one diameter for the whole hole, so 10 inches to 20 m over 6.5
+   * inches was drawn as 6.5 inches from the surface (designer.py).
+   * @param {DrillingLog|null|undefined} log
+   * @param {number} totalDepthM
+   * @param {number} defaultIn
+   * @returns {number[][]}
+   */
+  function drilledSections(log, totalDepthM, defaultIn) {
+    /** @type {number[][]} */
+    var sections = [];
+    ((log && log.intervals) || []).filter(function (iv) { return iv.bit_diameter_in; })
+      .sort(function (a, b) { return a.top_m - b.top_m; })
+      .forEach(function (iv) {
+        var size = Number(iv.bit_diameter_in), last = sections[sections.length - 1];
+        if (iv.top_m >= totalDepthM || (last && last[2] === size)) return;
+        var top = last ? Number(iv.top_m) : 0.0;
+        if (last) last[1] = top;
+        sections.push([top, Number(totalDepthM), size]);
+      });
+    return sections.length ? sections : [[0.0, Number(totalDepthM), Number(defaultIn)]];
+  }
+
   /* [fill, material, annulusMm, boreIn]: what the annulus can hold, by the
    * same rule the field checks apply (50 mm per side to place gravel, 70 mm
    * for it to filter), on the diameter the log says was drilled or the
    * rule's (designer._annular_fill). */
   function annularFill(log, rules) {
     var boreIn = loggedDiameterIn(log) || rules.borehole_diameter_in;
-    var annulusMm = (boreIn - rules.casing_diameter_in) * 25.4 / 2.0;
+    /* a casing wider than the hole leaves no annulus, not a negative one */
+    var annulusMm = Math.max(boreIn - rules.casing_diameter_in, 0.0) * 25.4 / 2.0;
     if (annulusMm < ANNULUS_PACK_MIN_MM) return ['none', '', annulusMm, boreIn];
     if (annulusMm < ANNULUS_FILTER_MIN_MM) {
       return ['formation stabiliser', rules.gravel_pack_material, annulusMm, boreIn];
@@ -16547,16 +16842,18 @@
           [Math.max(strike - 1.0, 0.0), strike + 5.0]));
       });
       (log.intervals || []).forEach(function (interval) {
-        var text = String(interval.description || '').toLowerCase();
+        var said = String(interval.description || '').toLowerCase();
         /* e.g. "dry, no water struck" is not an aquifer */
-        if (NEGATION_PHRASES.some(function (n) { return text.indexOf(n) >= 0; })) return;
+        if (NEGATION_PHRASES.some(function (n) { return said.indexOf(n) >= 0; })) return;
+        /* and "fresh granite, no fractures" is no fracture to screen */
+        var text = affirmed(interval.description);
         var words = text.match(/[a-z]+/g) || [];
         var hinted = words.some(function (w) { return AQUIFER_WORDS.indexOf(w) >= 0; }) ||
           AQUIFER_PHRASES.some(function (p) { return text.indexOf(p) >= 0; });
         if (!hinted) return;
         if (isClayey(interval.description)) {
           excluded.push('the ' + formatG(interval.top_m) + '-' + formatG(interval.bottom_m) +
-            ' m interval is not screened: ' + text + ' is clayey ground');
+            ' m interval is not screened: ' + said + ' is clayey ground');
           return;
         }
         /* "fracture zone 49-52 m" on the 45-50 m row: the zone is the target,
@@ -16820,7 +17117,19 @@
      * now follows the annulus, and every document follows the fill. */
     var annular = annularFill(log, rules);
     var fill = annular[0], material = annular[1], annulusMm = annular[2], boreIn = annular[3];
-    if (fill === 'none') {
+    var sections = drilledSections(log, totalDepthM, boreIn);
+    /* Hard rock is often left open under a casing set at its top, in a hole
+     * drilled through that casing. The rules put the string to the bottom,
+     * and it does not go there. */
+    var narrow = sections.filter(function (s) { return s[2] <= rules.casing_diameter_in; })[0] || null;
+    if (narrow) {
+      flags.push({
+        level: 'error', code: 'casing_too_wide',
+        message: narrow[0] > 0
+          ? phrase('design.casing_too_wide', { casing: rules.casing_diameter_in, hole: narrow[2], top: narrow[0] })
+          : phrase('design.casing_too_wide_all', { casing: rules.casing_diameter_in, hole: narrow[2] }),
+      });
+    } else if (fill === 'none') {
       flags.push({
         level: 'warning', code: 'thin_annulus',
         message: 'A ' + formatG(rules.casing_diameter_in) + ' inch casing in a ' +
@@ -16851,7 +17160,10 @@
     }
 
     var fillSentence;
-    if (fill === 'none') {
+    if (narrow) {
+      fillSentence = phrase('design.fill_no_room',
+        { casing: rules.casing_diameter_in, hole: narrow[2], top: narrow[0] });
+    } else if (fill === 'none') {
       fillSentence = 'no gravel pack: the ' + pyFixed(annulusMm, 0) + ' mm annulus ' +
         'between the ' + formatG(rules.casing_diameter_in) + ' inch casing and the ' +
         formatG(boreIn) + ' inch hole is too thin to place one, so the annulus ' +
@@ -16878,14 +17190,27 @@
       sealSentence = 'cement sanitary seal from surface to ' + formatG(sealDepth) +
         ' m with ' + rules.apron_note;
     }
-    var basis = spec.basis.concat([
-      formatG(rules.casing_diameter_in) + ' inch ' + rules.casing_material +
-        ' casing in a ' + formatG(boreIn) + ' inch hole' + diameterSource,
-      fillSentence,
-      sealSentence,
-      'screens kept at least ' + formatG(rules.min_screen_below_swl_m) +
-        ' m below the static water level',
-    ]);
+    var holeSentence = formatG(rules.casing_diameter_in) + ' inch ' + rules.casing_material +
+      ' casing in a ' + formatG(boreIn) + ' inch hole' + diameterSource;
+    if (sections.length > 1) {
+      holeSentence = phrase('design.hole_sections', { casing: rules.casing_diameter_in,
+        material: rules.casing_material, sections: sections.map(function (s) {
+          return formatG(s[2]) + ' inch to ' + formatG(s[1]) + ' m';
+        }).join(', ') });
+    }
+    /* what the screens were held to, which is nothing where no static level
+     * is recorded, and what a screen somebody else set does not always keep */
+    var levelSentence = 'screens kept at least ' + formatG(rules.min_screen_below_swl_m) +
+      ' m below the static water level';
+    if (swl === null || swl === undefined) {
+      levelSentence = phrase('design.swl_unknown');
+    } else if (topScreen - swl < rules.min_screen_below_swl_m - 1e-9) {
+      /** @type {Rec} */
+      var kept = { distance: pyRound(Math.abs(topScreen - swl), 2), rule: rules.min_screen_below_swl_m };
+      levelSentence = topScreen >= swl ? phrase('design.screen_near_swl', kept)
+        : phrase('design.screen_over_swl', kept);
+    }
+    var basis = spec.basis.concat([holeSentence, fillSentence, sealSentence, levelSentence]);
 
     if (swl !== null && swl !== undefined && topScreen < swl) {
       flags.push({
@@ -17012,6 +17337,9 @@
       annular_fill: fill,
       annular_fill_material: material,
       annulus_mm: annulusMm,
+      /* the hole as it was drilled, [top, bottom, diameter] down it: more
+       * than one where the log records a narrower bit further down */
+      drilled_sections: sections,
       /* true when the screens are the ones recorded as installed on the log */
       as_built: asBuilt,
       construction_note: asBuilt ? AS_BUILT_NOTE : DESIGN_NOTE,
@@ -17052,7 +17380,10 @@
   function designSummaryRows(design) {
     var rows = [
       ['Total depth', formatG(design.total_depth_m) + ' m'],
-      ['Drilled diameter', formatG(design.borehole_diameter_in) + '"'],
+      ['Drilled diameter', (design.drilled_sections || []).length > 1
+        ? (design.drilled_sections || []).map(function (s) {
+          return formatG(s[2]) + '" to ' + formatG(s[1]) + ' m';
+        }).join(', ') : formatG(design.borehole_diameter_in) + '"'],
       ['Casing', formatG(design.casing_diameter_in) + '" ' + design.casing_material +
         ', stick-up ' + formatG(design.stickup_m) + ' m'],
       ['Screens' + (design.as_built ? ' (as installed)' : ''),
@@ -17518,8 +17849,22 @@
   /* bags of cement for a grout seal over sealM of annulus: about 20 bags per
    * cubic metre, never fewer than four */
   function cementBagsForSeal(boreholeIn, casingIn, sealM) {
-    var volume = annulusVolumeM3(boreholeIn, casingIn, sealM);
-    return Math.max(4.0, Math.ceil(volume * 20.0));
+    return cementBags(annulusVolumeM3(boreholeIn, casingIn, sealM));
+  }
+
+  function cementBags(volumeM3) { return Math.max(4.0, Math.ceil(volumeM3 * 20.0)); }
+
+  /* The annulus the drawn seal fills, at each diameter the hole was drilled
+   * at: a hole of 10 inches to 20 m over 6.5 inches used to be priced for
+   * the cement of a 6.5 inch one (costing/model.py _seal_volume_m3). */
+  function sealVolumeM3(design) {
+    var seal = design.sanitary_seal;
+    var sections = (design.drilled_sections || []).length ? design.drilled_sections
+      : [[0.0, design.total_depth_m, design.borehole_diameter_in]];
+    return sections.reduce(function (sum, row) {
+      return sum + annulusVolumeM3(row[2], design.casing_diameter_in,
+        Math.min(seal[1], row[1]) - Math.max(seal[0], row[0]));
+    }, 0.0);
   }
 
   /** @param {Rec} inputs what costingInputs returns */
@@ -17600,10 +17945,7 @@
       casing_diameter_in: design.casing_diameter_in,
       gravel_interval_m: packed
         ? Math.max(0.0, design.gravel_pack[1] - design.gravel_pack[0]) : 0.0,
-      cement_bags: cementBagsForSeal(
-        design.borehole_diameter_in, design.casing_diameter_in,
-        Math.max(0.0, design.sanitary_seal[1] - design.sanitary_seal[0])
-      ),
+      cement_bags: cementBags(sealVolumeM3(design)),
       mobilisation_distance_km: opts.mobilisationDistanceKm || 0.0,
       rising_main_material: upgraded ? String(choice.material || '') : '',
       rising_main_m: upgraded && design.pump_intake_m !== undefined
@@ -18361,7 +18703,7 @@
     PH_CORROSIVE_BELOW: PH_CORROSIVE_BELOW, RISING_MAIN_BASES: RISING_MAIN_BASES,
     targetZones: targetZones, sealDepthFor: sealDepthFor,
     pumpIntakeFloor: pumpIntakeFloor,
-    loggedDiameterIn: loggedDiameterIn, intervalAt: intervalAt,
+    loggedDiameterIn: loggedDiameterIn, drilledSections: drilledSections, intervalAt: intervalAt,
     annularFillLabel: annularFillLabel,
     DESIGN_NOTE: DESIGN_NOTE, AS_BUILT_NOTE: AS_BUILT_NOTE,
     ANNULUS_PACK_MIN_MM: ANNULUS_PACK_MIN_MM,
@@ -18369,7 +18711,7 @@
     LITHOLOGY_CLASSES: LITHOLOGY_CLASSES, LITHOLOGY_OTHER: LITHOLOGY_OTHER,
     FRACTURE_PHRASE_RE: FRACTURE_PHRASE_RE, ANY_RANGE_RE: ANY_RANGE_RE,
     CLAYEY_RE: CLAYEY_RE,
-    lithologyClass: lithologyClass, isClayey: isClayey,
+    lithologyClass: lithologyClass, isClayey: isClayey, affirmed: affirmed,
     fractureRanges: fractureRanges, hostDescription: hostDescription,
     readFractures: readFractures, hostClass: hostClass, lithologyBands: lithologyBands,
     overburdenThicknessM: overburdenThicknessM, overburdenBasis: overburdenBasis,

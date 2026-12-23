@@ -431,12 +431,12 @@ length, the end of the shift or a breakdown. The list is the toolkit's
 own lithology classes, the ones the design and the Depth Spine read a log
 by, so the formation is never a word the design reads as something else.
 The note goes after the class, and a note that would make the row read as
-another class is refused: "Weathered rock, sandy" would read as sand and
-gravel, and saprolite logged as "Clay, soft saprolite" would read as
-saprolite. A fracture zone is logged as an interval of its own: a depth
-range in the note ("Fracture zone, 27-28 m") is read as a zone inside the
-row, with the rest of the row as other material, and is refused. A water
-strike is never written in the note: it has its own box.
+another class is refused: "Weathered rock, fractured" would read as a
+fracture zone, and "Clay, soft saprolite" would read as saprolite. A
+fracture zone is logged as an interval of its own: a depth range in the
+note ("Fracture zone, 27-28 m") is read as a zone inside the row, with the
+rest of the row as other material, and is refused. A water strike is never
+written in the note: it has its own box.
 
 **The penetration rate** is the time from *Start drilling* to the log of
 the interval, on the device clock, over its length, in minutes per metre.

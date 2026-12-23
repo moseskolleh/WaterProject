@@ -18,6 +18,8 @@
   var C = GWT.core;
 
   var EMU_PER_CM = 360000;
+  /* how tall a picture may be and still share its page with its caption */
+  var FIGURE_HEIGHT_CM = 23.0;
   var XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
   var W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
     ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' +
@@ -99,9 +101,11 @@
     /* in the order the schema lists them */
     var pPr = '';
     if (a.style) pPr += '<w:pStyle w:val="' + a.style + '"/>';
-    if (a.keepNext) pPr += '<w:keepNext/>';
-    if (a.spaceAfter !== undefined) {
-      pPr += '<w:spacing w:after="' + Math.round(a.spaceAfter * 20) + '"/>';
+    /* the words over a list go to the next page with it */
+    if (a.keepNext || (a.bold && /:\s*$/.test(String(text)))) pPr += '<w:keepNext/>';
+    if (a.spaceAfter !== undefined || a.singleSpaced) {
+      pPr += '<w:spacing' + (a.spaceAfter !== undefined ? ' w:after="' + Math.round(a.spaceAfter * 20) + '"' : '') +
+        (a.singleSpaced ? ' w:line="240" w:lineRule="auto"' : '') + '/>';
     }
     if (a.indentCm !== undefined) {
       pPr += '<w:ind w:left="' + Math.round(a.indentCm * 567) + '"' +
@@ -476,6 +480,9 @@
     var rid = 'rIdImg' + index;
     var cm = widthCm || 15.0;
     var aspect = (image.height && image.width) ? image.height / image.width : 0.58;
+    /* a tall one is made narrower: past the foot of the page it is cut off,
+     * or takes a page of its own away from its caption */
+    if (cm * aspect > FIGURE_HEIGHT_CM) cm = FIGURE_HEIGHT_CM / aspect;
     var cx = Math.round(cm * EMU_PER_CM);
     var cy = Math.round(cx * aspect);
     var drawing = '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
@@ -489,8 +496,9 @@
       '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
       '</a:graphicData></a:graphic></wp:inline></w:drawing>';
-    /* a figure at the foot of a page takes its caption with it */
-    this.paragraph('', { align: 'center', keepNext: true, raw: '<w:r>' + drawing + '</w:r>' });
+    /* a figure at the foot of a page takes its caption with it, and the
+     * spacing of the text is for lines of text, not for a picture */
+    this.paragraph('', { align: 'center', keepNext: true, singleSpaced: true, raw: '<w:r>' + drawing + '</w:r>' });
     this.paragraph('Figure ' + this.figureNo + '. ' + clean(caption),
       { bold: true, size: 9, align: 'center' });
     return this.figureNo;
@@ -2746,15 +2754,10 @@
     ]],
   ];
 
-  /* The care list for the pump that was actually installed, by the same
-   * words handover.py om_guidance matches on. */
+  /* The care list for the pump that was actually installed, read by the rule
+   * the drawing of the borehole reads it by (handover.py om_guidance). */
   function omGuidance(pumpType) {
-    var kind = String(pumpType || '').toLowerCase();
-    var motorised = ['submersible', 'solar', 'motor', 'electric'];
-    for (var i = 0; i < motorised.length; i++) {
-      if (kind.indexOf(motorised[i]) >= 0) return OM_GUIDANCE_MOTORISED;
-    }
-    return OM_GUIDANCE;
+    return C.isMotorPump(pumpType) ? OM_GUIDANCE_MOTORISED : OM_GUIDANCE;
   }
 
   /* The works list, built only from the records the project actually holds.
