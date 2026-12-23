@@ -15656,7 +15656,8 @@
    * @param {number} room
    * @param {number} size
    * @param {number} most how many lines a text may take
-   * @returns {{blocks: Array<Array<[string, boolean]>>, size: number}}
+   * @returns {{blocks: Array<Array<[string, boolean]>>, size: number, whole: boolean}}
+   * whole: whether every word of every entry is there
    */
   function sheetBlocks(entries, maxWidth, face, room, size, most) {
     /** @type {Array<Array<[string, boolean]>>} */
