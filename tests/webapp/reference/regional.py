@@ -13,11 +13,12 @@ from .common import clean
 
 #: Positions the regional checks place a site at: the Rokel sounding on the
 #: Bullom sands, the Freetown Complex under a sheet that says Port Loko, a
-#: dyke the Precambrian encloses in Kono, Kamakwie in Karene, the interior,
-#: and a point in the Falaba chiefdoms the boundary layer predates.
+#: dyke the Precambrian encloses in Karene, another just over the Guinea
+#: border from Kono, Kamakwie in Karene, the interior, and Falaba.
 _REGIONAL_POSITIONS = [
     (8.375866051953114, -13.102371011661704, "Western Area"),
     (8.40, -13.18, "Port Loko"),
+    (9.3826, -12.2616, "Karene"),
     (9.392, -10.396, "Kono"),
     (9.4967, -12.2405, "Karene"),
     (7.96, -11.74, "Bo"),
@@ -65,7 +66,8 @@ def regional_reference() -> dict:
         load_chiefdoms,
     )
     from groundwater.reporting.context import area_map_note
-    from groundwater.reporting.geophysical import _geology_for
+    from groundwater.reporting.geophysical import _geology_for, _on_sediment
+    from groundwater.text import phrase
 
     _, districts = load_admin()
 
@@ -108,6 +110,8 @@ def regional_reference() -> dict:
             "window": window(site), "note": area_map_note(site),
             "home": [name, sorted(names)],
             "geology": _geology_for(site, ""),
+            "prospects": phrase("ground.prospects_sediment" if _on_sediment(site)
+                                else "ground.prospects_rock"),
         })
     unplaced = [{"district": district,
                  "geology": _geology_for(SiteMetadata(district=district), "")}

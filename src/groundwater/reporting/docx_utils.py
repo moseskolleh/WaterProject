@@ -90,6 +90,17 @@ def column_widths(rows: list[list], header: list[str] | None, font_size_pt: floa
     return [math.floor(w * 100.0 + 0.5) / 100.0 for w in widths]
 
 
+#: The rows, header included, of a table that is never split between pages.
+_WHOLE_ROWS = 13
+
+
+def keeps_with_next_row(index: int, count: int) -> bool:
+    """Whether row ``index`` of ``count`` must stand on the same page as the
+    row after it: every row of a short table, and in a longer one the first
+    three and the last two. gwt-docx.js keepsWithNextRow."""
+    return index < count - 1 and (count <= _WHOLE_ROWS or index < 2 or index == count - 2)
+
+
 #: The children of w:settings that the WordprocessingML schema places after
 #: w:updateFields, in order (ECMA-376 CT_Settings).
 _SETTINGS_AFTER_UPDATE_FIELDS = (
@@ -590,7 +601,6 @@ class ReportBuilder:
             for i, text in enumerate(header):
                 cells[i].text = ""
                 para = cells[i].paragraphs[0]
-                para.paragraph_format.keep_with_next = True
                 run = para.add_run(_clean(str(text)))
                 run.font.bold = True
                 run.font.size = Pt(font_size_pt)
@@ -614,16 +624,22 @@ class ReportBuilder:
 
     @staticmethod
     def _table_layout(table, widths_cm: list[float]) -> None:
-        """The columns' widths, tight rows, and no row cut by a page's foot."""
+        """The columns' widths, tight rows, and the page a row may go to: no
+        row is cut by a page's foot, a table of up to :data:`_WHOLE_ROWS` rows
+        stands on one page, and a longer one leaves no row alone."""
         # Word reads the cells' widths and LibreOffice the grid's
         for column, width in zip(table.columns, widths_cm, strict=False):
             column.width = Cm(width)
-        for row in table.rows:
+        rows = list(table.rows)
+        for k, row in enumerate(rows):
             row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
+            held = keeps_with_next_row(k, len(rows))
             for i, cell in enumerate(row.cells):
                 if i < len(widths_cm):
                     cell.width = Cm(widths_cm[i])
                 for para in cell.paragraphs:
+                    if held:
+                        para.paragraph_format.keep_with_next = True
                     para.paragraph_format.space_before = Pt(1.5)
                     para.paragraph_format.space_after = Pt(1.5)
 

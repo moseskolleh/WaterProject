@@ -355,6 +355,16 @@
     return widths.map(function (w) { return Math.floor(w * 100 + 0.5) / 100; });
   }
 
+  /* The rows, header included, of a table that is never split between pages. */
+  var WHOLE_ROWS = 13;
+
+  /* Whether row `index` of `count` must stand on the same page as the row
+   * after it: every row of a short table, and in a longer one the first three
+   * and the last two (docx_utils.py keeps_with_next_row). */
+  function keepsWithNextRow(index, count) {
+    return index < count - 1 && (count <= WHOLE_ROWS || index < 2 || index === count - 2);
+  }
+
   /* A table that runs over a page repeats its header there, and no row is
    * cut in two. Columns with no colWidthsCm share the page by what is in
    * them. */
@@ -404,19 +414,22 @@
         }) + '</w:p></w:tc>';
     }
 
+    var count = rows.length + (header ? 1 : 0);
     if (header) {
       xml += '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>' +
         header.map(function (text, i) {
           return cell(text, {
-            bold: true, fill: self.accent, color: 'FFFFFF', keepNext: true,
+            bold: true, fill: self.accent, color: 'FFFFFF',
+            keepNext: keepsWithNextRow(0, count),
             widthCm: widths && widths[i],
           });
         }).join('') + '</w:tr>';
     }
-    rows.forEach(function (row) {
+    rows.forEach(function (row, k) {
       xml += '<w:tr><w:trPr><w:cantSplit/></w:trPr>';
       for (var i = 0; i < nCols; i++) {
         xml += cell(row[i], {
+          keepNext: keepsWithNextRow(k + (header ? 1 : 0), count),
           widthCm: widths && widths[i],
           align: opts.align && opts.align[i] ? opts.align[i] : null,
           bold: opts.boldRows && opts.boldRows(row),
@@ -1129,9 +1142,7 @@
       'supplied with the sounding data, so none is reported here. The sounding ' +
       'points were taken as recorded on the field sheets' +
       (site.date ? ', dated ' + site.date : '') + '.', { align: 'justify' });
-    b.paragraph('The weathered zone over the bedrock and the fractured rock ' +
-      'beneath it are the groundwater prospects in this ground, and the ' +
-      'soundings below are interpreted for both.', { align: 'justify' });
+    b.paragraph(context.prospectsNote || C.groundProspects(null), { align: 'justify' });
     /* The browser reads an elevation model on Site & maps; this report,
      * like the Python one, does not draw it until step 4.4. Silent, a
      * reader took the survey point map for a topographic one; and this is
@@ -3509,7 +3520,7 @@
 
   GWT.docx = {
     ReportBuilder: ReportBuilder,
-    columnWidths: columnWidths,
+    columnWidths: columnWidths, keepsWithNextRow: keepsWithNextRow,
     fieldKit: fieldKit,
     communitySheet: communitySheet,
     deskStudyReport: deskStudyReport,

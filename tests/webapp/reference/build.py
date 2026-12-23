@@ -89,6 +89,7 @@ from .pumping import (
 )
 from .quality import fill_quality, quality_units_reference
 from .regional import regional_reference
+from .report_tables import report_tables_reference
 from .sanitary import sanitary_reference
 from .scorecards import scorecards_reference
 from .survey_figures import survey_figures_reference
@@ -614,6 +615,7 @@ def build() -> dict:
     out["time_cells"] = time_cells_reference()
     out["quality_units"] = quality_units_reference()
     out["regional"] = regional_reference()
+    out["report_tables"] = report_tables_reference()
     out["survey_figures"] = survey_figures_reference(rokel_interps)
     out["design_cases"] = [design_case(spec) for spec in DESIGN_CASES]
     out["drilling_cases"] = [drilling_case(grid) for grid in DRILLING_CASES]
