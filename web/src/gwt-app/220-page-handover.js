@@ -404,7 +404,8 @@
       ], ready.map(function (r) {
         return {
           item: r[0], state: r[1],
-          action: r[1] ? '' : button('Go', function () { goto(r[2]); }, { variant: 'ghost' }),
+          /* nothing to do is a blank, where the table's own dash reads as a value */
+          action: r[1] ? el('span') : button('Go', function () { goto(r[2]); }, { variant: 'ghost' }),
         };
       })),
       el('p.muted', 'A missing input does not block the report; the section ' +

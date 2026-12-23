@@ -90,15 +90,17 @@
     nodes.push(card('Bill of quantities', [
       split ? el('p.muted', split.text) : null,
       S.table([
-        { key: 'Code', label: 'Code' }, { key: 'Stage', label: 'Stage' },
-        { key: 'Item', label: 'Item' }, { key: 'Unit', label: 'Unit' },
-        { key: 'Quantity', label: 'Qty', align: 'right',
+        { key: 'Code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'Stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'Item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'Unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'Quantity', label: 'Qty', align: 'right', phone: { span: 2 },
           format: function (v) { return S.thousands(v, 2); } },
-        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right',
+        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right', phone: { span: 3 },
           format: function (v) { return S.thousands(v, 2); } },
         { key: 'Amount (USD)', label: 'Amount (US$)', align: 'right',
           format: function (v) { return S.thousands(v, 2); } },
-      ], estimate.boq_rows()),
+      ], estimate.boq_rows(), { stack: true }),
       el('div.btn-row', [
         button('Download BoQ (.xlsx)', async function () {
           var rows = estimate.boq_rows();
@@ -131,11 +133,13 @@
         'maximum are what the cost distribution draws the rate between, and move ' +
         'in proportion with an edited rate.'),
       S.table([
-        { key: 'code', label: 'Code' }, { key: 'stage', label: 'Stage' },
-        { key: 'item', label: 'Item' }, { key: 'unit', label: 'Unit' },
-        { key: 'rate', label: 'Rate (US$)', align: 'right' },
-        { key: 'min', label: 'Min (US$)', align: 'right' },
-        { key: 'max', label: 'Max (US$)', align: 'right' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'rate', label: 'Rate (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'min', label: 'Min (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'max', label: 'Max (US$)', align: 'right', phone: { span: 3 } },
       ], C.loadRates().map(function (rate, i) {
         var working = C.rateTriangle(workingRates[i]);
         return {
@@ -150,7 +154,7 @@
             }, { step: 'any', class: 'input cell cell-narrow',
               'aria-label': 'Rate (US$), ' + rate.code + ' ' + rate.item }),
         };
-      })),
+      }), { stack: true }),
     ]));
 
     /* The survey's odds at its first-ranked point are offered beside the

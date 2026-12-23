@@ -120,7 +120,7 @@ def _source_name(source) -> str:
     return str(source.get("name") or source.get("sample") or "")
 
 
-def _materialize(source, sample_root, tmp_dir) -> tuple[Path | None, str]:
+def source_file(source, sample_root, tmp_dir) -> tuple[Path | None, str]:
     """Turn a saved source into a readable file path.
 
     Never raises. Returns ``(path, "")`` on success or ``(None, code)`` with
@@ -194,7 +194,7 @@ def recompute_results(
         source = sources.get(key)
         if not source:
             return None
-        path, code = _materialize(source, sample_root, tmp_dir)
+        path, code = source_file(source, sample_root, tmp_dir)
         if path is None:
             issues.append(_issue(
                 key, SOURCE_RESULTS.get(key, ""), code,

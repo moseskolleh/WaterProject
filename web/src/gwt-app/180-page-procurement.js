@@ -118,22 +118,24 @@
         'everything done so far on each line. The certificate works out what ' +
         'is new.'),
       S.table([
-        { key: 'code', label: 'Code' },
-        { key: 'item', label: 'Item' },
-        { key: 'unit', label: 'Unit' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 9, bare: true } },
+        { key: 'unit', label: 'Unit', format: S.units },
         { key: 'contract_quantity', label: 'Contract', align: 'right' },
         { key: 'authorised_quantity', label: 'Authorised', align: 'right' },
         { key: 'measured_quantity', label: 'Measured to date', align: 'right',
+          phone: { span: 8 },
           format: function (value, row) {
             return S.numberInput(state.measured[row.code] || 0, function (v) {
               var next = Object.assign({}, procurementState().measured);
               next[row.code] = v === null ? 0 : Number(v);
               saveProcurement({ measured: next });
-            }, { min: 0, step: 1 });
+            }, { min: 0, step: 1,
+              'aria-label': 'Measured to date, ' + row.code + ' ' + row.item });
           } },
         { key: 'payable_amount_usd', label: 'Payable', align: 'right',
           format: function (v) { return C.money0(v); } },
-      ], certificate.lines),
+      ], certificate.lines, { stack: true }),
     ]));
 
     nodes.push(variationCard(state, certificate));
@@ -162,7 +164,7 @@
           v.rate_usd === null || v.rate_usd === undefined ? '—'
             : C.money0(v.rate_usd),
           v.reason || '', v.authorised_by || ''];
-      })));
+      }), { stack: true, phone: [null, null, null, null, null, { span: 12 }, { span: 12 }] }));
     }
     nodes.push(el('div.field-row', [
       field('Reference', S.textInput('', function (v) {

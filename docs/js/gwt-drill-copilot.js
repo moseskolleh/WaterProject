@@ -851,7 +851,7 @@
       }, { 'data-setup': key, placeholder: placeholder || '' }));
     }
     swap(view.setup, S.card('The borehole', [
-      el('div.grid.grid-2', [
+      el('div.field-row', [
         text('community', 'Community'), text('boreholeRef', 'Borehole Ref. No.'),
         text('client', 'Client'), text('contractor', 'Contractor'),
         text('district', 'District'), text('method', 'Drilling method', 'DTH hammer'),
@@ -888,7 +888,7 @@
       ]));
       var choices = [{ value: '', label: 'Choose the formation' }].concat(
         classes().map(function (k) { return { value: k.key, label: k.label }; }));
-      nodes.push(el('div.grid.grid-2', [
+      nodes.push(el('div.field-row', [
         field('Depth reached (m)', S.numberInput(form.bottom_m, function (v) {
           form.bottom_m = v;
         }, { min: 0, step: 'any', 'data-dc': 'bottom' })),
@@ -992,7 +992,7 @@
         { min: 0, step: 'any', 'data-strike': key }));
     }
     return el('div', [
-      el('div.grid.grid-2', [
+      el('div.field-row', [
         num('depth_m', 'Strike depth (m)'),
         field('Airlift yield by', S.selectInput(f.method, methods, function (v) {
           f.method = v;
@@ -1043,7 +1043,7 @@
           ? 'countersigned' : 'amended after signing',
         status === 'signed' ? 'ok' : status === 'amended' ? 'warn' : 'info')]),
         last ? el('p.muted', signatureText(last) + '.') : null,
-        el('div.grid.grid-2', [
+        el('div.field-row', [
           field('Supervisor', S.textInput(name.value, function (v) { name.value = v; },
             { 'data-sign': day })),
         ]),

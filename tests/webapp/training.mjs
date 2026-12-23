@@ -228,7 +228,7 @@ await withPage(async (page, base, consoleErrors) => {
     'this test pumped for 30 minutes, entirely inside it',
     'a specific capacity of 0.089 m3/h per m', 'With a 5 inch casing',
     'The Theis fit returns a storativity of 0.18', 'at 21.7 m of residual drawdown',
-    'Safe yield0.39 m3/h', 'Indicative, not established', 'below the 240 minutes needed',
+    'Safe yield0.39 m³/h', 'Indicative, not established', 'below the 240 minutes needed',
     'so the Cooper-Jacob value is adopted only as the best available',
     '2.93 m3/h over 32.8 m of drawdown after 30 minutes'];
   check('training, the 30-minute test: the pumping page says what the exercise says it says',

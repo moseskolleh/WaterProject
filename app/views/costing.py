@@ -31,13 +31,13 @@ from shared import (
     app_config,
     cached_rates,
     compute_cost_estimate,
-    costing_overburden_m,
     cost_spread_for,
     cost_spread_inputs,
+    costing_overburden_m,
     first_point_survey,
+    issue_for,
     _manual_costing_rules,
     _next_step,
-    issue_for,
     offer_document,
     offer_download,
     plain,
@@ -47,6 +47,7 @@ from shared import (
     show_measurements,
     site_from_state,
     survey_measurements,
+    table_height,
     workdir,
     working_rates,
 )
@@ -219,6 +220,8 @@ def render() -> None:
                 hide_index=True,
                 disabled=["Code", "Stage", "Item", "Unit", "Min (USD)", "Max (USD)"],
                 width="stretch",
+                # the item no wider than its words, so the maximum is on screen
+                column_config={"Item": st.column_config.TextColumn(width=340)},
             )
         except Exception:  # noqa: BLE001 - read-only fallback, said out loud
             # very old or limited runtimes: show read-only rates instead
@@ -294,7 +297,7 @@ def render() -> None:
         )
         if st.session_state.get("cost_success", 100.0) < 100.0:
             rate = st.session_state["cost_success"]
-            st.warning(
+            st.warning(plain(
                 f"No water no pay at {rate:g}% success: each successful "
                 f"well must be priced at "
                 f"${fmt_usd(estimate.price_per_successful_well_usd(rate))} "
@@ -304,7 +307,7 @@ def render() -> None:
                 "journey, casing, development, test pumping, water sample or "
                 "wellhead. A contract that judges success only after the hole "
                 "is cased and tested costs each failure more."
-            )
+            ))
 
         if "cost_artifacts" not in st.session_state:
             chart_path = workdir() / "cost_breakdown.png"
@@ -315,22 +318,23 @@ def render() -> None:
         chart_path, boq_path = st.session_state.cost_artifacts
         st.image(str(chart_path))
 
-        col_boq, col_sum = st.columns([3, 2])
-        with col_boq:
-            st.subheader("Bill of quantities")
-            basis = project_overburden_basis()
-            # said only while it is what the bill was priced on
-            if basis and use_design and not overburden:
-                st.caption(basis[1])
-            st.dataframe(estimate.boq_rows(), width="stretch")
-        with col_sum:
-            st.subheader("Summary")
-            st.table(
-                [
-                    {"Item": label, "USD": usd, "SLE": sle}
-                    for label, usd, sle in estimate.summary_rows()
-                ]
-            )
+        # one under the other: beside the summary there was room for the
+        # bill's codes and items, and its quantities, rates and amounts were
+        # out of sight
+        st.subheader("Bill of quantities")
+        basis = project_overburden_basis()
+        # said only while it is what the bill was priced on
+        if basis and use_design and not overburden:
+            st.caption(basis[1])
+        boq_rows = estimate.boq_rows()
+        st.dataframe(boq_rows, hide_index=True, width="stretch", height=table_height(boq_rows))
+        st.subheader("Summary")
+        st.table(
+            [
+                {"Item": label, "USD": usd, "SLE": sle}
+                for label, usd, sle in estimate.summary_rows()
+            ]
+        )
         if estimate.assumptions:
             with st.expander("Assumptions applied"):
                 for assumption in estimate.assumptions:
@@ -466,4 +470,4 @@ def render() -> None:
                          phrase("cost_range.programme_figure_caption"))
 
     _next_step("Start supervision →", "Supervision",
-               "Budget agreed. Work the checklists as the rig arrives.")
+               "Next, the supervision checklists, worked as the rig arrives.")

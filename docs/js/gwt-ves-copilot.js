@@ -576,7 +576,7 @@
         'sounding resolves to about ' + C.formatG(factor) + ' of its largest ' +
         'AB/2 (the rule the interpretation uses), so the line is set long ' +
         'enough before any cable is unrolled.'),
-      el('div.grid.grid-2', [
+      el('div.field-row', [
         field('Target depth (m)', S.numberInput(session.target_m, function (v) {
           target.value = v;
         }, { min: 1, step: 'any', 'data-vc': 'target' })),
@@ -655,7 +655,7 @@
       ]) : null,
       editing ? el('p.muted', 'This reading replaces reading ' + (replacing + 1) +
         ' (' + C.formatG(editing.rho) + ' ohm-m) where it stands.') : null,
-      el('div.grid.grid-2', [
+      el('div.field-row', [
         num('ab2', 'AB/2 (m)', { min: 0 }),
         num('mn', 'MN (m), full spacing', { min: 0 }),
         num('v', 'Potential V (mV)'),
@@ -673,7 +673,7 @@
       ]),
       el('details', [
         el('summary', 'Instrument'),
-        el('div.grid.grid-2', [
+        el('div.field-row', [
           field('Smallest potential it reads reliably (mV)',
             S.numberInput(minV, function (v) {
               var s = load();

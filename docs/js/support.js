@@ -1470,30 +1470,59 @@
     return el('span.badge' + (tone ? '.badge-' + tone : ''), text);
   }
 
-  /* columns: [{key, label, align, format}] */
+  /* columns: [{key, label, align, format, phone}]
+   *
+   * options.stack: on a phone a row stands as a block of its own, each cell
+   * under its heading, so the box to fill in or the status to read is on the
+   * screen and not a sideways scroll away. A column's `phone` says how it is
+   * laid out there: `span` is its width in twelfths of the row (four where
+   * none is given), `order` moves it, and `bare` leaves out a heading the
+   * value does not need; plain header strings take theirs from the list
+   * options.phone. The roles are written out because a row that is laid out
+   * as a block stops being read as one. */
   function table(columns, rows, options) {
     var opts = options || {};
+    var role = function (name) { return opts.stack ? { role: name } : {}; };
     /* Two shapes, because both read well at the call site: a list of column
      * objects over rows of objects, or plain header strings over rows that
      * are already arrays. A string column indexes its row positionally. */
     columns = columns.map(function (c, i) {
-      return typeof c === 'string' ? { key: i, label: c } : c;
+      return typeof c === 'string' ? { key: i, label: c, phone: (opts.phone || [])[i] } : c;
     });
-    var head = el('thead', el('tr', columns.map(function (c) {
-      return el('th', { class: c.align === 'right' ? 'right' : '' }, c.label);
+    var head = el('thead', role('rowgroup'), el('tr', role('row'), columns.map(function (c) {
+      var classes = [];
+      if (c.align === 'right') classes.push('right');
+      /* a heading of several words wraps over a column of short values */
+      if (String(c.label || '').length > 22) classes.push('long');
+      return el('th', Object.assign({ class: classes.join(' ') }, role('columnheader')), c.label);
     })));
-    var body = el('tbody', rows.map(function (row, i) {
-      return el('tr', { class: opts.rowClass ? opts.rowClass(row, i) : '' },
-        columns.map(function (c) {
-          var raw = typeof c.key === 'function' ? c.key(row, i) : row[c.key];
-          var content = c.format ? c.format(raw, row, i) : raw;
-          if (content === null || content === undefined || content === '') {
-            content = '–';
-          }
-          return el('td', { class: c.align === 'right' ? 'right' : '' }, content);
-        }));
+    var body = el('tbody', role('rowgroup'), rows.map(function (row, i) {
+      return el('tr', Object.assign({ class: opts.rowClass ? opts.rowClass(row, i) : '' },
+        role('row')), columns.map(function (c) {
+        var raw = typeof c.key === 'function' ? c.key(row, i) : row[c.key];
+        var content = c.format ? c.format(raw, row, i) : raw;
+        var none = content === null || content === undefined || content === '';
+        /* a column with no heading holds an action: none is a blank */
+        if (none) content = c.label === '' ? '' : '–';
+        var phone = c.phone || {};
+        var classes = [];
+        if (c.align === 'right') classes.push('right');
+        /* a sentence, which a narrow screen gives a width of its own */
+        if (typeof content === 'string' && content.length > 40) classes.push('long');
+        /* a date or an identifier, which breaks at its hyphens otherwise */
+        if (typeof content === 'string' && /^\S{1,24}$/.test(content)) classes.push('word');
+        if (opts.stack && phone.bare) classes.push('bare');
+        if (opts.stack && none) classes.push('none');
+        var cell = el('td', Object.assign({ class: classes.join(' ') }, role('cell')), content);
+        if (opts.stack) {
+          if (c.label) cell.setAttribute('data-label', c.label);
+          if (phone.span) cell.style.setProperty('--span', String(phone.span));
+          if (phone.order) cell.style.order = String(phone.order);
+        }
+        return cell;
+      }));
     }));
-    var tbl = el('table.data', [head, body]);
+    var tbl = el('table.data' + (opts.stack ? '.stack' : ''), role('table'), [head, body]);
     if (!rows.length && opts.empty !== false) {
       body.appendChild(el('tr', el('td', { colspan: columns.length, class: 'empty' },
         opts.emptyText || 'Nothing to show yet.')));
@@ -1765,6 +1794,8 @@
   function stat(label, value, note) {
     var parts = [value], words = false;
     if (typeof value === 'string') {
+      value = units(value);
+      parts = [value];
       var m = /^(.*?\S)(\s+\(.+\))$/.exec(value);
       var head = m ? m[1] : value;
       if (m) parts = [head, el('span.stat-qualifier', m[2])];
@@ -1775,6 +1806,23 @@
       el('span.stat-value' + (words ? '.is-text' : ''), parts),
       note ? el('span.stat-note', note) : null,
     ]);
+  }
+
+  /* A unit or a chemical formula as it is written on paper. The engine writes
+   * both in plain letters (m3/h, uS/cm, deg C, CaCO3), which is what a saved
+   * file, a workbook and a report hold; a page reads better with the figure
+   * raised or lowered. */
+  function units(text) {
+    if (text === null || text === undefined) return text;
+    return String(text)
+      .replace(/\b(c?m)([23])\b/g, function (all, unit, power) {
+        return unit + (power === '3' ? '³' : '²');
+      })
+      .replace(/\buS\/cm\b/g, 'µS/cm')
+      .replace(/\bdeg C\b/g, '°C')
+      .replace(/\b(Ca|Mg|Na|H)?(CO|NO|SO|PO|NH)([234])\b/g, function (all, before, ion, count) {
+        return (before || '') + ion + { 2: '₂', 3: '₃', 4: '₄' }[count];
+      });
   }
 
   function statRow(items) {
@@ -1842,7 +1890,7 @@
     card: card, field: field, numberInput: numberInput, textInput: textInput,
     selectInput: selectInput, checkboxInput: checkboxInput, button: button,
     badge: badge, table: table, editableTable: editableTable, toast: toast,
-    modal: modal, checkList: checkList, stat: stat, statRow: statRow,
+    modal: modal, checkList: checkList, stat: stat, statRow: statRow, units: units,
     empty: empty, section: section, debounce: debounce, nextFrame: nextFrame,
     withBusy: withBusy,
   });

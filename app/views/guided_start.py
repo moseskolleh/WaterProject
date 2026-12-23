@@ -60,9 +60,9 @@ def render() -> None:
     if wiz_step == 0:
         st.subheader("1. Who and where")
         st.write(
-            "Fill the **Site details** panel in the sidebar (already "
-            "open). The wizard checks it off as you go; a saved project "
-            "file loads everything at once."
+            "Open **Site details** in the sidebar and fill it in. The list "
+            "below checks it off as you go. A saved project file, under "
+            "**Project file** in the sidebar, loads everything at once."
         )
         checks = [
             ("Community", bool(site.community)),

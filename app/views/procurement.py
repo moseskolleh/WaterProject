@@ -24,8 +24,10 @@ from shared import (
     app_config,
     issue_for,
     offer_document,
+    plain,
     procurement_variations,
     report_gate,
+    table_height,
     workdir,
     _working,
 )
@@ -109,6 +111,7 @@ def render() -> None:
                  "Contract": line.quantity, "Measured to date": 0.0}
                 for line in _contract.lines],
             key="proc_measure_editor", hide_index=True, width="stretch",
+            height=table_height(_contract.lines),
             disabled=["Code", "Item", "Unit", "Contract"],
         )
         st.session_state["proc_measured"] = (
@@ -160,13 +163,10 @@ def render() -> None:
             previously_certified_usd=float(_previous))
 
         for _problem in _certificate.problems:
-            st.warning(_problem)
-        st.success(_certificate.summary)
-        st.dataframe(
-            [{"": label, " ": value}
-             for label, value in contract_summary(_contract, _certificate)],
-            hide_index=True, width="stretch",
-        )
+            st.warning(plain(_problem))
+        st.success(plain(_certificate.summary))
+        st.table([{"Item": label, "Value": plain(value)}
+                  for label, value in contract_summary(_contract, _certificate)])
         if _certificate.overmeasure_usd:
             st.error(
                 f"${_certificate.overmeasure_usd:,.0f} of work has been "
@@ -186,7 +186,9 @@ def render() -> None:
               "% done": round(line.percent_complete)
               if line.percent_complete is not None else None}
              for line in _certificate.lines],
-            hide_index=True, width="stretch",
+            hide_index=True, width="stretch", height=table_height(_certificate.lines),
+            # narrow enough for the amount payable to be on screen
+            column_config={"Item": st.column_config.TextColumn(width=210)},
         )
         if st.button("Build interim payment certificate (.docx)",
                      key="proc_build"):

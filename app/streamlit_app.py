@@ -389,7 +389,10 @@ with st.sidebar:
                     "them - the same easting in the other zone is a different "
                     "site, 660 km away."
                 )
-        st.selectbox("UTM zone", ["28N", "29N"], index=1, key="meta_zone",
+        # the value is kept through session state (state.carried), where
+        # Streamlit wants the starting one put as well
+        st.session_state.setdefault("meta_zone", "29N")
+        st.selectbox("UTM zone", ["28N", "29N"], key="meta_zone",
                      help="28N west of 12 degrees W (Freetown, Port Loko), "
                      "29N further east.")
         st.caption(

@@ -107,9 +107,21 @@ Kept uploads
     outlive a load, as their uploaders did. The ``terrain_`` inputs are
     carried between pages (below) until then.
 
+Files of a loaded project
+    ``_project_files``: the upload roles ("log", "pump", "wq", "ves") whose
+    file came with the project last loaded. The page that reads one opens it
+    without an upload (``shared.choose_input``), until a file is uploaded, a
+    sample picked or the file removed there.
+
 Carried widget values
     ``carried(key)`` below says which widget values survive while their
-    page is off screen. Everything else a page draws starts again from its
+    page is off screen, and which of the sidebar's survive a change of page.
+    The sidebar is drawn on every run, but a page is opened with
+    ``st.switch_page``, and the run that follows starts with no widget value
+    at all: every page used to open without the site details typed beside
+    it, and drew its maps and built its reports without them, until
+    something on it was pressed.
+    Everything else a page draws starts again from its
     default when the page comes back, as it would in any multipage
     Streamlit app. A page's inputs reach session state, and so the project
     file, once the page has been opened: a project saved before then leaves
@@ -142,6 +154,7 @@ PAGE_URL = "_page_url"
 #: spacing, the portfolio's site): Streamlit refuses a value set through
 #: the Session State API that is not among a widget's options.
 CARRIED_PREFIXES = (
+    "meta_",        # the site details in the sidebar
     "sample_",      # bundled-sample pickers
     "q_",           # pumping test step discharges
     "seasonal_",    # the pumping test's month and annual swing
@@ -149,9 +162,12 @@ CARRIED_PREFIXES = (
     "fx_",          # supervision field acceptance checks
 )
 CARRIED_KEYS = frozenset({
+    # the sidebar's other fields: the name the reports go out under, and the
+    # position in degrees waiting to be converted
+    "org_name", "org_details", "latlon_lat", "latlon_lon", "latlon_paste",
     "design_swl",
     "wiz_manual_depth", "wiz_cost_depth", "wiz_cost_over", "wiz_cost_dist",
-    "sup_stage", "meta_community_rep",
+    "sup_stage",
     "ho_pump_type", "ho_tariff", "ho_committee_notes", "ho_works", "ho_recs",
     "ho_contractor_rep", "ho_client_rep", "ho_community_rep",
     # the community handover sheet's hours, identifier and language (PLAN.md

@@ -57,6 +57,7 @@ from groundwater.project_io import (
     stale_on_load,
 )
 from groundwater.readiness import assess_readiness
+from groundwater.recompute import source_file
 from groundwater.registry import asset_from_dict
 from groundwater.seasonal import month_of, seasonal_yield
 from groundwater.supervision import load_checklists, load_separation_distances
@@ -248,6 +249,16 @@ def plain(text: str) -> str:
     signs as LaTeX, so "US$ 9,463 ... US$ 4,289" was shown with both signs
     gone."""
     return text.replace("$", "\\$")
+
+
+def table_height(rows) -> int:
+    """The height of a table with every row on the page.
+
+    Streamlit's own stops at ten rows and scrolls inside itself, which put
+    the amount due on a payment certificate, the last lines of the bill of
+    quantities and most of a water sample's results out of sight. A row and
+    the heading are 35 pixels each."""
+    return 35 * (len(rows) + 1) + 2
 
 
 def content_token(data: bytes) -> str:
@@ -489,28 +500,76 @@ def _forget_upload(key: str, on_disk: bool) -> None:
 def choose_input(label: str, key: str, types: list[str], samples: list[str]) -> Path | None:
     """File uploader with an optional bundled-sample fallback.
 
-    Returns the path of the uploaded file, the chosen sample, or None.
+    Returns the path of the uploaded file, of the file the loaded project
+    carries, of the chosen sample, or None.
     """
     upload = kept_upload(label, f"upload_{key}", type=types)
     if upload is not None:
+        _forget_project_file(key)
         # remember the raw upload so it can be saved with the project and the
         # analysis recomputed on load without re-uploading
         st.session_state[f"src_{key}"] = {
             "name": upload.name, "bytes": bytes(upload.getvalue())
         }
         return save_upload(upload)
+    from_project = _project_file(key)
+    if from_project is not None:
+        return from_project
     root = sample_data_dir()
     if root is not None:
         available = [s for s in samples if (root / s).exists()]
         if available:
             none_option = "(or pick a bundled sample to try)"
             pick = st.selectbox(
-                "No file uploaded yet", [none_option] + available, key=f"sample_{key}"
+                "Bundled sample", [none_option] + available, key=f"sample_{key}"
             )
             if pick != none_option:
                 st.session_state[f"src_{key}"] = {"sample": pick}
                 return root / pick
     return None
+
+
+def _forget_project_file(key: str) -> None:
+    """The page's file is no longer the one the loaded project carries."""
+    held = st.session_state.get("_project_files") or []
+    if key in held:
+        st.session_state["_project_files"] = [k for k in held if k != key]
+
+
+def _project_file(key: str) -> Path | None:
+    """The file a loaded project carries for this page, or None.
+
+    A project file brings back the data files its results were worked out
+    from. The Overview listed those results, but the pages that show them and
+    build their reports read a file from their uploader only, and opened
+    empty, asking for a workbook the project already held. As with a file
+    uploaded earlier (:func:`kept_upload`), a caption says which file is in
+    use, and a Remove button beside it lets it go.
+    """
+    source = st.session_state.get(f"src_{key}")
+    if key not in (st.session_state.get("_project_files") or []) or not isinstance(source, dict):
+        return None
+    path, _ = source_file(source, sample_data_dir(), workdir())
+    if path is None:
+        # the file could not be read, which the load itself has reported
+        return None
+    note, remove = st.columns([5, 1])
+    note.caption(f"Using {path.name}, from the project loaded. Upload another file to replace it.")
+    if remove.button("Remove", key=f"project_file_{key}_forget"):
+        _forget_project_file(key)
+        return None
+    return path
+
+
+def flag_text(flag) -> str:
+    """A data check as the page says it: what it is about, then the message.
+
+    ``str(flag)`` leads with the level and the machine-readable code
+    ("[WARNING] thin_annulus: "), which is what the reports print. On the
+    page the level is the colour of the box, and the code means nothing to
+    the person reading it."""
+    about = (flag.context or "").strip()
+    return plain(f"{about[:1].upper()}{about[1:]}: {flag.message}" if about else str(flag.message))
 
 
 def show_flags(flags, collapse_after: int = 4) -> None:
@@ -521,7 +580,7 @@ def show_flags(flags, collapse_after: int = 4) -> None:
 
     def _render(items) -> None:
         for flag in items:
-            text = str(flag)
+            text = flag_text(flag)
             if flag.level == "error":
                 st.error(text)
             elif flag.level == "warning":
@@ -1374,10 +1433,15 @@ def _load_project() -> None:
         st.session_state["asset_record"] = asset
     # restore the saved data files and flag a recompute so the analyses and
     # reports are rebuilt without re-uploading
+    st.session_state["_project_files"] = []
     if isinstance(sources, dict) and sources:
         for skey, src in sources.items():
             st.session_state[f"src_{skey}"] = src
         st.session_state["_recompute_pending"] = True
+        # the pages that read these files open with them, and the discharges
+        # restored beside a pumping test are its own, not an earlier sheet's
+        st.session_state["_project_files"] = sorted(sources)
+        st.session_state["pump_source_sig"] = repr(_source_signature(sources.get("pump")))
     # restore the WASH committee: set the data_editor base and clear its
     # stale edit delta so the saved rows show cleanly after loading
     if isinstance(committee, list) and committee:

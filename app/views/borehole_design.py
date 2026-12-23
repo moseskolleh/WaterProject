@@ -36,14 +36,16 @@ def _show_rising_main(design) -> None:
     if not choice:
         return
     st.subheader("Rising main")
-    c1, c2 = st.columns(2)
-    c1.metric(
+    # one above the other, and free to break: the values are words, and side by
+    # side in the page's narrow column they were cut to "galvanise..."
+    facts = st.container(key="gw_words_rising_main")
+    facts.metric(
         "Rising main", choice["material"],
         help=("In place of the " + choice["standard"] + " one the handpump line "
               "includes." if choice["upgraded"]
               else "The one the handpump line includes."),
     )
-    c2.metric("Rising main inspection", f"every {choice['inspection_months']:g} months")
+    facts.metric("Rising main inspection", f"every {choice['inspection_months']:g} months")
     # aggressive water, or water nobody has analysed, is a warning
     box = st.info if choice["chemistry"] == "not_aggressive" else st.warning
     box(choice["statement"])

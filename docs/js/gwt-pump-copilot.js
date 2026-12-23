@@ -1281,7 +1281,7 @@
     var step = setup.testType === 'step';
     return [
       card('The borehole', [
-        el('div.grid.grid-3', [
+        el('div.field-row', [
           txt('community', 'Community'), txt('boreholeRef', 'Borehole ref.'),
           txt('client', 'Client'), txt('district', 'District'),
           txt('operator', 'Test conducted by'),
@@ -1430,7 +1430,7 @@
         : step.notMeasured ? el('p', 'Recorded as not measured: ' + step.notMeasured)
           : el('p.muted', 'Not measured yet.'),
       el('h4', 'Bucket and stopwatch'),
-      el('div.grid.grid-3', [
+      el('div.field-row', [
         field('Bucket volume (L)', num(bucket.litres, function (v) { bucket.litres = v; },
           { 'data-cp': 'bucket-litres' })),
         field('Timings (s)', S.textInput(bucket.timings.join(', '), function (v) {
@@ -1577,7 +1577,7 @@
           el('summary', 'Correct a figure entered before the pump started'),
           el('p.muted', 'A change here is logged, and every warning is worked out ' +
             'again from it.'),
-          el('div.grid.grid-3', [['staticM', 'Static water level (m)'],
+          el('div.field-row', [['staticM', 'Static water level (m)'],
             ['pumpSettingM', 'Pump setting (m)'], ['depthM', 'Hole depth (m)'],
             ['casingIn', 'Casing diameter (in)'], ['riserIn', 'Riser diameter (in)'],
           ].map(function (pair) {
