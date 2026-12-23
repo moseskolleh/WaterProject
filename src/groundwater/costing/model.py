@@ -278,6 +278,30 @@ def default_overburden_m(depth_m: float) -> float:
     return min(30.0, 0.5 * depth_m)
 
 
+def overburden_basis(log=None, interpretation=None) -> tuple[float, str] | None:
+    """The overburden to split the drilling at, and the sentence saying why.
+
+    The drilling log comes first: the driller saw where the rock starts.
+    Without one, or where its words do not say, the depth to basement of the
+    sounding ranked first (``interpretation``) stands in. ``None`` leaves the
+    split to the rule of thumb, which :meth:`CostingInputs.resolved` records
+    as an assumption. Both apps split the bill here, so one project is not
+    priced two ways.
+    """
+    from ..design.lithology import overburden_thickness_m
+
+    read = overburden_thickness_m(log.intervals) if log is not None else None
+    if read is not None:
+        over, reaches_rock = read
+        if reaches_rock:
+            return over, phrase("costing.split_log", over=over)
+        return over, phrase("costing.split_log_no_rock", over=over)
+    basement = getattr(interpretation, "depth_to_basement_m", None)
+    if basement is not None:
+        return basement, phrase("costing.split_sounding", over=basement)
+    return None
+
+
 def default_casing_m(depth_m: float, screen_m: float) -> float:
     """The total depth plus 0.5 m of stick-up, less the screen."""
     return max(0.0, depth_m + 0.5 - screen_m)

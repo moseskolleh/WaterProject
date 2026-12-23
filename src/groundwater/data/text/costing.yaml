@@ -1,0 +1,16 @@
+# Where the bill of quantities splits the drilling between the overburden and
+# the hard rock, and what that depth rests on. Written by costing/model.py
+# (overburden_basis) and its twin in gwt-core.js (overburdenBasis), and shown
+# beside the bill in both apps. The template rules are in
+# src/groundwater/text.py; CONTRIBUTING.md says how to add an entry.
+
+split_log: >-
+  Drilling is priced as {over:num} m of overburden and the rest as hard rock:
+  the drilling log reaches rock at {over:num} m.
+split_log_no_rock: >-
+  Drilling is priced as {over:num} m of overburden: the drilling log reaches
+  no rock.
+split_sounding: >-
+  Drilling is priced as {over:num} m of overburden and the rest as hard rock:
+  the sounding ranked first puts the basement at {over:num} m. The drilling
+  log takes over once the hole is drilled.

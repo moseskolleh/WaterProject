@@ -19,6 +19,7 @@ from .lithology import (
     is_clayey,
     lithology_bands,
     lithology_class,
+    overburden_thickness_m,
     read_fractures,
 )
 
@@ -36,6 +37,7 @@ __all__ = [
     "lithology_bands",
     "lithology_class",
     "logged_diameter_in",
+    "overburden_thickness_m",
     "pump_intake_floor",
     "read_fractures",
     "rising_main_choice",

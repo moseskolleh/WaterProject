@@ -289,19 +289,16 @@
     }
   }
 
-  /* The weathered zone thickness the cost model wants: from the drilling log's
-   * fresh-rock contact when there is one, else the VES depth to basement. */
+  /* The overburden the cost model wants, and the sentence saying where it
+   * came from: the engine's overburdenBasis over this project's log and its
+   * first-ranked sounding, as the Streamlit app asks it. */
+  function overburdenFromBasis() {
+    return C.overburdenBasis(derived.log || null, bestInterpretation());
+  }
+
   function overburdenFromData() {
-    if (derived.log && derived.log.intervals && derived.log.intervals.length) {
-      for (var i = 0; i < derived.log.intervals.length; i++) {
-        if (/fresh|unweathered|competent/i.test(derived.log.intervals[i].description || '')) {
-          return derived.log.intervals[i].top_m;
-        }
-      }
-    }
-    var interp = bestInterpretation();
-    if (interp && interp.depth_to_basement_m !== null) return interp.depth_to_basement_m;
-    return null;
+    var basis = overburdenFromBasis();
+    return basis ? basis.depth : null;
   }
 
   function bestInterpretation() {

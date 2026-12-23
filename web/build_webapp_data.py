@@ -140,7 +140,7 @@ COORD_DECIMALS = 5
 SAMPLE_PROJECTS = {
     "rokel": {
         "label": "Rokel - geophysical survey",
-        "note": "Six Schlumberger VES points from a Living Water International "
+        "note": "Two Schlumberger soundings from a Living Water International "
                 "siting survey; drives the VES, maps and geophysical report pages.",
         # Only the roles the browser engine actually reads. It has no
         # IPI2Win model reader - the Python package does, and
@@ -160,7 +160,7 @@ SAMPLE_PROJECTS = {
     },
     "kuntolo": {
         "label": "Kuntoloh - step drawdown test",
-        "note": "A four-step test whose discharges were never written on the "
+        "note": "A three-step test whose discharges were never written on the "
                 "sheet; shows the pending-yield path and the manual entry that "
                 "resolves it.",
         "files": {"pumping": "kuntolo/kuntolo_step_test.xlsx"},

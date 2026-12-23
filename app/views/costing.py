@@ -31,6 +31,7 @@ from shared import (
     app_config,
     cached_rates,
     compute_cost_estimate,
+    costing_overburden_m,
     cost_spread_for,
     cost_spread_inputs,
     first_point_survey,
@@ -40,6 +41,7 @@ from shared import (
     offer_document,
     offer_download,
     plain,
+    project_overburden_basis,
     report_gate,
     show_flags,
     show_measurements,
@@ -137,8 +139,9 @@ def render() -> None:
             "Overburden thickness (m)", min_value=0.0,
             value=COSTING_DEFAULTS["cost_overburden"], step=1.0,
             key="cost_overburden",
-            help="Weathered zone drilled by rotary; 0 applies the rule of "
-            "thumb (half the depth, at most 30 m).",
+            help="Weathered zone drilled by rotary. 0 takes it from the drilling "
+            "log, else from the sounding ranked first, else half the depth "
+            "(at most 30 m).",
         )
     with col3:
         distance = st.number_input(
@@ -245,7 +248,7 @@ def render() -> None:
         if use_design and design is not None:
             inputs = inputs_from_design(
                 design, mobilisation_distance_km=distance,
-                overburden_m=overburden or None,
+                overburden_m=costing_overburden_m(),
             )
         else:
             inputs = CostingInputs(
@@ -315,6 +318,10 @@ def render() -> None:
         col_boq, col_sum = st.columns([3, 2])
         with col_boq:
             st.subheader("Bill of quantities")
+            basis = project_overburden_basis()
+            # said only while it is what the bill was priced on
+            if basis and use_design and not overburden:
+                st.caption(basis[1])
             st.dataframe(estimate.boq_rows(), width="stretch")
         with col_sum:
             st.subheader("Summary")

@@ -23,6 +23,7 @@ from groundwater.costing import (
     depth_spread,
     estimate_borehole_cost,
     load_rates,
+    overburden_basis,
     plot_cost_breakdown,
     plot_cost_distribution,
     sample_cost,
@@ -172,6 +173,25 @@ def working_rates():
             for r in cached_rates()]
 
 
+def project_overburden_basis():
+    """The overburden this project's log, or its first-ranked sounding, gives
+    and the sentence saying which, or None: costing.model.overburden_basis,
+    which the browser app asks the same way."""
+    held = st.session_state.get("ves_results")
+    ranked = sorted(held[2], key=lambda i: i.rank or 99) if held else []
+    return overburden_basis(st.session_state.get("drilling_log"), ranked[0] if ranked else None)
+
+
+def costing_overburden_m() -> float | None:
+    """The thickness typed on the Costing page, else what the project's data
+    gives; None leaves it to the rule of thumb."""
+    typed = float(costing_setting("cost_overburden"))
+    if typed:
+        return typed
+    basis = project_overburden_basis()
+    return basis[0] if basis else None
+
+
 def spine_costing():
     """The Costing page's settings, as the Depth Spine prices its design with
     them: ``(SpineCosting, mobilisation distance in km)``.
@@ -188,8 +208,7 @@ def spine_costing():
         contingency_percent=float(costing_setting("cost_contingency")),
         vat_percent=float(costing_setting("cost_vat")),
         exchange_rate_sle_per_usd=float(costing_setting("cost_fx")),
-        # 0 applies the rule of thumb on the Costing page, as None does here
-        overburden_m=float(costing_setting("cost_overburden")) or None,
+        overburden_m=costing_overburden_m(),
         wq_samples=int(costing_setting("cost_samples")),
         handpumps=int(costing_setting("cost_handpumps")),
         development_hours=float(costing_setting("cost_dev_hours")),

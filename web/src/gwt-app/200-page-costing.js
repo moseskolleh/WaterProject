@@ -84,7 +84,11 @@
         measurementNodes(surveyMeasurements(spreads.single))));
     }
 
+    /* where the drilling is split between the drag bit and the hammer: two
+     * rates apart, and the reader could not see which metres had which */
+    var split = derived.design ? overburdenFromBasis() : null;
     nodes.push(card('Bill of quantities', [
+      split ? el('p.muted', split.text) : null,
       S.table([
         { key: 'Code', label: 'Code' }, { key: 'Stage', label: 'Stage' },
         { key: 'Item', label: 'Item' }, { key: 'Unit', label: 'Unit' },

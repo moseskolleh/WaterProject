@@ -2753,11 +2753,16 @@ def test_the_depth_spine_prices_as_the_costing_page_does(sample_data):
     at.run()
     assert not at.exception, at.exception
     estimate = at.session_state["cost_estimate"]
+    # the log enters granite at 25 m: the bill is split there and says so,
+    # where it used the rule of thumb (30 m) whatever the log said
+    assert (estimate.inputs.overburden_m, estimate.inputs.bedrock_m) == (25.0, 45.0)
+    assert any("reaches rock at 25 m" in str(c.value) for c in at.caption)
 
     goto(at, "Depth Spine")
     assert not at.exception, at.exception
     [workspace] = at.get("component_instance")
     costing = json.loads(workspace.proto.json_args)["view"]["costing"]
+    assert costing["quantityBasis"]["overburdenM"] == 25.0
     assert costing["price"] == pytest.approx(estimate.price_usd, abs=0.005)
     assert costing["vat"] == pytest.approx(estimate.vat_usd, abs=0.005) and costing["vat"] > 0
     assert costing["directCost"] == pytest.approx(estimate.direct_cost_usd, abs=0.005)
