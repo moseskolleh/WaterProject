@@ -41,7 +41,27 @@ async function faults(print) {
     return Math.min(Math.max(...a), Math.max(...b)) - Math.max(Math.min(...a), Math.min(...b)) > 0.5;
   }));
 
-  const look = (name, svg, widthCm) => {
+  /* the ground on a figure is the ground the engine reads: each column in the
+   * words of its layers, nothing between two columns but what the engine
+   * joins or fills there, every resistivity on a strip, and a key of what is
+   * drawn. Where nobody read any ground there is no symbol of one. */
+  const grounded = (svg, ground, said) => {
+    const marked = (mark) => Array.from(svg.querySelectorAll(`[data-${mark}]`)).map((n) => n.getAttribute(`data-${mark}`));
+    const agree = (what, drawn, read) => {
+      if (String(drawn) !== String(read)) said.push(`${what}: "${drawn}" drawn, "${read}" read`);
+    };
+    const words = (symbol) => C.symbolLabel(symbol), layers = ground.columns.flat();
+    const read = ground.columns.filter((column) => column[0].symbol);
+    agree('columns', marked('column'), read.map((column) => column.map((l) => words(l.symbol)).join('; ')));
+    agree('ground between them', marked('between'), ground.fills.map((fill) => words(fill.symbol)));
+    agree('contacts', marked('contact').length, ground.contacts.length);
+    agree('strips', marked('resistivity'), layers.map((l) => l.text));
+    agree('key', Array.from(svg.querySelectorAll('[data-key] text')).map((t) => t.textContent).join(' '), ground.key.join(' '));
+    if (ground.columns.length < 6) agree('resistivities written', marked('number').length, layers.length);
+    if (!read.length) agree('symbols where nobody read any ground', marked('pattern').length, 0);
+  };
+
+  const look = (name, svg, widthCm, ground) => {
     if (!svg) { found[name] = ['not drawn']; return; }
     names.push(name);
     const said = [];
@@ -63,9 +83,10 @@ async function faults(print) {
     });
     const plot = svg.querySelector('[data-plot]'), key = svg.querySelector('[data-key]');
     /* the figures drawn without axes: nothing to measure the key against */
-    if ((!plot || !key) && !/^(Piper|Stiff|cost by|programme of|layered model)/.test(name)) {
+    if ((!plot || !key) && !/^(Piper|Stiff|cost by|programme of|layered model|pseudo-section|layer section)/.test(name)) {
       said.push('no plot or no key found');
     }
+    if (ground) grounded(svg, ground, said);
     if (plot) {
       const [left, top, w, h] = plot.getAttribute('data-plot').split(' ').map(Number);
       plot.querySelectorAll('path,line').forEach((node) => {
@@ -97,6 +118,18 @@ async function faults(print) {
     }
     if (said.length) found[name] = said;
     svg.remove();
+  };
+  /* the model of a sounding beside the ground its layers are read as */
+  const readPanel = (name, model, interp, widthCm) => {
+    const svg = charts.layeredModel(model, { maxDepth: C.modelDepthM(model, interp.investigation_depth_m),
+      investigationDepth: interp.investigation_depth_m, interpretation: interp });
+    const words = C.layerSymbols(model, interp).map(C.symbolLabel);
+    const column = svg.querySelector('[data-column]').getAttribute('data-column');
+    const key = Array.from(svg.querySelectorAll('[data-key] text')).map((t) => t.textContent).join(' ');
+    look(name, svg, widthCm);
+    if (column !== words.join('; ') || key !== words.filter((w, k) => words.indexOf(w) === k).join(' ')) {
+      found[name] = (found[name] || []).concat(`"${column}" and the key "${key}" for "${words.join('; ')}"`);
+    }
   };
   const still = { hover: false };
 
@@ -177,6 +210,8 @@ async function faults(print) {
       look(`sounding ${id}, with its fan`, charts.vesCurve(result, { hover: false, sounding, fan }), 15);
       look(`layered model ${id}`, charts.layeredModel(result.model,
         { maxDepth: C.modelDepthM(result.model, 40), investigationDepth: 40 }), 9);
+      const interp = app.derived.interpretations.find((i) => i.sounding_id === id);
+      readPanel(`layered model ${id}, read as ground`, result.model, interp, 9);
     });
     /* models whose figures have little room: a resistive top layer, thin
      * layers one on another with the band and the depth of investigation
@@ -189,6 +224,39 @@ async function faults(print) {
       const model = C.layeredModel(rho, h);
       look(`layered model, ${name}`, charts.layeredModel(model,
         { maxDepth: C.modelDepthM(model, doi), investigationDepth: doi, drillBand }), 9);
+      look(`layer section, ${name}`, charts.modelPseudosection(model, { investigationDepth: doi }), 15);
+    });
+
+    /* the figures along the survey line: a walked line, one with a gap too
+     * wide to join, one with pegs almost together and stations nobody
+     * levelled, and one with more pegs than there is room for */
+    const E = 178000, N = 1000000;
+    [['a walked line', [['VES 1', 0, 0, 84, [1450, 310, 95, 4200], [0.9, 3.4, 13]],
+      ['VES 2', 70, 24, 81.5, [1200, 280, 60, 3900], [1.2, 4.1, 21]],
+      ['VES 3', 165, 60, 78, [420, 45, 52, 3600], [1.6, 6.5, 24]],
+      ['VES 4', 260, 90, 79.2, [260, 24, 210, 1100], [1.4, 9, 12]], ['VES 5', 340, 118, 83.4, [350, 75, 5200], [2.4, 9.5]]]],
+    ['a gap left open', [['VES 1', 0, 0, 70, [320, 60, 4200], [2.5, 16]], ['VES 2', 100, 0, 71, [320, 60, 4200], [2.5, 14]],
+      ['VES 3', 1000, 0, 64, [320, 60, 4200], [2.5, 12]]]],
+    ['close pegs', [['VES 1', 0, 0, 70, [320, 60, 4200], [2.5, 16]], ['VES 2', 12, 0, null, [320, 60, 4200], [2.5, 14]],
+      ['Kuntolo school', 200, 0, 64, [320, 60, 4200], [2.5, 12]],
+      ['Kuntolo market', 215, 4, 66, [3200, 60, 4200], [0.5, 12]]]],
+    ['twelve pegs', Array.from({ length: 12 }, (_, k) => [`VES ${k + 1}`, 60 * k, 0, 70 + 3 * Math.sin(k),
+      [900 + 100 * k, 200 + 10 * k, 40 + 6 * k, 4200], [0.7 + 0.1 * k, 3 + 0.4 * k, 9 + k]])],
+    ].forEach(([name, stations]) => {
+      const ab2 = [1, 1.5, 2, 3, 4, 6, 8, 10, 15, 20, 25, 32, 40, 50, 65, 80, 100];
+      const soundings = stations.map(([id, e, n, z]) => ({ sounding_id: id, ab2, mn: ab2.map(() => 0.5),
+        rho_app: ab2.map((v, k) => 100 + 10 * k), array_type: 'schlumberger',
+        site: { easting: E + e, northing: N + n, elevation_m: z, utm_zone: null } }));
+      const interps = stations.map(([id, , , , rho, h], k) => C.interpretModel(soundings[k],
+        C.layeredModel(rho, h, { sounding_id: id, fit_error_percent: 0.5 })));
+      const section = C.geoelectricSectionGeometry(interps, {});
+      look(`section, ${name}`, charts.geoelectricSection(section), 15, section.ground);
+      const unread = C.geoelectricSectionGeometry(interps.map((i) => Object.assign({}, i, { layers: [] })), {});
+      look(`section, ${name}, not interpreted`, charts.geoelectricSection(unread), 15, unread.ground);
+      look(`ground profile, ${name}`, charts.groundProfile(C.groundProfileData(interps)), 15);
+      look(`pseudo-section, ${name}`, charts.apparentPseudosection(
+        C.pseudosectionGeometry(soundings, C.traverseProfile(interps))), 15);
+      if (stations.length < 6) interps.forEach((i) => readPanel(`layered model, ${name}, ${i.sounding_id}`, i.model, i, 9));
     });
   } finally {
     if (print) charts.usePrintPalette(false);
@@ -209,7 +277,7 @@ await withPage(async (page, base, consoleErrors) => {
     });
     await page.waitForFunction(() => window.GWT.charts, null, { timeout: 60000 });
     const { names, found } = await page.evaluate(faults, print);
-    check(`${where}: every figure was drawn (${names.length})`, names.length >= 28, names.join(', '));
+    check(`${where}: every figure was drawn (${names.length})`, names.length >= 60, names.join(', '));
     names.concat(Object.keys(found).filter((n) => !names.includes(n))).forEach((name) => {
       check(`${where}: ${name}`, !found[name], (found[name] || []).slice(0, 6).join('\n     '));
     });

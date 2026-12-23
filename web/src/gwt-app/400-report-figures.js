@@ -75,17 +75,6 @@
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
 
-  /* The captions of the four subsurface maps and the pseudo-section are the
-   * engine's, written from what each figure shows (C.subsurfaceCaption,
-   * C.pseudosectionCaption), as reporting/geophysical.py writes them. This
-   * one is fixed in both engines. */
-  var GEOELECTRIC_SECTION_CAPTION = 'Interpreted geoelectric section along the ' +
-    'traverse, with the soundings at their surveyed spacing rather than evenly ' +
-    'spaced and drawn to the depth of investigation. Colour is layer ' +
-    'resistivity; the dashed lines correlate boundaries between neighbouring ' +
-    'soundings within reach of each other and are an interpretation, not a ' +
-    'measured contact.';
-
   /* A figure the chart layer returned nothing for, with no reason from the
    * engine, is a defect in the drawing rather than a refusal the survey
    * earned. It is still named in the "not drawn" list, because a figure that
@@ -103,10 +92,13 @@
    * map. What could not be drawn is carried back with it: the reason is
    * usually a GPS position nobody recorded, which a reviewer can ask for,
    * and a figure missing without a word reads as "the survey did not attempt
-   * this". Returns null where the Python writes no section at all: with
-   * fewer than two positioned soundings there is nothing to say about the
-   * ground between them. `profileRefusal` is why the ground profile of
-   * section 3 was not drawn, listed first as the Python lists it.
+   * this". The captions of the maps and the pseudo-section are the engine's,
+   * written from what each figure shows (C.subsurfaceCaption,
+   * C.pseudosectionCaption), and the section's is shared text. Returns null
+   * where the Python writes no section at all: with fewer than two positioned
+   * soundings there is nothing to say about the ground between them.
+   * `profileRefusal` is why the ground profile of section 3 was not drawn,
+   * listed first as the Python lists it.
    *
    * Every interpretation goes to the maps and the section, positioned or
    * not: the engine places them in one zone, and a refusal can then say
@@ -136,7 +128,7 @@
     svg = section.reason ? null : charts.geoelectricSection(section);
     if (svg) {
       made.push({ image: await charts.toPng(svg),
-        caption: GEOELECTRIC_SECTION_CAPTION });
+        caption: C.phrase('ves.section_caption') });
     } else {
       notDrawn.push('geoelectric section: ' + figureRefusal(section.reason));
     }
@@ -202,7 +194,7 @@
 
   /* The ground surface along the traverse, from the level the crew recorded
    * at each sounding: reporting/geophysical.py _ground_profile_figure, drawn
-   * with mapping/terrain.py plot_ground_profile.
+   * with mapping/subsurface.py ground_profile_along_traverse.
    *
    * Returns {figure, refusal}. Omitted in silence where the Python omits it -
    * fewer than two soundings carrying a position and an elevation, so there
@@ -311,7 +303,7 @@
               soundingId: id,
               image: await charts.toPng(charts.layeredModel(result.model, {
                 maxDepth: C.modelDepthM(result.model, doi),
-                investigationDepth: doi,
+                investigationDepth: doi, interpretation: derived.interpretations[i],
                 fan: sampled ? sampled.fan : null, drillBand: drillBand,
               })),
               caption: 'Layered earth model for ' + id + ', drawn ' +

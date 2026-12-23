@@ -1384,6 +1384,13 @@ def test_a_section_through_one_sounding_is_refused(tmp_path):
                                            path=tmp_path / "section.png")
 
 
+def _said(fig) -> str:
+    """Everything written on a figure, on one line."""
+    from matplotlib.text import Text
+
+    return " ".join(" ".join(t.get_text().split()) for t in fig.findobj(Text))
+
+
 def test_a_column_stands_for_the_ground_the_sounding_reached(tmp_path):
     """Two soundings 20 km apart are not two columns 8 km wide."""
     from groundwater.ves.plots import plot_geoelectric_section
@@ -1400,11 +1407,10 @@ def test_a_column_stands_for_the_ground_the_sounding_reached(tmp_path):
                                       labels=["A", "B"], half_width_m=80.0)
     # the drawn column is a filled polygon; its width is what changed
     def widest(fig):
-        spans = [
-            float(np.ptp(coll.get_paths()[0].vertices[:, 0]))
-            for coll in fig.axes[0].collections if coll.get_paths()
-        ]
-        return max(spans) if spans else 0.0
+        ground = fig.axes[0].transData.inverted()
+        return max(
+            float(np.ptp(ground.transform(p.get_transform().transform(p.get_xy()))[:, 0]))
+            for p in fig.axes[0].patches if hasattr(p, "get_xy"))
 
     assert widest(wide) > 3000, "the old default really is kilometres wide"
     assert widest(narrow) < 500, "the reach-limited column is metres wide"
@@ -1837,11 +1843,40 @@ def test_a_wide_gap_on_a_section_is_left_uncorrelated():
     assert "4,940 m" in note
     fig = geoelectric_section_along_traverse(interps)
     try:
-        said = " ".join(t.get_text() for t in fig.axes[0].texts)
+        said = _said(fig)
     finally:
         import matplotlib.pyplot as plt
         plt.close(fig)
-    assert "No boundary is correlated" in said
+    assert note in said
+
+
+def test_the_section_state_is_what_the_section_draws():
+    """The parity check compares the state with the browser's, so the figure
+    has to be drawn from it: the ground of each sounding at its chainage, the
+    gaps that may be correlated and the words of the key."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import geoelectric_section_along_traverse
+    from groundwater.mapping.subsurface import geoelectric_section_state
+    from groundwater.ves.plots import layer_symbols
+
+    _soundings, interps = _traverse(n=4)
+    interps[3].site_easting = float(interps[3].site_easting) + 5_000.0
+    state = geoelectric_section_state(interps)
+    assert state["positions_m"] == list(traverse_profile(interps).chainage_m)
+    assert state["correlate"] == [True, True, False]
+    ground = state["ground"]
+    assert [[layer["symbol"] for layer in layers] for layers in ground["columns"]] == [
+        layer_symbols(i.model, i) for i in state["interpretations"]]
+    assert {c["gap"] for c in ground["contacts"]} == {0, 1} >= {f["gap"] for f in ground["fills"]}
+    # a column never covers more than half the ground to the nearest peg
+    assert state["half_width_m"] == pytest.approx(min(np.diff(state["positions_m"])) / 4)
+    fig = geoelectric_section_along_traverse(interps)
+    said = _said(fig)
+    assert [t.get_text() for t in fig.legends[0].get_texts()] == ground["key"]
+    assert state["note"] in said and state["title"] in said
+    assert all(name in said for name in state["labels"])
+    plt.close(fig)
 
 
 def test_the_pseudosection_does_not_paint_across_a_wide_gap():
@@ -1853,9 +1888,8 @@ def test_the_pseudosection_does_not_paint_across_a_wide_gap():
     profile = traverse_profile(interps)
     fig = apparent_resistivity_pseudosection(soundings, profile)
     try:
-        ax = fig.axes[0]
-        said = " ".join(t.get_text() for t in ax.texts)
-        filled = [c for c in ax.collections if type(c).__name__ != "PathCollection"]
+        said = _said(fig)
+        filled = [c for c in fig.axes[0].collections if type(c).__name__ != "PathCollection"]
     finally:
         import matplotlib.pyplot as plt
         plt.close(fig)
@@ -1953,19 +1987,26 @@ def test_the_ground_profile_follows_the_section_rules(tmp_path):
     state = ground_profile_state(levels)
     assert state["labels"] == ["VES 1", "VES 2", "VES 3", "VES 4"]
     assert state["missing"] == 2 and not state["reason"]
+    assert state["runs"] == [[0, 3]]
     fig = ground_profile_along_traverse(levels)
-    said = " ".join(t.get_text() for t in fig.axes[0].texts)
+    said = _said(fig)
     import matplotlib.pyplot as plt
+    # the pegs are the stations that were levelled, at the elevations recorded
+    assert [t.get_text() for t in fig.axes[0].texts] == ["VES 1", "VES 4"]
+    (line,) = fig.axes[0].get_lines()
+    assert list(line.get_ydata()) == [70.0, 64.0]
     plt.close(fig)
-    assert "2 of 4 stations recorded no elevation" in said
+    assert "2 of 4 stations recorded no elevation and are not drawn." in said
+    assert "Levelled at the station" in said
 
     # a gap wider than ten depths of investigation is left open
     _s, gap = _stations([("VES 1", _E, _N, 70.0, *_H), ("VES 2", _E + 100, _N, 71.0, *_H),
                          ("VES 3", _E + 5000, _N, 64.0, *_H)])
     state = ground_profile_state(gap)
     assert state["open_gaps"] == [("VES 2", "VES 3", 4900.0)]
+    assert state["runs"] == [[0, 1], [2]]
     fig = ground_profile_along_traverse(gap)
-    said = " ".join(t.get_text() for t in fig.axes[0].texts)
+    said = _said(fig)
     spans = [max(ln.get_xdata()) - min(ln.get_xdata()) for ln in fig.axes[0].get_lines()]
     plt.close(fig)
     assert "not drawn across VES 2 to VES 3 (4,900 m)" in said
@@ -1976,6 +2017,49 @@ def test_the_ground_profile_follows_the_section_rules(tmp_path):
                          ("B (2)", 727012.0, 916125.0, 68.0, [320, 70], [3.0])])
     with pytest.raises(ValueError, match="20,751 m apart.*nobody levelled"):
         ground_profile_along_traverse(far)
+
+
+def test_the_names_on_a_ground_profile_stand_clear_of_the_ground():
+    """A name wider than a steep stretch of ground was written across it."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import ground_profile_along_traverse
+
+    _s, steep = _stations([
+        ("Rokel school A", _E, _N, 80.0, *_H), ("Rokel school B", _E + 14, _N + 2, 88.0, *_H),
+        ("Health post", _E + 90, _N, 93.0, *_H), ("Market", _E + 110, _N, 76.0, *_H)])
+    fig = ground_profile_along_traverse(steep)
+    ax = fig.axes[0]
+    renderer = fig.canvas.get_renderer()
+    boxes = [t.get_window_extent(renderer) for t in ax.texts]
+    assert len(boxes) == 4
+    ground = [ax.transData.transform(np.column_stack(line.get_data())) for line in ax.get_lines()]
+    for box in boxes:
+        for points in ground:
+            across = np.linspace(max(box.x0, points[0, 0]), min(box.x1, points[-1, 0]), 50)
+            assert (np.interp(across, points[:, 0], points[:, 1]) < box.y0).all()
+    for k, a in enumerate(boxes):
+        for b in boxes[k + 1:]:
+            assert min(a.x1, b.x1) <= max(a.x0, b.x0) or min(a.y1, b.y1) <= max(a.y0, b.y0)
+    plt.close(fig)
+
+
+def test_the_pseudosection_cuts_no_reading_in_half():
+    """The frame ran through the end stations and the widest spacing, and the
+    colour bar was numbered 2 x 10^2."""
+    import matplotlib.pyplot as plt
+
+    soundings, interps = _traverse(n=3)
+    fig = apparent_resistivity_pseudosection(soundings, traverse_profile(interps))
+    fig.draw_without_rendering()
+    ax, bar = fig.axes
+    dots = ax.collections[-1]
+    places = ax.transAxes.inverted().transform(ax.transData.transform(dots.get_offsets()))
+    assert places.min() > 0.015 and places.max() < 0.985
+    numbers = [t.get_text() for t in bar.get_yticklabels()]
+    assert len(numbers) >= 3 and all(n.replace(",", "").isdigit() for n in numbers)
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["1", "2", "5", "10", "20", "50", "100"]
+    plt.close(fig)
 
 
 def test_an_aquifer_thickness_that_is_only_a_minimum_says_so(tmp_path):
@@ -2020,10 +2104,8 @@ def test_a_wenner_pseudosection_names_its_spacing_a():
     assert spacing_name(soundings) == "a"
     fig = apparent_resistivity_pseudosection(soundings, traverse_profile(interps))
     try:
-        ax = fig.axes[0]
-        assert ax.get_ylabel() == "a (m)"
-        assert "The Wenner spacing a is the electrode spacing" in " ".join(
-            t.get_text() for t in ax.texts)
+        assert fig.axes[0].get_ylabel() == "a (m)"
+        assert "The Wenner spacing a is the electrode spacing" in _said(fig)
     finally:
         import matplotlib.pyplot as plt
         plt.close(fig)

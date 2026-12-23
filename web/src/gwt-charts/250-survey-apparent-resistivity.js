@@ -44,38 +44,27 @@
     var range = geometry.range || [1, 10];
     if (!xs.length || levels.length < 2) return null;
 
-    var width = opts.width || 760;
-    var noteLines = geometry.note ? wrapText(geometry.note, width - 150, 8.5) : [];
-    var base = Math.round(width * 3.4 / FIGURE_WIDTH_IN);
-    var height = (opts.height || base) + noteLines.length * 11 + 14;
-    var ticks = (geometry.ticks || []).map(function (tick) {
-      return { value: tick[0], label: tick[1] };
-    });
-    /* A filled contour pins its own axes to the data - matplotlib calls them
-     * sticky edges - so the Python section runs edge to edge with no margin,
-     * and the decade ticks then widen the vertical axis to whichever decades
-     * it labels. Padding the browser's axes instead would leave a strip of
-     * blank paper at each end of a section drawn to the same readings, which
-     * reads as ground the survey covered and measured nothing on. With no
-     * triangles to fill there is no contour and the ordinary 5% margin is
-     * what matplotlib gives the readings. */
-    var filled = (geometry.triangles || []).length > 0;
-    var yValues = logY.concat(ticks.map(function (tick) { return tick.value; }));
-    /* the top margin holds the station names as well as the title, one line
-     * each, as the Python lifts its title clear of them: with room for the
-     * title alone the names were written into it */
-    var f = frame({
-      width: width, height: height,
-      margin: { top: 46, right: 104, bottom: 46 + noteLines.length * 11, left: 62 },
-      title: opts.title || geometry.title,
-      yLabel: geometry.y_label, yDown: true,
-      xDomain: filled ? [Math.min.apply(null, xs), Math.max.apply(null, xs)]
-        : padDomain(xs, false, 0.05),
-      yDomain: filled ? [Math.min.apply(null, yValues), Math.max.apply(null, yValues)]
-        : padDomain(yValues, false, 0.05),
-      yTicks: ticks,
-    });
-    axisLabelBelow(f, geometry.x_label);
+    var width = opts.width || figureWidth(760, 620);
+    var narrow = width < 520, left = 62, right = narrow ? 14 : 96;
+    var room = [width - left - right, Math.max(220, Math.round(width * 0.36))];
+    /* Ground and spacings a little beyond the readings: the frame ran through
+     * the end stations, and cut every dot on it in half. */
+    var spare = 10 * PT, stations = geometry.stations_m || [];
+    var first = Math.min.apply(null, stations), last = Math.max.apply(null, stations);
+    var top = Math.min.apply(null, logY), foot = Math.max.apply(null, logY);
+    var across = (last - first) / (room[0] - 2 * spare), down = Math.max(foot - top, 0.1) / (room[1] - 2 * spare);
+    /* the names stand on the frame, clear of the readings and of each other,
+     * with the title over them */
+    var names = geometry.labels || [];
+    var pegs = stations.map(function (x) { return [spare + (x - first) / across, 0]; });
+    var places = placeNames(pegs, names.map(nameWidth), 12 - left, room[0] + Math.min(right - 6, 29), 3 * PT);
+    var f = lineFrame({
+      width: width, plotH: room[1], left: left, right: right, narrow: narrow, rise: riseOf(places),
+      title: opts.title || geometry.title, xLabel: geometry.x_label, yLabel: geometry.y_label, yDown: true,
+      xDomain: [first - spare * across, last + spare * across], yDomain: [top - spare * down, foot + spare * down],
+      yTicks: (geometry.ticks || []).map(function (tick) { return { value: tick[0], label: tick[1] }; }),
+      scale: { range: range, label: geometry.cbar_label }, note: geometry.note, noteColour: 'muted',
+    }).f;
     var p = f.palette;
     var logLo = Math.log(range[0]), logHi = Math.log(range[1]);
     function colourFor(value) {
@@ -144,27 +133,12 @@
         colourFor(rho[i]), ON_RAMP_INK, 3.6));
     });
 
-    /* Station names above the shallowest reading, the end ones leaning
-     * inwards so they stay on the page. */
-    var top = Math.min.apply(null, logY);
-    (geometry.stations_m || []).forEach(function (station, k) {
-      var anchor = 'middle';
-      if (geometry.stations_m.length > 1 && k === 0) anchor = 'start';
-      else if (geometry.stations_m.length > 1 &&
-        k === geometry.stations_m.length - 1) anchor = 'end';
-      f.svg.appendChild(svgEl('text', {
-        x: f.fx(station), y: f.fy(top) - 6, 'text-anchor': anchor,
-        'font-size': 9, 'font-weight': 700, fill: p.accent,
-        stroke: p.surface, 'stroke-width': 3, 'paint-order': 'stroke',
-        text: geometry.labels[k],
-      }));
+    places.forEach(function (at, k) {
+      if (at[1] >= -NAME_SIZE * 1.2) return;
+      var x = f.margin.left + pegs[k][0];
+      f.svg.appendChild(polyline([[x, f.margin.top], [x, f.margin.top + at[1] + NAME_SIZE * 0.6]],
+        { stroke: p.muted, 'stroke-width': 0.8 }));
     });
-
-    colourBar(f, {
-      x: f.margin.left + f.plotW + 14, top: f.margin.top, height: f.plotH,
-      range: range, ramp: 'viridis', label: geometry.cbar_label,
-    });
-
-    noteBelow(f, noteLines, p.muted, 8.5, 11);
+    places.forEach(function (at, k) { writeName(f, f.margin.left + at[0], f.margin.top + at[1], names[k]); });
     return f.svg;
   }

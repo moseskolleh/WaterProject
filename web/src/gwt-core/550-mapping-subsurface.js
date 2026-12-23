@@ -470,13 +470,152 @@
     return [lo, hi];
   }
 
-  /** subsurface.py geoelectric_section_along_traverse, plus the geometry
-   * ves/plots.py plot_geoelectric_section derives from what it is handed.
+  /** plotting.py log_ticks: the numbers a log axis is labelled at, which are
+   * 1, 2 and 5 in each decade, or the decades alone where that would be more
+   * than `most`.
+   * @param {number} low
+   * @param {number} high
+   * @param {number} [most] 12 by default
+   * @returns {number[]}
+   */
+  function logTicks(low, high, most) {
+    var ticks = [], decades = [];
+    for (var e = Math.floor(log10Of(low)); e <= Math.ceil(log10Of(high)); e += 1) {
+      [1, 2, 5].forEach(function (m) {
+        var tick = m * Math.pow(10, e);
+        if (tick < low * 0.999 || tick > high * 1.001) return;
+        ticks.push(tick);
+        if (m === 1) decades.push(tick);
+      });
+    }
+    return ticks.length > (most || 12) ? decades : ticks;
+  }
+
+  /** ves/plots.py layer_symbols: the symbol of each layer, read from the
+   * words it is interpreted as. Null where there is no interpretation of this
+   * model: a resistivity on its own names no rock, so such a sounding is
+   * drawn in the colours of its resistivity, never filled with a rock nobody
+   * read into it.
+   * @param {LayeredModel|null} model
+   * @param {Interpretation|Rec|null} [interpretation]
+   * @returns {Array<{rock: string, weathered: boolean, fractured: boolean}>|null}
+   */
+  function layerSymbols(model, interpretation) {
+    var layers = (interpretation && interpretation.layers) || [];
+    if (!model || !layers.length || layers.length !== model.resistivities.length) return null;
+    return layers.map(function (/** @type {Rec} */ layer) { return lithologySymbol(layer.unit); });
+  }
+
+  /** ves/plots.py column_half_width: how much ground either side of its peg a
+   * column of the section covers. `halfWidthM` is the sounding's own lateral
+   * reach. A column is never wider than half the ground to the nearest other
+   * peg, so that the ground between two soundings, which nobody measured,
+   * shows as wide as they do: at nearly the whole of that gap the columns
+   * read as one continuous exposure.
+   * @param {number[]} positions
+   * @param {number|null} [halfWidthM]
+   * @returns {number}
+   */
+  function columnHalfWidth(positions, halfWidthM) {
+    var span = (arrMax(positions) - arrMin(positions)) || 100.0;
+    if (!halfWidthM) return span / (positions.length * 2.6);
+    var gaps = diffs(positions.slice().sort(function (a, b) { return a - b; }));
+    var limit = gaps.length ? arrMin(gaps) / 4.0 : span;
+    return Math.max(Math.min(halfWidthM, limit), span * 0.004);
+  }
+
+  /** ves/plots.py section_ground: what a section shows of the ground, apart
+   * from how it is drawn.
+   *
+   * `columns` are, for each sounding, its layers down to the foot of the
+   * figure: their depths, the resistivity and the number written for it, the
+   * symbol of the words the layer is interpreted as (null without an
+   * interpretation), and whether the ground `continues` below the figure.
+   * `contacts` are the boundaries joined between two neighbours, the k-th of
+   * one with the k-th of the next, only across a gap that may be correlated.
+   * `fills` are the layers the ground between two neighbours is drawn as,
+   * faintly: only across such a gap, only where both soundings read the layer
+   * as the same ground, and only where its foot is joined as well (or is
+   * below both). Anywhere else the ground is left as paper. `key` is the
+   * words of the key: each symbol drawn, from the top of the section down,
+   * then the inferred contact.
+   * @param {LayeredModel[]} models
+   * @param {number} depthMax
+   * @param {Array<Interpretation|Rec|null>|null} [interpretations]
+   * @param {boolean[]|null} [correlate] one flag for each gap, all true by default
+   */
+  function sectionGround(models, depthMax, interpretations, correlate) {
+    function same(a, b) {
+      return a.rock === b.rock && a.weathered === b.weathered && a.fractured === b.fractured;
+    }
+    var read = models.map(function (model, k) {
+      return layerSymbols(model, interpretations && interpretations[k]);
+    });
+    /** @type {Rec[]} */
+    var drawn = [];
+    var columns = models.map(function (model, a) {
+      var tops = model.depths_top.map(Number);
+      /** @type {Rec[]} */
+      var layers = [];
+      model.resistivities.forEach(function (rho, k) {
+        if (k && tops[k] >= depthMax) return;
+        var foot = k + 1 < tops.length ? tops[k + 1] : null;
+        var continues = foot === null || foot >= depthMax;
+        var symbols = read[a];
+        layers.push({
+          top_m: tops[k], bottom_m: continues ? depthMax : foot, rho_ohm_m: Number(rho),
+          text: fmtNum(rho, 4), symbol: symbols ? symbols[k] : null, continues: continues,
+        });
+        if (symbols) drawn.push({ top: tops[k], order: drawn.length, symbol: symbols[k] });
+      });
+      return layers;
+    });
+    /** @type {Rec[]} */
+    var contacts = [];
+    /** @type {Rec[]} */
+    var fills = [];
+    for (var a = 0; a + 1 < models.length; a += 1) {
+      if (correlate && !correlate[a]) continue;
+      var left = models[a].depths_top.map(Number), right = models[a + 1].depths_top.map(Number);
+      var shared = Math.min(left.length, right.length), k;
+      for (k = 1; k < shared; k += 1) {
+        if (Math.min(left[k], right[k]) < depthMax) {
+          contacts.push({ gap: a, boundary: k, left_m: left[k], right_m: right[k] });
+        }
+      }
+      var one = read[a], two = read[a + 1];
+      if (!one || !two) continue;
+      for (k = 0; k < shared; k += 1) {
+        var footed = k + 1 < shared;
+        if (!same(one[k], two[k]) || Math.min(left[k], right[k]) >= depthMax) continue;
+        /* the half-space of one is a layer of the other: its foot is known
+         * under one peg only, and nothing joins it */
+        if (!footed && left.length !== right.length) continue;
+        fills.push({
+          gap: a, layer: k, symbol: one[k],
+          left_m: [left[k], footed ? left[k + 1] : depthMax],
+          right_m: [right[k], footed ? right[k + 1] : depthMax],
+        });
+      }
+    }
+    /** @type {string[]} */
+    var key = [];
+    drawn.sort(function (p, q) { return p.top - q.top || p.order - q.order; }).forEach(function (one) {
+      var label = symbolLabel(one.symbol);
+      if (key.indexOf(label) < 0) key.push(label);
+    });
+    if (contacts.length) key.push(phrase('ves.inferred_contact'));
+    return { columns: columns, contacts: contacts, fills: fills, key: key };
+  }
+
+  /** subsurface.py geoelectric_section_state: what the interpreted section
+   * along the traverse shows, apart from how it is drawn.
    *
    * Everything the section needs and nothing it draws: the stations at their
    * surveyed chainage rather than evenly spaced, the depth the figure runs
    * to, how much ground a column stands for, which gaps carry a correlated
-   * boundary, the note that says which do not, and the title.
+   * boundary, the note that says which do not, the ground itself
+   * (sectionGround) and the title.
    *
    * options: {title, depthMaxM} - the Python's two overridable arguments.
    * @param {Interpretation[]|null} interpretations
@@ -585,17 +724,6 @@
       });
       depthMax = arrMax(depths);
     }
-    var span = (arrMax(positions) - arrMin(positions)) || 100.0;
-    var halfWidth;
-    if (reach > 0) {
-      /* never wider than the ground to the next peg, or the columns overlap
-       * and the section reads as one continuous exposure */
-      var stepGaps = diffs(positions.slice().sort(function (a, b) { return a - b; }));
-      var limit = stepGaps.length ? arrMin(stepGaps) / 2.2 : span;
-      halfWidth = Math.max(Math.min(reach, limit), span * 0.004);
-    } else {
-      halfWidth = span / (models.length * 2.6);
-    }
     var correlate = wide.map(function (flag) { return !flag; });
     if (!correlate.length) {
       for (var k = 0; k < Math.max(models.length - 1, 0); k += 1) correlate.push(true);
@@ -617,16 +745,17 @@
       positions_m: positions,
       reach_m: reach,
       depth_max_m: depthMax,
-      half_width_m: halfWidth,
+      half_width_m: columnHalfWidth(positions, reach),
       gaps_m: profile.gaps_m,
       wide_gaps: wide,
       correlate: correlate,
       note: correlationNote(profile, reach, wide),
+      ground: sectionGround(models, depthMax, ordered, correlate),
       title: title,
       rho_range: rhoColourRange(models),
       x_label: 'Distance along profile (m)',
       y_label: 'Depth (m)',
-      cbar_label: 'Resistivity (ohm-m)',
+      cbar_label: 'Layer resistivity (ohm-m)',
     };
   }
 
@@ -749,17 +878,11 @@
       var hi = Math.max(xs[tri[0]], xs[tri[1]], xs[tri[2]]);
       return hi - lo <= maxGap;
     });
-    /* decade ticks, but only the ones the readings reach: an 80 m spread does
-     * not get a 100 m tick */
-    var decades = {}, ticks = [];
-    logY.forEach(function (value) { decades[pyRound(value, 0)] = true; });
-    Object.keys(decades).map(Number).sort(function (a, b) { return a - b; })
-      .forEach(function (tick) {
-        var spacing = Math.pow(10, tick);
-        if (arrMin(ys) / 1.5 <= spacing && spacing <= arrMax(ys) * 1.5) {
-          ticks.push([tick, formatG(spacing)]);
-        }
-      });
+    /* the spacings the readings reach, and no others: an 80 m spread does not
+     * get a 100 m tick */
+    var ticks = logTicks(arrMin(ys), arrMax(ys), 9).map(function (tick) {
+      return [log10Of(tick), tick < 1 ? formatG(tick) : commaFixed0(tick)];
+    });
     var spacing = spacingName(ordered);
     var notes = [spacingNote(spacing)];
     if (uncorrelated.length) {
@@ -2282,10 +2405,10 @@
     return caption;
   }
 
-  /** subsurface.py ground_profile_state, and mapping/terrain.py
-   * plot_ground_profile as reporting/geophysical.py _ground_profile_figure
-   * calls it: the land surface along the traverse, from the survey's own
-   * levels, against chainage, under the rules the section follows.
+  /** subsurface.py ground_profile_state, as reporting/geophysical.py
+   * _ground_profile_figure draws it: the land surface along the traverse,
+   * from the survey's own levels, against chainage, under the rules the
+   * section follows.
    *
    * Returns null where the Python says nothing - fewer than two soundings
    * carry a position and a level, so there is no profile to be missing - and
@@ -2395,10 +2518,6 @@
       open_gaps: openGaps.map(function (gap) { return [gap[0], gap[1], gap[2]]; }),
       /* station indices, each run a line of its own */
       runs: runs,
-      /* fill_between drops to nanmin(elevation) - 2.0: the ground is drawn as
-       * a solid, not as a line floating on the axis, and the base is below
-       * the lowest level so the lowest station is not drawn on the floor */
-      baseline_m: arrMin(known) - 2.0,
       /* a station with no level, and a gap the line does not cross, are both
        * said on the figure: without the words the straight line reads as a
        * slope somebody levelled */
@@ -2417,6 +2536,8 @@
     singularValues2: singularValues2, principalAxis: principalAxis,
     traverseProfile: traverseProfile, bearingText: bearingText, wideGaps: wideGaps,
     correlationNote: correlationNote, rhoColourRange: rhoColourRange,
+    logTicks: logTicks, layerSymbols: layerSymbols, columnHalfWidth: columnHalfWidth,
+    sectionGround: sectionGround,
     geoelectricSectionGeometry: geoelectricSectionGeometry,
     pseudosectionGeometry: pseudosectionGeometry,
     delaunayTriangles: delaunayTriangles, convexHull: convexHull,
