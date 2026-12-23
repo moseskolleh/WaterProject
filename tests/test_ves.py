@@ -479,8 +479,8 @@ def test_no_rock_is_named_where_nobody_read_one(walked):
 
 def _apart(fig, texts):
     """Every one of these texts on the figure and clear of the others."""
-    renderer = fig.canvas.get_renderer()
-    boxes = {t.get_text(): t.get_window_extent(renderer) for t in texts}
+    fig.draw_without_rendering()
+    boxes = {t.get_text(): t.get_window_extent() for t in texts}
     assert len(boxes) == len(texts)
     for text, box in boxes.items():
         assert box.x0 >= 0 and box.x1 <= fig.bbox.x1 and box.y1 <= fig.bbox.y1, f"{text} runs off the figure"
@@ -526,6 +526,20 @@ def test_the_names_of_close_soundings_stand_clear_of_each_other(walked):
     written = [t for t in fig.axes[0].texts if t.get_text() in names]
     assert len(written) == 3
     _apart(fig, written)
+    plt.close(fig)
+
+
+def test_a_column_with_a_close_neighbour_keeps_its_numbers(walked):
+    """The third column has another 14 m to its right, and open ground to its
+    left: its resistivities are written there, not left out."""
+    _positions, models, interps = walked
+    names = ["School A", "School B", "Market", "Clinic"]
+    fig = plot_geoelectric_section(models[:4], positions=[0.0, 14.0, 210.0, 224.0], labels=names, depth_max=50.0,
+                                   half_width_m=100.0, interpretations=interps[:4])
+    texts = fig.axes[0].texts
+    numbers = [fmt_num(rho, 4) for model in models[:4] for rho in model.resistivities]
+    assert sorted(t.get_text().removesuffix(" ohm-m") for t in texts) == sorted(names + numbers)
+    _apart(fig, texts)
     plt.close(fig)
 
 
