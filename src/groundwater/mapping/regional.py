@@ -1214,8 +1214,9 @@ def plot_study_area_map(
             _name_sites(sheet, site)
         for point in sorted(placed, key=lambda p: p.get("kind") != "recommended point"):
             if point.get("label"):
+                size = marker_style(str(point.get("kind") or "point"))[2]
                 sheet.marker_name(point["lon"], point["lat"], str(point["label"]), 7.2,
-                                  "#222222", weight="bold", gap=6.0, must=True)
+                                  "#222222", weight="bold", gap=max(6.0, size / 2 + 1.5), must=True)
         sheet.places(most=8, rank=2)
         shown = [area for area in load_chiefdoms(chiefdom_path)
                  if any(_ring_in_box(ring, box) for ring in area.rings)]
@@ -1242,7 +1243,7 @@ def _ring_in_box(ring: np.ndarray, box: tuple[float, float, float, float]) -> bo
     """Does a ring actually reach into the window?
 
     The extents are tested first because they reject almost everything
-    almost free - drawing all 166 chiefdoms and the whole geological map
+    almost free - drawing all 209 chiefdoms and the whole geological map
     into a 25 km window and letting matplotlib discard them costs a
     second a figure, and the reports draw several.
 
