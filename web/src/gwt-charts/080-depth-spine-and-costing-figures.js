@@ -373,7 +373,7 @@
     var mode = opts.mode || 'stage';
     var data = mode === 'stage' ? estimate.by_stage() : estimate.by_category();
     var p = palette();
-    var width = opts.width || figureWidth(700, 620);
+    var width = opts.width || figureWidth(540, 620);
     var barH = 26, gap = 14;
     var height = 62 + data.length * (barH + gap);
     var labelW = 160;
