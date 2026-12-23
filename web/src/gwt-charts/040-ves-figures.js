@@ -82,6 +82,113 @@
     return f.svg;
   }
 
+  /* Where each layer's resistivity is written beside the model's line:
+   * _figure_places in ves/plots.py, the same places in the same order.
+   *
+   * `steps` are the layers as [x, top, foot] in a panel of `room` (its width
+   * and height), `widths` how wide each figure is and `size` how high. A
+   * figure stands beside its own layer, to the right of the line or to the
+   * left, as near the layer's middle as it can be clear of the line, of the
+   * frame and of whatever is written already; the half-space's stands just
+   * under its top. `notes` are the words written on a level of the panel, as
+   * [width, middles], and are placed first. Returns [left edge, middle, tie]
+   * for each figure and then each note, the tie being the line to its layer of
+   * one that had to be moved off it, or null where something has no clear
+   * place. */
+  function figurePlaces(steps, widths, size, room, notes) {
+    var width = room[0], height = room[1], taken = [];
+    var line = steps.map(function (s) { return [s[0], s[1], s[0], s[2]]; });
+    steps.slice(1).forEach(function (b, k) {
+      var a = steps[k];
+      line.push([Math.min(a[0], b[0]), a[2], Math.max(a[0], b[0]), a[2]]);
+    });
+    function clear(x, y, wide) {
+      var x0 = x, y0 = y - size / 2, x1 = x + wide, y1 = y + size / 2;
+      if (x0 < 2.5 || y0 < 0.5 || x1 > width - 2.5 || y1 > height - 1.0) return false;
+      return !line.concat(taken).some(function (o) {
+        return o[0] < x1 + 1.5 && o[2] > x0 - 1.5 && o[1] < y1 + 0.8 && o[3] > y0 - 0.8;
+      });
+    }
+    function take(x, y, wide) { taken.push([x, y - size / 2, x + wide, y + size / 2]); }
+
+    var said = [];
+    for (var n = 0; n < notes.length; n++) {
+      var wide = notes[n][0], spot = null;
+      notes[n][1].forEach(function (y) {
+        [width - 4.0 - wide, 4.0].forEach(function (x) {
+          if (!spot && clear(x, y, wide)) spot = [x, y, []];
+        });
+      });
+      if (!spot) return null;
+      take(spot[0], spot[1], wide);
+      said.push(spot);
+    }
+
+    function options(k) {
+      var x = steps[k][0], top = steps[k][1], foot = steps[k][2], found = [];
+      var want = k === steps.length - 1 ? top + 0.08 * height : (top + foot) / 2;
+      var reach = Math.floor((foot - top) / 2 + 3 * size);
+      function weigh(y) {
+        /* a figure that has left its layer is tied to it by a line */
+        var off = y + size / 2 < top + Math.min(2.0, foot - top) ||
+          y - size / 2 > foot - Math.min(2.0, foot - top);
+        [false, true].forEach(function (left) {
+          var at = left ? x - 4.0 - widths[k] : x + 4.0;
+          if (clear(at, y, widths[k])) {
+            found.push([Math.abs(y - want) / size + (left ? 0.5 : 0) + (off ? 3.0 : 0), at, y, off]);
+          }
+        });
+      }
+      for (var step = 0; step <= reach; step++) {
+        weigh(want - step);
+        if (step) weigh(want + step);
+      }
+      return found.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; });
+    }
+
+    /* the layer with the fewest places to go is given one first */
+    var places = [];
+    var order = steps.map(function (s, k) { return [options(k).length, k]; })
+      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    for (var i = 0; i < order.length; i++) {
+      var k = order[i][1], best = options(k)[0];
+      if (!best) return null;
+      take(best[1], best[2], widths[k]);
+      var at = steps[k][0], near = best[1] > at ? best[1] : best[1] + widths[k];
+      places[k] = [best[1], best[2],
+        best[3] ? [[at, (steps[k][1] + steps[k][2]) / 2], [near, best[2]]] : []];
+    }
+    return places.concat(said);
+  }
+
+  /* figurePlaces, on a panel widened until everything has a place: how much
+   * paper to add beyond the model at the left and at the right, the panel
+   * keeping its size, and the places. A model of many thin layers can leave
+   * no clear place beside any of them; its figures then stand in a column
+   * beyond the line, each tied to its layer. _panel_places in ves/plots.py. */
+  function panelPlaces(steps, widths, size, room, notes) {
+    var width = room[0];
+    for (var extra = 0; extra < Math.floor(width * 0.6); extra += 5) {
+      var sides = [[0, extra], [extra, 0], [extra / 2, extra / 2]];
+      for (var i = 0; i < sides.length; i++) {
+        var left = sides[i][0], right = sides[i][1], share = (width - left - right) / width;
+        var places = figurePlaces(steps.map(function (s) {
+          return [left + s[0] * share, s[1], s[2]];
+        }), widths, size, room, notes);
+        if (places) return { left: left, right: right, places: places };
+      }
+    }
+    var beyondBy = Math.max.apply(null, widths) + 14.0, shrink = (width - beyondBy) / width;
+    var beyond = Math.max.apply(null, steps.map(function (s) { return s[0]; })) * shrink + 4.0;
+    var middles = steps.map(function (s, k) {
+      return k === steps.length - 1 ? s[1] + 0.08 * room[1] : (s[1] + s[2]) / 2;
+    });
+    var column = C.stackBlocks(middles, steps.map(function () { return size; }), 0.5, 1.0, room[1] - 1.0);
+    return { left: 0, right: beyondBy, places: steps.map(function (s, k) {
+      return [beyond + 6.0, column[k], [[s[0] * shrink, middles[k]], [beyond, middles[k]], [beyond + 5.0, column[k]]]];
+    }).concat(notes.map(function (n) { return [4.0, n[1][0], []]; })) };
+  }
+
   /* The layered model as a depth staircase, drawn beside the curve. */
   function layeredModel(model, options) {
     var opts = options || {};
@@ -94,31 +201,76 @@
     var fan = opts.fan || [];
     var fanRho = [];
     fan.forEach(function (m) { fanRho = fanRho.concat(m[0]); });
+    var width = opts.width || 340, height = opts.height || 430;
+    var margin = { top: 30, right: 22, bottom: 56, left: 56 };
+    var plotW = width - margin.left - margin.right, plotH = height - margin.top - margin.bottom;
+    var band = opts.drillBand && opts.drillBand[1] >= opts.drillBand[0]
+      ? opts.drillBand.map(function (d) { return Math.min(d, maxDepth); }) : null;
+
+    /* The resistivity of a layer is written against that layer, clear of the
+     * line, of the frame and of everything else written on the panel: that of
+     * a resistive layer used to run across the frame, and that of a thin one
+     * across the line. What is written is given its place before the panel is
+     * drawn, because the axis is run on where nothing else makes room. */
+    var domain = padDomain(rho.concat(fanRho), true, 0.12).map(function (v) { return Math.log(v) / Math.LN10; });
+    if (domain[1] - domain[0] < 0.7) {
+      /* layers of nearly one resistivity: an axis of a few ohm-metres drew
+       * them far apart, with no round number to be labelled at */
+      var centre = (domain[0] + domain[1]) / 2;
+      domain = [centre - 0.35, centre + 0.35];
+    }
+    var perDecade = plotW / (domain[1] - domain[0]);
+    var SIZE = 10.5, NOTE = 10, LETTER = 1.12;
+    var steps = [], figures = [], depth = 0;
+    rho.forEach(function (r, i) {
+      var top = depth;
+      depth = i < h.length ? depth + h[i] : maxDepth;
+      /* a layer below the frame has no step on the panel to write beside */
+      if (i && top >= maxDepth) return;
+      steps.push([(Math.log(r) / Math.LN10 - domain[0]) * perDecade, top / maxDepth * plotH,
+        Math.min(depth, maxDepth) / maxDepth * plotH]);
+      figures.push(C.fmtNum(r, 4) + ' \u03A9\u00B7m');
+    });
+    var notes = [];
+    function note(words, colour, middles) {
+      notes.push({ words: words, colour: colour, at: [textWidth(words, NOTE) * LETTER, middles] });
+    }
+    if (band) {
+      note('drilling depth, P10 to P90', 'inkSoft', [band[0] / maxDepth * plotH - 7, band[1] / maxDepth * plotH + 8]);
+    }
+    var marked = opts.investigationDepth !== null && opts.investigationDepth !== undefined &&
+      Number(opts.investigationDepth) < maxDepth;
+    if (marked) {
+      var level = Number(opts.investigationDepth) / maxDepth * plotH;
+      note('depth of investigation', 'critical', [level - 7.5, level + 8]);
+    }
+    var set = panelPlaces(steps, figures.map(function (t) { return textWidth(t, SIZE) * LETTER; }), SIZE * 1.2,
+      [plotW, plotH], notes.map(function (n) { return n.at; }));
+    var inner = (plotW - set.left - set.right) / (domain[1] - domain[0]);
+    var xDomain = [Math.pow(10, domain[0] - set.left / inner), Math.pow(10, domain[1] + set.right / inner)];
+    /* the decades alone where there are many, unless that leaves one number */
+    var ticks = plainLogTicks(xDomain);
+    var decades = ticks.filter(function (t) {
+      var power = Math.log(t.value) / Math.LN10;
+      return Math.abs(power - Math.round(power)) < 1e-9;
+    });
     var f = frame({
-      width: opts.width || 340, height: opts.height || 430,
-      margin: { top: 30, right: 22, bottom: 56, left: 56 },
+      width: width, height: height, margin: margin,
       title: opts.title || 'Layered model',
       xLabel: 'Resistivity (\u03A9\u00B7m)', yLabel: 'Depth (m)',
-      xLog: true, yDown: true,
-      xDomain: padDomain(rho.concat(fanRho), true, 0.12), yDomain: [0, maxDepth],
+      xLog: true, yDown: true, xDomain: xDomain, yDomain: [0, maxDepth],
+      xTicks: ticks.length > 4 && decades.length > 1 ? decades : ticks,
     });
     var p = f.palette;
 
     /* the drilling depth's band (PLAN.md step 3.6): the P10 to P90 of the
      * depth each model that fits would be drilled to, shaded across the
      * panel, as ves/plots.py shades it */
-    var band = opts.drillBand;
-    if (band && band[1] >= band[0]) {
-      var top = Math.min(band[0], maxDepth), base = Math.min(band[1], maxDepth);
+    if (band) {
       f.plot.appendChild(svgEl('rect', {
-        x: f.margin.left, y: f.fy(top), width: f.plotW,
-        height: Math.max(f.fy(base) - f.fy(top), 1.5),
+        x: f.margin.left, y: f.fy(band[0]), width: f.plotW,
+        height: Math.max(f.fy(band[1]) - f.fy(band[0]), 1.5),
         fill: p.accent, 'fill-opacity': 0.14,
-      }));
-      f.plot.appendChild(svgEl('text', {
-        x: f.margin.left + 4, y: f.fy(top) - 3, 'font-size': 9, fill: p.inkSoft,
-        stroke: p.surface, 'stroke-width': 2.4, 'paint-order': 'stroke',
-        text: 'drilling depth, P10 to P90',
       }));
     }
     fan.forEach(function (m) {
@@ -133,64 +285,55 @@
         'stroke-opacity': 0.35 }));
     });
 
-    var pts = [], depth = 0;
-    rho.forEach(function (r, i) {
-      var top = depth;
-      var base = i < h.length ? depth + h[i] : maxDepth;
-      pts.push([f.fx(r), f.fy(top)]);
-      pts.push([f.fx(r), f.fy(Math.min(base, maxDepth))]);
-      depth = base;
-    });
-    f.plot.appendChild(polyline(pts, { stroke: p.secondary, 'stroke-width': 2.2 }));
-
-    /* The resistivity of a layer is written against that layer. A thin layer
-     * at the surface has its midpoint above the top of the plot, and two thin
-     * layers together have midpoints a few pixels apart, so the anchors are
-     * collected first and then pushed apart inside the frame rather than
-     * written where they fall. */
-    var marks = [];
+    var pts = [];
     depth = 0;
     rho.forEach(function (r, i) {
       var top = depth;
-      var base = i < h.length ? depth + h[i] : maxDepth;
-      marks.push({
-        anchor: f.fy((top + Math.min(base, maxDepth)) / 2),
-        x: f.fx(r), text: C.fmtNum(r, 3) + ' \u03A9\u00B7m',
-      });
-      if (i < h.length) {
+      depth = i < h.length ? depth + h[i] : maxDepth;
+      pts.push([f.fx(r), f.fy(Math.min(top, maxDepth))]);
+      pts.push([f.fx(r), f.fy(Math.min(depth, maxDepth))]);
+      if (i < h.length && depth < maxDepth) {
         f.plot.appendChild(svgEl('line', {
-          x1: f.margin.left, y1: f.fy(base), x2: f.margin.left + f.plotW, y2: f.fy(base),
+          x1: f.margin.left, y1: f.fy(depth), x2: f.margin.left + f.plotW, y2: f.fy(depth),
           stroke: p.axis, 'stroke-width': 1, 'stroke-dasharray': '4 3',
         }));
       }
-      depth = base;
     });
-    stackLabels(marks, 15, f.margin.top + 8, f.margin.top + f.plotH - 4)
-      .forEach(function (item) {
-        var e = item.entry;
-        var w = textWidth(e.text, 10.5);
-        /* keep the label inside the frame whichever side of the step it is on */
-        var flip = e.x + 8 + w > f.margin.left + f.plotW;
-        if (flip && e.x - 8 - w < f.margin.left) flip = false;
-        f.plot.appendChild(svgEl('text', {
-          x: flip ? e.x - 8 : e.x + 8, y: item.y + 4, 'font-size': 10.5,
-          'text-anchor': flip ? 'end' : 'start', fill: p.inkSoft, text: e.text,
-        }));
-      });
-    markInvestigationDepth(f, opts.investigationDepth, maxDepth);
+    f.plot.appendChild(polyline(pts, { stroke: p.secondary, 'stroke-width': 2.2, 'data-model': '' }));
+    if (marked) markInvestigationDepth(f, opts.investigationDepth, maxDepth, false);
+    set.places.forEach(function (place, k) {
+      var text = figures[k], colour = p.inkSoft, size = SIZE;
+      if (k >= figures.length) {
+        text = notes[k - figures.length].words;
+        colour = p[notes[k - figures.length].colour];
+        size = NOTE;
+      }
+      if (place[2].length) {
+        f.plot.appendChild(polyline(place[2].map(function (at) {
+          return [f.margin.left + at[0], f.margin.top + at[1]];
+        }), { stroke: p.muted, 'stroke-width': 0.8 }));
+      }
+      f.plot.appendChild(svgEl('text', {
+        x: f.margin.left + place[0], y: f.margin.top + place[1] + size * 0.36,
+        'font-size': size, fill: colour, stroke: p.surface,
+        'stroke-width': 2.4, 'stroke-linejoin': 'round', 'paint-order': 'stroke', text: text,
+      }));
+    });
     return f.svg;
   }
 
   /* ves/plots.py _mark_investigation_depth: a dashed line at the depth of
    * investigation, where a figure of one sounding's model runs past it to
-   * keep the deepest fitted interface on it. */
-  function markInvestigationDepth(f, depth, depthMax) {
+   * keep the deepest fitted interface on it. `words` false leaves its name to
+   * the caller. */
+  function markInvestigationDepth(f, depth, depthMax, words) {
     if (depth === null || depth === undefined || !(Number(depth) < depthMax)) return;
     var y = f.fy(Number(depth));
     f.plot.appendChild(svgEl('line', {
       x1: f.margin.left, y1: y, x2: f.margin.left + f.plotW, y2: y,
       stroke: f.palette.critical, 'stroke-width': 1.2, 'stroke-dasharray': '5 3',
     }));
+    if (words === false) return;
     f.plot.appendChild(svgEl('text', {
       x: f.margin.left + f.plotW - 4, y: y - 3, 'text-anchor': 'end',
       'font-size': 9, fill: f.palette.critical, stroke: f.palette.surface,

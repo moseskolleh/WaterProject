@@ -505,6 +505,27 @@
     'Groundwater quality and quantity can be high if the borehole is properly ' +
     'located through appropriate hydrogeological and geophysical investigations.';
 
+  /** Whether the BGS map puts a position on sand and gravel, which hold water
+   * between their grains, rather than on rock: _on_sediment in
+   * reporting/geophysical.py. False without a position.
+   * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {boolean}
+   */
+  function onSediment(latlon) {
+    var aquifer = latlon ? aquiferUnitAt(latlon.lat, latlon.lon) : null;
+    return Boolean(aquifer) &&
+      /intergranular/i.test(String((aquifer.properties || {}).unit || ''));
+  }
+
+  /** What the soundings look for in the ground under a position, as the
+   * field-work section of the geophysical report says it.
+   * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {string}
+   */
+  function groundProspects(latlon) {
+    return phrase(onSediment(latlon) ? 'ground.prospects_sediment' : 'ground.prospects_rock');
+  }
+
   /** The geology paragraph of the geophysical report, from the map under the
    * site: _geology_for in reporting/geophysical.py.
    *
@@ -542,10 +563,8 @@
           (aq.geology ? ' (' + String(aq.geology).toLowerCase() + ')' : '') + '.');
       }
       if (parts.length) {
-        return parts.map(function (p) { return p.trim(); }).join(' ') +
-          ' Groundwater potential depends on the thickness of the weathered zone ' +
-          'and the degree of fracturing beneath it, which the soundings below ' +
-          'resolve.';
+        return parts.map(function (p) { return p.trim(); }).join(' ') + ' ' +
+          phrase(onSediment(latlon) ? 'ground.potential_sediment' : 'ground.potential_rock');
       }
     }
     if (lithologyRegionOf(district) === 'Western Area') return FREETOWN_GEOLOGY;
@@ -693,7 +712,7 @@
     areaWindow: areaWindow, homeDistrict: homeDistrict, areaMapNote: areaMapNote,
     pointInUnit: pointInUnit, geologyUnitAt: geologyUnitAt,
     aquiferUnitAt: aquiferUnitAt, unitDistrict: unitDistrict,
-    geologyParagraph: geologyParagraph,
+    geologyParagraph: geologyParagraph, groundProspects: groundProspects,
     HONEST_WINDOW_KM: HONEST_WINDOW_KM, scaleCaveat: scaleCaveat,
     outsideCountryNote: outsideCountryNote, sitePosition: sitePosition,
     utmBoxesHoldDegrees: utmBoxesHoldDegrees, degreesInUtmBoxes: degreesInUtmBoxes,

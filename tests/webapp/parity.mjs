@@ -2475,7 +2475,8 @@ await withPage(async (page, base, consoleErrors) => {
         const site = { community: 'T', chiefdom: '', district: c.district };
         const at = { lat: c.lat, lon: c.lon };
         return { window: windowOf(C.areaWindow(site, at)), note: C.areaMapNote(site, at),
-          home: homeOf(C.homeDistrict(site, at)), geology: C.geologyParagraph(site, at) };
+          home: homeOf(C.homeDistrict(site, at)), geology: C.geologyParagraph(site, at),
+          prospects: C.groundProspects(at) };
       }),
       unplaced_geology: RR.unplaced_geology.map(
         (c) => C.geologyParagraph({ district: c.district }, null)),
@@ -2520,6 +2521,23 @@ await withPage(async (page, base, consoleErrors) => {
       JSON.stringify(js.home) + ' vs ' + JSON.stringify(c.home));
     check(`${label}: the geology paragraph`, js.geology === c.geology,
       js.geology + '\n     vs ' + c.geology);
+    check(`${label}: where the water is looked for`, js.prospects === c.prospects,
+      js.prospects + '\n     vs ' + c.prospects);
+  });
+  // a report's table takes its shape from what is in it
+  const tables = await page.evaluate((T) => ({
+    widths: T.widths.map((c) => window.GWT.docx.columnWidths(c.rows, c.header, c.size)),
+    kept: T.kept.map((c) => c.rows.map((_, i) => window.GWT.docx.keepsWithNextRow(i, c.count))),
+  }), R.report_tables);
+  R.report_tables.widths.forEach((c, i) => {
+    check(`report tables: the columns of table ${i + 1}`,
+      JSON.stringify(tables.widths[i]) === JSON.stringify(c.widths),
+      JSON.stringify(tables.widths[i]) + ' vs ' + JSON.stringify(c.widths));
+  });
+  R.report_tables.kept.forEach((c, i) => {
+    check(`report tables: the rows held together in a table of ${c.count}`,
+      JSON.stringify(tables.kept[i]) === JSON.stringify(c.rows),
+      JSON.stringify(tables.kept[i]) + ' vs ' + JSON.stringify(c.rows));
   });
   R.regional.unplaced_geology.forEach((c, i) => {
     check(`regional: the geology paragraph with no position (${JSON.stringify(c.district)})`,

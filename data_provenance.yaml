@@ -120,8 +120,8 @@ datasets:
       map drawn from it carries the attribution.
     files:
       - path: src/groundwater/data/sl_basemap_osm.json
-        bytes: 1220548
-        sha256: 893dd8eb7665ddef0740ba983c799f2223d4404da7ac725d3fa923e5021e94a2
+        bytes: 1220403
+        sha256: 7d15dc9b403731f88ea1cd6f74aa03859dd6f652e5b61fb6d69daf9e562e313e
         derived: true
     embedded_in:
       - docs/js/gwt-geo.js

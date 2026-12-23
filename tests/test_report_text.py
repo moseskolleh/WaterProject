@@ -16,8 +16,8 @@ from docx import Document
 from groundwater.models import SiteMetadata, WaterQualityResult, WaterQualitySample
 from groundwater.quality import PROVISIONAL_NATIONAL_NOTE, assess_sample
 from groundwater.quality.diagrams import facies_of
-from groundwater.reporting.docx_utils import ReportBuilder
-from groundwater.reporting.geophysical import _geology_for
+from groundwater.reporting.docx_utils import ReportBuilder, column_widths, keeps_with_next_row
+from groundwater.reporting.geophysical import _formation_line, _geology_for, _on_sediment
 from groundwater.utils import plural, plural_noun, utm_text
 
 
@@ -624,3 +624,83 @@ def test_a_result_that_was_not_quantified_reaches_the_documents(sample_data, tmp
                 for table in Document(str(path)).tables for row in table.rows}
         assert rows["Nitrate (as NO3)"] == ">50", path.name
         assert rows["Total coliforms"] == "detected", path.name
+
+
+def test_the_conclusions_name_the_rock_the_geology_section_names():
+    """Rokel stands on the Bullom Group by the report's own maps and text, and
+    the conclusions said the Freetown Complex, because they went by the
+    district; and they looked for water in fractured bedrock under sand."""
+    rokel = SiteMetadata(community="Rokel", district="Western Area",
+                         easting=708958, northing=926355, utm_zone=28)
+    assert _formation_line(rokel, "") == "The geological map puts the site on this unit: Bullom Group."
+    assert _on_sediment(rokel)
+    assert "how thick the saturated sands and gravels are" in _geology_for(rokel, "")
+    assert "weathered zone" not in _geology_for(rokel, "")
+    # rock: the peninsula's hills, by their position and by their district
+    hills = SiteMetadata(community="X", district="Western Area Rural",
+                         easting=700400, northing=929000, utm_zone=28)
+    assert "Freetown Layered Complex" in _formation_line(hills, "")
+    assert not _on_sediment(hills)
+    assert "thickness of the weathered zone" in _geology_for(hills, "")
+    assert "Freetown Basic Complex" in _formation_line(SiteMetadata(district="Western Area Rural"), "")
+    # nothing to go by, and a section the analyst wrote
+    assert _formation_line(SiteMetadata(district="Bo"), "") == ""
+    assert _formation_line(rokel, "my own words") == ""
+
+
+def test_a_column_is_as_wide_as_its_contents_ask():
+    """Seven equal columns gave the driller's words for the ground the same
+    room as the hole's diameter, and ran them to five lines a row."""
+    log = [["0-5", "5", "13:30", "13:35", "1", "Light colour granite, slightly weathered, fractured", '6.5"']]
+    header = ["Depth (m)", "Interval (m)", "From", "To", "Rate (m/min)", "Sample description", "Diameter"]
+    widths = column_widths(log, header, 8.5)
+    assert sum(widths) == pytest.approx(16.0, abs=0.05)
+    assert max(widths) == widths[5] > 3 * widths[2]
+    # words that outgrow the page still leave every column a share of it
+    crowded = column_widths([["1"] * 6], ["Averyveryveryveryverylongheading"] * 6, 9.5)
+    assert sum(crowded) == pytest.approx(16.0, abs=0.05) and min(crowded) > 2.5
+    assert column_widths([["", None]], None, 9.5) == [8.0, 8.0]
+
+
+def test_a_report_page_does_not_break_a_table_a_figure_or_a_signature(tmp_path):
+    """What a client saw: a row cut across two pages, a table going on with
+    no header over it, a caption without its figure, and a line to sign with
+    the name on the next page."""
+    from PIL import Image
+
+    picture = tmp_path / "p.png"
+    Image.new("RGB", (20, 10), "white").save(picture)
+    rb = ReportBuilder(title="t")
+    rb.table([[str(i), "word"] for i in range(30)], header=["No.", "What"], caption="Long.")
+    rb.table([["a", "b"], ["c", "d"]], header=["No.", "What"])
+    rb.header_block_table([("Client", "X"), ("Date", "Y"), ("Place", "Z")])
+    rb.figure(picture, "A figure.")
+    rb.signature_block(name="N", role="Geologist", organisation="O")
+    d = Document(str(rb.save(tmp_path / "t.docx")))
+
+    def held(row):
+        return [p.paragraph_format.keep_with_next is True for c in row.cells for p in c.paragraphs]
+
+    def marked(row, tag):
+        return bool(row._tr.xpath(f"./w:trPr/w:{tag}"))
+
+    long, short, block = d.tables
+    for table in d.tables:
+        assert all(marked(row, "cantSplit") for row in table.rows)
+        for k, row in enumerate(table.rows):
+            assert set(held(row)) == {keeps_with_next_row(k, len(table.rows))}, k
+    assert [marked(row, "tblHeader") for row in long.rows[:2]] == [True, False]
+    assert marked(short.rows[0], "tblHeader") and not marked(block.rows[0], "tblHeader")
+    # short tables stand whole; the long one breaks between rows, never at its ends
+    assert [keeps_with_next_row(k, 3) for k in range(3)] == [True, True, False]
+    assert [k for k in range(31) if keeps_with_next_row(k, 31)] == [0, 1, 29]
+
+    body = [p for p in d.paragraphs]
+    figure = next(p for p in body if p._p.xpath(".//w:drawing"))
+    assert figure.paragraph_format.keep_with_next
+    assert next(p for p in body if p.text.startswith("Table 1.")).paragraph_format.keep_with_next
+    start = next(i for i, p in enumerate(body) if p.text == "REPORT SUBMITTED BY:")
+    signed = body[start:]
+    assert [p.text for p in signed][-2:] == ["Geologist", "O"]
+    assert all(p.paragraph_format.keep_with_next for p in signed[:-1])
+    assert not signed[-1].paragraph_format.keep_with_next
