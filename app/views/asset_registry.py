@@ -464,8 +464,9 @@ def _service_rounds(asset, register, evidence=()) -> None:
         st.markdown("**" + _plain(_lines[0]) + "**")
         for _line in _lines[1:]:
             st.caption(_line)
-        st.dataframe([dict(zip(round_header(), row, strict=True)) for row in round_rows(_one)],
-                     hide_index=True, width="stretch")
+        # a table and not a data frame, which cuts what is due to one line
+        st.table([{name: _plain(str(cell)) for name, cell in zip(round_header(), row, strict=True)}
+                  for row in round_rows(_one)])
     if _result["rounds"]:
         st.caption(_words["method"])
         st.caption(_words["intervals"])

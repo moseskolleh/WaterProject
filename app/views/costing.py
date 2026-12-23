@@ -328,7 +328,8 @@ def render() -> None:
         if basis and use_design and not overburden:
             st.caption(basis[1])
         boq_rows = estimate.boq_rows()
-        st.dataframe(boq_rows, hide_index=True, width="stretch", height=table_height(boq_rows))
+        st.dataframe(boq_rows, hide_index=True, width="stretch", height=table_height(boq_rows),
+                     column_config={"Item": st.column_config.TextColumn(width=460)})
         st.subheader("Summary")
         st.table(
             [

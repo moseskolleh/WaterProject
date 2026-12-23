@@ -291,7 +291,8 @@ def render() -> None:
             # row by position: two points can share an id
             site = soundings[0].site
             odds = survey_odds(interps, ranges, site.utm_zone, site.latlon, app_config())
-            st.dataframe(
+            # a table and not a data frame, which cuts the reason to one line
+            st.table(
                 [
                     {
                         "Rank": s.rank,
@@ -303,8 +304,6 @@ def render() -> None:
                     }
                     for s in suitability
                 ],
-                hide_index=True,
-                width="stretch",
             )
             best = suitability[0]
             st.success(

@@ -306,6 +306,8 @@ div[data-testid="stMetric"] [data-testid="stMetricLabel"] p {
 [data-testid="stDataFrame"], [data-testid="stTable"] {
   border-radius: var(--radius); overflow: hidden;
 }
+/* a cell that lists the layers of a sounding holds one to a line */
+[data-testid="stTable"] td [data-testid="stMarkdownContainer"] p { white-space: pre-line; }
 [data-testid="stAlert"] p { max-width: var(--measure); }
 /* an upload is one compact row: the button, or the file's name with the
    buttons that replace and remove it */

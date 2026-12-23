@@ -94,8 +94,10 @@
         /* the fan and the drilling depth's band, as the report draws them */
         fan: range ? range.fan : null, drillBand: C.drillingDepthBand(range),
       });
-      nodes.push(card(soundingId + ' — ' +
-        C.describeCurveType(interp.curve_type).split(';')[0], [
+      /* two layers have no letter, and the sentence that says what they mean
+       * is too long for a heading: it stands in the text below */
+      nodes.push(card(soundingId + ' — ' + (interp.curve_type.indexOf('2-layer') === 0
+        ? 'two layers' : C.describeCurveType(interp.curve_type).split(';')[0]), [
         S.statRow([
           S.stat('Fit error', result.fit_error_percent.toFixed(1) + '%',
             result.model.n_layers + ' layers, ' + result.n_iterations + ' iterations'),
