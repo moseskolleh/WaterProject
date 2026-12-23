@@ -78,12 +78,13 @@
 
   ReportBuilder.prototype.run = function (text, attrs) {
     var a = attrs || {};
+    /* in the order the schema lists them */
     var props = '';
+    if (a.font) props += '<w:rFonts w:ascii="' + esc(a.font) + '" w:hAnsi="' + esc(a.font) + '"/>';
     if (a.bold) props += '<w:b/>';
     if (a.italic) props += '<w:i/>';
-    if (a.size) props += '<w:sz w:val="' + Math.round(a.size * 2) + '"/>';
     if (a.color) props += '<w:color w:val="' + a.color.replace('#', '') + '"/>';
-    if (a.font) props += '<w:rFonts w:ascii="' + esc(a.font) + '" w:hAnsi="' + esc(a.font) + '"/>';
+    if (a.size) props += '<w:sz w:val="' + Math.round(a.size * 2) + '"/>';
     var rPr = props ? '<w:rPr>' + props + '</w:rPr>' : '';
     /* Cell values may carry newlines for stacked layer entries. */
     var parts = String(text === null || text === undefined ? '' : text).split('\n');
@@ -95,19 +96,20 @@
 
   ReportBuilder.prototype.paragraph = function (text, attrs) {
     var a = attrs || {};
+    /* in the order the schema lists them */
     var pPr = '';
     if (a.style) pPr += '<w:pStyle w:val="' + a.style + '"/>';
-    if (a.align) {
-      pPr += '<w:jc w:val="' + (a.align === 'justify' ? 'both' : a.align) + '"/>';
+    if (a.keepNext) pPr += '<w:keepNext/>';
+    if (a.spaceAfter !== undefined) {
+      pPr += '<w:spacing w:after="' + Math.round(a.spaceAfter * 20) + '"/>';
     }
     if (a.indentCm !== undefined) {
       pPr += '<w:ind w:left="' + Math.round(a.indentCm * 567) + '"' +
         (a.hangingCm ? ' w:hanging="' + Math.round(a.hangingCm * 567) + '"' : '') + '/>';
     }
-    if (a.spaceAfter !== undefined) {
-      pPr += '<w:spacing w:after="' + Math.round(a.spaceAfter * 20) + '"/>';
+    if (a.align) {
+      pPr += '<w:jc w:val="' + (a.align === 'justify' ? 'both' : a.align) + '"/>';
     }
-    if (a.keepNext) pPr += '<w:keepNext/>';
     var body = a.raw !== undefined ? a.raw : this.run(clean(text), a);
     this.body.push('<w:p>' + (pPr ? '<w:pPr>' + pPr + '</w:pPr>' : '') + body + '</w:p>');
     return this;
@@ -307,6 +309,65 @@
 
   /* --- tables --------------------------------------------------------------- */
 
+  /* The width between the margins of an A4 page, a character of table type to
+   * a point of its size and the margins inside a cell, in centimetres; then
+   * the longest word a column is made to hold whole and the longest line that
+   * counts when the width left over is shared out, in characters. */
+  var TEXT_WIDTH_CM = 16.0, CHARACTER_CM = 0.0185, CELL_MARGINS_CM = 0.45;
+  var LONGEST_WORD = 22, LONGEST_LINE = 60;
+
+  /* How a table's columns share the page's width, in centimetres: the sum
+   * reporting/docx_utils.py column_widths does. Every column gets its longest
+   * word whole, and what is left goes to the columns with the longest lines. */
+  function columnWidths(rows, header, fontSize) {
+    var table = (header ? [header] : []).concat(rows);
+    var count = header ? header.length
+      : table.reduce(function (most, row) { return Math.max(most, row.length); }, 1);
+    var word = [], line = [];
+    for (var i = 0; i < count; i++) {
+      var longestWord = 0, longestLine = 0;
+      table.forEach(function (row) {
+        var text = row[i] === null || row[i] === undefined ? '' : String(row[i]);
+        text.split(/\s+/).forEach(function (w) {
+          longestWord = Math.max(longestWord, Array.from(w).length);
+        });
+        text.split('\n').forEach(function (part) {
+          longestLine = Math.max(longestLine, Array.from(part).length);
+        });
+      });
+      word.push(Math.min(longestWord || 1, LONGEST_WORD));
+      line.push(Math.min(longestLine, LONGEST_LINE));
+    }
+    var size = CHARACTER_CM * fontSize;
+    var least = word.map(function (n) { return n * size + CELL_MARGINS_CM; });
+    var most = line.map(function (n, k) { return Math.max(n, word[k]) * size + CELL_MARGINS_CM; });
+    var add = function (a, b) { return a + b; };
+    var sumLeast = least.reduce(add, 0), sumMost = most.reduce(add, 0);
+    var widths;
+    if (sumMost <= TEXT_WIDTH_CM) {
+      widths = most.map(function (w) { return w * TEXT_WIDTH_CM / sumMost; });
+    } else if (sumLeast >= TEXT_WIDTH_CM) {
+      widths = least.map(function (w) { return w * TEXT_WIDTH_CM / sumLeast; });
+    } else {
+      var share = (TEXT_WIDTH_CM - sumLeast) / (sumMost - sumLeast);
+      widths = least.map(function (w, k) { return w + (most[k] - w) * share; });
+    }
+    return widths.map(function (w) { return Math.floor(w * 100 + 0.5) / 100; });
+  }
+
+  /* The rows, header included, of a table that is never split between pages. */
+  var WHOLE_ROWS = 13;
+
+  /* Whether row `index` of `count` must stand on the same page as the row
+   * after it: every row of a short table, and in a longer one the first three
+   * and the last two (docx_utils.py keeps_with_next_row). */
+  function keepsWithNextRow(index, count) {
+    return index < count - 1 && (count <= WHOLE_ROWS || index < 2 || index === count - 2);
+  }
+
+  /* A table that runs over a page repeats its header there, and no row is
+   * cut in two. Columns with no colWidthsCm share the page by what is in
+   * them. */
   ReportBuilder.prototype.table = function (rows, options) {
     var self = this;
     var opts = options || {};
@@ -321,10 +382,10 @@
         { bold: true, size: 9, keepNext: true });
     }
 
-    var widths = opts.colWidthsCm;
+    var widths = opts.colWidthsCm || columnWidths(rows, header, fontSize);
     var grid = '<w:tblGrid>';
     for (var g = 0; g < nCols; g++) {
-      var w = widths && widths[g] ? Math.round(widths[g] * 567) : Math.round(16000 / nCols);
+      var w = Math.round((widths[g] || TEXT_WIDTH_CM / nCols) * 567);
       grid += '<w:gridCol w:w="' + w + '"/>';
     }
     grid += '</w:tblGrid>';
@@ -344,7 +405,8 @@
       if (co.widthCm) props += '<w:tcW w:w="' + Math.round(co.widthCm * 567) + '" w:type="dxa"/>';
       if (co.fill) props += '<w:shd w:val="clear" w:color="auto" w:fill="' + co.fill + '"/>';
       props += '</w:tcPr>';
-      var pPr = '<w:pPr><w:spacing w:after="20"/>' +
+      var pPr = '<w:pPr>' + (co.keepNext ? '<w:keepNext/>' : '') +
+        '<w:spacing w:before="30" w:after="30"/>' +
         (co.align ? '<w:jc w:val="' + co.align + '"/>' : '') + '</w:pPr>';
       return '<w:tc>' + props + '<w:p>' + pPr +
         self.run(text === null || text === undefined ? '' : String(text), {
@@ -352,19 +414,22 @@
         }) + '</w:p></w:tc>';
     }
 
+    var count = rows.length + (header ? 1 : 0);
     if (header) {
-      xml += '<w:tr><w:trPr><w:tblHeader/></w:trPr>' +
+      xml += '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>' +
         header.map(function (text, i) {
           return cell(text, {
             bold: true, fill: self.accent, color: 'FFFFFF',
+            keepNext: keepsWithNextRow(0, count),
             widthCm: widths && widths[i],
           });
         }).join('') + '</w:tr>';
     }
-    rows.forEach(function (row) {
-      xml += '<w:tr>';
+    rows.forEach(function (row, k) {
+      xml += '<w:tr><w:trPr><w:cantSplit/></w:trPr>';
       for (var i = 0; i < nCols; i++) {
         xml += cell(row[i], {
+          keepNext: keepsWithNextRow(k + (header ? 1 : 0), count),
           widthCm: widths && widths[i],
           align: opts.align && opts.align[i] ? opts.align[i] : null,
           bold: opts.boldRows && opts.boldRows(row),
@@ -424,7 +489,8 @@
       '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
       '</a:graphicData></a:graphic></wp:inline></w:drawing>';
-    this.paragraph('', { align: 'center', raw: '<w:r>' + drawing + '</w:r>' });
+    /* a figure at the foot of a page takes its caption with it */
+    this.paragraph('', { align: 'center', keepNext: true, raw: '<w:r>' + drawing + '</w:r>' });
     this.paragraph('Figure ' + this.figureNo + '. ' + clean(caption),
       { bold: true, size: 9, align: 'center' });
     return this.figureNo;
@@ -1076,9 +1142,7 @@
       'supplied with the sounding data, so none is reported here. The sounding ' +
       'points were taken as recorded on the field sheets' +
       (site.date ? ', dated ' + site.date : '') + '.', { align: 'justify' });
-    b.paragraph('The weathered zone over the bedrock and the fractured rock ' +
-      'beneath it are the groundwater prospects in this ground, and the ' +
-      'soundings below are interpreted for both.', { align: 'justify' });
+    b.paragraph(context.prospectsNote || C.groundProspects(null), { align: 'justify' });
     /* The browser reads an elevation model on Site & maps; this report,
      * like the Python one, does not draw it until step 4.4. Silent, a
      * reader took the survey point map for a topographic one; and this is
@@ -1393,7 +1457,7 @@
     }
 
     b.references([REFERENCES.rwsn_drilling_web, REFERENCES.salwaco_geology_web,
-      REFERENCES.bgs_atlas, REFERENCES.bgs_guide]);
+      REFERENCES.bgs_atlas, REFERENCES.bgs_guide, REFERENCES.cod_ab, REFERENCES.openstreetmap]);
     b.glossary(GLOSSARY);
     return b;
   }
@@ -3456,6 +3520,7 @@
 
   GWT.docx = {
     ReportBuilder: ReportBuilder,
+    columnWidths: columnWidths, keepsWithNextRow: keepsWithNextRow,
     fieldKit: fieldKit,
     communitySheet: communitySheet,
     deskStudyReport: deskStudyReport,

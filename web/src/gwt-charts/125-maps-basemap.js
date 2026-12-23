@@ -1,0 +1,1592 @@
+
+  /* ============================================================ the ground
+   *
+   * What lies under every map of Sierra Leone: the sea and the shore, the
+   * rivers and roads, the towns, the borders and the shape of the hills. It
+   * is drawn from the layers in gwt-geo.js with the colours, widths and
+   * levels of detail of map_style.json, the same files and the same table
+   * groundwater/mapping/basemap.py draws the reports' maps from. The design is
+   * argued there; what is said here is what the browser does differently.
+   *
+   * Every measure is in points on a printed page, as in the table. A map is
+   * drawn in a group scaled so that one unit is one point. Names are placed
+   * with y counted up from the frame's lower left, as the Python counts it,
+   * and turned over only when they are drawn.
+   */
+  var KM_PER_DEGREE = 111.32;
+  var RADIAN = Math.PI / 180;
+
+  /* One counter for every clip path these files make, because an id that
+   * repeats on a page makes two figures share one shape. */
+  var clipSeq = 0;
+
+  function mapTable() { return (GWT.data || {}).mapStyle; }
+
+  /* ----------------------------------------------------------- the layers */
+
+  /* A line or an outline as one flat array, lon, lat, lon, lat, and the box
+   * it lies in. There are 180,000 points in the ground, and an array for
+   * each of them costs more than the points do. */
+  function groundLine(at) {
+    var west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+    for (var i = 0; i < at.length; i += 2) {
+      if (at[i] < west) west = at[i];
+      if (at[i] > east) east = at[i];
+      if (at[i + 1] < south) south = at[i + 1];
+      if (at[i + 1] > north) north = at[i + 1];
+    }
+    return { at: at, box: [west, south, east, north] };
+  }
+
+  function lineOf(points) {
+    var at = new Float64Array(points.length * 2);
+    points.forEach(function (point, i) {
+      at[2 * i] = point[0];
+      at[2 * i + 1] = point[1];
+    });
+    return groundLine(at);
+  }
+
+  /* Whole numbers, a position and then the step to each point after it. The
+   * steps are added up before they are multiplied, as the Python adds them,
+   * so both engines hold the same coordinate to the last bit. */
+  function unsteppedLine(steps, scale) {
+    var at = new Float64Array(steps.length), x = 0, y = 0;
+    for (var i = 0; i < steps.length; i += 2) {
+      x += steps[i];
+      y += steps[i + 1];
+      at[i] = x * scale;
+      at[i + 1] = y * scale;
+    }
+    return groundLine(at);
+  }
+
+  function lineKm(line) {
+    var at = line.at, sum = 0, total = 0, i;
+    for (i = 1; i < at.length; i += 2) sum += at[i];
+    var kx = KM_PER_DEGREE * Math.cos(sum / (at.length / 2) * RADIAN);
+    for (i = 2; i < at.length; i += 2) {
+      total += Math.hypot((at[i] - at[i - 2]) * kx, (at[i + 1] - at[i - 1]) * KM_PER_DEGREE);
+    }
+    return total;
+  }
+
+  /* Every ring of a GeoJSON polygon, holes too, kept with the geometry it was
+   * made from: the same districts are drawn on every map of a page. */
+  var ringsHeld = new WeakMap();
+  function ringLines(geometry) {
+    if (!geometry) return [];
+    var held = ringsHeld.get(geometry);
+    if (!held) {
+      var parts = geometry.type === 'MultiPolygon' ? geometry.coordinates
+        : geometry.type === 'Polygon' ? [geometry.coordinates] : [];
+      held = [];
+      parts.forEach(function (rings) {
+        rings.forEach(function (ring) { held.push(lineOf(ring)); });
+      });
+      ringsHeld.set(geometry, held);
+    }
+    return held;
+  }
+
+  /* The outer rings alone, where a hole cannot change the answer. */
+  function outerLines(geometry) {
+    if (!geometry) return [];
+    if (geometry.type === 'Polygon') return geometry.coordinates.slice(0, 1).map(lineOf);
+    return geometry.type === 'MultiPolygon'
+      ? geometry.coordinates.map(function (rings) { return lineOf(rings[0]); }) : [];
+  }
+
+  /* The bundled ground, unpacked the first time a map asks for it. Null while
+   * gwt-geo.js is not on the page: such a map is drawn without a ground. */
+  var groundHeld = null;
+  function theGround() {
+    if (groundHeld) return groundHeld;
+    if (!(GWT.data || {}).geo || !mapTable()) return null;
+    var geo = C.geoLayers();
+    if (!geo || !geo.basemap || !geo.borderLines) return null;
+    var raw = geo.basemap;
+    function lines(rows) {
+      return rows.map(function (row) { return unsteppedLine(row, raw.scale); });
+    }
+    function areas(layer, level) {
+      return layer.features.filter(function (feature) {
+        return !level || feature.properties.level === level;
+      }).map(function (feature) {
+        return { name: feature.properties.name, rings: outerLines(feature.geometry) };
+      });
+    }
+    var roads = {}, borders = {};
+    raw.roads.forEach(function (row) { roads[row.kind] = lines(row.lines); });
+    geo.borderLines.features.forEach(function (feature) {
+      borders[feature.properties.kind] = feature.geometry.coordinates.map(lineOf);
+    });
+    groundHeld = {
+      window: raw.window,
+      land: lines(raw.land), abroad: lines(raw.abroad), water: lines(raw.water),
+      rivers: raw.rivers.map(function (row) {
+        var parts = lines(row.lines);
+        return { name: row.name, lines: parts,
+          km: parts.reduce(function (sum, part) { return sum + lineKm(part); }, 0) };
+      }),
+      roads: roads, borders: borders, peaks: raw.peaks,
+      places: raw.places.map(function (row) {
+        /* rank: 0 a national capital, 1 a district town, 2 a town, 3 a village */
+        return { name: row[0], rank: row[1], home: !!row[2], lon: row[3], lat: row[4] };
+      }),
+      country: areas(geo.adminBoundaries, 'ADM0')[0].rings,
+      districts: areas(geo.adminBoundaries, 'ADM2'),
+      chiefdoms: areas(geo.chiefdomBoundaries),
+    };
+    return groundHeld;
+  }
+
+  function boxesMeet(a, b) {
+    return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+  }
+
+  function boxJoined(a, b) {
+    return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+  }
+
+  function boxOfLines(lines) {
+    return lines.reduce(function (box, line) { return boxJoined(box, line.box); },
+      [Infinity, Infinity, -Infinity, -Infinity]);
+  }
+
+  /* Whether the bundled ground reaches all of a map. Beyond it nothing is
+   * known, and drawing nothing would draw the sea. */
+  function groundCovers(box) {
+    var ground = theGround();
+    if (!ground) return false;
+    var w = ground.window;
+    return w[0] <= box[0] && w[1] <= box[1] && box[2] <= w[2] && box[3] <= w[3];
+  }
+
+  /* The country's own extent, with a margin of the ground around it. */
+  function countryBox() {
+    var ground = theGround();
+    if (!ground) return [-13.53, 6.74, -10.05, 10.18];
+    var box = boxOfLines(ground.country);
+    return [box[0] - 0.22, box[1] - 0.18, box[2] + 0.22, box[3] + 0.18];
+  }
+
+  /* The ground a local map covers, `radiusKm` either side of a point and as
+   * far up and down unless `tallKm` says otherwise. No wider than the ground
+   * that is known: a window of 400 km round Freetown asks for sea that nobody
+   * has mapped here, and would show the edge of the data as a coast. */
+  function windowBox(lon, lat, radiusKm, tallKm) {
+    var dLat = (tallKm || radiusKm) / KM_PER_DEGREE;
+    var dLon = radiusKm / (KM_PER_DEGREE * Math.max(Math.cos(lat * RADIAN), 1e-6));
+    var box = [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+    var ground = theGround();
+    if (!ground || !boxesMeet(box, ground.window)) return box;
+    var w = ground.window;
+    return [Math.max(box[0], w[0]), Math.max(box[1], w[1]),
+      Math.min(box[2], w[2]), Math.min(box[3], w[3])];
+  }
+
+  function boxWidthKm(box) {
+    return (box[2] - box[0]) * KM_PER_DEGREE * Math.cos((box[1] + box[3]) / 2 * RADIAN);
+  }
+
+  /* What a map this many kilometres across shows. */
+  function detailFor(widthKm) {
+    var levels = mapTable().detail;
+    return levels.filter(function (level) { return widthKm >= level.from_km; })[0] ||
+      levels[levels.length - 1];
+  }
+
+  /* Whether any point of these lines lies in the window. */
+  function seenIn(lines, box) {
+    return lines.some(function (line) {
+      if (!boxesMeet(line.box, box)) return false;
+      for (var i = 0; i < line.at.length; i += 2) {
+        if (line.at[i] > box[0] && line.at[i] < box[2] &&
+            line.at[i + 1] > box[1] && line.at[i + 1] < box[3]) return true;
+      }
+      return false;
+    });
+  }
+
+  function insideLine(lon, lat, line) {
+    var b = line.box, at = line.at, inside = false;
+    if (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3]) return false;
+    for (var i = 0, j = at.length - 2; i < at.length; j = i, i += 2) {
+      if ((at[i + 1] > lat) !== (at[j + 1] > lat) &&
+          lon < (at[j] - at[i]) * (lat - at[i + 1]) / (at[j + 1] - at[i + 1]) + at[i]) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function insideAny(lon, lat, lines) {
+    for (var i = 0; i < lines.length; i++) if (insideLine(lon, lat, lines[i])) return true;
+    return false;
+  }
+
+  /* Which points of a grid lie on these outlines, ground in a hole left out.
+   * Worked out a row at a time from where the outlines cross it, which over
+   * the whole country is some fifty times quicker than asking point by point. */
+  function gridOn(lines, xs, ys) {
+    var on = new Uint8Array(xs.length * ys.length);
+    ys.forEach(function (y, row) {
+      var cuts = [];
+      lines.forEach(function (line) {
+        var at = line.at;
+        if (y < line.box[1] || y > line.box[3]) return;
+        for (var i = 0, j = at.length - 2; i < at.length; j = i, i += 2) {
+          if ((at[i + 1] > y) !== (at[j + 1] > y)) {
+            cuts.push((at[j] - at[i]) * (y - at[i + 1]) / (at[j + 1] - at[i + 1]) + at[i]);
+          }
+        }
+      });
+      cuts.sort(function (a, b) { return a - b; });
+      var passed = 0;
+      xs.forEach(function (x, column) {
+        while (passed < cuts.length && cuts[passed] <= x) passed += 1;
+        on[row * xs.length + column] = passed % 2;
+      });
+    });
+    return on;
+  }
+
+  /* Twice the area an outline encloses, unsigned, in square degrees. */
+  function lineArea(line) {
+    var at = line.at, sum = 0;
+    for (var i = 2; i < at.length; i += 2) sum += at[i - 2] * at[i + 1] - at[i] * at[i - 1];
+    return Math.abs(sum);
+  }
+
+  function largestLine(lines) {
+    return lines.reduce(function (best, line) {
+      return !best || lineArea(line) > lineArea(best) ? line : best;
+    }, null);
+  }
+
+  /* An outline cut to a box, by Sutherland and Hodgman: one pass a side. What
+   * is cut runs on along the box's edge, which lies outside the frame. */
+  function clippedRing(at, box) {
+    for (var side = 0; side < 4; side++) {
+      var axis = side % 2, limit = box[side], keepsLess = side > 1, out = [];
+      for (var i = 0, j = at.length - 2; i < at.length; j = i, i += 2) {
+        var a = at[j + axis], b = at[i + axis];
+        var before = keepsLess ? a <= limit : a >= limit, now = keepsLess ? b <= limit : b >= limit;
+        if (before !== now) {
+          var t = (limit - a) / (b - a);
+          out.push(at[j] + (at[i] - at[j]) * t, at[j + 1] + (at[i + 1] - at[j + 1]) * t);
+        }
+        if (now) out.push(at[i], at[i + 1]);
+      }
+      if (out.length < 6) return [];
+      at = out;
+    }
+    return at;
+  }
+
+  /* ----------------------------------------------------------- the relief
+   *
+   * Two pictures made from the SRTM heights: the light and shade of the
+   * hills, and a wash of colour by height. They are decoded once, and each
+   * map takes from them the part under its frame, at no more dots than it is
+   * printed with. Decoding a picture takes the browser a moment, so a map
+   * drawn before it is done has its relief put in when it is, and what
+   * exports a figure waits for that (mapReady).
+   */
+  var reliefPictures = null, reliefAsked = null;
+
+  function loadRelief() {
+    if (reliefAsked) return reliefAsked;
+    var relief = (((GWT.data || {}).geo || {}).relief) || {};
+    function decoded(b64) {
+      return new Promise(function (resolve) {
+        if (!b64 || typeof Image === 'undefined') { resolve(null); return; }
+        var image = new Image();
+        image.onload = function () { resolve(image); };
+        image.onerror = function () { resolve(null); };
+        image.src = 'data:image/jpeg;base64,' + b64;
+      });
+    }
+    reliefAsked = Promise.all([decoded(relief.shade), decoded(relief.tint)]).then(function (made) {
+      reliefPictures = { shade: made[0], tint: made[1] };
+      return reliefPictures;
+    });
+    return reliefAsked;
+  }
+
+  /* The part of a relief picture under a box, as a PNG and the ground it
+   * covers. The page draws its maps again at every keystroke, so the last few
+   * are kept. */
+  var reliefCrops = [];
+  function reliefCrop(which, box, across, strength) {
+    var name = [which, box, across, strength].join('/');
+    var held = reliefCrops.filter(function (crop) { return crop.name === name; })[0];
+    if (held) return held;
+    var picture = (reliefPictures || {})[which];
+    if (!picture || !picture.width) return null;
+    var w = GWT.data.geo.basemap.relief.window;
+    var dx = (w[2] - w[0]) / picture.width, dy = (w[3] - w[1]) / picture.height;
+    var c0 = Math.max(Math.floor((box[0] - w[0]) / dx) - 2, 0);
+    var c1 = Math.min(Math.floor((box[2] - w[0]) / dx) + 3, picture.width);
+    var r0 = Math.max(Math.floor((w[3] - box[3]) / dy) - 2, 0);
+    var r1 = Math.min(Math.floor((w[3] - box[1]) / dy) + 3, picture.height);
+    if (c1 - c0 < 2 || r1 - r0 < 2) return null;
+    var shrink = Math.min(1, across / (c1 - c0));
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(2, Math.round((c1 - c0) * shrink));
+    canvas.height = Math.max(2, Math.round((r1 - r0) * shrink));
+    var href;
+    try {
+      var pen = canvas.getContext('2d', { willReadFrequently: which === 'shade' });
+      pen.imageSmoothingQuality = 'high';
+      pen.drawImage(picture, c0, r0, c1 - c0, r1 - r0, 0, 0, canvas.width, canvas.height);
+      if (which === 'shade') shadeOver(pen, canvas.width, canvas.height, strength);
+      href = canvas.toDataURL('image/png');
+    } catch (e) {
+      /* a browser that will not hand a canvas back draws the map without */
+      return null;
+    }
+    var crop = { name: name, href: href,
+      box: [w[0] + c0 * dx, w[3] - r1 * dy, w[0] + c1 * dx, w[3] - r0 * dy] };
+    reliefCrops = [crop].concat(reliefCrops).slice(0, 12);
+    return crop;
+  }
+
+  /* The grey of the shade picture as light and shadow laid over what is
+   * beneath it. `contrast` above one holds the faint slopes back: over level
+   * ground they are the noise of the radar. A large picture keeps thirty-two
+   * depths of shade, which the eye cannot tell from all of them and which
+   * makes the PNG a third of the size. */
+  function shadeOver(pen, wide, high, strength) {
+    var image = pen.getImageData(0, 0, wide, high), px = image.data;
+    var contrast = mapTable().relief.contrast, tones = new Uint8Array(256);
+    var step = wide * high > 250000 ? 255 * strength / 32 : 1;
+    for (var g = 0; g < 256; g++) {
+      var deep = Math.pow(Math.abs((g - 128) / 127), contrast) * (g > 128 ? 0.75 : 1) * strength;
+      tones[g] = Math.min(255, Math.round(Math.round(255 * deep / step) * step));
+    }
+    for (var i = 0; i < px.length; i += 4) {
+      var grey = px[i], lit = grey > 128;
+      px[i] = lit ? 255 : 41;
+      px[i + 1] = lit ? 255 : 36;
+      px[i + 2] = lit ? 255 : 51;
+      px[i + 3] = tones[grey];
+    }
+    pen.putImageData(image, 0, 0);
+  }
+
+  /* What a figure is still waiting for, by the figure: a promise that settles
+   * when nothing more will be drawn on it. */
+  var mapWaits = new WeakMap();
+  function mapReady(svg) { return mapWaits.get(svg) || Promise.resolve(); }
+
+  /* --------------------------------------------------------- type and names */
+
+  var typePen = null, typeWidths = {};
+
+  /* How wide a line of type is, in points. It is set in one face on the page
+   * and in another where it is exported, so the wider of the two is taken. */
+  function typeWidth(text, size, weight, slant) {
+    var key = (weight || '') + (slant || '') + text;
+    if (typeWidths[key] === undefined) {
+      if (typePen === null && typeof document !== 'undefined') {
+        typePen = document.createElement('canvas').getContext('2d') || false;
+      }
+      if (!typePen) return textWidth(text, size) * (weight === 'bold' ? 1.12 : 1);
+      var wide = [FONT, EXPORT_FONT].map(function (face) {
+        typePen.font = (slant === 'italic' ? 'italic ' : '') +
+          (weight === 'bold' ? '700 ' : '400 ') + '100px ' + face;
+        return typePen.measureText(text).width / 100;
+      });
+      /* measured before the page's face has arrived it is another face */
+      if (document.fonts && document.fonts.status !== 'loaded') return Math.max(wide[0], wide[1]) * size;
+      typeWidths[key] = Math.max(wide[0], wide[1]);
+    }
+    return typeWidths[key] * size;
+  }
+
+  /* Text broken into lines no wider than `room` points. */
+  function typeLines(text, room, size) {
+    var lines = [], line = '';
+    String(text || '').split(/\s+/).filter(Boolean).forEach(function (word) {
+      var longer = line ? line + ' ' + word : word;
+      if (line && typeWidth(longer, size) > room) { lines.push(line); line = word; } else line = longer;
+    });
+    return line ? lines.concat(line) : lines;
+  }
+
+  function widestOf(rows, size, weight, slant) {
+    return rows.reduce(function (most, row) {
+      return Math.max(most, typeWidth(row, size, weight, slant));
+    }, 0);
+  }
+
+  /* `count` numbers evenly spaced from `a` to `b`, both included. */
+  function spread(a, b, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) out.push(a + (b - a) * i / (count - 1));
+    return out;
+  }
+
+  /* Where names go on one map, so that no two of them share the ground:
+   * NameBoard in the Python engine, with its costs. `taken` holds what a name
+   * may not touch: other names, markers, the inset, the scale bar. `dots` are
+   * the lines it should keep off but may break. */
+  function nameBoard(wide, high, toPoints) {
+    var taken = [], dots = {}, CELL = 16;
+
+    function take(x0, y0, x1, y1) { taken.push([x0, y0, x1, y1]); }
+
+    /* A line of the ground as it lies on the map, points closer than `apart`
+     * left out. */
+    function drawn(line, apart) {
+      var at = line.at, out = [], last = null;
+      for (var i = 0; i < at.length; i += 2) {
+        var point = toPoints(at[i], at[i + 1]);
+        if (last && i < at.length - 2 && Math.abs(point[0] - last[0]) < apart &&
+            Math.abs(point[1] - last[1]) < apart) continue;
+        out.push(point);
+        last = point;
+      }
+      return out;
+    }
+
+    function avoid(line) {
+      var points = drawn(line, 1.5);
+      for (var i = 1; i < points.length; i++) {
+        var a = points[i - 1], b = points[i];
+        if (Math.max(a[0], b[0]) < 0 || Math.min(a[0], b[0]) > wide ||
+            Math.max(a[1], b[1]) < 0 || Math.min(a[1], b[1]) > high) continue;
+        var count = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
+        for (var k = 0; k < count; k++) {
+          var x = a[0] + (b[0] - a[0]) * k / count, y = a[1] + (b[1] - a[1]) * k / count;
+          var cell = Math.floor(x / CELL) + ' ' + Math.floor(y / CELL);
+          (dots[cell] = dots[cell] || []).push(x, y);
+        }
+      }
+    }
+
+    function fits(box, margin) {
+      if (box[0] < 3 || box[1] < 3 || box[2] > wide - 3 || box[3] > high - 3) return false;
+      return !taken.some(function (b) {
+        return box[0] - margin < b[2] && box[2] + margin > b[0] &&
+          box[1] - margin < b[3] && box[3] + margin > b[1];
+      });
+    }
+
+    function crossings(box) {
+      var count = 0;
+      for (var cx = Math.floor(box[0] / CELL); cx <= Math.floor(box[2] / CELL); cx++) {
+        for (var cy = Math.floor(box[1] / CELL); cy <= Math.floor(box[3] / CELL); cy++) {
+          var here = dots[cx + ' ' + cy] || [];
+          for (var i = 0; i < here.length; i += 2) {
+            if (here[i] > box[0] && here[i] < box[2] && here[i + 1] > box[1] &&
+                here[i + 1] < box[3]) count += 1;
+          }
+        }
+      }
+      return count;
+    }
+
+    /* The lower left of a name beside a marker, or null for no room. */
+    function beside(x, y, w, h, gap) {
+      var d = gap * 0.72, best = null, least = Infinity;
+      [[x + gap, y - h * 0.42], [x + d, y + d * 0.7], [x + d, y - h - d * 0.5],
+        [x - gap - w, y - h * 0.42], [x - w - d, y + d * 0.7], [x - w - d, y - h - d * 0.5],
+        [x - w / 2, y + gap], [x - w / 2, y - h - gap]].forEach(function (at, order) {
+        var box = [at[0], at[1], at[0] + w, at[1] + h];
+        if (!fits(box, 1)) return;
+        var cost = order * 0.8 + crossings(box) * 1.5;
+        if (cost < least) { best = at; least = cost; }
+      });
+      if (best) take(best[0], best[1], best[0] + w, best[1] + h);
+      return best;
+    }
+
+    /* The middle of a name on an area: well inside it, clear of its edge. */
+    function inside(lines, w, h, need) {
+      var parts = lines.map(function (line) { return drawn(line, 1.2); });
+      var every = [].concat.apply([], parts);
+      var xs = every.map(function (at) { return at[0]; }), ys = every.map(function (at) { return at[1]; });
+      function least(values) { return values.reduce(function (a, b) { return Math.min(a, b); }, Infinity); }
+      function most(values) { return values.reduce(function (a, b) { return Math.max(a, b); }, -Infinity); }
+      var x0 = Math.max(least(xs), w / 2 + 3), x1 = Math.min(most(xs), wide - w / 2 - 3);
+      var y0 = Math.max(least(ys), h / 2 + 3), y1 = Math.min(most(ys), high - h / 2 - 3);
+      if (x1 < x0 || y1 < y0) return null;
+      var shapes = parts.map(function (part) { return lineOf(part); });
+      var some = every.filter(function (_, i) { return i % Math.max(1, Math.floor(every.length / 400)) === 0; });
+      var spots = [];
+      spread(y0, y1, 17).forEach(function (cy) {
+        spread(x0, x1, 17).forEach(function (cx) {
+          /* how much of the name's own box lies on the area */
+          var held = 0;
+          [-0.48, -0.24, 0, 0.24, 0.48].forEach(function (fx) {
+            if (insideAny(cx + fx * w, cy - 0.4 * h, shapes)) held += 0.1;
+            if (insideAny(cx + fx * w, cy + 0.4 * h, shapes)) held += 0.1;
+          });
+          if (held < need - 1e-9) return;
+          /* and how far its middle is from the edge */
+          var edge = Infinity;
+          some.forEach(function (at) {
+            edge = Math.min(edge, (cx - at[0]) * (cx - at[0]) + (cy - at[1]) * (cy - at[1]));
+          });
+          spots.push({ x: cx, y: cy, score: held * 60 + Math.min(Math.sqrt(edge), 60) * 0.55 });
+        });
+      });
+      spots.sort(function (a, b) { return b.score - a.score; });
+      for (var i = 0; i < spots.length; i++) {
+        var box = [spots[i].x - w / 2, spots[i].y - h / 2, spots[i].x + w / 2, spots[i].y + h / 2];
+        if (fits(box, 1)) {
+          take(box[0], box[1], box[2], box[3]);
+          return [spots[i].x, spots[i].y];
+        }
+      }
+      return null;
+    }
+
+    /* The middle and the angle of a name that follows a line, or null: a
+     * stretch as long as the name, straight enough to be read along, with the
+     * name set just above it. The line's meanders are smoothed out first: a
+     * name follows the river, not each of its bends. */
+    function along(line, w, h) {
+      var raw = drawn(line, 0.5), far = distances(raw);
+      if (raw.length < 2 || far[far.length - 1] < w) return null;
+      var course = [];
+      for (var at = 0; at < far[far.length - 1]; at += 2) course.push(pointAt(raw, far, at));
+      var reach = Math.max(1, Math.min(Math.floor(course.length / 6), Math.floor(h * 1.6)));
+      var sums = [[0, 0]];
+      course.forEach(function (point, i) {
+        sums.push([sums[i][0] + point[0], sums[i][1] + point[1]]);
+      });
+      var smooth = course.map(function (_, i) {
+        var low = Math.max(i - reach, 0), top = Math.min(i + reach + 1, course.length);
+        return [(sums[top][0] - sums[low][0]) / (top - low), (sums[top][1] - sums[low][1]) / (top - low)];
+      });
+      far = distances(smooth);
+      var length = far[far.length - 1], best = null, leastCost = Infinity;
+      if (length < w * 1.1) return null;
+      for (var start = 0; start < length - w; start += Math.max(w * 0.35, 6)) {
+        var nine = spread(start, start + w, 9).map(pointOnCourse);
+        if (nine.some(outOfFrame)) continue;
+        var dx = nine[8][0] - nine[0][0], dy = nine[8][1] - nine[0][1], chord = Math.hypot(dx, dy);
+        if (chord < 0.86 * w) continue;
+        var angle = Math.atan2(dy, dx);
+        if (angle > Math.PI / 2) angle -= Math.PI; else if (angle < -Math.PI / 2) angle += Math.PI;
+        var cos = Math.cos(angle), sin = Math.sin(angle);
+        var mx = mean(nine, 0), my = mean(nine, 1), rise = 0;
+        /* above the highest the line itself rises off the chord */
+        for (var i = 0; i < raw.length; i++) {
+          var tx = raw[i][0] - mx, ty = raw[i][1] - my, off = ty * cos - tx * sin;
+          if (off > rise && off < h * 2.5 && Math.abs(tx * cos + ty * sin) < w / 2) rise = off;
+        }
+        mx -= sin * (rise + 1.6 + h / 2);
+        my += cos * (rise + 1.6 + h / 2);
+        var boxes = spread(-w / 2, w / 2, Math.max(3, Math.floor(w / h) + 1)).map(boxAlong(mx, my, cos, sin, h));
+        if (!boxes.every(clearByHalf)) continue;
+        var cost = (1 - chord / w) * 60 + Math.abs(angle) * 4 + rise;
+        boxes.forEach(function (box) { cost += crossings(box) * 0.6; });
+        if (cost < leastCost) { best = { x: mx, y: my, angle: angle, boxes: boxes }; leastCost = cost; }
+      }
+      if (best) best.boxes.forEach(function (box) { take(box[0], box[1], box[2], box[3]); });
+      return best;
+
+      function pointOnCourse(d) { return pointAt(smooth, far, d); }
+    }
+
+    function outOfFrame(point) {
+      return point[0] < 4 || point[0] > wide - 4 || point[1] < 4 || point[1] > high - 4;
+    }
+    function clearByHalf(box) { return fits(box, 0.5); }
+    function boxAlong(mx, my, cos, sin, h) {
+      return function (d) {
+        return [mx + cos * d - h * 0.55, my + sin * d - h * 0.55,
+          mx + cos * d + h * 0.55, my + sin * d + h * 0.55];
+      };
+    }
+
+    return { wide: wide, high: high, taken: taken, take: take, avoid: avoid, fits: fits,
+      crossings: crossings, beside: beside, inside: inside, along: along };
+  }
+
+  function mean(points, k) {
+    return points.reduce(function (sum, point) { return sum + point[k]; }, 0) / points.length;
+  }
+
+  /* How far along a line each of its points is. */
+  function distances(points) {
+    var far = [0];
+    for (var i = 1; i < points.length; i++) {
+      far.push(far[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+    }
+    return far;
+  }
+
+  function pointAt(points, far, d) {
+    var low = 0, top = far.length - 1;
+    while (top - low > 1) {
+      var half = (low + top) >> 1;
+      if (far[half] <= d) low = half; else top = half;
+    }
+    var gap = far[top] - far[low], t = gap > 0 ? Math.min(1, Math.max(0, (d - far[low]) / gap)) : 0;
+    return [points[low][0] + (points[top][0] - points[low][0]) * t,
+      points[low][1] + (points[top][1] - points[low][1]) * t];
+  }
+
+  /* ------------------------------------------------------------ the frame */
+
+  /* The shapes of the table's markers, `size` points across as matplotlib
+   * draws them, with the white edge that lifts them off the ground. */
+  function mapMarker(x, y, shape, size, fill, edge, edgeWidth) {
+    var r = size / 2, d = '', paint = { fill: fill, stroke: edge || 'none', 'stroke-width': edgeWidth || 0,
+      'stroke-linejoin': 'miter' };
+    if (shape === '*') {
+      for (var k = 0; k < 10; k++) {
+        var reach = k % 2 ? r * 0.381966 : r, turn = k * Math.PI / 5;
+        d += (k ? 'L' : 'M') + tenth(x + reach * Math.sin(turn), 100) + ' ' + tenth(y - reach * Math.cos(turn), 100);
+      }
+    } else if (shape === '^') {
+      d = 'M' + tenth(x, 100) + ' ' + tenth(y - r, 100) + 'l' + r + ' ' + size + 'h' + -size;
+    } else if (shape === 's') {
+      d = 'M' + tenth(x - r, 100) + ' ' + tenth(y - r, 100) + 'h' + size + 'v' + size + 'h' + -size;
+    } else if (shape === 'D') {
+      var half = size * Math.SQRT1_2;
+      d = 'M' + tenth(x, 100) + ' ' + tenth(y - half, 100) + 'l' + half + ' ' + half + 'l' + -half + ' ' + half +
+        'l' + -half + ' ' + -half;
+    } else {
+      return svgEl('circle', Object.assign({ cx: tenth(x, 100), cy: tenth(y, 100),
+        r: shape === '.' ? r / 2 : r }, paint));
+    }
+    return svgEl('path', Object.assign({ d: d + 'Z' }, paint));
+  }
+
+  function tenth(value, parts) {
+    var p = parts || 10;
+    return Math.round(value * p) / p;
+  }
+
+  /* The marker a kind of thing has on every map: [shape, colour, size]. */
+  function markerStyle(kind) {
+    var known = mapTable().markers;
+    return known[kind] || known.other;
+  }
+
+  /* The map inside one frame: MapSheet in the Python engine, without its
+   * page. `spec`: `host`, a group whose units are points and whose origin is
+   * the frame's upper left corner; `wide` and `high`, the frame in points;
+   * `box`, the ground it shows, in degrees; and for a map in a UTM zone's
+   * metres `zone` and `extent`, the frame's limits in them. */
+  function mapFrame(spec) {
+    var box = spec.box, wide = spec.wide, high = spec.high, zone = spec.zone || null;
+    var extent = spec.extent || box;
+    var table = mapTable(), colours = table.colours, sizes = table.type;
+    var widthKm = zone ? (extent[2] - extent[0]) / 1000 : boxWidthKm(box);
+    var detail = detailFor(widthKm);
+    var ground = groundCovers(box) ? theGround() : null;
+    var kx = wide / (extent[2] - extent[0]), ky = high / (extent[3] - extent[1]);
+    var waits = [], cornersTaken = [];
+
+    /* longitude and latitude to points from the frame's lower left */
+    function toPoints(lon, lat) {
+      if (!zone) return [(lon - extent[0]) * kx, (lat - extent[1]) * ky];
+      var at = C.geographicToUtm(lat, lon, zone);
+      return [(at.easting - extent[0]) * kx, (at.northing - extent[1]) * ky];
+    }
+    var board = nameBoard(wide, high, toPoints);
+
+    /* Whether a spot of the frame, in points from its lower left, lies on the
+     * land, on the country or across its border: read from a grid of about
+     * three points, which is enough for a name to keep off a shore by. */
+    var masks = {}, columns = Math.max(2, Math.round(wide / 3)), rows = Math.max(2, Math.round(high / 3));
+    function lies(on, x, y) {
+      if (!masks[on]) {
+        masks[on] = gridOn(ground[on], spread(box[0], box[2], columns), spread(box[1], box[3], rows));
+      }
+      var column = Math.round(x / wide * (columns - 1)), row = Math.round(y / high * (rows - 1));
+      return column >= 0 && row >= 0 && column < columns && row < rows &&
+        masks[on][row * columns + column] === 1;
+    }
+
+    /* a little more than the frame shows: what a line is cut to */
+    var over = [(box[2] - box[0]) * 0.05 + 0.0005, (box[3] - box[1]) * 0.05 + 0.0005];
+    var near = [box[0] - over[0], box[1] - over[1], box[2] + over[0], box[3] + over[1]];
+
+    clipSeq += 1;
+    var clipId = 'gwt-map-' + clipSeq;
+    spec.host.appendChild(svgEl('clipPath', { id: clipId }, [
+      svgEl('rect', { x: 0, y: 0, width: tenth(wide), height: tenth(high) })]));
+    var held = svgEl('g', { 'clip-path': 'url(#' + clipId + ')' });
+    spec.host.appendChild(held);
+    /* from the ground up; only the data answers the pointer */
+    var layer = {};
+    ['ground', 'data', 'grid', 'over', 'marks', 'names'].forEach(function (name) {
+      layer[name] = svgEl('g', name === 'data' ? null : { 'pointer-events': 'none' });
+      held.appendChild(layer[name]);
+    });
+    layer.top = svgEl('g', { 'pointer-events': 'none' });
+    spec.host.appendChild(layer.top);
+
+    /* --- lines and outlines --- */
+
+    /* Part of a line as path data. A point within a third of a point of the
+     * last one drawn is left out: it is a tenth of a millimetre on paper, and
+     * the country's rivers have sixty thousand of them. */
+    function trace(at, from, to, closed) {
+      var d = '', lastX = 0, lastY = 0;
+      for (var i = from; i < to; i += 2) {
+        var x, y;
+        if (zone) {
+          var point = toPoints(at[i], at[i + 1]);
+          x = point[0]; y = high - point[1];
+        } else {
+          x = (at[i] - extent[0]) * kx; y = high - (at[i + 1] - extent[1]) * ky;
+        }
+        if (i > from && i < to - 2 && Math.abs(x - lastX) < 0.35 && Math.abs(y - lastY) < 0.35) continue;
+        d += (i > from ? 'L' : 'M') + Math.round(x * 10) / 10 + ' ' + Math.round(y * 10) / 10;
+        lastX = x; lastY = y;
+      }
+      return closed ? d + 'Z' : d;
+    }
+
+    function within(b) {
+      return b[0] >= near[0] && b[1] >= near[1] && b[2] <= near[2] && b[3] <= near[3];
+    }
+
+    function areaPath(lines) {
+      var d = '';
+      lines.forEach(function (line) {
+        if (!boxesMeet(line.box, near)) return;
+        var at = within(line.box) ? line.at : clippedRing(line.at, near);
+        if (at.length > 4) d += trace(at, 0, at.length, true);
+      });
+      return d;
+    }
+
+    function linePath(lines) {
+      var d = '';
+      lines.forEach(function (line) {
+        if (!boxesMeet(line.box, near)) return;
+        var at = line.at, last = at.length - 2, start = -1;
+        if (within(line.box)) { d += trace(at, 0, at.length); return; }
+        for (var i = 0; i < last; i += 2) {
+          var seen = Math.min(at[i], at[i + 2]) <= near[2] && Math.max(at[i], at[i + 2]) >= near[0] &&
+            Math.min(at[i + 1], at[i + 3]) <= near[3] && Math.max(at[i + 1], at[i + 3]) >= near[1];
+          if (seen && start < 0) start = i;
+          if (!seen && start >= 0) { d += trace(at, start, i + 2); start = -1; }
+        }
+        if (start >= 0) d += trace(at, start, at.length);
+      });
+      return d;
+    }
+
+    function fill(host, lines, paint) {
+      var d = areaPath(lines);
+      if (!d) return null;
+      var path = svgEl('path', Object.assign({ d: d, 'fill-rule': 'evenodd' }, paint));
+      host.appendChild(path);
+      return path;
+    }
+
+    function stroke(host, lines, colour, width, paint) {
+      var d = linePath(lines);
+      if (!d) return;
+      host.appendChild(svgEl('path', Object.assign({ d: d, fill: 'none', stroke: colour,
+        'stroke-width': width, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, paint)));
+    }
+
+    /* A dash pattern is in points, as the table writes it. */
+    function dashed(kind) {
+      return { 'stroke-dasharray': table.dashes[kind].join(' '), 'stroke-linecap': 'butt' };
+    }
+
+    /* --- the ground --- */
+
+    /* How much of its strength the shading keeps on a map this wide. The
+     * picture's cells are over 100 m on the ground: on a narrow map they are
+     * blots, not hills, so the shading goes as the map closes in. */
+    function reliefFades() {
+      var fades = table.relief.fades_km;
+      return Math.min(Math.max((widthKm - fades[0]) / (fades[1] - fades[0]), 0), 1);
+    }
+
+    function relief(host, which, strength) {
+      var picture = svgEl('image', { 'data-relief': which, preserveAspectRatio: 'none',
+        opacity: which === 'tint' ? 0.75 : null });
+      host.appendChild(picture);
+      function put() {
+        var crop = reliefCrop(which, near, spec.dots || 1000, strength);
+        if (!crop) { picture.remove(); return; }
+        var b = crop.box, nw = toPoints(b[0], b[3]), ne = toPoints(b[2], b[3]);
+        var sw = toPoints(b[0], b[1]), se = toPoints(b[2], b[1]);
+        /* The picture is square to the meridians and a UTM frame is not
+         * quite: it is turned and sheared to fit its corners, which over a
+         * survey is right to a few metres, and a cell of it is 165. */
+        var across = [(ne[0] - nw[0] + se[0] - sw[0]) / 2, (nw[1] - ne[1] + sw[1] - se[1]) / 2];
+        var down = [(sw[0] - nw[0] + se[0] - ne[0]) / 2, (nw[1] - sw[1] + ne[1] - se[1]) / 2];
+        var midX = (nw[0] + ne[0] + sw[0] + se[0]) / 4, midY = high - (nw[1] + ne[1] + sw[1] + se[1]) / 4;
+        picture.setAttribute('href', crop.href);
+        if (zone) {
+          picture.setAttribute('width', '100');
+          picture.setAttribute('height', '100');
+          picture.setAttribute('transform', 'matrix(' + [across[0] / 100, across[1] / 100, down[0] / 100,
+            down[1] / 100, midX - across[0] / 2 - down[0] / 2, midY - across[1] / 2 - down[1] / 2].join(' ') + ')');
+        } else {
+          picture.setAttribute('x', String(tenth(midX - across[0] / 2, 100)));
+          picture.setAttribute('y', String(tenth(midY - down[1] / 2, 100)));
+          picture.setAttribute('width', String(tenth(across[0], 100)));
+          picture.setAttribute('height', String(tenth(down[1], 100)));
+        }
+      }
+      if (reliefPictures) put(); else waits.push(loadRelief().then(put));
+    }
+
+    /* The sea, the land on it and, on a reference map, the wash of colour. */
+    function drawGround(options) {
+      var land = (options || {}).land || MAP_LAND;
+      layer.ground.appendChild(svgEl('rect', { x: 0, y: 0, width: tenth(wide), height: tenth(high),
+        fill: ground ? MAP_SEA : land }));
+      if (!ground) return;
+      fill(layer.ground, ground.land, { fill: land, 'data-ground': 'land' });
+      if ((options || {}).reliefColour) relief(layer.ground, 'tint');
+    }
+
+    /* What lies over the data: the ground across the border, the shading, the
+     * water, the roads and the borders. `thematic` is a map whose colours are
+     * its subject: the ground across the border is outside the data there, and
+     * is painted out. */
+    function reference(options) {
+      if (!ground) return;
+      var o = Object.assign({ borders: ['chiefdom', 'district'], roads: true, rivers: true }, options);
+      var top = layer.over;
+      if (o.thematic) fill(top, ground.abroad, { fill: MAP_FOREIGN_LAND, 'data-ground': 'abroad' });
+      var strength = o.relief === undefined
+        ? table.relief[o.thematic ? 'thematic' : 'reference'] * reliefFades() : o.relief;
+      if (strength) relief(top, 'shade', strength);
+      if (!o.thematic) {
+        fill(top, ground.abroad, { fill: MAP_FOREIGN_LAND, 'fill-opacity': 0.45, 'data-ground': 'abroad' });
+      }
+      if (o.rivers) {
+        /* under the sea and the wide water: a centre line stops at the shore */
+        var named = [], unnamed = [];
+        ground.rivers.forEach(function (river) {
+          if (river.km >= detail.shortest_river_km) {
+            (river.name ? named : unnamed).push.apply(river.name ? named : unnamed, river.lines);
+          }
+        });
+        if (detail.unnamed_rivers) {
+          stroke(top, unnamed, colours.river, detail.river_width * 0.6, { 'data-ground': 'stream' });
+        }
+        stroke(top, named, colours.river, detail.river_width, { 'data-ground': 'river' });
+      }
+      /* the sea again, cut round the land, so that no fill and no shading
+       * runs over the shore */
+      var shore = areaPath(ground.land);
+      top.appendChild(svgEl('path', { d: 'M-90-90H' + tenth(wide + 90) + 'V' + tenth(high + 90) + 'H-90Z' + shore,
+        'fill-rule': 'evenodd', fill: MAP_SEA, 'data-ground': 'sea' }));
+      var smallest = detail.smallest_water_km / KM_PER_DEGREE;
+      fill(top, ground.water.filter(function (line) {
+        return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= smallest;
+      }), { fill: colours.water, stroke: colours.river, 'stroke-width': 0.25, 'data-ground': 'water' });
+      if (o.roads) {
+        ['tertiary', 'secondary', 'primary', 'trunk'].forEach(function (kind) {
+          var width = detail.roads[kind];
+          if (!width) return;
+          if (width >= 1) {
+            stroke(top, ground.roads[kind], colours.road_case, width + 1, { 'stroke-opacity': 0.85 });
+          }
+          stroke(top, ground.roads[kind], colours[kind], width, { 'data-ground': kind });
+        });
+      }
+      ['chiefdom', 'district'].forEach(function (kind) {
+        if (o.borders.indexOf(kind) >= 0) drawBorder(top, kind);
+      });
+      stroke(top, ground.borders.border, colours.border_band, table.lines.border_band, { 'stroke-opacity': 0.35 });
+      drawBorder(top, 'border');
+      if (shore) {
+        top.appendChild(svgEl('path', { d: shore, fill: 'none', stroke: colours.coast,
+          'stroke-width': table.lines.coast, 'stroke-linejoin': 'round', 'data-ground': 'coast' }));
+      }
+      keepNamesOff(['border'].concat(o.borders));
+      ground.land.forEach(avoid);
+    }
+
+    /* The roads and the borders as lines alone, over a picture whose colours
+     * are what the figure is about. The roads are all one grey, so that none
+     * reads as a value or as a line the figure has found, and the shore and
+     * the rivers are left to the figure: a terrain analysis has a sea and
+     * streams of its own, and two sets of blue lines cannot be told apart. */
+    function outline() {
+      if (!ground) return;
+      ['tertiary', 'secondary', 'primary', 'trunk'].forEach(function (kind) {
+        var width = detail.roads[kind];
+        if (!width) return;
+        stroke(layer.over, ground.roads[kind], colours.road_case, width + 0.9, { 'stroke-opacity': 0.6 });
+        stroke(layer.over, ground.roads[kind], colours.road_plain, width * 0.8, { 'data-ground': kind });
+      });
+      drawBorder(layer.over, 'district');
+      drawBorder(layer.over, 'border');
+      keepNamesOff(['district', 'border']);
+    }
+
+    function drawBorder(host, kind) {
+      stroke(host, ground.borders[kind], colours[kind], table.lines[kind],
+        Object.assign({ 'data-ground': kind + '-border' }, dashed(kind)));
+    }
+
+    function avoid(line) { if (boxesMeet(line.box, box)) board.avoid(line); }
+
+    function keepNamesOff(kinds) {
+      kinds.forEach(function (kind) { ground.borders[kind].forEach(avoid); });
+    }
+
+    /* --- the data --- */
+
+    /* A GeoJSON area. With `title` it says its name under the pointer. */
+    function area(geometry, paint, title) {
+      var path = fill(layer.data, ringLines(geometry), paint);
+      if (path && title) path.appendChild(svgEl('title', { text: title }));
+      return path;
+    }
+
+    /* Outlines of the ground's own, filled as data. */
+    function lines(rings, paint) { return fill(layer.data, rings, paint); }
+
+    /* --- names --- */
+
+    /* Type centred on a spot in points from the frame's lower left. */
+    function write(x, y, rows, size, colour, options) {
+      var o = options || {}, cy = high - y;
+      var line = svgEl('text', { 'text-anchor': 'middle', 'font-size': size, fill: colour,
+        'font-weight': o.weight === 'bold' ? 700 : null, 'font-style': o.slant || null,
+        stroke: '#FFFFFF', 'stroke-width': o.halo || 1.9, 'stroke-opacity': 0.8,
+        'stroke-linejoin': 'round', 'paint-order': 'stroke',
+        'data-name': o.name || rows.join(' '), 'data-kind': o.kind || null,
+        transform: o.angle ? 'rotate(' + tenth(-o.angle / RADIAN) + ' ' + tenth(x) + ' ' + tenth(cy) + ')' : null });
+      rows.forEach(function (row, i) {
+        var at = { x: tenth(x), y: tenth(cy + (i - (rows.length - 1) / 2) * size * 1.12 + size * 0.35) };
+        if (rows.length === 1) {
+          line.setAttribute('x', String(at.x));
+          line.setAttribute('y', String(at.y));
+          line.textContent = row;
+        } else {
+          line.appendChild(svgEl('tspan', { x: at.x, y: at.y, text: row }));
+        }
+      });
+      (o.host || layer.names).appendChild(line);
+    }
+
+    /* A marker, and the ground under it kept clear of names. */
+    function marker_(lon, lat, shape, size, colour, options) {
+      var at = toPoints(lon, lat), o = options || {};
+      var node = mapMarker(at[0], high - at[1], shape, size, colour, o.edge || '#FFFFFF', 1);
+      if (o.title) node.appendChild(svgEl('title', { text: o.title }));
+      if (o.kind) node.setAttribute('data-marker', o.kind);
+      layer.marks.appendChild(node);
+      keepClear(lon, lat, size / 2);
+    }
+
+    function keepClear(lon, lat, radius) {
+      var at = toPoints(lon, lat);
+      board.take(at[0] - radius, at[1] - radius, at[0] + radius, at[1] + radius);
+    }
+
+    /* A name beside a marker, where there is room for it. `must` writes it to
+     * the right of the marker when there is none: the name of the site itself
+     * is not one to leave out. */
+    function markerName(lon, lat, text, size, colour, options) {
+      var o = options || {}, gap = o.gap || 5, at = toPoints(lon, lat);
+      var w = typeWidth(text, size, o.weight) + 2, h = size * 1.05;
+      var spot = board.beside(at[0], at[1], w, h, gap);
+      if (!spot) {
+        if (!o.must || at[0] < 0 || at[0] > wide || at[1] < 0 || at[1] > high) return false;
+        spot = [Math.min(at[0] + gap, wide - w - 2), at[1] - h * 0.42];
+      }
+      write(spot[0] + w / 2, spot[1] + h / 2, [text], size, colour, o);
+      return true;
+    }
+
+    /* A name on an area, on one line or two, where it fits inside. */
+    function areaName(lines, text, size, colour, options) {
+      var o = options || {}, words = text.split(' '), forms = [[text]];
+      if (words.length > 1) {
+        var best = null;
+        for (var i = 1; i < words.length; i++) {
+          var pair = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
+          if (!best || Math.abs(pair[0].length - pair[1].length) <
+              Math.abs(best[0].length - best[1].length)) best = pair;
+        }
+        forms.push(best);
+      }
+      var shown = lines.filter(function (line) { return boxesMeet(line.box, box); });
+      return shown.length > 0 && forms.some(function (rows) {
+        var w = widestOf(rows, size, o.weight, o.slant) + 2, h = size * 1.12 * rows.length;
+        var at = board.inside(shown, w, h, o.need || 0.6);
+        if (at) write(at[0], at[1], rows, size, colour, o);
+        return !!at;
+      });
+    }
+
+    /* The towns and villages, largest first, as many as can be read. */
+    function places(options) {
+      if (!ground) return;
+      var o = options || {}, shown = 0;
+      var rank = o.rank === undefined ? detail.place_rank : o.rank;
+      var most = o.most === undefined ? detail.places : o.most;
+      for (var i = 0; i < ground.places.length && shown < most; i++) {
+        var place = ground.places[i];
+        if (place.rank > rank) break;
+        if (!(place.lon > box[0] && place.lon < box[2] && place.lat > box[1] && place.lat < box[3])) continue;
+        if (!place.home && place.rank > 1) continue;
+        var at = toPoints(place.lon, place.lat), dot = [4.6, 3.6, 2.8, 1.9][place.rank], r = dot / 2;
+        if (!board.fits([at[0] - r, at[1] - r, at[0] + r, at[1] + r], 0)) continue;
+        var tone = !place.home ? colours.country_name : place.rank < 3 ? colours.town : colours.village;
+        var size = [sizes.capital, sizes.city, sizes.town, sizes.village][place.rank];
+        if (!markerName(place.lon, place.lat, place.name, size, tone,
+          { weight: place.rank ? null : 'bold', gap: r + 2.6, kind: 'place' })) continue;
+        board.take(at[0] - r, at[1] - r, at[0] + r, at[1] + r);
+        layer.marks.appendChild(mapMarker(at[0], high - at[1], place.rank ? 'o' : 's', dot,
+          place.rank === 1 || place.rank === 2 ? '#FFFFFF' : tone, place.rank < 3 ? tone : null, 0.9));
+        shown += 1;
+      }
+    }
+
+    function riverNames(options) {
+      if (!ground) return;
+      var most = (options || {}).most || detail.river_names, size = sizes.river, shown = 0;
+      ground.rivers.filter(function (river) { return river.name.length > 2; }).map(function (river) {
+        return { river: river, shown: river.lines.reduce(function (sum, line) {
+          return sum + lengthShown(line);
+        }, 0) };
+      }).filter(function (row) { return row.shown > 0; })
+        .sort(function (a, b) { return b.shown - a.shown; })
+        .forEach(function (row) {
+          if (shown >= most) return;
+          var w = typeWidth(row.river.name, size, null, 'italic') + 3;
+          var named = row.river.lines.filter(function (line) { return boxesMeet(line.box, box); })
+            .sort(function (a, b) { return b.at.length - a.at.length; })
+            .some(function (line) {
+              var at = board.along(line, w, size);
+              if (at) {
+                write(at.x, at.y, [row.river.name], size, colours.river_name,
+                  { slant: 'italic', angle: at.angle, halo: 1.6, kind: 'river' });
+              }
+              return !!at;
+            });
+          if (named) shown += 1;
+        });
+    }
+
+    function lengthShown(line) {
+      if (!boxesMeet(line.box, box)) return 0;
+      var here = 0;
+      for (var i = 0; i < line.at.length; i += 2) {
+        if (line.at[i] > box[0] && line.at[i] < box[2] &&
+            line.at[i + 1] > box[1] && line.at[i + 1] < box[3]) here += 1;
+      }
+      return here > 1 ? lineKm(line) * here / (line.at.length / 2) : 0;
+    }
+
+    /* The districts, the lit ones first and in the site's red. */
+    function districtNames(home) {
+      if (!ground) return;
+      var lit = home || [], rows = ground.districts.map(function (district) {
+        return { name: district.name, rings: district.rings,
+          home: lit.indexOf(district.name.toLowerCase()) >= 0, size: lineArea(largestLine(district.rings)) };
+      });
+      rows.sort(function (a, b) { return a.home !== b.home ? (a.home ? -1 : 1) : b.size - a.size; });
+      rows.forEach(function (row) {
+        var colour = row.home ? MAP_SITE : colours.district_name;
+        if (!areaName(row.rings, row.name, sizes.district, colour, { weight: 'bold', need: 0.7, kind: 'district' })) {
+          outsideName(row.rings, row.name, sizes.district, colour);
+        }
+      });
+    }
+
+    /* The chiefdoms of a local map, largest first, each only where its name
+     * has room on it. */
+    function chiefdomNames() {
+      if (!ground) return;
+      ground.chiefdoms.filter(function (area_) {
+        return area_.rings.some(function (ring) { return lineReachesBox(ring, box); });
+      }).map(function (area_) {
+        return { name: area_.name, rings: area_.rings, size: lineArea(largestLine(area_.rings)) };
+      }).sort(function (a, b) { return b.size - a.size; }).forEach(function (area_) {
+        areaName(area_.rings, C.chiefdomLabel(area_.name), sizes.chiefdom, colours.chiefdom_name,
+          { slant: 'italic', need: 0.85, kind: 'chiefdom' });
+      });
+    }
+
+    /* A name an area is too small for, set beside it with a leader, which is
+     * shorter on a phone's map: a third of the map long, it leads nowhere. */
+    function outsideName(lines, text, size, colour) {
+      var middle = middleOf(largestLine(lines)), at = toPoints(middle[0], middle[1]);
+      if (!(at[0] > 6 && at[0] < wide - 6 && at[1] > 6 && at[1] < high - 6)) return;
+      var words = text.split(' ');
+      var rows = words.length < 3 ? [text] : [words.slice(0, -1).join(' '), words[words.length - 1]];
+      var w = widestOf(rows, size, 'bold') + 2, h = size * 1.12 * rows.length;
+      [16, 26, 38, 52, 68, 86].some(function (far) {
+        var reach = far * Math.min(1, wide / 400);
+        return [200, 180, 225, 160, 250, 140, 20, 340, 45, 315, 90, 270].some(function (turn) {
+          var cos = Math.cos(turn * RADIAN), sin = Math.sin(turn * RADIAN);
+          var cx = at[0] + cos * (reach + w / 2 * Math.abs(cos)), cy = at[1] + sin * (reach + h / 2 * Math.abs(sin));
+          var spot = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+          if (!board.fits(spot, 1.5) || board.crossings(spot) > 3) return false;
+          /* on a neighbour's ground a name says that ground is its own */
+          var claimed = spread(spot[0], spot[2], 5).some(function (x) {
+            return spread(spot[1], spot[3], 3).some(function (y) { return lies('country', x, y); });
+          });
+          if (claimed) return false;
+          board.take(spot[0], spot[1], spot[2], spot[3]);
+          layer.names.appendChild(svgEl('line', { x1: tenth(at[0]), y1: tenth(high - at[1]),
+            x2: tenth(cx - cos * w / 2 * Math.abs(cos)), y2: tenth(high - cy + sin * h / 2 * Math.abs(sin)),
+            stroke: colour, 'stroke-width': 0.6, 'stroke-opacity': 0.8 }));
+          write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
+          return true;
+        });
+      });
+    }
+
+    /* Guinea, Liberia and the ocean, on the ground they name. */
+    function countryNames() {
+      if (!ground) return;
+      wideName('GUINEA', [-10.9, 10.2]);
+      wideName('LIBERIA', [-10.2, 6.95]);
+      var sea = [], land = [];
+      spread(0, high, 36).forEach(function (y) {
+        spread(0, wide, 36).forEach(function (x) { (lies('land', x, y) ? land : sea).push({ at: [x, y] }); });
+      });
+      if (sea.length > 0.06 * 36 * 36) seaName(sea, land);
+    }
+
+    function wideName(text, target) {
+      var spaced = text.split('').join(' '), size = sizes.country, w = typeWidth(spaced, size, 'bold') + 4;
+      var want = toPoints(target[0], target[1]), least = Infinity;
+      /** @type {any} */
+      var best = null;
+      spread(0, high, 34).forEach(function (y) {
+        spread(0, wide, 34).forEach(function (x) {
+          var far = Math.hypot(x - want[0], y - want[1]);
+          if (far >= least) return;
+          var spot = [x - w / 2, y - size, x + w / 2, y + size];
+          if (!board.fits(spot, 2)) return;
+          far += board.crossings(spot) * 12;
+          if (far >= least || !spread(x - w / 2, x + w / 2, 5).every(function (at) {
+            return lies('abroad', at, y);
+          })) return;
+          best = { at: [x, y], spot: spot };
+          least = far;
+        });
+      });
+      if (!best) return;
+      board.take(best.spot[0], best.spot[1], best.spot[2], best.spot[3]);
+      write(best.at[0], best.at[1], [spaced], size, colours.country_name,
+        { weight: 'bold', name: text, kind: 'country' });
+    }
+
+    function seaName(sea, land) {
+      var rows = ['Atlantic', 'Ocean'], size = sizes.sea;
+      var w = typeWidth(rows[0], size, null, 'italic') + 6, h = size * 2.4;
+      sea.forEach(function (spot) {
+        spot.far = Infinity;
+        land.forEach(function (other) {
+          var dy = (spot.at[1] - other.at[1]) * 1.4, dx = spot.at[0] - other.at[0];
+          spot.far = Math.min(spot.far, dx * dx + dy * dy);
+        });
+        spot.far = Math.sqrt(spot.far);
+      });
+      sea.sort(function (a, b) { return Math.min(b.far, 70) - Math.min(a.far, 70); });
+      for (var i = 0; i < sea.length && sea[i].far >= w / 2; i++) {
+        var at = sea[i].at, spot = [at[0] - w / 2, at[1] - h / 2, at[0] + w / 2, at[1] + h / 2];
+        if (!board.fits(spot, 2) || !openSea(at)) continue;
+        board.take(spot[0], spot[1], spot[2], spot[3]);
+        write(at[0], at[1], rows, size, colours.sea_name, { slant: 'italic', halo: 1.2, kind: 'sea' });
+        return;
+      }
+    }
+
+    /* Whether a place at sea is the ocean and not an estuary. The coast faces
+     * south-west, so from the ocean nothing but water lies that way. */
+    function openSea(at) {
+      var lon = box[0] + at[0] / wide * (box[2] - box[0]), lat = box[1] + at[1] / high * (box[3] - box[1]);
+      return !spread(0, 0.7, 36).some(function (away) {
+        return insideAny(lon - away, lat - away, ground.land);
+      });
+    }
+
+    function peaks() {
+      if (!ground) return;
+      ground.peaks.forEach(function (peak) {
+        var lon = peak[1], lat = peak[2];
+        if (!(lon > box[0] && lon < box[2] && lat > box[1] && lat < box[3])) return;
+        if (markerName(lon, lat, peak[0] + ' ' + S.thousands(Math.round(peak[3])) + ' m', 5.8, colours.peak,
+          { kind: 'peak' })) {
+          var at = toPoints(lon, lat);
+          layer.marks.appendChild(mapMarker(at[0], high - at[1], '^', 3.8, colours.peak));
+          keepClear(lon, lat, 3);
+        }
+      });
+    }
+
+    /* --- the furniture --- */
+
+    /* The corner where a box this size, in points, hides least. A marker under
+     * it is the worst thing it can hide, then the room for a marker's name
+     * beside it, then land: a corner of open sea is where a reader loses
+     * nothing. The corner is taken, and kept clear of names; its lower left is
+     * returned. */
+    function corner(w, h, spots, among) {
+      var least = Infinity;
+      /** @type {any} */
+      var best = null;
+      among.filter(function (name) { return cornersTaken.indexOf(name) < 0; }).forEach(function (name, order) {
+        var x = /left/.test(name) ? 0 : wide - w, y = /lower/.test(name) ? 0 : high - h;
+        /* how far each marker is outside the box, in fractions of the map */
+        var off = (spots || []).map(function (spot) {
+          var at = toPoints(spot[0], spot[1]);
+          return Math.max((x - at[0]) / wide, (at[0] - x - w) / wide, (y - at[1]) / high, (at[1] - y - h) / high);
+        });
+        var hidden = off.filter(function (far) { return far < 0.04; }).length;
+        var close = off.some(function (far) { return far < 0.2; });
+        var land = 0;
+        if (ground) {
+          spread(x, x + w, 12).forEach(function (px) {
+            spread(y, y + h, 12).forEach(function (py) { if (lies('land', px, py)) land += 1; });
+          });
+        }
+        var cost = hidden * 100 + (close ? 12 : 0) + land / 14.4 + order * 0.1;
+        if (cost < least) { least = cost; best = { name: name, x: x, y: y }; }
+      });
+      if (!best) return { x: 0, y: 0 };
+      cornersTaken.push(best.name);
+      board.take(best.x, best.y, best.x + w, best.y + h);
+      return best;
+    }
+
+    function plate(at, w, h, name) {
+      var group = svgEl('g', { 'data-furniture': name,
+        transform: 'translate(' + tenth(at.x) + ' ' + tenth(high - at.y - h) + ')' });
+      group.appendChild(svgEl('rect', { width: tenth(w), height: tenth(h), fill: '#FFFFFF', 'fill-opacity': 0.88 }));
+      layer.top.appendChild(group);
+      return group;
+    }
+
+    /* The scale bar and the arrow, each on the corner that hides least, on a
+     * plate: a bar laid straight on a map with roads and rivers in it is one
+     * more line among them. The bar is cut in four, so that a distance can be
+     * counted off it. */
+    function scaleAndNorth(spots) {
+      var km = scaleLength(widthKm), bar = km / widthKm * wide, w = bar + 34, h = 23;
+      var group = plate(corner(w, h, spots, ['lower left', 'lower right', 'upper left']), w, h, 'scale');
+      var left = (w - bar) / 2 - bar * 0.02, foot = h * 0.76, thick = h * 0.17;
+      for (var i = 0; i < 4; i++) {
+        group.appendChild(svgEl('rect', { x: tenth(left + bar * i / 4, 100), y: tenth(foot - thick, 100),
+          width: tenth(bar / 4, 100), height: tenth(thick, 100), fill: i % 2 ? '#FFFFFF' : MAP_INK,
+          stroke: MAP_INK, 'stroke-width': 0.5 }));
+      }
+      var inMetres = km < 1, unit = inMetres ? 1000 : 1;
+      [[0, '0'], [0.5, C.formatG(km * unit / 2)], [1, C.formatG(km * unit) + (inMetres ? ' m' : ' km')]]
+        .forEach(function (mark) {
+          group.appendChild(svgEl('text', { x: tenth(left + bar * mark[0]), y: tenth(foot - thick * 1.7),
+            'text-anchor': 'middle', 'font-size': 6.2, fill: MAP_INK, text: mark[1] }));
+        });
+
+      var arrow = plate(corner(22, 34, spots, ['upper right', 'upper left', 'lower right']), 22, 34, 'north');
+      var base = 34 * 0.88, tip = 34 * 0.32, notch = base - (base - tip) * 0.22;
+      [[1, MAP_INK], [-1, '#FFFFFF']].forEach(function (side) {
+        arrow.appendChild(svgEl('path', { d: 'M11 ' + tenth(tip) + 'L' + tenth(11 + side[0] * 5.28) + ' ' + tenth(base) +
+          'L11 ' + tenth(notch) + 'Z', fill: side[1], stroke: MAP_INK, 'stroke-width': 0.5,
+          'stroke-linejoin': 'round' }));
+      });
+      arrow.appendChild(svgEl('text', { x: 11, y: 9.6, 'text-anchor': 'middle', 'font-size': 7.6,
+        'font-weight': 700, fill: MAP_INK, text: 'N' }));
+    }
+
+    /* A thumbnail of the country with this map's ground marked on it. */
+    function inset(spots) {
+      if (!ground) return;
+      var land = boxOfLines(ground.country);
+      /* more room above, for the name of the country over its straight
+       * northern border */
+      var view = [land[0] - 0.12, land[1] - 0.12, land[2] + 0.12, land[3] + 0.42];
+      var w = wide * 0.27;
+      var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
+      var at = corner(w + 10, h + 10, spots, ['lower right', 'upper left', 'lower left', 'upper right']);
+      var group = svgEl('g', { 'data-furniture': 'inset',
+        transform: 'translate(' + tenth(at.x + 5) + ' ' + tenth(high - at.y - 5 - h) + ')' });
+      layer.top.appendChild(group);
+      clipSeq += 1;
+      var id = 'gwt-map-' + clipSeq;
+      group.appendChild(svgEl('clipPath', { id: id }, [
+        svgEl('rect', { width: tenth(w), height: tenth(h) })]));
+      var body = svgEl('g', { 'clip-path': 'url(#' + id + ')' });
+      group.appendChild(body);
+      body.appendChild(svgEl('rect', { width: tenth(w), height: tenth(h), fill: MAP_SEA }));
+      var sx = w / (view[2] - view[0]), sy = h / (view[3] - view[1]);
+      function small(lines, closed) {
+        var d = '';
+        lines.forEach(function (line) {
+          var last = null;
+          if (!boxesMeet(line.box, view)) return;
+          for (var i = 0; i < line.at.length; i += 2) {
+            var x = tenth((line.at[i] - view[0]) * sx), y = tenth((view[3] - line.at[i + 1]) * sy);
+            if (last && i < line.at.length - 2 && Math.abs(x - last[0]) < 0.5 && Math.abs(y - last[1]) < 0.5) continue;
+            d += (last ? 'L' : 'M') + x + ' ' + y;
+            last = [x, y];
+          }
+          if (closed) d += 'Z';
+        });
+        return d;
+      }
+      var shore = small(ground.land.filter(function (line) {
+        return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) > 0.05;
+      }), true);
+      body.appendChild(svgEl('path', { d: shore, fill: MAP_FOREIGN_LAND }));
+      body.appendChild(svgEl('path', { d: small(ground.country, true), fill: '#FFFFFF' }));
+      body.appendChild(svgEl('path', { d: small(ground.borders.district), fill: 'none',
+        stroke: colours.district, 'stroke-width': 0.35 }));
+      body.appendChild(svgEl('path', { d: small(ground.borders.border), fill: 'none',
+        stroke: colours.border, 'stroke-width': 0.8 }));
+      body.appendChild(svgEl('path', { d: shore, fill: 'none', stroke: colours.coast, 'stroke-width': 0.5 }));
+      if (Math.max(box[2] - box[0], box[3] - box[1]) > 0.24) {
+        body.appendChild(svgEl('rect', { x: tenth((box[0] - view[0]) * sx), y: tenth((view[3] - box[3]) * sy),
+          width: tenth((box[2] - box[0]) * sx), height: tenth((box[3] - box[1]) * sy),
+          fill: MAP_SITE, 'fill-opacity': 0.13, stroke: MAP_SITE, 'stroke-width': 1.2, 'data-here': 'box' }));
+      } else {
+        body.appendChild(svgEl('circle', { cx: tenth(((box[0] + box[2]) / 2 - view[0]) * sx),
+          cy: tenth((view[3] - (box[1] + box[3]) / 2) * sy), r: 2.5, fill: MAP_SITE, stroke: '#FFFFFF',
+          'stroke-width': 0.9, 'data-here': 'dot' }));
+      }
+      var size = Math.min(6.4, 6.4 * (w - 6) / typeWidth('Sierra Leone', 6.4, 'bold'));
+      body.appendChild(svgEl('text', { x: tenth(w / 2), y: tenth(h * 0.035 + size * 0.8), 'text-anchor': 'middle',
+        'font-size': tenth(size), 'font-weight': 700, fill: MAP_INK, stroke: '#FFFFFF', 'stroke-width': 1.6,
+        'paint-order': 'stroke', text: 'Sierra Leone' }));
+      group.appendChild(svgEl('rect', { width: tenth(w), height: tenth(h), fill: 'none', stroke: '#7A7A7A',
+        'stroke-width': 0.8 }));
+    }
+
+    /* The grid of whole minutes over the data and under the ground's own
+     * lines, its numbers outside the frame, and the frame. The latitudes lie
+     * on their side, as on a printed sheet, and give their margin to the map. */
+    function graticule() {
+      var step = graticuleStep(Math.max(extent[2] - extent[0], extent[3] - extent[1]));
+      graticuleTicks(extent[0], extent[2], step).forEach(function (lon) {
+        var x = tenth((lon - extent[0]) * kx, 100);
+        gridLine({ x1: x, y1: 0, x2: x, y2: tenth(high, 100) },
+          { x1: x, y1: tenth(high, 100), x2: x, y2: tenth(high + 3, 100) });
+        gridLabel(degreeLabel(lon, 'lon'), x, high + 10, null);
+      });
+      graticuleTicks(extent[1], extent[3], step).forEach(function (lat) {
+        var y = tenth(high - (lat - extent[1]) * ky, 100);
+        gridLine({ x1: 0, y1: y, x2: tenth(wide, 100), y2: y }, { x1: -3, y1: y, x2: 0, y2: y });
+        gridLabel(degreeLabel(lat, 'lat'), -5, y, 'rotate(-90 -5 ' + y + ')');
+      });
+      function gridLine(across, tick) {
+        layer.grid.appendChild(svgEl('line', Object.assign(across,
+          { stroke: '#000000', 'stroke-opacity': 0.125, 'stroke-width': 0.5 })));
+        layer.top.appendChild(svgEl('line', Object.assign(tick, { stroke: MAP_INK_FAINT, 'stroke-width': 0.6 })));
+      }
+      function gridLabel(text, x, y, turned) {
+        layer.top.appendChild(svgEl('text', { x: x, y: tenth(y), 'text-anchor': 'middle', 'font-size': 6.4,
+          fill: MAP_INK_MUTED, transform: turned, 'data-graticule': turned ? 'lat' : 'lon', text: text }));
+      }
+    }
+
+    function neatline() {
+      layer.top.appendChild(svgEl('rect', { width: tenth(wide), height: tenth(high), fill: 'none',
+        stroke: MAP_COAST, 'stroke-width': 0.9 }));
+    }
+
+    return {
+      box: box, ground: ground, detail: detail, layer: layer, board: board, waits: waits, widthKm: widthKm,
+      toPoints: toPoints, drawGround: drawGround, reference: reference, outline: outline, area: area, lines: lines,
+      marker: marker_, markerName: markerName, write: write, places: places, riverNames: riverNames,
+      districtNames: districtNames, chiefdomNames: chiefdomNames, countryNames: countryNames, peaks: peaks,
+      scaleAndNorth: scaleAndNorth, inset: inset, graticule: graticule, neatline: neatline,
+    };
+  }
+
+  /* A round bar length at roughly a quarter of the frame. */
+  function scaleLength(widthKm) {
+    var target = widthKm / 4;
+    if (!(target > 0)) return 1;
+    var power = Math.pow(10, Math.floor(Math.log10(target)));
+    return power * ([5, 4, 2, 1].filter(function (times) { return power * times <= target; })[0] || 1);
+  }
+
+  /* The middle of an outline by its area, or the mean of its corners where
+   * that lies outside it. */
+  function middleOf(line) {
+    var at = line.at, area = 0, x = 0, y = 0;
+    for (var i = 2; i < at.length; i += 2) {
+      var cross = at[i - 2] * at[i + 1] - at[i] * at[i - 1];
+      area += cross;
+      x += (at[i - 2] + at[i]) * cross;
+      y += (at[i - 1] + at[i + 1]) * cross;
+    }
+    x /= 3 * area;
+    y /= 3 * area;
+    if (insideLine(x, y, line)) return [x, y];
+    var sumX = 0, sumY = 0;
+    for (var k = 0; k < at.length; k += 2) { sumX += at[k]; sumY += at[k + 1]; }
+    return [sumX / (at.length / 2), sumY / (at.length / 2)];
+  }
+
+  /* --------------------------------------------------------------- the key */
+
+  /* The lines of the ground itself, for the key: only those in the window. */
+  function keyForGround(box, borders) {
+    if (!groundCovers(box)) return [];
+    var ground = theGround(), table = mapTable(), detail = detailFor(boxWidthKm(box)), keys = [];
+    [['trunk', C.phrase('maps.key_trunk')], ['primary', C.phrase('maps.key_primary')],
+      ['secondary', C.phrase('maps.key_secondary')], ['tertiary', C.phrase('maps.key_tertiary')]]
+      .forEach(function (road) {
+        if (detail.roads[road[0]] && seenIn(ground.roads[road[0]], box)) {
+          keys.push({ label: road[1], kind: 'line', colour: table.colours[road[0]],
+            width: detail.roads[road[0]] + 0.3 });
+        }
+      });
+    if (ground.rivers.some(function (river) { return river.name && seenIn(river.lines, box); })) {
+      keys.push({ label: C.phrase('maps.key_river'), kind: 'line', colour: table.colours.river,
+        width: detail.river_width + 0.4 });
+    }
+    [['border', C.phrase('maps.key_border')], ['district', C.phrase('maps.key_district')],
+      ['chiefdom', C.phrase('maps.key_chiefdom')]].forEach(function (border) {
+      if ((border[0] === 'border' || borders.indexOf(border[0]) >= 0) &&
+          seenIn(ground.borders[border[0]], box)) {
+        keys.push({ label: border[1], kind: 'line', colour: table.colours[border[0]],
+          width: table.lines[border[0]] + 0.2, dashes: table.dashes[border[0]] });
+      }
+    });
+    return keys;
+  }
+
+  var MAP_KEY = { size: 6.8, row: 11.2, line: 7.6, swatch: 17, gap: 14 };
+
+  /* The entries in columns of one width, as many as the page holds, filled
+   * down each column. Returned row by row, with the height they need. */
+  function mapKeyRows(entries, room) {
+    if (!entries.length) return { rows: [], columns: 0, high: 0 };
+    var widest = widestOf(entries.map(function (entry) { return entry.label; }), MAP_KEY.size);
+    var columns = Math.max(1, Math.min(4, entries.length,
+      Math.floor(room / (widest + MAP_KEY.swatch + MAP_KEY.gap))));
+    if (columns === 1 && entries.length > 2) columns = 2;  /* long names wrap */
+    var deep = Math.ceil(entries.length / columns), rows = [], high = 3.6;
+    for (var i = 0; i < deep; i++) {
+      var row = entries.filter(function (_, k) { return k % deep === i; }).map(function (entry) {
+        var label = entry.label.charAt(0).toUpperCase() + entry.label.slice(1);
+        return { entry: entry, lines: typeLines(label, room / columns - MAP_KEY.swatch - MAP_KEY.gap, MAP_KEY.size) };
+      });
+      var tall = MAP_KEY.row + MAP_KEY.line * (Math.max.apply(null, row.map(function (cell) {
+        return cell.lines.length;
+      })) - 1);
+      rows.push({ cells: row, high: tall });
+      high += tall;
+    }
+    return { rows: rows, columns: columns, high: high };
+  }
+
+  function drawMapKey(host, key, x, y, room) {
+    var step = room / key.columns;
+    key.rows.forEach(function (row) {
+      var middle = y + MAP_KEY.row / 2;
+      row.cells.forEach(function (cell, column) {
+        var entry = cell.entry, left = x + column * step, group = svgEl('g', { 'data-key': entry.label });
+        if (entry.kind === 'area') {
+          group.appendChild(svgEl('rect', { x: tenth(left), y: tenth(middle - 3.25), width: MAP_KEY.swatch, height: 6.5,
+            fill: entry.colour, stroke: entry.edge || '#7A7A7A', 'stroke-width': 0.5 }));
+        } else if (entry.kind === 'line') {
+          group.appendChild(svgEl('line', { x1: tenth(left), y1: tenth(middle), x2: tenth(left + MAP_KEY.swatch),
+            y2: tenth(middle), stroke: entry.colour, 'stroke-width': entry.width,
+            'stroke-dasharray': entry.dashes ? entry.dashes.join(' ') : null }));
+        } else {
+          group.appendChild(mapMarker(left + MAP_KEY.swatch / 2, middle, entry.marker || 'o', entry.size || 6,
+            entry.colour, entry.edge || '#FFFFFF', 0.8));
+        }
+        cell.lines.forEach(function (line, i) {
+          group.appendChild(svgEl('text', { x: tenth(left + MAP_KEY.swatch + 4.3),
+            y: tenth(middle + 2.4 + i * MAP_KEY.line), 'font-size': MAP_KEY.size, fill: MAP_INK, text: line }));
+        });
+        host.appendChild(group);
+      });
+      y += row.high;
+    });
+  }
+
+  /* -------------------------------------------------------------- the page */
+
+  /* The page a map is laid out on: its width in points and in the units of
+   * its SVG. In a report it is the 6.3 inches the figure is printed at. On a
+   * phone a page that wide is shown at half its size and its names at a third
+   * of a letter's height, so there it is a narrower page, with fewer names. */
+  function mapPage(width) {
+    if (printDepth === 0 && typeof window !== 'undefined' && (window.innerWidth || 1000) < 700) {
+      var narrow = figureWidth(640);
+      return { units: narrow, points: narrow / 1.5 };
+    }
+    return { units: width || 640, points: 6.3 * 72 };
+  }
+
+  /* One map on a page: its title over the frame, the key and the small print
+   * under it, where they cover none of it. `spec`: `box`; `title`; `key` and
+   * `keyTitle`; `notes` and `credits`, each a list; `width`, in the SVG's
+   * units. Draw on `.frame`, then call `.finish()` for the <svg>. */
+  function mapSheet(spec) {
+    var page = mapPage(spec.width), p = paperPalette(), box = spec.box;
+    var LEFT = 23, RIGHT = 5.8, TOP = 24.5, BOTTOM = 17.3, EDGE = 7.2;
+    var shape = (box[3] - box[1]) / ((box[2] - box[0]) * Math.cos((box[1] + box[3]) / 2 * RADIAN));
+    /* a frame as wide as the page allows, shaped like the ground it shows */
+    var wide = Math.min(page.points - LEFT - RIGHT, 460.8 / shape), high = wide * shape;
+    var room = page.points - 2 * EDGE;
+    var credit = typeLines((spec.credits || []).filter(Boolean).map(function (line) {
+      return line.replace(/[. ]+$/, '');
+    }).join('. '), room, 5.8);
+    var notes = typeLines((spec.notes || []).filter(Boolean).join('  '), room, 6.4);
+    var key = mapKeyRows(spec.key || [], room), keyTitle = key.rows.length ? spec.keyTitle : '';
+    var keyTop = TOP + high + BOTTOM, noteTop = keyTop + key.high + (keyTitle ? 11.5 : 0);
+    var creditTop = noteTop + (notes.length ? notes.length * 8.8 + 3.6 : 0);
+    var total = creditTop + (credit.length ? credit.length * 8.1 + 3.6 : 0) + 2;
+
+    var scale = page.units / page.points;
+    var svg = svgEl('svg', {
+      viewBox: '0 0 ' + page.units + ' ' + Math.ceil(total * scale), width: '100%', xmlns: NS, 'font-family': FONT,
+      role: 'img', 'aria-label': spec.title || 'map',
+      /* for the page only: the export takes it off again */
+      'class': SHEET_CLASS,
+    });
+    svg.appendChild(svgEl('rect', { width: page.units, height: Math.ceil(total * scale), fill: p.surface }));
+    var sheet = svgEl('g', { transform: 'scale(' + tenth(scale, 1e4) + ')' });
+    svg.appendChild(sheet);
+    if (spec.title) {
+      var size = Math.min(11.5, 11.5 * room / typeWidth(spec.title, 11.5, 'bold'));
+      sheet.appendChild(svgEl('text', { x: tenth(page.points / 2), y: tenth(6.5 + size * 0.75), 'text-anchor': 'middle',
+        'font-size': tenth(size, 100), 'font-weight': 700, fill: MAP_INK, 'data-title': 'map', text: spec.title }));
+    }
+    var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high),
+      transform: 'translate(' + tenth(LEFT + (page.points - LEFT - RIGHT - wide) / 2) + ' ' + TOP + ')' });
+    sheet.appendChild(host);
+    var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high });
+
+    function small(lines, top, size, pitch, tone) {
+      lines.forEach(function (line, i) {
+        sheet.appendChild(svgEl('text', { x: EDGE, y: tenth(top + 7 + i * pitch), 'font-size': size, fill: tone,
+          text: line }));
+      });
+    }
+
+    return {
+      frame: frame_, svg: svg,
+      finish: function () {
+        frame_.graticule();
+        frame_.neatline();
+        if (keyTitle) {
+          sheet.appendChild(svgEl('text', { x: EDGE, y: tenth(keyTop + 7.5), 'font-size': 7.2, 'font-weight': 700,
+            fill: MAP_INK, text: keyTitle }));
+        }
+        drawMapKey(sheet, key, EDGE, keyTop + 1.4 + (keyTitle ? 11.5 : 0), room);
+        small(notes, noteTop, 6.4, 8.8, MAP_INK_MUTED);
+        small(credit, creditTop, 5.8, 8.1, MAP_INK_FAINT);
+        if (frame_.waits.length) mapWaits.set(svg, Promise.all(frame_.waits));
+        return svg;
+      },
+    };
+  }

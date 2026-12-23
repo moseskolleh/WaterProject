@@ -751,7 +751,7 @@ def test_a_centroid_is_never_drawn_as_a_position():
 
 def test_the_file_says_the_centre_is_a_centroid():
     """Framing alone does not tell a reader opening this somewhere else."""
-    project = site_project(site=_no_fix(chiefdom="Koya"))
+    project = site_project(site=_no_fix(chiefdom="Koya", district="Port Loko"))
     assert "not a surveyed position" in project["metadata"]["position"]
     assert project["metadata"]["area"] == "Koya chiefdom"
 

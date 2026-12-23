@@ -198,6 +198,19 @@ def ground_covers(box: Box) -> bool:
     return west <= box[0] and south <= box[1] and box[2] <= east and box[3] <= north
 
 
+#: A map this many kilometres across or wider is drawn over the roads, the
+#: rivers and the shore. They are placed to about 40 m: on a narrower map
+#: that is a road drawn through the wrong peg.
+GROUND_FROM_KM = 1.5
+
+
+def ground_shown(box: Box) -> bool:
+    """Whether the roads, the water and the towns belong on a map of a box:
+    they are known all over it, and it is wide enough for them."""
+    mid = math.radians((box[1] + box[3]) / 2.0)
+    return ground_covers(box) and (box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid) >= GROUND_FROM_KM
+
+
 def roads_shown(box: Box) -> bool:
     """Whether a map of this ground has a road on it at its scale."""
     mid = math.radians((box[1] + box[3]) / 2.0)
@@ -440,6 +453,17 @@ class Key:
     size: float = 6.0
 
 
+#: What each line of the ground is called in the key.
+_LINE_NAMES = {
+    "trunk": phrase("maps.key_trunk"),
+    "primary": phrase("maps.key_primary"),
+    "secondary": phrase("maps.key_secondary"),
+    "tertiary": phrase("maps.key_tertiary"),
+    "border": phrase("maps.key_border"),
+    "district": phrase("maps.key_district"),
+    "chiefdom": phrase("maps.key_chiefdom"),
+}
+
 _KEY_SIZE = 6.8
 _KEY_ROW = 0.155  # inches
 _SWATCH = 17.0  # points
@@ -463,13 +487,13 @@ def key_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district")) 
     keys = []
     for kind, wide in detail["roads"].items():
         if seen(base.roads[kind]):
-            keys.append(Key(phrase(f"maps.key_{kind}"), "line", colours[kind], width=wide + 0.3))
+            keys.append(Key(_LINE_NAMES[kind], "line", colours[kind], width=wide + 0.3))
     if seen(line for river in base.rivers if river.name for line in river.lines):
         keys.append(Key(phrase("maps.key_river"), "line", colours["river"],
                         width=detail["river_width"] + 0.4))
     for kind in ("border", *reversed(borders)):
         if seen(border_lines()[kind]):
-            keys.append(Key(phrase(f"maps.key_{kind}"), "line", colours[kind],
+            keys.append(Key(_LINE_NAMES[kind], "line", colours[kind],
                             width=lines[kind] + 0.2, dashes=tuple(dashes[kind])))
     return keys
 
@@ -799,6 +823,7 @@ class MapSheet:
                         self.stroke(base.roads[kind], 4.5, colours["road_case"], wide + 1.0,
                                     alpha=0.85)
                     self.stroke(base.roads[kind], 4.55, colours[kind], wide)
+                    self._keep_names_off(base.roads[kind], wide)
         kinds = own or border_lines()
         for kind, zorder in (("chiefdom", 4.6), ("district", 4.7)):
             if kind in borders:
@@ -810,6 +835,13 @@ class MapSheet:
         for line in (*base.land, *(ln for kind in ("border", *borders) for ln in kinds[kind])):
             if _touches(line.box, self.box):
                 self.names_board.avoid(line.points)
+
+    def _keep_names_off(self, roads: Iterable[Line], wide: float) -> None:
+        """A name may cross a thin road and still be read, not a thick one."""
+        if wide >= 1.0:
+            for line in roads:
+                if _touches(line.box, self.box):
+                    self.names_board.avoid(line.points)
 
     def outline(self, borders: Sequence[str] = ("district",)) -> None:
         """The roads and the borders as lines alone, over a picture whose
@@ -827,6 +859,7 @@ class MapSheet:
             if wide:
                 self.stroke(base.roads[kind], 4.5, colours["road_case"], wide + 0.9, alpha=0.6)
                 self.stroke(base.roads[kind], 4.55, colours["road_plain"], wide * 0.8)
+                self._keep_names_off(base.roads[kind], wide)
         kinds = border_lines()
         for kind in (*borders, "border"):
             self.stroke(kinds[kind], 4.8 if kind == "border" else 4.7, colours[kind], lines[kind], dashes[kind])
@@ -1123,8 +1156,9 @@ class MapSheet:
                ) -> str:
         """The corner where a box this size, in fractions, hides least.
 
-        A marker under it is the worst thing it can hide, then land: a corner
-        of open sea is where a reader loses nothing.
+        A marker under it is the worst thing it can hide, then the room for a
+        marker's name beside it, then land: a corner of open sea is where a
+        reader loses nothing.
         """
         base = load_basemap()
         lon0, lat0, lon1, lat1 = self.box
@@ -1135,16 +1169,17 @@ class MapSheet:
         for order, name in enumerate(c for c in among if c not in self._corner_taken):
             x = 0.0 if "left" in name else 1.0 - wide
             y = 0.0 if "lower" in name else 1.0 - high
-            hidden = int(np.count_nonzero(
-                (spots[:, 0] > x - 0.04) & (spots[:, 0] < x + wide + 0.04)
-                & (spots[:, 1] > y - 0.04) & (spots[:, 1] < y + high + 0.04)))
+            # how far each marker is outside the box, in fractions of the map
+            off = np.maximum(np.maximum(x - spots[:, 0], spots[:, 0] - x - wide),
+                             np.maximum(y - spots[:, 1], spots[:, 1] - y - high))
+            hidden, close = int((off < 0.04).sum()), bool((off < 0.2).any())
             gx, gy = np.meshgrid(np.linspace(x, x + wide, 12), np.linspace(y, y + high, 12))
             lon, lat = lon0 + gx.ravel() * (lon1 - lon0), lat0 + gy.ravel() * (lat1 - lat0)
             on = np.zeros(lon.size, dtype=bool)
             for line in base.land:
                 if _touches(line.box, self.box):
                     on |= points_in_ring(lon, lat, line.points)
-            cost = hidden * 100.0 + float(on.mean()) * 10.0 + order * 0.1
+            cost = hidden * 100.0 + close * 12.0 + float(on.mean()) * 10.0 + order * 0.1
             if cost < least:
                 best, least = name, cost
         self._corner_taken.add(best)

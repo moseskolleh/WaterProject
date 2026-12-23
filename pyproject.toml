@@ -73,7 +73,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 groundwater = [
-    "data/*.csv", "data/*.yaml", "data/*.geojson", "data/*.json",
+    "data/*.csv", "data/*.yaml", "data/*.geojson", "data/*.topojson",
+    "data/*.json", "data/*.jpg",
     "data/text/*.yaml",
     # a translation is a folder beside the English, named for its language
     "data/text/*/*.yaml",

@@ -2,10 +2,11 @@
 
 The scale caveat quoted an 80 km window on maps drawn at 52 km and
 135 km; the same USGS polygon was named for the site's district rather
-than its own; chiefdom names went onto client maps truncated to fifteen
-characters; Guinea and Liberia were painted the same blue as the
-Atlantic; graticule ticks past the frame grew every map; the study area
-was hard-wired to 80 km across.
+than its own; Guinea and Liberia were painted the same blue as the
+Atlantic; graticule ticks past the frame grew every map, and stood up to
+90 m from the line their label named; the study area was hard-wired to
+80 km across. Under all of it was a coast of straight lines, and no
+river, road or town. What they stand on now is held here too.
 """
 
 from __future__ import annotations
@@ -22,17 +23,14 @@ from groundwater.mapping.regional import (  # noqa: E402
     _home_district,
     _unit_district,
     area_window,
-    canonical_chiefdom,
-    chiefdom_of,
-    foreign_land_rings,
     load_admin,
-    load_chiefdoms,
     load_geology,
     plot_admin_map,
     plot_geological_map,
 )
 from groundwater.models import SiteMetadata  # noqa: E402
 from groundwater.reporting.context import study_area_radius_km  # noqa: E402
+from groundwater.text import phrase  # noqa: E402
 
 
 def _texts(fig) -> str:
@@ -44,11 +42,11 @@ def test_the_caveat_describes_the_window_that_was_drawn():
 
     This used the Port Loko district window, which at 67.8 km is past the
     60 km beyond which no caveat is drawn at all, so the assertion passed on
-    its "no caveat" branch without ever reading one. Koya's window is small
-    enough to earn the caveat, and the caveat has to name that window, to
-    the kilometre.
+    its "no caveat" branch without ever reading one. Maforki's window is
+    small enough to earn the caveat, and the caveat has to name that window,
+    to the kilometre.
     """
-    site = SiteMetadata(community="Kuntoloh", chiefdom="Koya", district="Port Loko")
+    site = SiteMetadata(community="Port Loko", chiefdom="Maforki", district="Port Loko")
     window = area_window(site, 40.0)
     assert window is not None and not window.exact
     assert window.radius_km != 40.0 and window.radius_km <= 60.0
@@ -77,7 +75,7 @@ def test_a_polygon_is_named_for_where_it_is_not_for_the_site():
                           easting=727012, northing=916125, utm_zone=28),
         radius_km=60.0,
     )
-    text = _texts(fig)
+    text = " ".join(_texts(fig).split())      # the notes are wrapped
     plt.close(fig)
     assert "Freetown Layered Complex" in text
     assert "Paleozoic Igneous (Pi)" not in text      # the age the crosswalk calls wrong
@@ -85,35 +83,37 @@ def test_a_polygon_is_named_for_where_it_is_not_for_the_site():
     assert "Rokel River Group belt" in text
 
 
-def test_chiefdom_names_are_printed_in_full():
-    areas = {a.name: a for a in load_chiefdoms()}
-    assert areas["Sanda Magbolont"].label == "Sanda Magbolontor"
-    assert areas["Bureh Kasseh Ma"].label == "Bureh Kasseh Maconteh"
-    assert areas["Kaffu Bullom"].label == "Kaffu Bullom"
-    assert canonical_chiefdom("Sanda Magbolontor") == "Sanda Magbolont"
-    assert canonical_chiefdom("sanda magbolont") == "Sanda Magbolont"
-    assert canonical_chiefdom("Kaffu Bullom") == "Kaffu Bullom"
-    # an operator typing the full name gets the chiefdom window
-    window = area_window(SiteMetadata(chiefdom="Sanda Magbolontor", district="Karene"))
-    assert window is not None and window.label == "Sanda Magbolontor chiefdom"
-    # and a point in it is told the full name
-    lon, lat = areas["Sanda Magbolont"].label_point
-    name, district = chiefdom_of(lat, lon)
-    assert name == "Sanda Magbolontor" and district == "Karene"
-
-
 def test_the_land_across_the_border_is_land():
-    outline, _ = load_admin()
-    fig, ax = plt.subplots()
-    ax.set_xlim(-14.0, -9.5)
-    ax.set_ylim(6.5, 10.5)
-    rings = foreign_land_rings((-14.0, 6.5, -9.5, 10.5))
-    assert rings
-    carto.sea_and_neighbours(ax, outline.rings, carto.LAND, foreign_rings=rings)
-    faces = {p.get_facecolor()[:3] for p in ax.patches}
-    to_rgb = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))  # noqa: E731
-    assert any(np.allclose(f, to_rgb(carto.FOREIGN_LAND), atol=0.01) for f in faces)
-    plt.close(fig)
+    """Guinea is ground and the Atlantic is water, and a map can tell which."""
+    from groundwater.mapping.basemap import dry_ground
+
+    # fine enough that a river does not fill its whole cell
+    lons, lats = np.linspace(-14.0, -9.6, 441), np.linspace(6.4, 10.5, 411)
+    land = dry_ground(lons, lats)
+
+    def at(lat: float, lon: float) -> bool:
+        return bool(land[abs(lats - lat).argmin(), abs(lons - lon).argmin()])
+
+    assert at(8.0, -11.5) and at(9.5, -11.0)                 # Sierra Leone
+    assert at(10.3, -12.5) and at(8.5, -10.0)                # Guinea
+    assert at(7.0, -10.5)                                    # Liberia
+    assert not at(7.0, -13.0) and not at(8.0, -13.6)         # the Atlantic
+
+
+def test_an_estuary_is_not_dry_ground():
+    """An elevation model gives the Sierra Leone River a metre or two of
+    height, and the topographic map drew it as a plain with contours."""
+    from groundwater.mapping.basemap import dry_ground
+
+    lons, lats = np.linspace(-13.30, -13.05, 126), np.linspace(8.42, 8.62, 101)
+    land = dry_ground(lons, lats)
+
+    def at(lat: float, lon: float) -> bool:
+        return bool(land[abs(lats - lat).argmin(), abs(lons - lon).argmin()])
+
+    assert not at(8.52, -13.17)      # the river between Freetown and Lungi
+    assert at(8.45, -13.23)          # the hills above Freetown
+    assert at(8.60, -13.20)          # Lungi
 
 
 def test_graticule_ticks_stay_inside_the_frame():
@@ -128,6 +128,16 @@ def test_graticule_ticks_stay_inside_the_frame():
     plt.close(fig)
 
 
+def test_a_graticule_line_stands_where_its_label_says():
+    """The steps used to be round in degrees, 0.0025 at 1 km, and the labels
+    are in tenths of a minute: a line at 13°05.55'W said 13°05.6'W, 90 m from
+    where it was drawn. Every step is a round number of minutes now."""
+    for span in (0.004, 0.011, 0.02, 0.05, 0.13, 0.4, 1.2, 4.0):
+        step = carto._nice_interval(span)
+        assert abs(step * 600.0 - round(step * 600.0)) < 1e-9, "a whole number of tenths of a minute"
+        assert 2 <= span / step < 12, span
+
+
 def test_the_tints_survive_a_photocopy():
     tones = dict(carto.GEOLOGY_COLOURS, sea=carto.SEA, paper=carto.LAND,
                  unmapped=carto.NOT_MAPPED)
@@ -138,28 +148,121 @@ def test_the_tints_survive_a_photocopy():
             assert gap >= 0.05, (a, b, gap)
 
 
-def test_the_declutter_keeps_names_off_the_site_and_inside_the_frame():
-    extent = (0.0, 0.0, 10.0, 10.0)
-    kept = carto.declutter([(5.0, 5.0, "Home"), (5.0, 9.9, "Top")], extent,
-                           reserved=[(4.5, 4.5, 5.5, 5.5)])
-    assert [k[2] for k in kept] == []            # Home is on the star, Top runs off the frame
-    kept = carto.declutter([(5.0, 5.0, "Home"), (5.0, 8.0, "Up")], extent)
-    assert [k[2] for k in kept] == ["Home", "Up"]
+def test_names_keep_off_each_other_and_inside_the_frame():
+    """The board every name of a map is placed on."""
+    from groundwater.mapping.basemap import NameBoard
+
+    board = NameBoard(lambda points: np.asarray(points, dtype=float), 200.0, 100.0)
+    board.take(95.0, 45.0, 105.0, 55.0)                       # a star in the middle
+    assert not board.fits((90.0, 40.0, 110.0, 60.0))
+    assert not board.fits((190.0, 50.0, 215.0, 58.0)), "it would run off the frame"
+    first = board.beside(100.0, 50.0, 30.0, 8.0, 8.0)
+    second = board.beside(100.0, 50.0, 30.0, 8.0, 8.0)
+    assert first is not None and second is not None
+    boxes = [(x, y, x + 30.0, y + 8.0) for x, y in (first, second)]
+    (a, b, c, d), (e, f, g, h) = boxes
+    assert not (a < g and c > e and b < h and d > f), "two names on one another"
+    # a crowded corner gets no name, not one on top of another
+    full = NameBoard(lambda points: np.asarray(points, dtype=float), 40.0, 20.0)
+    assert full.beside(20.0, 10.0, 60.0, 8.0, 4.0) is None
+
+
+def test_the_scale_bar_keeps_clear_of_the_site_and_its_name():
+    """The bar goes to a corner with no marker in it and none close by."""
+    from groundwater.config import HouseStyle
+    from groundwater.mapping.basemap import MapSheet, window_box
+
+    box = window_box(-11.8, 8.4, 20.0)
+    west, south, east, north = box
+    near_foot = (west + 0.1 * (east - west), south + 0.12 * (north - south))
+    sheet = MapSheet(box, HouseStyle(), title="A map", credits=())
+    assert sheet.corner(0.3, 0.06, [near_foot], ("lower left", "lower right")) == "lower right"
+    plt.close(sheet.fig)
+
+
+def test_a_plan_too_small_for_the_roads_carries_none_of_them():
+    """The roads and rivers are placed to about 40 m. On a plan of a few
+    hundred metres that is a road drawn through the wrong peg, under a credit
+    for ground that is not there."""
+    from groundwater.mapping.basemap import ground_shown, window_box
+
+    assert not ground_shown(window_box(-11.8, 8.4, 0.70))   # 1.4 km across
+    assert ground_shown(window_box(-11.8, 8.4, 0.80))
+    assert not ground_shown(window_box(-1.5, 12.3, 20.0))   # off the bundled ground
+
+
+def test_low_ground_is_not_blue_and_high_ground_is_not_snow():
+    from groundwater.mapping.basemap import height_ramp
+
+    colours = height_ramp()(np.linspace(0.0, 1.0, 21))[:, :3]
+    assert (colours[:, 2] < colours[:, 1]).all()            # never bluer than it is green
+    assert (colours.max(axis=1) < 0.95).all()
+
+
+def test_no_river_carries_the_name_of_the_border():
+    """Two stretches along the Guinea border are entered with the border's
+    name, and the maps wrote it along the water."""
+    from groundwater.mapping.basemap import load_basemap
+
+    names = [river.name for river in load_basemap().rivers if river.name]
+    assert {"Rokel", "Moa River", "Little Scarcies", "Great Scarcies"} <= set(names)
+    for name in names:
+        assert "Sierra Leone" not in name and len(name) > 2 and name == " ".join(name.split()), name
+        assert name[0].isupper() and not name.startswith("R."), name
+
+
+def test_a_survey_map_has_one_scale_both_ways_and_stands_on_the_ground():
+    """A kilometre east and a kilometre north are the same length on it. A
+    survey wide enough for the roads has them, and says whose they are; one
+    of a few hundred metres has neither."""
+    from groundwater.mapping.basemap import BASEMAP_CREDIT
+    from groundwater.mapping.maps import MapPoint, site_location_map
+
+    def drawn(points):
+        fig = site_location_map([MapPoint(n, e, m) for n, e, m in points], zone=28)
+        fig.canvas.draw()
+        ax = fig.axes[0]
+        frame = ax.get_window_extent()
+        east = frame.width / np.ptp(ax.get_xlim())
+        north = frame.height / np.ptp(ax.get_ylim())
+        text = " ".join(_texts(fig).split())
+        plt.close(fig)
+        return east / north, text
+
+    credit = BASEMAP_CREDIT.split(",")[0]
+    ratio, text = drawn([("A (1)", 708958, 926355), ("B (2)", 727012, 916125)])
+    assert abs(ratio - 1.0) < 1e-3 and credit in text and phrase("maps.note_generalised")[:40] in text
+    ratio, text = drawn([("A", 708958, 926355), ("B", 709158, 926305)])
+    assert abs(ratio - 1.0) < 1e-3 and "OpenStreetMap" not in text
 
 
 def test_the_location_map_highlights_the_district_the_position_resolves_to():
-    _, districts = load_admin()
-    name, names, chiefdoms = _home_district(
+    name, names = _home_district(
         SiteMetadata(community="Rokel", district="Western Area",
-                     easting=708958, northing=926355, utm_zone=28), districts)
+                     easting=708958, northing=926355, utm_zone=28))
     assert name == "Western Area Rural" and names == {"western area rural"}
-    name, names, chiefdoms = _home_district(SiteMetadata(district="Western Area"), districts)
+    _, names = _home_district(SiteMetadata(district="Western Area"))
     assert names == {"western area urban", "western area rural"}
-    name, names, chiefdoms = _home_district(SiteMetadata(district="Karene"), districts)
-    assert name == "Karene" and not names and len(chiefdoms) >= 5
+    assert _home_district(SiteMetadata(district="Karene")) == ("Karene", {"karene"})
     fig = plot_admin_map(SiteMetadata(community="Kamakwie", district="Karene"))
-    assert "Karene District" in _texts(fig)
+    text = " ".join(_texts(fig).split()).lower()
     plt.close(fig)
+    assert "karene district" in text
+    # and with no star on it, the map says why
+    assert phrase("maps.key_no_position") in text
+
+
+def test_every_district_is_named_on_the_location_map():
+    """Bonthe and Pujehun had no name on it, and Bonthe's was "Republic of
+    Sierra Leone"."""
+    fig = plot_admin_map(SiteMetadata(community="Rokel", easting=708958, northing=926355, utm_zone=28))
+    text = _texts(fig).replace("\n", " ").upper()
+    plt.close(fig)
+    _, districts = load_admin()
+    missing = [d.name for d in districts
+               if d.name.upper() not in text and not d.name.startswith("Western Area")]
+    assert missing == []
+    assert "WESTERN AREA" in text
 
 
 def test_a_district_is_read_the_way_the_consistency_check_reads_it():
@@ -179,8 +282,7 @@ def test_a_district_is_read_the_way_the_consistency_check_reads_it():
     written = area_window(SiteMetadata(district="Port Loko District"))
     assert written is not None and written == plain
     assert written.label == "Port Loko district"
-    name, names, _ = _home_district(SiteMetadata(district="Port Loko District"), districts)
-    assert name == "Port Loko" and names == {"port loko"}
+    assert _home_district(SiteMetadata(district="Port Loko District")) == ("Port Loko", {"port loko"})
 
     region = area_window(SiteMetadata(district="Western Area"))
     assert region is not None and not region.exact
@@ -204,13 +306,13 @@ def test_the_study_area_tint_leaves_a_dyke_open():
     """The Precambrian was painted over every dyke it encloses.
 
     With the geology tint on, the study-area map drew each unit from its
-    outer ring alone, so at the centre of a dyke hole in Kono two tints lay
-    one over the other: the dyke's and the Precambrian's.
+    outer ring alone, so at the centre of a dyke hole two tints lay one over
+    the other: the dyke's and the Precambrian's.
     """
     from groundwater.geo import geographic_to_utm
     from groundwater.mapping import plot_study_area_map
 
-    lat, lon = 9.392, -10.396                  # a Mi dyke the Precambrian encloses
+    lat, lon = 9.3826, -12.2616                # a Mi dyke the Precambrian encloses, in Karene
     utm = geographic_to_utm(lat, lon)
     fig = plot_study_area_map(SiteMetadata(community="Dyke", easting=utm.easting,
                                            northing=utm.northing, utm_zone=utm.zone),
@@ -224,7 +326,8 @@ def test_the_study_area_tint_leaves_a_dyke_open():
         return (MplPath(rings[0]).contains_point((lon, lat))
                 and not any(MplPath(r).contains_point((lon, lat)) for r in rings[1:]))
 
-    tints = [p for p in fig.axes[0].patches if p.get_zorder() == 1 and covers(p)]
+    # the geology lies over the ground the map stands on and under its lines
+    tints = [p for p in fig.axes[0].patches if p.get_zorder() == 2 and covers(p)]
     plt.close(fig)
     assert len(tints) == 1, f"{len(tints)} tints cover the dyke"
 

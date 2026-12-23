@@ -246,10 +246,12 @@ def build_supervision_report(
         ("For the driller", inputs.driller or site.contractor),
         ("For the community", inputs.community_rep),
     ):
-        rb.paragraph("")
-        rb.paragraph("." * 30)
-        rb.paragraph(f"{role}: {name}", bold=True)
-        rb.paragraph("Date: ........................")
+        rb.keep_together([
+            rb.paragraph(""),
+            rb.paragraph("." * 30),
+            rb.paragraph(f"{role}: {name}", bold=True),
+            rb.paragraph("Date: ........................"),
+        ])
 
     rb.references(references_for("supervision"))
     rb.glossary(GLOSSARY)

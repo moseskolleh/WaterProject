@@ -71,7 +71,7 @@
         ' km apart, which is unusually far for one site; the positions should ' +
         'be checked against the field notes.';
     }
-    caption += ' Boundaries from geoBoundaries (CC BY 4.0).';
+    caption += ' ' + C.phrase('maps.caption_sources');
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
 
@@ -280,6 +280,7 @@
            * beside its own figures showing the Bullom Group and an
            * intergranular aquifer. */
           context.geologyNote = C.geologyParagraph(context.site, siteLatLon());
+          context.prospectsNote = C.groundProspects(siteLatLon());
           for (var i = 0; i < derived.inversions.length; i++) {
             var result = derived.inversions[i];
             /* off the interpretation, which was pushed with this inversion; a

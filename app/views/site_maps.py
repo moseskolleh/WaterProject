@@ -357,7 +357,8 @@ def render() -> None:
         "and the administrative location map. **What the ground is**: "
         "geology from the USGS Geologic Map of Africa (public domain), "
         "aquifer type and productivity from the BGS Africa Groundwater "
-        "Atlas (CC BY-SA 4.0), boundaries from geoBoundaries (CC BY 4.0). "
+        "Atlas (CC BY-SA 4.0), over the borders of OCHA COD-AB (CC BY 3.0 "
+        "IGO) and the shore, rivers, roads and towns of OpenStreetMap (ODbL). "
         "**The shape of it**: a topographic map, from an elevation model "
         "you supply. **What is under it**: depth to bedrock, aquifer "
         "thickness, protective capacity and the pseudo-section, all from "
@@ -454,8 +455,9 @@ def render() -> None:
     with tab_topo:
         st.caption(
             "No elevation model is bundled with this toolkit and none is "
-            "downloaded, so a topographic map is drawn from files you supply, "
-            "and the figure names their source. GeoTIFF tiles (`.tif`) in "
+            "downloaded (the relief behind the other maps is a picture, with "
+            "no heights in it), so a topographic map is drawn from files you "
+            "supply, and the figure names their source. GeoTIFF tiles (`.tif`) in "
             "longitude and latitude, as Copernicus GLO-30 and USGS "
             "EarthExplorer SRTM tiles are published and as QGIS saves a "
             "clip, and SRTM-format tiles (`.hgt`) are read a window at a "

@@ -51,6 +51,13 @@ def figure_context(style: HouseStyle | None = None):
 
     One figure is drawn at a time: a second thread waits here for the first
     to finish (see ``DRAWING``).
+
+    A figure can still be closed under the code that draws it. Streamlit
+    closes every figure in the process when any visitor's page has run, and
+    a closed figure has no Agg canvas: its ``canvas.draw()`` does nothing and
+    it has no ``canvas.get_renderer()``. Lay a figure out with
+    ``draw_without_rendering()`` and leave the renderer out of
+    ``get_window_extent()``; both work either way, as saving does.
     """
     style = style or _DEFAULT
     rc = {

@@ -290,7 +290,7 @@ def fetch(raw: Path, build: str) -> None:
 # ---------------------------------------------------------------------------
 
 #: Visvalingam area tolerance for the shared borders, in degrees. A border
-#: moves by a few tens of metres at most: see ``EDGE_TOLERANCE`` in the tests.
+#: moves by a few tens of metres, and :func:`check_drift` holds it to that.
 BOUNDARY_TOLERANCE = 0.0008
 
 #: The basemap's coordinates are stored as whole ten-thousandths of a degree,
@@ -627,6 +627,36 @@ def check(document: dict) -> None:
           "no gap and no overlap")
 
 
+def check_drift(raw: Path, rows: list[dict]) -> None:
+    """Refuse borders drawn further from the release than the toolkit says.
+
+    A district written on a field sheet is not called wrong within
+    ``DISTRICT_EDGE_TOLERANCE_M`` of a border, because that is how far the
+    border may be drawn from where it is. The number is only true while the
+    borders are thinned no further than this.
+    """
+    import shapely
+    from shapely.geometry import shape
+
+    checks = (REPO / "src/groundwater/ingestion/checks.py").read_text(encoding="utf-8")
+    allowed = float(re.search(r"^DISTRICT_EDGE_TOLERANCE_M = ([\d.]+)", checks, re.M)[1])
+    released = {f["properties"]["adm3_name"].strip(): shape(f["geometry"]).boundary
+                for f in _read_cod(raw, 3)}
+    metres = []
+    for row in rows:
+        edge = released[row["released"]]
+        shapely.prepare(edge)
+        for part in row["shape"]:
+            line = shapely.segmentize(part.exterior, 0.0005)
+            metres.append(shapely.distance(shapely.points(shapely.get_coordinates(line)), edge) * 111_000.0)
+    off = np.concatenate(metres)
+    share = float((off <= allowed).mean())
+    print(f"  checked: {100 * share:.2f}% of the borders within {allowed:g} m of the release, "
+          f"{off.max():.0f} m at the worst place")
+    if share < 0.995:
+        raise ValueError("the borders have moved further than DISTRICT_EDGE_TOLERANCE_M allows")
+
+
 def _nest(loops: list[list[int]], arcs: list) -> list[list[list[int]]]:
     """Loops sorted into polygons: an outline first, then what it encloses."""
     from shapely.geometry import Polygon
@@ -707,15 +737,26 @@ def build_tables(rows: list[dict], former: Path | None) -> None:
     for _, census, name in crosswalk:
         if census != name and census != "Port Loko City":
             other.setdefault((census, name), "2015 census")
-    if former is not None:
-        for written, name in former_names(rows, former):
-            other.setdefault((written, name), "before 2017")
+    for written, name in _kept_names() if former is None else former_names(rows, former):
+        other.setdefault((written, name), "before 2017")
     known = {_plain(name) for name in by_name}
     listed = [
         [written, name, basis] for (written, name), basis in sorted(other.items())
         if not (_plain(written) in known and written not in ("Koya", "Gbanti"))
     ]
     _write_csv(OUT / "sl_chiefdom_names.csv", ["written", "chiefdom", "basis"], listed)
+
+
+def _kept_names() -> list[tuple[str, str]]:
+    """The names from before 2017 as the table already has them.
+
+    They are read off a layer of their own (:func:`former_names`), which a
+    rebuild of the boundaries has no need of: the 2017 order is not going to
+    divide the old chiefdoms again.
+    """
+    with open(OUT / "sl_chiefdom_names.csv", encoding="utf-8", newline="") as fh:
+        return [(row["written"], row["chiefdom"]) for row in csv.DictReader(fh)
+                if row["basis"] == "before 2017"]
 
 
 def former_names(rows: list[dict], former: Path) -> list[tuple[str, str]]:
@@ -860,10 +901,14 @@ def _river_name(props: dict) -> str:
 
     Some are entered with the abbreviation for river in front of the name and
     a row of spaces ("R.     Mafinsa"), some without a capital, and one creek
-    with a slip of the key.
+    with a slip of the key. Two stretches along the border carry the border's
+    name ("Guinée - Sierra Leone"), and one two letters that are no name:
+    those rivers are drawn without one.
     """
     name = " ".join((props.get("name:en") or props.get("name") or "").split())
     name = re.sub(r"^R\.\s*", "", name).replace("Creekk", "Creek")
+    if "Sierra Leone" in name or len(name) < 3:
+        return ""
     return name[:1].upper() + name[1:]
 
 
@@ -1157,7 +1202,8 @@ def main() -> None:
     parser.add_argument("--fetch", action="store_true", help="download the raw inputs first")
     parser.add_argument("--osm-build", default=OSM_BUILD, help="Protomaps daily build, YYYYMMDD")
     parser.add_argument("--former", type=Path, default=None,
-                        help="geoBoundaries SLE ADM3 GeoJSON, for the names used before 2017")
+                        help="geoBoundaries SLE ADM3 GeoJSON, to read the names used before "
+                             "2017 again; without it the table keeps the ones it has")
     parser.add_argument("--only", choices=("boundaries", "relief"), default=None)
     args = parser.parse_args()
     if args.fetch:
@@ -1167,6 +1213,7 @@ def main() -> None:
         basemap, foreign = build_basemap(args.raw, rows, args.osm_build)
         boundaries = topology(rows, foreign)
         check(boundaries)
+        check_drift(args.raw, rows)
         _write_json(OUT / "sl_boundaries_cod_ab.topojson", boundaries)
         build_tables(rows, args.former)
         _write_json(OUT / "sl_basemap_osm.json", basemap)

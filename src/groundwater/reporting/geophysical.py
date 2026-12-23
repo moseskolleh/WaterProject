@@ -164,6 +164,38 @@ class GeophysicalReportInputs:
     cost_distribution: Any = None
 
 
+def _on_sediment(site) -> bool:
+    """Whether the BGS map puts the site on sand and gravel, which hold water
+    between their grains, rather than on rock. False without a position."""
+    from ..mapping import aquifer_unit_at
+
+    latlon = getattr(site, "latlon", None)
+    aquifer = aquifer_unit_at(*latlon) if latlon is not None else None
+    return aquifer is not None and "intergranular" in aquifer.unit.lower()
+
+
+def _formation_line(site, override: str) -> str:
+    """The rock under the site, for the conclusions: the one the geology
+    section names, read from the same map. It used to go by the district, so
+    a report whose maps and text put Rokel on the Bullom Group concluded that
+    it stands on the Freetown Complex. Empty where the analyst wrote the
+    geology section, and where nothing places the site."""
+    if override:
+        return ""
+    latlon = getattr(site, "latlon", None)
+    if latlon is None:
+        if region_of(getattr(site, "district", "")) == "Western Area":
+            return "The project area is part of the Freetown Basic Complex lithological formation."
+        return ""
+    from ..mapping import geology_unit_at
+    from ..mapping.lithology import lithology_for
+    from ..mapping.regional import _unit_district
+
+    unit = geology_unit_at(*latlon)
+    row = lithology_for(unit.glg, _unit_district(unit) or site.district) if unit is not None else None
+    return f"The geological map puts the site on this unit: {row.formation_name}." if row else ""
+
+
 def _geology_for(site, override: str) -> str:
     """The geology paragraph, from the map under the site.
 
@@ -205,11 +237,8 @@ def _geology_for(site, override: str) -> str:
                 + (f" ({aquifer.era.lower()})" if aquifer.era else "") + "."
             )
         if parts:
-            return " ".join(p.strip() for p in parts) + (
-                " Groundwater potential depends on the thickness of the "
-                "weathered zone and the degree of fracturing beneath it, which "
-                "the soundings below resolve."
-            )
+            return " ".join(p.strip() for p in parts) + " " + phrase(
+                "ground.potential_sediment" if _on_sediment(site) else "ground.potential_rock")
     if region_of(district) == "Western Area":
         return _FREETOWN_GEOLOGY
     return _DEFAULT_GEOLOGY
@@ -335,12 +364,11 @@ def build_geophysical_report(
                     "is unusually far for one site; the positions should be "
                     "checked against the field notes."
                 )
-            caption += " Boundaries from geoBoundaries (CC BY 4.0)."
+            caption += f" {phrase('maps.caption_sources')}"
             rb.figure(context_maps["study_area"], caption)
         rb.figure(
             context_maps["admin"],
-            f"Location of {community}. Boundaries from geoBoundaries "
-            "(CC BY 4.0).",
+            f"Location of {community}. {phrase('maps.caption_sources')}",
         )
         rb.figure(
             context_maps["hydrogeology"],
@@ -385,9 +413,7 @@ def build_geophysical_report(
             align="justify",
         )
     rb.paragraph(
-        "The weathered zone over the bedrock and the fractured rock beneath "
-        "it are the groundwater prospects in this ground, and the soundings "
-        "below are interpreted for both.",
+        phrase("ground.prospects_sediment" if _on_sediment(site) else "ground.prospects_rock"),
         align="justify",
     )
     if inputs.site_map_path and Path(inputs.site_map_path).exists():
@@ -525,7 +551,8 @@ def build_geophysical_report(
     # ---- 5 conclusions and recommendations -------------------------------------
     rb.heading("5. Conclusions and Recommendations", 1)
     rb.paragraph("Conclusions:", bold=True)
-    conclusions = _conclusions(inputs.interpretations, district, community, tied)
+    conclusions = _conclusions(inputs.interpretations, _formation_line(site, inputs.geology_text),
+                               _on_sediment(site), tied)
     rb.bullets(conclusions)
     rb.paragraph("Recommendations:", bold=True)
     rb.bullets(_recommendations(inputs.interpretations, tied))
@@ -1551,18 +1578,14 @@ def _preferred(interpretations: list[SiteInterpretation]) -> SiteInterpretation:
 
 
 def _conclusions(
-    interpretations: list[SiteInterpretation], district: str, community: str,
+    interpretations: list[SiteInterpretation], formation: str, on_sediment: bool,
     tied: list[SiteInterpretation] | tuple = (),
 ) -> list[str]:
-    items = []
-    if district and region_of(district) == "Western Area":
-        items.append(
-            "The project area is part of the Freetown Basic Complex "
-            "lithological formation."
-        )
+    items = [formation] if formation else []
     items.append(
-        "Groundwater potential (quality and quantity) could be favourable at "
-        "depth within weathered zones and fractured bedrock."
+        "Groundwater potential (quality and quantity) could be favourable "
+        + ("within the saturated sands and gravels." if on_sediment else
+           "at depth within weathered zones and fractured bedrock.")
     )
     for interp in interpretations:
         if interp.water_zones:
@@ -1598,10 +1621,6 @@ def _conclusions(
     items.append(
         "It is premature to estimate quantities, which can only be "
         "determined during test drilling and test pumping."
-    )
-    items.append(
-        "The borehole locations were selected within both national and "
-        "international borehole siting guidelines."
     )
     return items
 

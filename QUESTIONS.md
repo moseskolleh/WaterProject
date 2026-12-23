@@ -38,32 +38,30 @@ need real project inputs or decisions to finish calibrating it.
    figures against the current Sierra Leone Standards Bureau drinking
    water specification and edit the CSV where they differ.
 
-7. **District placement rests on simplified chiefdom polygons (added
-   during the build, revised since).** The consistency checker no
-   longer uses bounding boxes. It places a point in a chiefdom from the
-   bundled geoBoundaries chiefdom polygons
-   (`groundwater/data/sl_chiefdoms_geoboundaries.geojson`) and reads the
-   current district, Karene and Falaba included, off the crosswalk in
-   `groundwater/data/sl_chiefdom_district.csv` - the same lookup the
-   maps and the coverage ranking use. `sl_districts.csv` is still
-   bundled, but only for the district and province names the apps
-   offer; nothing checks a point against its boxes. Two limits remain.
-   `web/build_geodata.py` simplifies each chiefdom ring on its own
-   (Douglas-Peucker, 0.0008 degrees), so neighbours no longer share a
-   border exactly; a point outside every ring but within 50 m of one is
-   placed on that chiefdom, and a point further out is reported as
-   unplaced rather than guessed. And the detached Maforki fragment,
-   which lies against Mafindor in Kono, is withheld for review
-   (`groundwater/data/boundary_review.geojson`), so a borehole on that
-   ground cannot be placed. The seams are a build choice rather than a
-   gap in the data: simplifying each shared border once, as a line both
-   neighbours use, would close them from the same source. What input
-   would improve it: the OCHA COD-AB boundaries from HDX, which carry
-   the sixteen current districts in the geometry rather than through a
-   crosswalk; the geoBoundaries release the bundled layer came from,
-   which `data_provenance.yaml` records as unrecorded; and a gazetteer
-   or Statistics Sierra Leone source that confirms where the Maforki
-   fragment and the chiefdom-to-district crosswalk belong.
+7. **Four things the boundary data does not settle (revised when the
+   OCHA COD-AB boundaries were bundled).** The maps, the consistency
+   checker and the coverage ranking all place a point with the same
+   file, the sixteen districts and 209 chiefdoms of OCHA COD-AB
+   (`groundwater/data/sl_boundaries_cod_ab.topojson`), whose borders are
+   stored once each, so there are no gaps between neighbours. Please
+   confirm, with the Ministry of Local Government or Statistics Sierra
+   Leone if possible:
+   (a) Mara and Wollay Barawa. The boundary file puts Mara in Tonkolili
+   and Wollay Barawa in Koinadugu; the 2015 census tables, laid out on
+   the districts of 2017, count them in Bombali and Falaba. The toolkit
+   follows the census, because the populations are counted that way.
+   (b) Two pieces of ground, 20 and 12 square kilometres, that the
+   boundary file still names Bureh Kasseh Maconteh and Gbendembu
+   Ngowahun, the chiefdoms divided in 2017. A point there is placed in
+   its district and in no chiefdom of today, because the file does not
+   say which successor each belongs to.
+   (c) Port Loko City, which the census counts (43,037 people) and the
+   boundary file does not draw. Its people are counted in Maforki, the
+   chiefdom it lies in.
+   (d) Koya and Gbanti, which are each the name of two chiefdoms in two
+   districts. The toolkit writes the district after the name, for
+   example "Koya (Kenema)"; a sheet that says only "Koya" is read
+   together with its district.
 
 8. **Costing unit rates are indicative (added with the costing
    module).** The catalogue in
@@ -80,17 +78,14 @@ need real project inputs or decisions to finish calibrating it.
    USGS Geologic Map of Africa (public domain, 1:5,000,000), aquifer
    type and productivity from the BGS Africa Groundwater Atlas
    country map (CC BY-SA 4.0, source shapefile committed under
-   `WaterProjectFiles/SierraLeone_BGS_Hydrogeology/`), and boundaries
-   from geoBoundaries (CC BY 4.0). Two known limits: (a) the
-   geoBoundaries district set predates the 2017 creation of Karene
-   and Falaba (14 districts; the maps say so) - the OCHA COD-AB
-   dataset on HDX has the 16 district version if boundary accuracy
-   there matters; (b) the USGS geology is continental scale - the
-   detailed 28 formation Geology of Sierra Leone map (Ministry of
-   Water Resources/SALWACO 2017, PDF in `WaterProjectFiles/`) is the
-   reference for local formations, and if its GIS data can be
-   obtained from SALGRID it can replace the bundled layer via
-   `web/build_geodata.py`.
+   `WaterProjectFiles/SierraLeone_BGS_Hydrogeology/`), boundaries from
+   OCHA COD-AB (CC BY 3.0 IGO), and the coast, rivers, roads and towns
+   from OpenStreetMap (ODbL). One known limit: the USGS geology is
+   continental scale - the detailed 28 formation Geology of Sierra
+   Leone map (Ministry of Water Resources/SALWACO 2017, PDF in
+   `WaterProjectFiles/`) is the reference for local formations, and if
+   its GIS data can be obtained from SALGRID it can replace the bundled
+   layer via `web/build_geodata.py`.
 
 10. **Supervision checklists may need project tailoring (added with
    the supervision module).** The stages and items in

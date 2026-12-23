@@ -13,11 +13,12 @@ from .common import clean
 
 #: Positions the regional checks place a site at: the Rokel sounding on the
 #: Bullom sands, the Freetown Complex under a sheet that says Port Loko, a
-#: dyke the Precambrian encloses in Kono, Kamakwie in Karene, the interior,
-#: and a point in the Falaba chiefdoms the boundary layer predates.
+#: dyke the Precambrian encloses in Karene, another just over the Guinea
+#: border from Kono, Kamakwie in Karene, the interior, and Falaba.
 _REGIONAL_POSITIONS = [
     (8.375866051953114, -13.102371011661704, "Western Area"),
     (8.40, -13.18, "Port Loko"),
+    (9.3826, -12.2616, "Karene"),
     (9.392, -10.396, "Kono"),
     (9.4967, -12.2405, "Karene"),
     (7.96, -11.74, "Bo"),
@@ -27,10 +28,22 @@ _REGIONAL_POSITIONS = [
 ]
 
 #: District names as sheets write them: the region, a trailing "District",
-#: the two districts the boundary layer predates, lower case, a name that
-#: could be two districts, and one that is no district at all.
+#: the two districts created in 2017, lower case, a name that could be two
+#: districts, and one that is no district at all.
 _REGIONAL_DISTRICTS = ["Karene", "Falaba", "Western Area", "Port Loko District",
                        "western area rural", "Ko", "Atlantis", ""]
+
+
+#: Chiefdom names as sheets write them, with the district beside them: the
+#: name of a chiefdom split in 2017, a name two chiefdoms of today share, one
+#: an older boundary file cut short, one in lower case, the layer's own name
+#: with its district in brackets, and one that is no chiefdom at all.
+_WRITTEN_CHIEFDOMS = [
+    ("Bureh Kasseh Maconteh", "Port Loko"), ("Bureh Kasseh Ma", "Port Loko"),
+    ("sanda magbolontor", "Port Loko"), ("Makari Gbanti", "Bombali"), ("Makari Gbanti", ""),
+    ("Koya", "Kenema"), ("Koya", "Port Loko District"), ("Koya", ""), ("Koya (Kenema)", ""),
+    ("Gbanti", "Karene"), ("Gbanti", "Bombali"), (" Bo City ", "Bo"), ("Atlantis", "Bo"), ("", "Bo"),
+]
 
 
 def regional_reference() -> dict:
@@ -47,11 +60,14 @@ def regional_reference() -> dict:
         _home_district,
         _scale_caveat,
         area_window,
+        chiefdom_label,
+        chiefdoms_named,
         load_admin,
         load_chiefdoms,
     )
     from groundwater.reporting.context import area_map_note
-    from groundwater.reporting.geophysical import _geology_for
+    from groundwater.reporting.geophysical import _geology_for, _on_sediment
+    from groundwater.text import phrase
 
     _, districts = load_admin()
 
@@ -71,16 +87,16 @@ def regional_reference() -> dict:
     cases = ([{"chiefdom": area.name, "district": ""} for area in load_chiefdoms()]
              + [{"chiefdom": "", "district": area.name} for area in districts]
              + [{"chiefdom": "", "district": name} for name in _REGIONAL_DISTRICTS]
-             + [{"chiefdom": name, "district": "Port Loko"}
-                for name in ("Bureh Kasseh Maconteh", "Bureh Kasseh Ma",
-                             "sanda magbolontor")])
+             + [{"chiefdom": name, "district": district}
+                for name, district in _WRITTEN_CHIEFDOMS])
     windows = []
     for case in cases:
         site = SiteMetadata(community="T", **case)
-        name, names, chiefdoms = _home_district(site, districts)
+        name, names = _home_district(site)
+        covered = chiefdoms_named(case["chiefdom"], case["district"])
         windows.append(dict(case, window=window(site), note=area_map_note(site),
-                            home=[name, sorted(names),
-                                  sorted(area.name for area in chiefdoms)]))
+                            home=[name, sorted(names)], covered=list(covered),
+                            labels=[chiefdom_label(each) for each in covered]))
 
     positions = []
     for lat, lon, district in _REGIONAL_POSITIONS:
@@ -88,12 +104,14 @@ def regional_reference() -> dict:
         # the position the site actually carries, after the round trip
         # through UTM, so the browser is handed the same point
         at_lat, at_lon = site.latlon
-        name, names, chiefdoms = _home_district(site, districts)
+        name, names = _home_district(site)
         positions.append({
             "district": district, "lat": clean(at_lat), "lon": clean(at_lon),
             "window": window(site), "note": area_map_note(site),
-            "home": [name, sorted(names), sorted(area.name for area in chiefdoms)],
+            "home": [name, sorted(names)],
             "geology": _geology_for(site, ""),
+            "prospects": phrase("ground.prospects_sediment" if _on_sediment(site)
+                                else "ground.prospects_rock"),
         })
     unplaced = [{"district": district,
                  "geology": _geology_for(SiteMetadata(district=district), "")}

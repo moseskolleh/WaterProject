@@ -456,6 +456,28 @@ def test_topographic_map_renders_with_contours_and_spot_heights(tmp_path):
     assert path.stat().st_size > 30_000
 
 
+def test_the_contours_numbers_stand_whole_inside_the_frame():
+    """matplotlib numbers a contour wherever it runs straight, and the frame
+    cut the numbers it put at the edge in half."""
+    import matplotlib.pyplot as plt
+
+    fig = plot_topographic_map(_grid(), _site())
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    frame = ax.get_window_extent()
+    numbers = [t for t in ax.texts if t.get_text().isdigit()]
+    assert numbers
+    for text in numbers:
+        box = text.get_window_extent()
+        assert box.x0 > frame.x0 and box.x1 < frame.x1, text.get_text()
+        assert box.y0 > frame.y0 and box.y1 < frame.y1, text.get_text()
+    # the picture reaches the frame on every side: no strip of bare paper
+    picture = ax.images[0].get_extent()
+    (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+    assert picture[0] <= x0 and picture[1] >= x1 and picture[2] <= y0 and picture[3] >= y1
+    plt.close(fig)
+
+
 #: Two abutting GLO-30-style tiles, 40 cells square, named as Copernicus
 #: names them (tests/webapp/fixtures/dem/MANIFEST.json)
 DEM = Path(__file__).resolve().parent / "webapp" / "fixtures" / "dem"

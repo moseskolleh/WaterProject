@@ -1,0 +1,27 @@
+# Where the water is in the ground under a site, as the geophysical report of
+# both engines says it: groundwater/reporting/geophysical.py, and
+# geologyParagraph and groundProspects in gwt-core.js. The BGS aquifer class
+# under the site decides which of a pair is written: sand and gravel hold water
+# between their grains, rock holds it in its weathered top and its fractures.
+# The template rules are in src/groundwater/text.py; CONTRIBUTING.md says how
+# to add an entry.
+
+# The end of the geology paragraph.
+potential_rock: >-
+  Groundwater potential depends on the thickness of the weathered zone and the
+  degree of fracturing beneath it, which the soundings below resolve.
+potential_sediment: >-
+  Groundwater potential depends on how thick the saturated sands and gravels
+  are, which the soundings below look for.
+
+# The prospects, in the field-work section. The interpretation classes the
+# layers by one scale, made for weathered and fractured rock.
+prospects_rock: >-
+  The weathered zone over the bedrock and the fractured rock beneath it are the
+  groundwater prospects in this ground, and the soundings below are interpreted
+  for both.
+prospects_sediment: >-
+  The saturated sands and gravels are the groundwater prospects in this ground.
+  The soundings below are classed by a scale made for weathered and fractured
+  rock, so a layer of low resistivity here can be wet sand, clay or saline
+  water, and only drilling tells them apart.

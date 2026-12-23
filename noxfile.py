@@ -271,10 +271,6 @@ def coverage(session: nox.Session) -> None:
 def bundles(session: nox.Session) -> None:
     """The bundled browser data must match the source tables.
 
-    The chiefdom layer is checked before the bundle is built from it, so a
-    withheld boundary fragment that never made it back into the committed
-    data is reported as itself rather than as a puzzling bundle diff.
-
     The three large scripts are held to their parts under web/src before
     gwt-data.js is built, because its engine digest is a hash of
     gwt-core.js. They are checked and not joined again: an edit made to
@@ -283,7 +279,6 @@ def bundles(session: nox.Session) -> None:
     build_js.py --check names the first line that differs and the part it
     comes from, where the comparison below could only say the file changed.
     """
-    _python(session, "web/build_boundary_review.py", "--check")
     _python(session, "web/build_js.py", "--check")
     _python(session, "web/build_webapp_data.py")
     # The guide's page is checked, like the three scripts, and not rebuilt:
@@ -437,7 +432,6 @@ def build(session: nox.Session) -> None:
     session.run("npm", "ci", "--no-audit", "--no-fund")
     session.run("npm", "run", "build:all")
     session.chdir(REPO)
-    _python(session, "web/build_boundary_review.py")
     _python(session, "web/build_js.py")
     _python(session, "web/build_webapp_data.py")
     _python(session, "web/build_demo.py")

@@ -1119,7 +1119,7 @@ await withPage(async (page, base, consoleErrors) => {
   // --- a ranking that is cut short says so -----------------------------------
   // The coverage table is read to decide where to drill next, and it is sorted
   // worst first, so the rows that fall off the end are the ones already doing
-  // worst. Showing 60 of 166 without a word looks like the whole country. The
+  // worst. Showing 60 of 209 without a word looks like the whole country. The
   // same goes for the inventory it is built from: a record with no coordinates
   // is rightly dropped, but an export half full of them and a complete one
   // otherwise produce the same page.
@@ -1360,11 +1360,11 @@ await withPage(async (page, base, consoleErrors) => {
     const saved = JSON.parse(JSON.stringify(app.store.get('site')));
     const out = [];
     const cases = [
-      { district: 'Karene', lat: 9.4967, lon: -12.2405, name: 'Karene district' },
-      { district: 'Falaba', lat: 9.85, lon: -11.3, name: 'Falaba district' },
-      { district: 'Western Area', lat: 8.35, lon: -13.1, name: 'Western Area Rural district' },
-      { district: 'Port Loko District', lat: 8.77, lon: -12.79, name: 'Port Loko district' },
-      { district: 'Karene', lat: null, lon: null, name: 'Karene district' },
+      { district: 'Karene', lat: 9.4967, lon: -12.2405, name: 'Karene District' },
+      { district: 'Falaba', lat: 9.85, lon: -11.3, name: 'Falaba District' },
+      { district: 'Western Area', lat: 8.35, lon: -13.1, name: 'Western Area Rural District' },
+      { district: 'Port Loko District', lat: 8.77, lon: -12.79, name: 'Port Loko District' },
+      { district: 'Karene', lat: null, lon: null, name: 'Karene District' },
       { district: 'Western Area', lat: null, lon: null, name: 'Western Area' },
     ];
     const realMap = charts.siteMap, realDoc = docx.supervisionReport;
@@ -1379,12 +1379,11 @@ await withPage(async (page, base, consoleErrors) => {
         charts.siteMap = function (spec) { svg = realMap(spec); return svg; };
         docx.supervisionReport = async () => ({ save: async () => {} });
         await app.buildReport('supervision');
-        const fills = svg ? [...svg.querySelectorAll('path')]
-          .map((p) => (p.getAttribute('fill') || '').toUpperCase()) : [];
-        const texts = svg ? [...svg.querySelectorAll('text')].map((t) => t.textContent) : [];
+        const read = (attr) => svg ? [...svg.querySelectorAll('[' + attr + ']')]
+          .map((n) => n.getAttribute(attr)) : [];
         out.push({ case: c.district + (c.lat === null ? ' (no position)' : ''),
-          expected: c.name, lit: fills.filter((f) => f === '#CFE0D6').length,
-          legend: texts.filter((t) => / district$|^Western Area$/.test(t)) });
+          expected: c.name, lit: read('data-home'),
+          legend: read('data-key').filter((t) => / District$|^Western Area$/.test(t)) });
       }
     } finally {
       charts.siteMap = realMap;
@@ -1394,7 +1393,8 @@ await withPage(async (page, base, consoleErrors) => {
     return out;
   });
   check('locator: the district the key names is lit on the map',
-    locators.every((l) => l.lit > 0 && l.legend.includes(l.expected)),
+    locators.every((l) => l.lit.length > 0 && l.legend.includes(l.expected) &&
+      l.lit.every((name) => l.expected.startsWith(name) || name.startsWith(l.expected))),
     JSON.stringify(locators));
 
   // A pair of degrees in the site's easting and northing fields was taken at
