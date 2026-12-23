@@ -314,7 +314,8 @@
    * with fractures across it. Neighbouring bands with one symbol are joined,
    * so a rock logged over six rows is one body of rock on the drawing.
    * @param {Rec[]|Rec|null} intervals a log's intervals, or one interval
-   * @returns {Array<{top_m: number, bottom_m: number, symbol: Rec}>}
+   * @returns {Array<{top_m: number, bottom_m: number,
+   *   symbol: {rock: string, weathered: boolean, fractured: boolean}}>}
    */
   function drawnBands(intervals) {
     var bands = [];

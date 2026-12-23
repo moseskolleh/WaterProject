@@ -163,9 +163,16 @@
     return lines.slice(0, count - 1).concat([last.replace(/[ ,;:.-]+$/, '') + '…']);
   }
 
-  /* Where to centre blocks of text so that none meets another: each is
+  /** Where to centre blocks of text so that none meets another: each is
    * pushed down until it clears the one above, then the lot is pulled back
-   * up from the bottom. */
+   * up from the bottom.
+   * @param {number[]} anchors in order down the page
+   * @param {number[]} heights
+   * @param {number} pad
+   * @param {number} yMin
+   * @param {number} yMax
+   * @returns {number[]}
+   */
   function sheetStack(anchors, heights, pad, yMin, yMax) {
     var centres = [], level = yMin;
     anchors.forEach(function (anchor, i) {
@@ -190,12 +197,23 @@
     return 500;
   }
 
-  /* Blocks of wrapped lines that fit `room`, and the size they are set in.
+  /** Blocks of wrapped lines that fit `room`, and the size they are set in.
    * An entry is a list of [text, soft]. Where they are too many the type is
-   * made smaller, and only then are lines left out, which an ellipsis says. */
+   * made smaller, and only then are lines left out, which an ellipsis says.
+   * @param {Array<Array<[string, boolean]>>} entries
+   * @param {number} maxWidth
+   * @param {number} face how much wider than the estimate the typeface runs
+   * @param {number} room
+   * @param {number} size
+   * @param {number} most how many lines a text may take
+   * @returns {{blocks: Array<Array<[string, boolean]>>, size: number}}
+   */
   function sheetBlocks(entries, maxWidth, face, room, size, most) {
-    var blocks = [], factors = [1.0, 0.95, 0.9, 0.85, 0.8];
+    /** @type {Array<Array<[string, boolean]>>} */
+    var blocks = [];
+    var factors = [1.0, 0.95, 0.9, 0.85, 0.8];
     function block(entry, setIn, keep) {
+      /** @type {Array<[string, boolean]>} */
       var out = [];
       entry.forEach(function (part) {
         sheetShorten(sheetWrap(part[0], maxWidth, setIn * face), keep, maxWidth, setIn * face)
@@ -261,9 +279,16 @@
     return s;
   }
 
-  /* The wall of the hole from y0 to y1, as rough as a drilled one. `side` is
+  /** The wall of the hole from y0 to y1, as rough as a drilled one. `side` is
    * -1 for the left wall and 1 for the right. The roughness hangs on the
-   * depth, so two fills that meet share one wall. */
+   * depth, so two fills that meet share one wall.
+   * @param {number} x
+   * @param {number} side
+   * @param {number} y0
+   * @param {number} y1
+   * @param {number} ground
+   * @returns {number[][]}
+   */
   function sheetWall(x, side, y0, y1, ground) {
     var n = SHEET_WALL.length;
     function out(k) {
@@ -310,7 +335,7 @@
     var intervals = ((log && log.intervals) || []).slice()
       .sort(function (a, b) { return a.top_m - b.top_m; });
     var logged = intervals.length > 0;
-    var bands = logged ? drawnBands(intervals) : [];
+    var bands = drawnBands(intervals).filter(function (b) { return b.top_m < depth; });
     var pump = pumpKind(design, opts.pump_type);
     var intake = design.pump_intake_m === undefined ? null : design.pump_intake_m;
     if (intake !== null && !(intake > 0 && intake <= depth)) intake = null;
@@ -432,17 +457,22 @@
     /* The bands between two edges, each edge a function of a depth range. */
     function rock(role, xLeft, xRight) {
       function region(y0, y1) { return xLeft(y0, y1).concat(sheetReversed(xRight(y0, y1))); }
+      /* the grounds first, each reaching a little under the next, so that no
+       * light shows through at a joint */
       bands.forEach(function (band) {
         var y0 = fy(band.top_m), y1 = fy(band.bottom_m);
-        if (y1 <= y0) return;
         var shade = groundColours(band.symbol.rock, band.symbol.weathered);
         var shades = shade[0] === shade[1] ? 1
           : Math.max(2, Math.min(14, Math.trunc((y1 - y0) / 3)));
         for (var n = 0; n < shades; n++) {
-          s.path(role, region(y0 + (y1 - y0) * n / shades, y1), { closed: true,
+          s.path(role, region(y0 + (y1 - y0) * n / shades, Math.min(y1 + 0.4, bottom)), { closed: true,
             fill: mixColours(shade[0], shade[1], n / Math.max(shades - 1, 1)) });
         }
-        s.fill(role, region(y0, y1), band.symbol.rock, 1, null, false);
+      });
+      bands.forEach(function (band) {
+        if (fy(band.bottom_m) > fy(band.top_m)) {
+          s.fill(role, region(fy(band.top_m), fy(band.bottom_m)), band.symbol.rock, 1, null, false);
+        }
       });
       /* what has happened to the rock runs on across a change of rock */
       ['weathered', 'fractured'].forEach(function (state) {
@@ -661,8 +691,13 @@
 
   /* ------------------------------------------------------- parts of it */
 
-  /* The depths over which the rock is in a state, whatever the rock. */
+  /** The depths over which the rock is in a state, whatever the rock.
+   * @param {Array<{top_m: number, bottom_m: number, symbol: Rec}>} bands
+   * @param {string} state weathered or fractured
+   * @returns {number[][]}
+   */
   function sheetRuns(bands, state) {
+    /** @type {number[][]} */
     var runs = [];
     bands.forEach(function (band) {
       if (!band.symbol[state]) return;
@@ -951,4 +986,6 @@
     mixColours: mixColours, groundColours: groundColours,
     lithologySymbol: lithologySymbol, symbolLabel: symbolLabel, drawnBands: drawnBands,
     pumpKind: pumpKind, designSheet: designSheet,
+    /* the layout the other figures share with the sheet */
+    stackBlocks: sheetStack, fitBlocks: sheetBlocks, holeWall: sheetWall, symbolRuns: sheetRuns,
   });

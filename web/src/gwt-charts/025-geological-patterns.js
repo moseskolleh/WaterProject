@@ -96,31 +96,93 @@
     };
   }
 
-  /* A region of rock: its ground, shaded where weathering fades with depth,
-   * and its marks. `symbol` is what C.lithologySymbol returns, `box` is
-   * [x0, y0, x1, y1] and `path` the outline where it is not that box.
-   * options: scale, origin, ground (false to lay only the marks), opacity. */
-  function rockRegion(defs, fills, symbol, box, options) {
+  /* The ground of a body of rock: one colour, or a shade that fades with
+   * depth where the rock is a weathering profile. */
+  function rockPaint(defs, symbol) {
+    var shade = C.groundColours(symbol.rock, symbol.weathered);
+    if (shade[0] === shade[1]) return shade[0];
+    var id = 'gwt-shade-' + (patternSeq += 1);
+    defs.appendChild(svgEl('linearGradient', { id: id, x1: 0, y1: 0, x2: 0, y2: 1 }, [
+      svgEl('stop', { offset: '0', 'stop-color': shade[0] }),
+      svgEl('stop', { offset: '1', 'stop-color': shade[1] }),
+    ]));
+    return 'url(#' + id + ')';
+  }
+
+  /* A stretch of the log drawn down a figure: each body of rock in its
+   * symbol, what has happened to it laid over in one run however many rocks
+   * it crosses, and a line at every change of rock.
+   *
+   * bands: C.drawnBands's. left, right: functions (y0, y1) that give the
+   * edge as points down the page. fy: metres to pixels. options: scale of
+   * the marks, origin of their grid, ink of the contacts. */
+  function rockColumn(defs, fills, bands, left, right, fy, options) {
     var opts = options || {};
-    var d = opts.path || 'M' + box[0] + ' ' + box[1] + 'H' + box[2] + 'V' + box[3] + 'H' + box[0] + 'Z';
-    var nodes = [];
-    if (opts.ground !== false) {
-      var shade = C.groundColours(symbol.rock, symbol.weathered);
-      var paint = shade[0];
-      if (shade[0] !== shade[1]) {
-        var id = 'gwt-shade-' + (patternSeq += 1);
-        defs.appendChild(svgEl('linearGradient', { id: id, x1: 0, y1: 0, x2: 0, y2: 1 }, [
-          svgEl('stop', { offset: '0', 'stop-color': shade[0] }),
-          svgEl('stop', { offset: '1', 'stop-color': shade[1] }),
-        ]));
-        paint = 'url(#' + id + ')';
-      }
-      nodes.push(svgEl('path', { d: d, fill: paint }));
+    var scale = opts.scale || 1, origin = opts.origin || [left(fy(0), fy(0) + 1)[0][0], fy(0)];
+    var ink = opts.ink || '#1D2629';
+    var group = svgEl('g');
+    function outline(y0, y1) {
+      return 'M' + left(y0, y1).concat(right(y0, y1).reverse()).map(function (q) {
+        return patternNumber(q[0]) + ' ' + patternNumber(q[1]);
+      }).join('L') + 'Z';
     }
-    [symbol.rock, symbol.weathered ? 'weathered' : null, symbol.fractured ? 'fractured' : null]
-      .forEach(function (key) {
-        if (!key || !C.lithologyPattern(key).marks.length) return;
-        nodes.push(svgEl('path', { d: d, fill: fills(key, opts.scale, opts.origin), 'data-pattern': key }));
+    function add(d, key, at, size) {
+      if (!C.lithologyPattern(key).marks.length) return;
+      group.appendChild(svgEl('path', { d: d, fill: fills(key, size, at), 'data-pattern': key }));
+    }
+    /* the grounds first, each reaching a little under the next, so that no
+     * light shows through at a joint */
+    bands.forEach(function (band, i) {
+      var y1 = fy(band.bottom_m) + (i + 1 < bands.length ? 0.6 : 0);
+      group.appendChild(svgEl('path', { d: outline(fy(band.top_m), y1), fill: rockPaint(defs, band.symbol) }));
+    });
+    bands.forEach(function (band) {
+      add(outline(fy(band.top_m), fy(band.bottom_m)), band.symbol.rock, origin, scale);
+    });
+    ['weathered', 'fractured'].forEach(function (state) {
+      C.symbolRuns(bands, state).forEach(function (run) {
+        var y0 = fy(run[0]);
+        add(outline(y0, fy(run[1])), state, [left(y0, y0 + 1)[0][0] - 2 * scale, y0], scale * 0.9);
       });
-    return svgEl('g', { opacity: opts.opacity }, nodes);
+    });
+    bands.forEach(function (band, i) {
+      if (!i || bands[i - 1].symbol.rock === band.symbol.rock) return;
+      var y = fy(band.top_m);
+      group.appendChild(svgEl('line', { x1: left(y, y + 1)[0][0], y1: y, x2: right(y, y + 1)[0][0], y2: y,
+        stroke: ink, 'stroke-width': 0.9 }));
+    });
+    return group;
+  }
+
+  /* A straight edge for rockColumn. */
+  function straightEdge(x) { return function (y0, y1) { return [[x, y0], [x, y1]]; }; }
+
+  /* A square of a symbol for a key. */
+  function rockSwatch(defs, fills, symbol, x, y, w, h, scale) {
+    var paths = [svgEl('rect', { x: x, y: y, width: w, height: h,
+      fill: symbol.rock ? C.lithologyPattern(symbol.rock).ground : '#FFFFFF' })];
+    var key = symbol.rock || symbol.state;
+    if (C.lithologyPattern(key).marks.length) {
+      paths.push(svgEl('rect', { x: x, y: y, width: w, height: h, fill: fills(key, scale || 1, [x, y]) }));
+    }
+    paths.push(svgEl('rect', { x: x, y: y, width: w, height: h, fill: 'none', stroke: '#1D2629',
+      'stroke-width': 0.7 }));
+    return svgEl('g', null, paths);
+  }
+
+  /* The symbols in a set of bands, each once: the rocks in their order, then
+   * what has happened to them. As [{ rock } or { state }, label]. */
+  function symbolsUsed(bands) {
+    var used = [];
+    bands.forEach(function (band) {
+      if (!used.some(function (one) { return one[0].rock === band.symbol.rock; })) {
+        used.push([{ rock: band.symbol.rock }, C.lithologyPattern(band.symbol.rock).label]);
+      }
+    });
+    ['weathered', 'fractured'].forEach(function (state) {
+      if (bands.some(function (band) { return band.symbol[state]; })) {
+        used.push([{ state: state }, C.lithologyPattern(state).label]);
+      }
+    });
+    return used;
   }

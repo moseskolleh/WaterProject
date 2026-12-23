@@ -288,7 +288,7 @@ def design_sheet(
     depth = float(design.total_depth_m)
     stickup = float(design.stickup_m or 0.0)
     intervals = sorted(log.intervals, key=lambda iv: iv.top_m) if log is not None else []
-    bands = drawn_bands(intervals) if intervals else []
+    bands = [b for b in drawn_bands(intervals) if b.top_m < depth] if intervals else []
     pump = pump_kind(design, pump_type)
     intake = design.pump_intake_m
     if intake is not None and not 0 < intake <= depth:
@@ -403,16 +403,18 @@ def design_sheet(
         def region(y0: float, y1: float) -> list[tuple[float, float]]:
             return [*x_left(y0, y1), *reversed(x_right(y0, y1))]
 
+        # the grounds first, each reaching a little under the next, so that no
+        # light shows through at a joint
         for band in bands:
             y0, y1 = fy(band.top_m), fy(band.bottom_m)
-            if y1 <= y0:
-                continue
             top_colour, foot_colour = ground_colours(band.symbol.rock, band.symbol.weathered)
             shades = 1 if top_colour == foot_colour else max(2, min(14, int((y1 - y0) / 3)))
             for n in range(shades):
-                s.path(role, region(y0 + (y1 - y0) * n / shades, y1), closed=True,
+                s.path(role, region(y0 + (y1 - y0) * n / shades, min(y1 + 0.4, bottom)), closed=True,
                        fill=mix(top_colour, foot_colour, n / max(shades - 1, 1)))
-            s.fill(role, region(y0, y1), band.symbol.rock, ground=False)
+        for band in bands:
+            if fy(band.bottom_m) > fy(band.top_m):
+                s.fill(role, region(fy(band.top_m), fy(band.bottom_m)), band.symbol.rock, ground=False)
         # what has happened to the rock runs on across a change of rock
         for state in ("weathered", "fractured"):
             for top, base in _runs(bands, state):

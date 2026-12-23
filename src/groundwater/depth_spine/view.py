@@ -114,7 +114,7 @@ def _section(log: DrillingLog, design: BoreholeDesign, analysis, config: Config)
     # depths fall. The class used to be taken from the whole description, so
     # Dr Timbo's 45-50 m and 55-60 m rows were "Fracture zone" here while the
     # drawing drew them as granite with a zone in and below them.
-    from ..design.lithology import host_class, lithology_bands
+    from ..design.lithology import drawn_bands, host_class, lithology_bands
 
     lithology = [
         {
@@ -130,6 +130,13 @@ def _section(log: DrillingLog, design: BoreholeDesign, analysis, config: Config)
     bands = [
         {"top": top, "base": base, "class": klass.label, "colour": klass.colour}
         for top, base, klass in lithology_bands(log.intervals)
+    ]
+    # and the geological symbol each stretch is filled with, neighbours of
+    # one rock joined, as on the borehole design sheet
+    drawn = [
+        {"top": b.top_m, "base": b.bottom_m, "rock": b.symbol.rock,
+         "weathered": b.symbol.weathered, "fractured": b.symbol.fractured, "label": b.symbol.label}
+        for b in drawn_bands(log.intervals)
     ]
 
     levels: dict[str, Any] = {}
@@ -155,6 +162,7 @@ def _section(log: DrillingLog, design: BoreholeDesign, analysis, config: Config)
         "domain": domain,
         "lithology": lithology,
         "bands": bands,
+        "drawn": drawn,
         "waterStrikes": list(design.water_strikes_m),
         "segments": [
             {"kind": s.kind, "top": s.top_m, "base": s.bottom_m} for s in design.segments

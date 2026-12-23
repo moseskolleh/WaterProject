@@ -426,6 +426,8 @@ const out = {
     return { ...symbol, label: C.symbolLabel(symbol) };
   }),
   bands: input.sheets.map((c) => (c.log ? C.drawnBands(c.log.intervals) : [])),
+  spines: input.sheets.map((c) => (c.log
+    ? C.buildSpineView({ name: 'a borehole', log: c.log }).section.drawn : [])),
   table: C.patternTable(),
 };
 fs.writeFileSync(outFile, JSON.stringify(out));
@@ -486,3 +488,24 @@ def test_the_browser_reads_the_same_symbols(cases, browser):
         ours = [asdict(band) for band in drawn_bands(log.intervals)] if log is not None else []
         _same(ours, theirs, name)
     assert browser["table"] == pattern_table()
+
+
+def test_the_depth_spine_is_sent_the_symbols_the_sheet_draws(cases, browser):
+    """The workspace colours the hole by class; what it fills it with is the
+    symbol of the rock, and both engines send the same."""
+    from groundwater.depth_spine import SpineInputs, build_view
+
+    sent = 0
+    for name, theirs in zip(CASES, browser["spines"], strict=True):
+        log = cases[name][1]
+        if log is None:
+            continue
+        ours = build_view(SpineInputs(name="a borehole", log=log))["section"]["drawn"]
+        assert ours == [
+            {"top": b.top_m, "base": b.bottom_m, "rock": b.symbol.rock, "weathered": b.symbol.weathered,
+             "fractured": b.symbol.fractured, "label": b.symbol.label}
+            for b in drawn_bands(log.intervals)
+        ], name
+        _same(ours, theirs, name)
+        sent += len(ours)
+    assert sent
