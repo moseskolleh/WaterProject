@@ -2550,6 +2550,35 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify(reasons.map(([name]) => intakes[name].map((t) => (typeof t === 'string'
       ? (t.match(/.{60}[Pp]ump intake.{160}/g) || []).slice(0, 4) : t)))).slice(0, 6000));
 
+  /* A file that could not be read said why, and beside it that it was loaded. */
+  const announced = await page.evaluate(async () => {
+    const app = window.GWT.app, project = JSON.stringify(app.store.state);
+    const drop = async (name, bytes) => {
+      document.querySelectorAll('.toast').forEach((t) => t.remove());
+      app.goto('design');
+      const files = new DataTransfer();
+      files.items.add(new File([bytes], name));
+      document.querySelector('#page-host .upload-zone')
+        .dispatchEvent(new DragEvent('drop', { dataTransfer: files, cancelable: true }));
+      const toasts = () => Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent);
+      while (!toasts().length || app.recomputeState.running) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 60));
+      return [document.querySelector('#page-host .upload-zone').textContent].concat(toasts());
+    };
+    const wrong = await drop('readme.txt', 'not a sheet');
+    const right = await drop('log.xlsx', window.GWT.support.base64ToBytes(await window.__drillingLog('2026-01-10', '')));
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    app.goto('design');
+    return [wrong, right];
+  });
+  check('upload: a file is said to be loaded where it was read, and else why it was not',
+    JSON.stringify(announced) === JSON.stringify([['readme.txtNot read \u2014 click to replace',
+      'Drilling log: Not a ZIP file (no end-of-directory record).'],
+    ['log.xlsxLoaded \u2014 click to replace', 'log.xlsx loaded.']]), JSON.stringify(announced));
+
   /* A box of the price that was emptied counts as none of it, on the Costing
    * page and on the Depth Spine, whose price is the one signed: with a box
    * empty the two priced different bills, or none that could be signed. */

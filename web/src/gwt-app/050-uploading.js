@@ -1,6 +1,13 @@
 
   /* --------------------------------------------------------------- uploading */
 
+  /* Whether the sheet of a box could be read. One that could not has said why,
+   * and was announced as loaded all the same. */
+  function sheetRead(role) {
+    return role === 'ves' ? !!(derived.soundings || []).length
+      : !!derived[{ drilling: 'log', pumping: 'test', quality: 'sample' }[role]];
+  }
+
   function uploadZone(role, label, hint, accept) {
     var sources = store.get('sources') || {};
     var loaded = sources[role];
@@ -12,7 +19,8 @@
       },
     }, [
       el('strong', loaded ? loaded.name : label),
-      el('span', loaded ? 'Loaded — click to replace' : (hint || 'Click or drop the file here')),
+      el('span', loaded ? (sheetRead(role) || recomputeState.running ? 'Loaded' : 'Not read') +
+        ' — click to replace' : (hint || 'Click or drop the file here')),
     ]);
 
     async function take(file) {
@@ -24,7 +32,7 @@
         if (role === 'ves') inversionsStopped = false;
         await S.withBusy($('#page-host'), 'Reading ' + file.name + '…', recompute);
         render();
-        S.toast(file.name + ' loaded.', 'ok');
+        if (sheetRead(role)) S.toast(file.name + ' loaded.', 'ok');
         await inversionsSettled();
       } catch (e) {
         S.toast('Could not read ' + file.name + ': ' + e.message, 'error');
