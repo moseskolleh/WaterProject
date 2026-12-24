@@ -743,6 +743,8 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   margin: 0 0 1rem; padding: 0.75rem; border: 1px solid var(--line);
   border-radius: var(--radius-sm); background: var(--viz-surface);
 }
+/* its own margin would undo the room given above to what follows these */
+.btn-row + .figure, .checks + .figure, .checks-clear + .figure, .table-foot + .figure { margin-top: 0.9rem; }
 .figure svg { display: block; width: 100%; height: auto; max-width: 100%; }
 /* A map of boundaries is drawn as it is printed, light, whichever theme is
    on, because its fills and its labels are read against paper. In the dark

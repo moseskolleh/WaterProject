@@ -855,7 +855,7 @@ ves-1 and data-ingestion-3, where the full account of each is.
 
 ![The analysis card of the Pumping test page: a diagnostic plot, a Cooper-Jacob straight line fit and a Theis recovery plot.](guide/pumping-analysis.png "The analysis of a test whose discharge is known (Dr. Timbo's Residence): the diagnostic plot, the Cooper-Jacob line and the recovery. The table under them gives each method's transmissivity and whether it is adopted.")
 
-![The Borehole design page: tiles for total depth, screen, casing, annular fill and pump intake, two messages, and the construction drawing beside its table.](guide/design.png "Borehole design from the drilling log: the headline numbers, what the checks found, and the construction drawing to scale.")
+![The construction drawing on the Borehole design page: the formation in the driller's words, and the hole cut through it with its casing, screens, grout, water level and handpump, each named with its depths, over a key.](guide/design.png "Borehole design from the drilling log: the construction drawing, to scale in depth.")
 
 ![The Water quality page: a red verdict, Treat before use, naming manganese, above tiles for the water quality index, hazard index, ionic balance and corrosivity.](guide/quality.png "Water quality: the verdict first, in words, then the numbers behind it.")
 
@@ -1693,7 +1693,7 @@ handover reports.
 
 ![The top of the Site and maps page: the project and location fields, filled in for Rokel.](guide/site.png "Site & maps starts with the site details every report carries.")
 
-![A map of Sierra Leone with its districts and a marker at Rokel, with a scale bar, a north arrow and a latitude and longitude grid.](guide/site-map.png "Where the site sits. The maps are drawn from layers carried with the app, so they need no network.")
+![A map of Sierra Leone with its hills, rivers, main roads, towns and districts and a star at Rokel, with a scale bar, a north arrow, a latitude and longitude grid and a key.](guide/site-map.png "Where the site sits. The maps are drawn from layers carried with the app, so they need no network.")
 
 **What the maps are drawn on.** Every map stands on the real ground: the
 shore, the rivers and creeks, the roads and the towns of OpenStreetMap,
