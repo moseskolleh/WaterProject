@@ -454,7 +454,7 @@ await withPage(async (page, base, consoleErrors) => {
     const bytes = await (await window.GWT.docx.roundSheet({ rounds: result })).build();
     const files = await window.GWT.support.unzip(bytes);
     const xml = new TextDecoder().decode(files['word/document.xml']);
-    return { text: await window.__docText(bytes), pages: (xml.match(/w:type="page"/g) || []).length,
+    return { text: await window.__docText(bytes), pages: (xml.match(/<w:pageBreakBefore\/>/g) || []).length,
       rounds: result.rounds.length };
   });
   check('a round sheet says a borehole nobody reported on is not known and due now',

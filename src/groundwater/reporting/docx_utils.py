@@ -30,6 +30,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
+from docx.text.paragraph import Paragraph
 
 from .. import qr
 from ..config import HouseStyle
@@ -743,6 +744,29 @@ class ReportBuilder:
     def page_break(self) -> None:
         self.doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
+    def _settle_page_breaks(self) -> None:
+        """Make each page break a mark on the paragraph that opens the new page.
+
+        A break in a paragraph of its own takes a line, and so does the empty
+        one under a table. After a table that ended at the foot of its page
+        those lines went to the next, and left it blank but for them. What
+        opens a page stands at the top of it, with none of the room a heading
+        has above it further down.
+        """
+        body = self.doc.element.body
+        for line in body.xpath("./w:p[w:r/w:br[@w:type='page']]"):
+            opening, above = line.getnext(), line.getprevious()
+            if opening is None or opening.tag != qn("w:p"):
+                continue
+            under_table = above is not None and above.tag == qn("w:p") and len(above) == 0 \
+                and above.getprevious() is not None and above.getprevious().tag == qn("w:tbl")
+            opens = Paragraph(opening, self.doc).paragraph_format
+            opens.page_break_before = True
+            opens.space_before = Pt(0)
+            body.remove(line)
+            if under_table:
+                body.remove(above)
+
     # ------------------------------------------------------------------
     # save
     # ------------------------------------------------------------------
@@ -784,6 +808,7 @@ class ReportBuilder:
         core.title = self.title
         core.author = self.style.organisation or "Groundwater Toolkit"
         self._fill_table_of_contents()
+        self._settle_page_breaks()
         section = self.doc.sections[0]
         footers = [str(section.footer.part.partname).lstrip("/")]
         image = None

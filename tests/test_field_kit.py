@@ -16,6 +16,7 @@ import json
 import re
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pytest
@@ -240,6 +241,34 @@ def test_the_python_kit_s_symbols_decode_to_their_codes(python_kit):
 def test_the_browser_kit_s_symbols_decode_to_their_codes():
     """The document the browser's button wrote (tests/webapp/fieldkit.mjs)."""
     assert _decoded_symbols(BROWSER_KIT) == CODES
+
+
+def _body_rows(path) -> list[tuple[str, bool, bool]]:
+    """Of each block of a document's body: its tag, whether it opens a new
+    page, and whether it holds a page break of its own."""
+    with zipfile.ZipFile(path) as packed:
+        xml = packed.read("word/document.xml")
+    word = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    body = ElementTree.fromstring(xml).find(word + "body")
+    assert body is not None
+    return [(block.tag.replace(word, ""),
+             block.find(f"{word}pPr/{word}pageBreakBefore") is not None,
+             any(br.get(word + "type") == "page" for br in block.iter(word + "br")))
+            for block in body]
+
+
+@pytest.mark.parametrize("engine", ["python", "browser"])
+def test_a_sheet_that_fills_its_page_leaves_no_blank_one_after_it(engine, python_kit):
+    """The recovery table ends at the foot of its page. The empty line under
+    it and the page break, a line of its own, went to the next page and left
+    it blank."""
+    blocks = _body_rows(python_kit if engine == "python" else BROWSER_KIT)
+    assert not [i for i, (_, _, breaks) in enumerate(blocks) if breaks]
+    opening = [i for i, (_, opens, _) in enumerate(blocks) if opens]
+    # the second sheet and the three cards
+    assert len(opening) == 4
+    # the sheets end in a table: nothing stands between it and the new page
+    assert [blocks[i - 1][0] for i in opening[:2]] == ["tbl", "tbl"]
 
 
 def test_the_python_kit_prints_its_content(python_kit):

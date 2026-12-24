@@ -141,10 +141,43 @@
     return this;
   };
 
+  var PAGE_BREAK = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+
   ReportBuilder.prototype.pageBreak = function () {
-    this.body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    this.body.push(PAGE_BREAK);
     return this;
   };
+
+  /* Each page break as a mark on the paragraph that opens the new page
+   * (reporting/docx_utils.py _settle_page_breaks). A break in a paragraph of
+   * its own takes a line, and so does the empty one under a table; after a
+   * table that ended at the foot of its page those lines went to the next,
+   * and left it blank but for them. What opens a page stands at the top of
+   * it, with none of the room a heading has above it further down. */
+  function settlePageBreaks(body) {
+    var out = [], opens = false;
+    body.forEach(function (block, i) {
+      if (block === PAGE_BREAK && /^<w:p[ >\/]/.test(body[i + 1] || '')) {
+        if (out[out.length - 1] === '<w:p/>' && /^<w:tbl>/.test(out[out.length - 2] || '')) out.pop();
+        opens = true;
+        return;
+      }
+      if (opens) {
+        /* each at its place in a paragraph's properties, as the schema has
+         * it: what holds it to the next, the mark, the spacing, the rest */
+        block = block.replace(/^<w:p(?:\/>|>(?:<w:pPr>((?:<w:(?:pStyle|keepNext|keepLines)\b[^>]*\/>)*)(?:<w:spacing([^>]*)\/>)?)?)/,
+          function (start, held, spacing) {
+            var props = '<w:p><w:pPr>' + (held || '') + '<w:pageBreakBefore/>' +
+              '<w:spacing w:before="0"' + (spacing || '').replace(/ w:before="[^"]*"/, '') + '/>';
+            if (start === '<w:p/>') return props + '</w:pPr></w:p>';
+            return held === undefined ? props + '</w:pPr>' : props;
+          });
+        opens = false;
+      }
+      out.push(block);
+    });
+    return out;
+  }
 
   /* A table of contents that reads before Word has updated anything
    * (reporting/docx_utils.py table_of_contents). The page numbers come from
@@ -572,7 +605,8 @@
 
   ReportBuilder.prototype.signatures = function (roles) {
     var self = this;
-    this.spacer();
+    /* an empty line, held to the lines to sign so that the heading is too */
+    this.paragraph('', { keepNext: true });
     var rows = (roles || []).map(function (role) {
       return [role, '', ''];
     });
@@ -602,7 +636,7 @@
     var body = this.body.slice();
     if (this.tocIndex !== null) body[this.tocIndex] = this.tocXml();
     return XML_HEAD + '<w:document ' + W_NS + '><w:body>' +
-      body.join('') + sectPr + '</w:body></w:document>';
+      settlePageBreaks(body).join('') + sectPr + '</w:body></w:document>';
   };
 
   /* Asks Word to update the fields on opening, so the table of contents

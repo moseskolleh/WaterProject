@@ -275,6 +275,15 @@ def test_the_handover_and_completion_reports_say_what_they_hold(sample_data, tmp
     # the note itself: the word alone was met by the Standards Bureau citation
     assert PROVISIONAL_NATIONAL_NOTE in text
     assert om_guidance("India Mark II")[1][1][1].startswith("Record the approximate hours")
+    # section 8 follows section 7, and the three who sign do so on one page:
+    # the community's line to sign stood alone on the last one, after the glossary
+    body = Document(str(handover)).paragraphs
+    start, end = (next(i for i, p in enumerate(body) if p.style.name == "Heading 1" and p.text == name)
+                  for name in ("8. Handover Signatures", "References"))
+    signed = [p for p in body[start + 1:end]]
+    assert [p.text.split(":")[0] for p in signed if p.text.startswith("For the ")] == [
+        "For the contractor", "For the client", "For the community / WASH committee"]
+    assert all(p.paragraph_format.keep_with_next for p in signed[:-1]) and signed[-1].text.startswith("Date:")
     completion = build_completion_report(
         CompletionReportInputs(
             log=log, design=design, pumping=analysis, quality=quality, figures_dir=tmp_path,
@@ -733,3 +742,26 @@ def test_a_report_page_does_not_break_a_table_a_figure_or_a_signature(tmp_path):
     assert [p.text for p in signed][-2:] == ["Geologist", "O"]
     assert all(p.paragraph_format.keep_with_next for p in signed[:-1])
     assert not signed[-1].paragraph_format.keep_with_next
+
+
+def test_a_page_break_takes_no_line_of_its_own(tmp_path):
+    """After a table that ends at the foot of its page, the empty line under
+    the table and the break made a page with nothing on it. What opens a page
+    stands at the top of it."""
+    rb = ReportBuilder(title="t")
+    rb.table([["a", "b"]], header=["No.", "What"])
+    rb.page_break()
+    rb.heading("After a table")
+    rb.paragraph("words")
+    rb.page_break()
+    rb.paragraph("After words", bold=True)
+    rb.page_break()
+    rb.table([["c", "d"]])
+    d = Document(str(rb.save(tmp_path / "t.docx")))
+    assert [(p.text, bool(p.paragraph_format.page_break_before)) for p in d.paragraphs] == [
+        ("After a table", True), ("words", False), ("After words", True), ("", False), ("", False)]
+    opening = d.paragraphs[0]
+    assert opening.paragraph_format.space_before == 0
+    assert opening._p.getprevious() is d.tables[0]._tbl
+    # a table cannot carry the mark, so before one the break keeps its line
+    assert d.tables[1]._tbl.getprevious() is d.paragraphs[3]._p
