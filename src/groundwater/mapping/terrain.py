@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import math
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -52,6 +52,7 @@ from ..config import HouseStyle, TerrainConfig
 from ..models import SiteMetadata
 from ..plotting import figure_context, save_figure
 from ..text import phrase
+from ..waterpoints import WPDX_CREDIT
 from . import cartography as carto
 from .elevation import (  # noqa: F401 - the moved names, re-exported
     _HGT_SIDES,
@@ -72,14 +73,17 @@ from .elevation import (  # noqa: F401 - the moved names, re-exported
     wgs84_cell_size,
 )
 from .basemap import (
-    ADMIN_CREDIT,
-    BASEMAP_CREDIT,
+    Box,
+    Key,
+    Line,
     MapSheet,
+    credits_for_ground,
+    drawn_in,
     dry_ground,
     ground_shown,
     height_ramp,
-    roads_shown,
-    style_colour,
+    in_box,
+    key_for_ground,
     title_rows,
 )
 from .lineaments import ROSE_BANDS, LineamentAnalysis, lineament_lonlat
@@ -481,27 +485,23 @@ def plot_topographic_map(
 
         ax.set_title(title if title is not None
                      else f"Topographic map - {where}" if where else "Topographic map")
-        # the square asked for, whatever part of it the model covers
-        sheet = _laid_out(fig, ax, frame,
-                          f"{credit} {ADMIN_CREDIT}. {BASEMAP_CREDIT}." if known else credit, style)
+        own, borders, levelled = _own_lines(admin_path), ("district",), list(spot_heights or [])
+        key = _contour_key(contours, interval, 1.0)
+        if any(in_box(box, lon, lat) for lon, lat, _ in levelled):
+            key.append(Line2D([0], [0], lw=0, marker="o", markersize=5.0, markerfacecolor="#FFFFFF",
+                              markeredgecolor="#222222", label="Height levelled by the survey"))
         if known:
-            sheet.reference(relief=0.0, wash=False, borders=("district",), own=_own_lines(admin_path))
-        stated = ax.text(
-            0.01, 0.985,
-            f"Contour interval {interval:g} m",
-            transform=ax.transAxes, ha="left", va="top", fontsize=7,
-            color="#333333", zorder=9,
-            bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="#CCCCCC",
-                      alpha=0.9),
-        )
-        sheet.reserve("upper left", 0.02, 0.02)
-        sheet.keep_clear_of([stated])
+            key += [entry.handle() for entry in key_for_ground(box, borders, own=own)]
+            credit = _credited(credit, credits_for_ground(box, borders, relief=False, own=own))
+        # the square asked for, whatever part of it the model covers
+        sheet = _laid_out(fig, ax, frame, credit, style, key=key)
+        if known:
+            sheet.reference(relief=0.0, wash=False, borders=borders, own=own)
         if contours is not None:
             # numbered now that the frame is the size it is drawn at, which
             # the gap a number stands in is measured by
             sheet.keep_clear_of(_contour_numbers(ax, contours))
         # the survey's own levelled points, over the modelled surface
-        levelled = list(spot_heights or [])
         for lon, lat, _ in levelled:
             sheet.marker(lon, lat, "o", 5.0, "#FFFFFF", edge="#222222")
         spots = _mark_sites(sheet, site) + [(lon, lat) for lon, lat, _ in levelled]
@@ -748,34 +748,48 @@ def _draw_parts(ax, parts: Sequence[DrainagePart], lons: np.ndarray, lats: np.nd
 
 
 def _draw_contours(ax, analysis: TerrainAnalysis, view: tuple[slice, slice], lons: np.ndarray,
-                   lats: np.ndarray) -> None:
+                   lats: np.ndarray):
     """Contours of the land heights of the square shown at the analysis's
     own interval, on one cell in every few so that neither side has more
     than _CONTOUR_CELLS. Sea and gaps are left out, so a contour stops at
-    the coast and at a gap, as the browser draws them."""
+    the coast and at a gap, as the browser draws them. Returned as
+    matplotlib has them, or None where the heights hold none."""
     z = np.where(analysis.core.cls[view] == LAND, analysis.grid.z[view], np.nan)
     step = max(1, math.ceil(max(z.shape) / _CONTOUR_CELLS))
     z, lons, lats = z[::step, ::step], lons[::step], lats[::step]
     finite = z[np.isfinite(z)]
     interval = float(analysis.summary["contour_interval"])
     if finite.size == 0 or min(z.shape) < 2:
-        return
+        return None
     lo = math.floor(float(finite.min()) / interval) * interval
     hi = math.ceil(float(finite.max()) / interval) * interval
     levels = np.arange(lo, hi + interval, interval)
-    if len(levels) > 1:
-        # solid below sea level too, where matplotlib would dash them: a
-        # dashed line on these figures is a drainage line of uncertain area
-        ax.contour(lons, lats, z, levels=levels, colors=_CONTOUR_COLOUR, alpha=_CONTOUR_OPACITY, linewidths=0.5,
-                   linestyles="solid", zorder=3)
+    if len(levels) < 2:
+        return None
+    # solid below sea level too, where matplotlib would dash them: a
+    # dashed line on these figures is a drainage line of uncertain area
+    return ax.contour(lons, lats, z, levels=levels, colors=_CONTOUR_COLOUR, alpha=_CONTOUR_OPACITY, linewidths=0.5,
+                      linestyles="solid", zorder=3)
 
 
-def _terrain_credit(analysis: TerrainAnalysis, credit: str | None,
-                    frame: tuple[float, float, float, float]) -> str:
-    """The elevation model's credit line, then the roads' and the towns'."""
-    model = credit or _grid_credit(analysis.grid)
-    known = ground_shown((frame[0], frame[2], frame[1], frame[3]))
-    return f"{model} {BASEMAP_CREDIT}." if known else model
+def _credited(model: str, sources: Iterable[str]) -> str:
+    """The elevation model's credit line, then what is drawn over its surface."""
+    return " ".join([model, *(f"{source}." for source in sources)])
+
+
+def _terrain_credit(analysis: TerrainAnalysis, credit: str | None, frame: tuple[float, float, float, float],
+                    *data: str) -> str:
+    """The elevation model's credit line, then ``data``'s, and those of the
+    borders, the roads and the places that :meth:`.MapSheet.outline` and
+    :meth:`.MapSheet.places` draw in the frame."""
+    box = _frame_box(frame)
+    ground = credits_for_ground(box, ("district",), plain=True) if ground_shown(box) else []
+    return _credited(credit or _grid_credit(analysis.grid), [*data, *ground])
+
+
+def _frame_box(frame: tuple[float, float, float, float]) -> Box:
+    """A figure's frame, ``(west, east, south, north)``, as the box of a map."""
+    return frame[0], frame[2], frame[1], frame[3]
 
 
 def _caveat(ax, below: float, caveat: str) -> None:
@@ -848,13 +862,41 @@ def _on_the_ground(sheet: MapSheet, site: SiteMetadata | None, places: int = _PL
         sheet.places(most=places)
 
 
-def _road_key(frame: tuple[float, float, float, float]) -> list[Line2D]:
-    """The key entry for the roads, where the map shows one. A road, and the
-    cutting it runs in, is straight too."""
-    box = (frame[0], frame[2], frame[1], frame[3])
-    if not ground_shown(box) or not roads_shown(box):
+def _outline_key(frame: tuple[float, float, float, float]) -> list[Line2D]:
+    """The key entries for the roads and the borders, where the map shows one.
+    A road, and the cutting it runs in, is straight too."""
+    box = _frame_box(frame)
+    if not ground_shown(box):
         return []
-    return [Line2D([0], [0], color=style_colour("road_plain"), lw=1.3, label="Road")]
+    return [entry.handle() for entry in key_for_ground(box, ("district",), plain=True)]
+
+
+def _contour_key(contours, interval: float, opacity: float) -> list[Line2D]:
+    """The key entry for the contours a figure drew, with what is between them."""
+    if contours is None or not any(len(level) for level in contours.allsegs):
+        return []
+    return [Line2D([0], [0], color=_CONTOUR_COLOUR, lw=0.8, alpha=opacity,
+                   label=phrase("maps.key_contour", interval=interval))]
+
+
+def _drainage_key(parts: Sequence[DrainagePart], lons: np.ndarray, lats: np.ndarray, box: Box) -> list[Line2D]:
+    """The key entries for the drainage lines in a frame: the whole ones, and
+    the dashed ones, whose area is uncertain."""
+    entries = []
+    for uncertain, name in ((False, phrase("maps.key_drainage")), (True, phrase("maps.key_drainage_uncertain"))):
+        lines = (Line.of(np.array([(float(lons[c]), float(lats[r])) for r, c in part.vertices]))
+                 for part in parts if bool(part.edge_contaminated) == uncertain and len(part.vertices) > 1)
+        if drawn_in(lines, box):
+            entries.append(Key(name, "line", _LINE_COLOUR, width=1.1,
+                               dashes=(4.3, 2.7) if uncertain else ()).handle())
+    return entries
+
+
+def _lineament_key(segments: dict[str, list], box: Box) -> list[Line2D]:
+    """The key entries for the lineament candidates, of the kinds in the frame."""
+    return [Line2D([0], [0], color=colour, lw=2.0, label=f"Straight {kind}")
+            for kind, colour in (("valley", _VALLEY_COLOUR), ("ridge", _RIDGE_COLOUR))
+            if drawn_in((Line.of(np.asarray(ends, dtype=float)) for ends in segments[kind]), box)]
 
 
 def _panel_finish(fig, ax, frame: tuple[float, float, float, float], site: SiteMetadata | None,
@@ -954,13 +996,15 @@ def plot_terrain_relief(
     with figure_context(style):
         fig, ax = plt.subplots(figsize=(style.figure_width_in, 6.0))
         _draw_raster(ax, rgba, frame)
-        _draw_contours(ax, analysis, view, lons, lats)
+        contours = _draw_contours(ax, analysis, view, lons, lats)
         _draw_parts(ax, analysis.parts, core.lons, core.lats)
         sm = plt.cm.ScalarMappable(cmap=land_ramp, norm=Normalize(vmin=lo, vmax=hi))
         fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.85).set_label("Ground elevation (m)")
         ax.set_title(captions["title_relief"])
+        key = [*_contour_key(contours, float(analysis.summary["contour_interval"]), _CONTOUR_OPACITY),
+               *_drainage_key(analysis.parts, core.lons, core.lats, _frame_box(frame)), *_outline_key(frame)]
         sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
-                          captions["figure_caveat"])
+                          captions["figure_caveat"], key)
         _on_the_ground(sheet, site)
         return _finished(fig, path, style, svg)
 
@@ -1003,7 +1047,7 @@ def plot_wetness_index(
         fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.85).set_label("Wetness index")
         ax.set_title(captions["title_wetness"])
         sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
-                          captions["figure_caveat"])
+                          captions["figure_caveat"], _outline_key(frame))
         _on_the_ground(sheet, site)
         return _finished(fig, path, style, svg)
 
@@ -1123,7 +1167,7 @@ def plot_lineaments(
     towards white, with sea and gaps painted as on the relief; each
     candidate is a straight line from its start to its end, a valley in
     blue and a ridge in orange, keyed under the frame with the roads, which
-    are straight too. ``captions`` is
+    are straight too, and the borders. ``captions`` is
     what :func:`.terrain_analysis.terrain_captions` gave with what
     :func:`.lineaments.lineament_captions` gave merged into it: the title
     is ``captions["title_lineaments"]``, and the note that the candidates
@@ -1153,8 +1197,7 @@ def plot_lineaments(
             if segments[kind]:
                 ax.add_collection(LineCollection(segments[kind], colors=colour, linewidths=_LINEAMENT_WIDTH,
                                                  capstyle="round", zorder=4, label=kind))
-        key = [Line2D([0], [0], color=_VALLEY_COLOUR, lw=2.0, label="Straight valley"),
-               Line2D([0], [0], color=_RIDGE_COLOUR, lw=2.0, label="Straight ridge"), *_road_key(frame)]
+        key = [*_lineament_key(segments, _frame_box(frame)), *_outline_key(frame)]
         ax.set_title(captions["title_lineaments"])
         sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
                           _lineament_note(captions), key)
@@ -1327,10 +1370,10 @@ def plot_survey_plan(
                                                  capstyle="round", zorder=4))
         ring = _plan_ring(plan, lons, lats, sx, sy, plan.radius_m)
         ax.plot(ring[:, 0], ring[:, 1], color=_PLAN_RADIUS, linewidth=1.2, linestyle=(0, (5, 3)), zorder=5)
-        for x, y, _, d in plan.rings:
-            ring = _plan_ring(plan, lons, lats, x, y, d)
+        rings = [_plan_ring(plan, lons, lats, x, y, d) for x, y, _, d in plan.rings]
+        water = [lineament_lonlat(plan, lons, lats, (x, y)) for x, y, *_ in plan.rings]
+        for ring, (lon, lat) in zip(rings, water, strict=True):
             ax.plot(ring[:, 0], ring[:, 1], color=_PLAN_RING, linewidth=0.9, linestyle=(0, (2, 2)), zorder=5)
-            lon, lat = lineament_lonlat(plan, lons, lats, (x, y))
             ax.plot(lon, lat, marker="s", markersize=4.5, color=_PLAN_WATER, markeredgecolor="white", zorder=6)
         for line in plan.lines:
             points = np.asarray([lineament_lonlat(plan, lons, lats, line_station(line, k))
@@ -1352,19 +1395,31 @@ def plot_survey_plan(
                     markeredgewidth=1.6, zorder=7)
             ax.text(lon, lat, str(x.id), fontsize=6.5, fontweight="bold", color=_PLAN_LINE, ha="center",
                     va="center", zorder=8)
-        handles = [
-            Line2D([0], [0], color=_VALLEY_COLOUR, lw=2.0, label="Straight valley"),
-            Line2D([0], [0], color=_RIDGE_COLOUR, lw=2.0, label="Straight ridge"),
-            Line2D([0], [0], color=_PLAN_LINE, lw=2.0, label="Profiling line"),
-            Line2D([0], [0], color=_PLAN_LINE, lw=0, marker="o", markersize=8, markerfacecolor="white",
-                   markeredgewidth=1.6, label="Proposed sounding"),
-            Line2D([0], [0], color=_PLAN_RING, lw=0.9, linestyle=(0, (2, 2)), label="Separation ring"),
-            Line2D([0], [0], color=_PLAN_RADIUS, lw=1.2, linestyle=(0, (5, 3)), label="Service radius"),
-            *_road_key((west, east, south, north)),
-        ]
+        # a survey plan is for walking by, so its key has what this one shows
+        # and nothing that only another would
+        box = (west, south, east, north)
+        mapped = any(in_box(box, lon, lat) for lon, lat in water)
+        handles = [*_drainage_key(parts, lons, lats, box), *_lineament_key(segments, box)]
+        if plan.lines:
+            handles.append(Line2D([0], [0], color=_PLAN_LINE, lw=2.0, label="Profiling line"))
+        if plan.soundings:
+            handles += [
+                Line2D([0], [0], color=_PLAN_LINE, lw=0, marker="o", markersize=8, markerfacecolor="white",
+                       markeredgewidth=1.6, label="Proposed sounding"),
+                Line2D([0], [0], color=_PLAN_LINE, lw=0.8, linestyle=(0, (3, 2)), alpha=0.75,
+                       label=phrase("maps.key_spread"))]
+        if mapped:
+            handles.append(Line2D([0], [0], color=_PLAN_WATER, lw=0, marker="s", markersize=4.5,
+                                  markeredgecolor="white", label=phrase("maps.key_water_point")))
+        if drawn_in((Line.of(ring) for ring in rings), box):
+            handles.append(Line2D([0], [0], color=_PLAN_RING, lw=0.9, linestyle=(0, (2, 2)),
+                                  label="Separation ring"))
+        handles += [Line2D([0], [0], color=_PLAN_RADIUS, lw=1.2, linestyle=(0, (5, 3)), label="Service radius"),
+                    *_outline_key((west, east, south, north))]
         ax.set_title(captions["title_plan"])
         sheet = _laid_out(fig, ax, (west, east, south, north),
-                          _terrain_credit(analysis, credit, (west, east, south, north)), style,
+                          _terrain_credit(analysis, credit, (west, east, south, north),
+                                          *([WPDX_CREDIT] if mapped else [])), style,
                           f"{captions['plan_note']} {captions['figure_caveat']}", handles)
         sheet.keep_clear_of([t for t in ax.texts if t.get_zorder() == 8])
         _on_the_ground(sheet, site)

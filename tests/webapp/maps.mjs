@@ -270,6 +270,128 @@ async function faults({ width, print }) {
   return out;
 }
 
+/* Runs in the page. Rokel written with zone 29 stands in Ivory Coast, where
+ * nothing is bundled: what is drawn and said of it, and of a borehole there
+ * among the programme's. */
+async function wrongZone() {
+  const { charts, core: C, app } = window.GWT;
+  const said = 'Coordinates convert to 8.3754 N, 7.1020 W which is outside Sierra Leone; ' +
+    'check easting/northing and the UTM zone.';
+  const spot = { lon: -7.10199, lat: 8.37537, label: 'Rokel' };
+  const off = Object.assign({ radiusKm: 40, exact: true }, spot);
+  const words = (svg) => Array.from(svg.querySelectorAll('text')).map((t) => t.textContent).join(' ');
+  const keyed = (svg) => Array.from(svg.querySelectorAll('[data-key]')).map((g) => g.getAttribute('data-key'));
+  const local = [charts.studyAreaMap({ window: off, points: [], site: spot }),
+    charts.thematicMap({ kind: 'geology', window: off, site: spot }),
+    charts.thematicMap({ kind: 'aquifer', window: off, site: spot }),
+    charts.siteMap({ title: 'Water points', fit: 'points', site: spot, points: [] })];
+  const where = charts.siteMap({ title: 'Location map', site: spot, home: { name: '', districts: [] } });
+  const status = [['Successful', '#2E7D5B'], ['Dry', '#B23A2E']]
+    .map(([label, colour]) => ({ label, colour, kind: 'point', size: 7 }));
+  const programme = charts.siteMap({ title: 'Programme', key: status, points: [
+    { lon: -11.74, lat: 7.96, label: 'Bo', colour: '#2E7D5B' }, Object.assign({ colour: '#B23A2E' }, spot)] });
+  const out = {
+    local: local.filter(Boolean).length,
+    where: words(where).includes(said) && !keyed(where).includes('site') && !where.querySelector('[data-marker="site"]'),
+    programme: keyed(programme).includes('Successful') && !keyed(programme).includes('Dry') &&
+      words(programme).includes('Not on this map, because the coordinates are outside Sierra Leone: Rokel.'),
+  };
+
+  /* the page and the report of a project with that position */
+  const S = window.GWT.support, real = S.download, held = app.store.get('site');
+  app.store.set('site', Object.assign({}, held, { easting: 709000, northing: 926300, utm_zone: 29 }));
+  let file = null;
+  S.download = (name, data) => { if (/docx$/.test(name)) file = data; };
+  try {
+    await app.goto('site');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    out.page = [document.querySelectorAll('#page-host svg.sheet-paper').length,
+      document.querySelector('#page-host').textContent.split(said).length - 1];
+    await app.buildReport('supervision');
+  } finally { S.download = real; app.store.set('site', held); }
+  const parts = await S.unzip(new Uint8Array(await file.arrayBuffer()));
+  const text = new TextDecoder().decode(parts['word/document.xml']).replace(/<[^>]+>/g, '');
+  out.report = [text.includes(said), text.includes('Location of Rokel'), text.includes('Study area at Rokel'),
+    text.includes('Geological setting around'), text.includes('Aquifer type and productivity around')];
+  return out;
+}
+
+/* Runs in the page. What the keys and the sources under the maps say, at places
+ * where they said too much or too little: tests/test_cartography.py has the same
+ * places. */
+async function keysAndSources() {
+  const { charts, core: C, app } = window.GWT;
+  const keyed = (svg) => Array.from(svg.querySelectorAll('[data-key]')).map((g) => g.getAttribute('data-key'));
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  const words = (svg) => flat(Array.from(svg.querySelectorAll('text')).map((t) => t.textContent).join(' '));
+  const source = (name) => C.phrase('maps.credit_' + name);
+  const has = (svg, there, absent) => there.every((name) => words(svg).includes(source(name))) &&
+    absent.every((name) => !words(svg).includes(source(name)));
+  const lines = (list, there, absent) => there.every((name) => list.includes(name)) &&
+    absent.every((name) => !list.includes(name));
+  const at = (label, lat, lon, radiusKm) => ({ label, lat, lon, radiusKm, exact: false });
+  const study = (area) => charts.studyAreaMap({ window: area, points: [], site: null });
+  const unit = (kind, area, district) => charts.thematicMap({ kind, window: area, site: null, district });
+  const out = {}, near = study(at('Mendetown', 8.0509, -12.8034, 5)), wide = study(at('Tombay', 7.6047, -12.9065, 40));
+  out.streams = lines(keyed(near), ['River', 'Chiefdom border'], ['District border', 'Trunk road']) &&
+    lines(keyed(wide), ['Secondary road'], ['River']);
+  const aquifers = keyed(unit('aquifer', at('Balie', 8.857, -13.0922, 40), 'Port Loko'));
+  out.ground = lines(aquifers, ['Trunk road', 'Primary road', 'Secondary road', 'River', 'National border',
+    'District border', 'Unconsolidated intergranular aquifer - moderate to high productivity'], []) &&
+    !aquifers.some((name) => name.startsWith('Igneous intrusive aquifer'));
+  out.valley = ['geology', 'aquifer'].every((kind) => {
+    const names = keyed(unit(kind, at('Mattru Jong', 7.6071, -12.18, 20), 'Bonthe'));
+    return lines(names, [C.phrase('maps.key_not_mapped'), 'River'], ['Surface water']) &&
+      !names.some((name) => /water \(/i.test(name));
+  });
+
+  const survey = (spots) => charts.subsurfaceMap(Object.assign({ title: 'Aquifer protective capacity' },
+    C.protectiveCapacityMapData(spots.map(([lat, lon], i) => {
+      const peg = C.geographicToUtm(lat, lon);
+      return { label: 'VES ' + (i + 1), easting: peg.easting, northing: peg.northing, value: 0.3, kind: 'VES point' };
+    }), {})), { zone: 28 });
+  const border = survey([[9.0662, -13.2464], [9.0755, -13.2380], [9.0602, -13.2325]]);
+  const inland = survey([[8.0509, -12.8134], [8.0600, -12.8034], [8.0420, -12.7934]]);
+  out.survey = keyed(border).includes('National border') && has(border, ['boundaries', 'basemap', 'relief'], []) &&
+    !keyed(inland).includes('National border') && has(inland, ['basemap', 'relief'], ['boundaries']);
+
+  /* a made-up surface on real ground: the border of two districts, a road and
+   * a village */
+  const n = 120, step = 1 / 3600, z = new Float64Array(n * n);
+  const lons = Float64Array.from({ length: n }, (_, k) => -11.95 + k * step);
+  const lats = Float64Array.from({ length: n }, (_, k) => 8.735 + k * step);
+  z.forEach((_, k) => { z[k] = 100 + 0.05 * (k % n) + 6 * Math.sin(Math.floor(k / n) / 19) * Math.cos((k % n) / 23); });
+  const grid = { lons, lats, z, rows: n, cols: n, shown: [2, 118, 2, 118], assumedSea: null,
+    sourceId: 'copernicus_glo30', seaClean: true, label: 'a generated window' };
+  const analysis = C.analyseTerrain(grid, null, null, 'float64', grid.shown);
+  const relief = charts.terrainRelief(C.terrainDisplayLayers(analysis, grid, 1024), { summary: analysis.summary,
+    parts: analysis.parts, captions: C.terrainCaptions(analysis, null, 'Testville'), figureCredit: 'Elevation: a test.' });
+  out.terrain = lines(keyed(relief), [C.phrase('maps.key_contour', { interval: analysis.summary.contour_interval }),
+    'Drainage line', 'Road', 'District border'], ['River']) &&
+    has(relief, ['boundaries', 'roads'], ['basemap', 'relief']);
+
+  const drawn = {}, here = app.siteLatLon();
+  const rows = Array.from({ length: 60 }, (_, i) => ({ status_clean: 'Functional',
+    lat_deg: here.lat + 0.004 * Math.sin(i), lon_deg: here.lon + 0.004 * Math.cos(i) }));
+  app.derived.waterPoints = C.parseWpdxRecords(rows, []);
+  for (const name of ['site', 'waterpoints', 'coverage']) {
+    await app.goto(name);
+    for (let i = 0; i < 100 && !document.querySelector('#page-host svg.sheet-paper'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    drawn[name] = Array.from(document.querySelectorAll('#page-host svg.sheet-paper'));
+  }
+  app.derived.waterPoints = null;
+  const marked = drawn.site.filter((svg) => svg.querySelector('[data-marker="water point"]'));
+  const without = drawn.site.filter((svg) => !marked.includes(svg));
+  out.water = marked.length === 1 && has(marked[0], ['water_points'], ['population']) && without.length > 0 &&
+    without.every((svg) => has(svg, [], ['water_points'])) &&
+    drawn.waterpoints.length === 1 && has(drawn.waterpoints[0], ['water_points'], ['population']) &&
+    drawn.coverage.length === 1 && has(drawn.coverage[0], ['water_points', 'population', 'boundaries'], ['relief']) &&
+    lines(keyed(drawn.coverage[0]), ['National border', 'District border'], ['Trunk road', 'River']);
+  return out;
+}
+
 /* Runs in the page. The colours at places the old maps had wrong, as they come
  * out of the PNG a report prints. */
 async function places() {
@@ -384,6 +506,23 @@ await withPage(async (page, base, consoleErrors) => {
   const dark = await page.evaluate(places);
   check('a map is the same sheet of paper in the dark theme', JSON.stringify(dark) === JSON.stringify(light),
     JSON.stringify([light, dark]));
+
+  const away = await page.evaluate(wrongZone);
+  check('a position off the bundled ground has no local map', away.local === 0, String(away.local));
+  check('the location map says that the position is outside the country, and keys no star', away.where);
+  check('the programme map keys what is on it and names the borehole that is not', away.programme);
+  check('the site page draws its location map alone and says why, by the position, on the map and by the geology',
+    String(away.page) === '1,3', String(away.page));
+  check('the report has the location map and the sentence, and no map of the ground round the site',
+    String(away.report) === 'true,true,false,false,false', String(away.report));
+
+  const said = await page.evaluate(keysAndSources);
+  check('a stream without a name is keyed where one is drawn, and no river where none is', said.streams);
+  check('the maps of the ground key their roads, rivers and borders, and no aquifer that is off the shore', said.ground);
+  check('a valley the source layers call water is land they do not map, with its river', said.valley);
+  check('a survey map names the source of a border on it, and of the relief', said.survey);
+  check('a terrain figure keys its contours, streams, roads and borders, and names their sources', said.terrain);
+  check('the maps of water points and of coverage name the sources of their figures', said.water, JSON.stringify(said));
 
   /* the page itself: the first map a visitor sees carries the relief */
   await page.evaluate(() => { window.GWT.app.goto('site'); });

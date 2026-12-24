@@ -12,34 +12,69 @@
   /* how far the site may have moved since the terrain was analysed round it */
   var DESK_TERRAIN_SITE_TOLERANCE_M = 1.0;
 
-  /** The ground under a position on the bundled maps: site_ground. Each
-   * field is '' where the maps have nothing, or where there is no position.
+  /** The ground at a position on the bundled maps: site_ground. Where a map
+   * has nothing under the position it is the nearest it has, and unit_km and
+   * aquifer_km say how far off, 0 on the unit. Each field is '' where a map
+   * has nothing near, or where there is no position.
    * @param {{lat: number, lon: number}|null} latlon
    * @param {string} [district]
-   * @returns {{glg: string, unit: string, formation: string, lithology: string,
-   *   bgs_code: string, aquifer: string, aquifer_geology: string}} */
+   * @returns {{glg: string, unit: string, unit_km: number|'', formation: string,
+   *   lithology: string, bgs_code: string, aquifer: string,
+   *   aquifer_geology: string, aquifer_km: number|''}} */
   function siteGround(latlon, district) {
-    var out = { glg: '', unit: '', formation: '', lithology: '', bgs_code: '', aquifer: '',
-      aquifer_geology: '' };
+    /** @type {*} */
+    var out = { glg: '', unit: '', unit_km: '', formation: '', lithology: '', bgs_code: '',
+      aquifer: '', aquifer_geology: '', aquifer_km: '' };
     if (!latlon) return out;
-    var unit = geologyUnitAt(latlon.lat, latlon.lon);
-    if (unit) {
-      var props = unit.properties || {};
+    var rock = rockNear(latlon.lat, latlon.lon);
+    if (rock) {
+      var props = rock.unit.properties || {};
+      out.unit_km = rock.km;
       out.glg = String(own(props, 'glg') ? props.glg : '');
       out.unit = String(own(props, 'unit') ? props.unit : (own(props, 'glg') ? props.glg : 'unit'));
-      var scope = unitDistrict(unit.geometry) || district || '';
+      var scope = unitDistrict(rock.unit.geometry) || district || '';
       var row = lithologyFor(out.glg, scope);
       out.formation = row ? String(row.formation_name || '').trim() : '';
       out.lithology = describeLithology(out.glg, scope);
     }
-    var aquifer = aquiferUnitAt(latlon.lat, latlon.lon);
-    if (aquifer) {
-      var aq = aquifer.properties || {};
+    var found = aquiferNear(latlon.lat, latlon.lon);
+    if (found) {
+      var aq = found.unit.properties || {};
+      out.aquifer_km = found.km;
       out.bgs_code = String(own(aq, 'code') ? aq.code : '');
       out.aquifer = String(own(aq, 'unit') ? aq.unit : 'unit');
       out.aquifer_geology = String(own(aq, 'geology') ? aq.geology : '');
     }
     return out;
+  }
+
+  /* A unit in the table of the ground, with its distance where the site is
+   * not on it: _named_unit. */
+  function deskNamedUnit(name, code, km) {
+    if (!code) return phrase('desk_study.ground_none', { km: NEAREST_UNIT_KM });
+    if (km) return phrase('desk_study.ground_unit_near', { unit: name, code: code, km: Math.max(km, 0.1) });
+    return phrase('desk_study.ground_unit', { unit: name, code: code });
+  }
+
+  /* What the summary says of the ground: one sentence where the site is on a
+   * unit of both maps, else one for each map. _ground_summary. */
+  function deskGroundSummary(ground) {
+    var rock = ground.formation || ground.unit, aquifer = ground.aquifer;
+    if (ground.unit_km === 0 && ground.aquifer_km === 0) {
+      return [phrase('desk_study.summary_ground', { unit: rock, aquifer: aquifer })];
+    }
+    var out = [];
+    if (ground.glg) {
+      out.push(ground.unit_km
+        ? phrase('desk_study.summary_ground_near', { unit: rock, km: Math.max(ground.unit_km, 0.1) })
+        : phrase('desk_study.summary_ground_partial', { unit: rock }));
+    }
+    if (ground.bgs_code) {
+      out.push(ground.aquifer_km
+        ? phrase('desk_study.summary_aquifer_near', { aquifer: aquifer, km: Math.max(ground.aquifer_km, 0.1) })
+        : phrase('desk_study.summary_aquifer', { aquifer: aquifer }));
+    }
+    return out.length ? out : [phrase('desk_study.summary_no_ground', { km: NEAREST_UNIT_KM })];
   }
 
   function deskPosition(lat, lon) {
@@ -233,22 +268,21 @@
       section.paragraphs.push(phrase('desk_study.ground_no_position'));
       return section;
     }
-    section.paragraphs.push(phrase('desk_study.ground_lead'));
-    var none = phrase('desk_study.ground_none');
-    var geology = ground.glg
-      ? [phrase('desk_study.ground_unit', { unit: ground.unit, code: ground.glg }), ground.lithology]
-      : [none, ''];
-    var aquifer;
+    var onBoth = ground.unit_km === 0 && ground.aquifer_km === 0;
+    section.paragraphs.push(phrase(onBoth ? 'desk_study.ground_lead' : 'desk_study.ground_lead_near'));
+    var geology = [deskNamedUnit(ground.unit, ground.glg, ground.unit_km), ground.lithology];
+    var meaning;
     if (!ground.bgs_code) {
-      aquifer = [none, ''];
+      meaning = '';
+    } else if (ground.aquifer_km) {
+      meaning = phrase('desk_study.ground_near_yield');
     } else if (odds.matched !== 'fallback' && odds.yield_q1_l_per_s !== null &&
                odds.yield_q1_l_per_s !== undefined) {
-      aquifer = [phrase('desk_study.ground_unit', { unit: ground.aquifer, code: ground.bgs_code }),
-        phrase('desk_study.ground_yield', { q1: odds.yield_q1_l_per_s, q3: odds.yield_q3_l_per_s })];
+      meaning = phrase('desk_study.ground_yield', { q1: odds.yield_q1_l_per_s, q3: odds.yield_q3_l_per_s });
     } else {
-      aquifer = [phrase('desk_study.ground_unit', { unit: ground.aquifer, code: ground.bgs_code }),
-        phrase('desk_study.ground_no_yield')];
+      meaning = phrase('desk_study.ground_no_yield');
     }
+    var aquifer = [deskNamedUnit(ground.aquifer, ground.bgs_code, ground.aquifer_km), meaning];
     section.tables.push({
       caption: phrase('desk_study.ground_caption'),
       header: [phrase('desk_study.ground_col_map'), phrase('desk_study.ground_col_unit'),
@@ -348,7 +382,10 @@
     var names = site || {};
     var district = String(names.district || '');
     var ground = siteGround(latlon, district);
-    var odds = priorOdds(ground.bgs_code || null, ground.glg || null, cfg);
+    /* by what is mapped under the site itself: a class some way off is
+     * named, and no yield is taken from it */
+    var under = groundAt(latlon);
+    var odds = priorOdds(under[0], under[1], cfg);
     var usable = deskTerrainUsable(terrain, latlon);
 
     var rows = [];
@@ -390,14 +427,7 @@
 
     var summary = [];
     if (latlon) {
-      var rock = ground.formation || ground.unit;
-      if (ground.glg && ground.bgs_code) {
-        summary.push(phrase('desk_study.summary_ground', { unit: rock, aquifer: ground.aquifer }));
-      } else if (ground.glg) {
-        summary.push(phrase('desk_study.summary_ground_partial', { unit: rock }));
-      } else {
-        summary.push(phrase('desk_study.summary_no_ground'));
-      }
+      summary = deskGroundSummary(ground);
     }
     summary.push(oddsHeadline(odds));
     if (usable && terrain.site !== null) {

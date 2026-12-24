@@ -2541,7 +2541,11 @@ def test_portfolio_drilldown_flow(sample_data):
 
 
 def test_coverage_tab_csv_flow(sample_data):
-    """Upload a WPDx CSV export (offline path) and get the district ranking."""
+    """Upload a WPDx CSV export (offline path) and get the district ranking,
+    with what each view says of the points it could not place and of the
+    boundaries it placed the others by."""
+    from groundwater.text import phrase
+
     csv_text = (
         "lat_deg,lon_deg,status_clean,water_source_clean\n"
         "7.8767,-11.1875,Functional,Borehole\n"      # Kenema
@@ -2549,6 +2553,8 @@ def test_coverage_tab_csv_flow(sample_data):
         "8.8820,-12.0450,Non-Functional,Borehole\n"  # Bombali (broken)
         "8.4657,-13.2317,Functional,Borehole\n"      # Western Area Urban
         "8.0000,-14.0000,Functional,Borehole\n"      # offshore -> unassigned
+        # in Port Loko, on ground that is in no chiefdom of today
+        "8.8568,-12.8662,Functional,Borehole\n"
     )
     at = AppTest.from_file(APP, default_timeout=600)
     at.session_state["nav"] = "Coverage gap"
@@ -2567,7 +2573,11 @@ def test_coverage_tab_csv_flow(sample_data):
     by_district = dict(zip(ranking["District"], ranking["Functional"], strict=True))
     assert by_district["Bombali"] == 1  # one functional of the two Bombali points
     assert by_district["Kenema"] == 1
+    assert by_district["Port Loko"] == 1
     assert any(m.label == "Districts" for m in at.metric)
+    captions = [c.value for c in at.caption]
+    assert phrase("coverage.unplaced_district", points="1", n=1) in captions
+    assert phrase("coverage.boundaries") in captions
 
     # Chiefdom mode: finer ranking with a Chiefdom column
     at.radio(key="cov_resolution").set_value("Chiefdom")
@@ -2579,6 +2589,10 @@ def test_coverage_tab_csv_flow(sample_data):
     # 209 on the map have no population of their own
     assert len(chief_ranking) == 207
     assert any(m.label == "Chiefdoms" for m in at.metric)
+    captions = [c.value for c in at.caption]
+    assert phrase("coverage.unplaced_chiefdom", points="2", n=2) in captions
+    assert phrase("coverage.boundaries") + " " + phrase("coverage.chiefdoms_counted") in captions
+    assert not any("review" in c or "predate" in c for c in captions)
 
 
 def test_coverage_chooses_where_to_drill_within_a_budget(sample_data):

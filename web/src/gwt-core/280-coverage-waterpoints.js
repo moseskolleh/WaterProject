@@ -14,11 +14,6 @@
   var WPDX_DOMAIN = 'data.waterpointdata.org';
   var WPDX_RESOURCE = 'eqje-vguj';
 
-  var WPDX_CREDIT = 'Water point data: Water Point Data Exchange (WPdx+), ' +
-    'CC BY 4.0. Downloaded from wpdx.org.';
-  var POPULATION_CREDIT = 'Population: 2015 Population and Housing Census, ' +
-    'Statistics Sierra Leone.';
-
   /**
    * @param {number} lat1
    * @param {number} lon1
@@ -183,9 +178,10 @@
    *
    * The bundled layer is one topology: two chiefdoms share the line between
    * them, with no gap and no overlap, so inside the country this is never
-   * used. It is for the outline of the country, which is drawn to within 50 m
-   * of the released boundary along 99 of every 100 kilometres. A point that
-   * close outside it can be on either side of the real one.
+   * used. It is for the outline of the country, which is thinned as every
+   * border is, nearly everywhere to within this distance of the released one
+   * (DISTRICT_EDGE_TOLERANCE_M). A point that close outside it can be on
+   * either side of the real one.
    *
    * The number is metres and not kilometres on purpose. Beyond it a point is
    * in the sea, on an island the boundary file leaves out, or in Guinea or
@@ -325,9 +321,10 @@
   /* How far outside a stated district's drawn boundary a point may fall and
    * still not be reported as a conflict with it, in metres.
    *
-   * web/build_basemap.py thins the released chiefdom borders, and along 99.9
-   * of every 100 kilometres of district border what is left is within 50 m of
-   * the line it came from. A site 40 m over the drawn line can be on either
+   * web/build_basemap.py thins the released chiefdom borders. It measures the
+   * file it writes and refuses one with more than 0.5% of the length of its
+   * borders further than this from the release; data_provenance.yaml says how
+   * far the bundled ones are. A site 40 m over the drawn line can be on either
    * side of the real one, and a sheet naming the neighbouring district there
    * has not been shown to be wrong. The tolerance is that drawing error and no
    * more: the 5.5 km of slack the bounding boxes allowed is what let one
@@ -622,14 +619,31 @@
     return { population: population, members: members };
   }
 
+  /** The chiefdom a point is counted in, or "" for one the ranking has no
+   * row for. counted is the chiefdoms it has a row for, those
+   * chiefdomPopulation has people in. The boundary file also names two pieces
+   * of ground after chiefdoms divided in 2017, which are in no chiefdom of
+   * today (QUESTIONS.md item 7). A point on one of them goes with the
+   * unassigned ones, because grouped under a name no row has it would be in
+   * neither place. coverage.group_points_by_chiefdom.
+   * @param {WaterPoint} wp
+   * @param {Polygon[]} polys
+   * @param {Record<string, number>|null} [counted]
+   */
+  function countedChiefdom(wp, polys, counted) {
+    var chiefdom = chiefdomOfPoint(wp.lat, wp.lon, polys);
+    return counted && !Object.prototype.hasOwnProperty.call(counted, chiefdom) ? '' : chiefdom;
+  }
+
   /**
    * @param {WaterPoint[]} points
    * @param {Polygon[]} polys
+   * @param {Record<string, number>|null} [counted] the chiefdoms with a row: countedChiefdom
    */
-  function countPointsByChiefdom(points, polys) {
+  function countPointsByChiefdom(points, polys, counted) {
     var counts = {}, unassigned = [];
     points.forEach(function (wp) {
-      var chiefdom = chiefdomOfPoint(wp.lat, wp.lon, polys);
+      var chiefdom = countedChiefdom(wp, polys, counted);
       if (!chiefdom) { unassigned.push(wp); return; }
       var bucket = counts[chiefdom] || (counts[chiefdom] = { total: 0, functional: 0 });
       bucket.total += 1;
@@ -677,11 +691,12 @@
   /**
    * @param {WaterPoint[]} points
    * @param {Polygon[]} polys
+   * @param {Record<string, number>|null} [counted] the chiefdoms with a row: countedChiefdom
    */
-  function groupPointsByChiefdom(points, polys) {
+  function groupPointsByChiefdom(points, polys, counted) {
     var grouped = {}, unassigned = [];
     points.forEach(function (wp) {
-      var chiefdom = chiefdomOfPoint(wp.lat, wp.lon, polys);
+      var chiefdom = countedChiefdom(wp, polys, counted);
       if (!chiefdom) { unassigned.push(wp); return; }
       (grouped[chiefdom] || (grouped[chiefdom] = [])).push(wp);
     });
@@ -1200,7 +1215,6 @@
     DEFAULT_SEARCH_RADIUS_M: DEFAULT_SEARCH_RADIUS_M,
     SERVICE_RADIUS_M: SERVICE_RADIUS_M,
     DRILL_NEW: DRILL_NEW, ASSESS_REHAB: ASSESS_REHAB, VERIFY_NEED: VERIFY_NEED,
-    WPDX_CREDIT: WPDX_CREDIT, POPULATION_CREDIT: POPULATION_CREDIT,
     haversineM: haversineM, pointInRing: pointInRing, loadPolygons: loadPolygons,
     geoLayers: geoLayers,
     polyContains: polyContains, chiefdomOfPoint: chiefdomOfPoint,

@@ -54,14 +54,16 @@ need real project inputs or decisions to finish calibrating it.
    boundary file still names Bureh Kasseh Maconteh and Gbendembu
    Ngowahun, the chiefdoms divided in 2017. A point there is placed in
    its district and in no chiefdom of today, because the file does not
-   say which successor each belongs to.
+   say which successor each belongs to. The coverage ranking by chiefdom
+   counts such a water point among those it could not place.
    (c) Port Loko City, which the census counts (43,037 people) and the
    boundary file does not draw. Its people are counted in Maforki, the
    chiefdom it lies in.
    (d) Koya and Gbanti, which are each the name of two chiefdoms in two
    districts. The toolkit writes the district after the name, for
    example "Koya (Kenema)"; a sheet that says only "Koya" is read
-   together with its district.
+   together with its district, and in the Western Area it means Koya
+   Rural.
 
 8. **Costing unit rates are indicative (added with the costing
    module).** The catalogue in

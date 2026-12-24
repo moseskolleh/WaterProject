@@ -3663,6 +3663,19 @@
     return w[0] <= box[0] && w[1] <= box[1] && box[2] <= w[2] && box[3] <= w[3];
   }
 
+  /* Whether a position is on a map of this ground. */
+  function inBox(box, lon, lat) {
+    return box[0] <= lon && lon <= box[2] && box[1] <= lat && lat <= box[3];
+  }
+
+  /* Whether the bundled ground reaches a position. Off it nothing is known,
+   * and a map of the area round it would be of made-up ground: a zone typed
+   * wrongly puts a site there. */
+  function onKnownGround(lon, lat) {
+    var ground = theGround();
+    return !ground || inBox(ground.window, lon, lat);
+  }
+
   /* The country's own extent, with a margin of the ground around it. */
   function countryBox() {
     var ground = theGround();
@@ -3708,13 +3721,22 @@
       levels[levels.length - 1];
   }
 
-  /* Whether any point of these lines lies in the window. */
-  function seenIn(lines, box) {
+  /* Whether a part of any of these lines lies inside the window. Asked of the
+   * segments and not of the points: a straight road crosses a small window
+   * with no point of its own in it. */
+  function drawnIn(lines, box) {
     return lines.some(function (line) {
       if (!boxesMeet(line.box, box)) return false;
-      for (var i = 0; i < line.at.length; i += 2) {
-        if (line.at[i] > box[0] && line.at[i] < box[2] &&
-            line.at[i + 1] > box[1] && line.at[i + 1] < box[3]) return true;
+      var at = line.at;
+      for (var i = 2; i < at.length; i += 2) {
+        var ax = at[i - 2], ay = at[i - 1], bx = at[i], by = at[i + 1];
+        if (Math.min(ax, bx) >= box[2] || Math.max(ax, bx) <= box[0] ||
+            Math.min(ay, by) >= box[3] || Math.max(ay, by) <= box[1]) continue;
+        /* it crosses the window when the corners are not all on one side of it */
+        var sides = [[box[0], box[1]], [box[0], box[3]], [box[2], box[1]], [box[2], box[3]]].map(function (corner) {
+          return (bx - ax) * (corner[1] - ay) - (by - ay) * (corner[0] - ax);
+        });
+        if (Math.min.apply(null, sides) < 0 && Math.max.apply(null, sides) > 0) return true;
       }
       return false;
     });
@@ -3723,9 +3745,34 @@
   /* Whether a map of this ground has a road on it at its scale. */
   function roadsShown(box) {
     var drawn = detailFor(boxWidthKm(box)).roads;
-    return groundShown(box) && Object.keys(drawn).some(function (kind) {
-      return seenIn(theGround().roads[kind], box);
+    return Object.keys(drawn).some(function (kind) {
+      return drawn[kind] && drawnIn(theGround().roads[kind], box);
     });
+  }
+
+  /* Whether it has a town or a village on it to name. */
+  function placesIn(box) {
+    var rank = detailFor(boxWidthKm(box)).place_rank;
+    return theGround().places.some(function (place) {
+      return place.rank <= rank && (place.home || place.rank <= 1) &&
+        place.lon > box[0] && place.lon < box[2] && place.lat > box[1] && place.lat < box[3];
+    });
+  }
+
+  /* The rivers a map of this detail draws: those long enough for it, and the
+   * ones without a name only on a map close in. */
+  function riversShown(detail) {
+    return theGround().rivers.filter(function (river) {
+      return river.km >= detail.shortest_river_km && (river.name || detail.unnamed_rivers);
+    });
+  }
+
+  /* How much of its strength the shading keeps on a map this wide. The
+   * picture's cells are over 100 m on the ground: on a narrow map they are
+   * blots, not hills, so the shading goes as the map closes in. */
+  function reliefFades(widthKm) {
+    var fades = mapTable().relief.fades_km;
+    return Math.min(Math.max((widthKm - fades[0]) / (fades[1] - fades[0]), 0), 1);
   }
 
   function insideLine(lon, lat, line) {
@@ -4562,14 +4609,6 @@
 
     /* --- the ground --- */
 
-    /* How much of its strength the shading keeps on a map this wide. The
-     * picture's cells are over 100 m on the ground: on a narrow map they are
-     * blots, not hills, so the shading goes as the map closes in. */
-    function reliefFades() {
-      var fades = table.relief.fades_km;
-      return Math.min(Math.max((widthKm - fades[0]) / (fades[1] - fades[0]), 0), 1);
-    }
-
     function relief(host, which, strength) {
       var picture = svgEl('image', { 'data-relief': which, preserveAspectRatio: 'none',
         opacity: which === 'tint' ? 0.75 : null });
@@ -4625,7 +4664,7 @@
       }
       if (o.thematic) fill(top, ground.abroad, { fill: MAP_FOREIGN_LAND, 'data-ground': 'abroad' });
       var strength = o.relief === undefined
-        ? table.relief[o.thematic ? 'thematic' : 'reference'] * reliefFades() : o.relief;
+        ? table.relief[o.thematic ? 'thematic' : 'reference'] * reliefFades(widthKm) : o.relief;
       if (strength) relief(top, 'shade', strength);
       if (!o.thematic) {
         fill(top, ground.abroad, { fill: MAP_FOREIGN_LAND, 'fill-opacity': 0.45, 'data-ground': 'abroad' });
@@ -4633,14 +4672,10 @@
       if (o.rivers) {
         /* under the sea and the wide water: a centre line stops at the shore */
         var named = [], unnamed = [];
-        ground.rivers.forEach(function (river) {
-          if (river.km >= detail.shortest_river_km) {
-            (river.name ? named : unnamed).push.apply(river.name ? named : unnamed, river.lines);
-          }
+        riversShown(detail).forEach(function (river) {
+          (river.name ? named : unnamed).push.apply(river.name ? named : unnamed, river.lines);
         });
-        if (detail.unnamed_rivers) {
-          stroke(top, unnamed, colours.river, detail.river_width * 0.6, { 'data-ground': 'stream' });
-        }
+        stroke(top, unnamed, colours.river, detail.river_width * 0.6, { 'data-ground': 'stream' });
         stroke(top, named, colours.river, detail.river_width, { 'data-ground': 'river' });
       }
       /* the sea again, cut round the land, so that no fill and no shading
@@ -5245,9 +5280,10 @@
       var land = boxOfLines(ground.country);
       /* more room above, for the name of the country over its straight
        * northern border, and over this map's own ground where that reaches
-       * past it */
+       * past it; none past the ground that is known, which ends in Guinea and
+       * was drawn there with a sea and a coast */
       var view = [land[0] - 0.12, land[1] - 0.12, land[2] + 0.12,
-        Math.max(land[3] + 0.42, box[3] + 0.4)];
+        Math.min(Math.max(land[3] + 0.42, box[3] + 0.4), ground.window[3])];
       var w = wide * 0.27;
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = insetCorner(w + 10, h + 10, spots);
@@ -5360,7 +5396,6 @@
 
     return {
       box: box, ground: ground, detail: detail, layer: layer, board: board, waits: waits, widthKm: widthKm,
-      reliefShows: !!ground && reliefFades() > 0,
       toPoints: toPoints, drawGround: drawGround, reference: reference, outline: outline, area: area, lines: lines,
       marker: marker_, markerName: markerName, write: write, places: places, riverNames: riverNames,
       keepHeadquarters: keepHeadquarters,
@@ -5397,31 +5432,60 @@
 
   /* --------------------------------------------------------------- the key */
 
-  /* The lines of the ground itself, for the key: only those in the window. */
-  function keyForGround(box, borders) {
+  /* The lines a map of this window draws of the ground, for its key:
+   * key_for_ground in the Python engine. Asked with what the map gives
+   * reference(), {roads, rivers}, or with `plain` for outline(), whose roads
+   * are all of one grey and which draws no river. A line is keyed where a part
+   * of it is drawn in the window, and nowhere else. The shore is not: it is
+   * the edge of the sea. */
+  function keyForGround(box, borders, options) {
     if (!groundCovers(box)) return [];
+    var o = Object.assign({ roads: true, rivers: true, plain: false }, options);
     var ground = theGround(), table = mapTable(), detail = detailFor(boxWidthKm(box)), keys = [];
-    [['trunk', C.phrase('maps.key_trunk')], ['primary', C.phrase('maps.key_primary')],
-      ['secondary', C.phrase('maps.key_secondary')], ['tertiary', C.phrase('maps.key_tertiary')]]
-      .forEach(function (road) {
-        if (detail.roads[road[0]] && seenIn(ground.roads[road[0]], box)) {
-          keys.push({ label: road[1], kind: 'line', colour: table.colours[road[0]],
-            width: detail.roads[road[0]] + 0.3 });
-        }
-      });
-    if (ground.rivers.some(function (river) { return river.name && seenIn(river.lines, box); })) {
+    if (o.plain && roadsShown(box)) {
+      keys.push({ label: C.phrase('maps.key_road'), kind: 'line', colour: table.colours.road_plain, width: 1.3 });
+    } else if (o.roads && !o.plain) {
+      [['trunk', C.phrase('maps.key_trunk')], ['primary', C.phrase('maps.key_primary')],
+        ['secondary', C.phrase('maps.key_secondary')], ['tertiary', C.phrase('maps.key_tertiary')]]
+        .forEach(function (road) {
+          if (detail.roads[road[0]] && drawnIn(ground.roads[road[0]], box)) {
+            keys.push({ label: road[1], kind: 'line', colour: table.colours[road[0]],
+              width: detail.roads[road[0]] + 0.3 });
+          }
+        });
+    }
+    if (o.rivers && !o.plain && riversShown(detail).some(function (river) { return drawnIn(river.lines, box); })) {
       keys.push({ label: C.phrase('maps.key_river'), kind: 'line', colour: table.colours.river,
         width: detail.river_width + 0.4 });
     }
     [['border', C.phrase('maps.key_border')], ['district', C.phrase('maps.key_district')],
       ['chiefdom', C.phrase('maps.key_chiefdom')]].forEach(function (border) {
       if ((border[0] === 'border' || borders.indexOf(border[0]) >= 0) &&
-          seenIn(ground.borders[border[0]], box)) {
+          drawnIn(ground.borders[border[0]], box)) {
         keys.push({ label: border[1], kind: 'line', colour: table.colours[border[0]],
           width: table.lines[border[0]] + 0.2, dashes: table.dashes[border[0]] });
       }
     });
     return keys;
+  }
+
+  /* Whose data a map of this window shows of the ground, a line to a source:
+   * credits_for_ground in the Python engine. The boundaries where a border is
+   * drawn in the window, and always on a map that names the districts or has
+   * the thumbnail of the country (`named`). The relief unless the map has none
+   * of it (`relief: false`): the wash of colour, or on a `thematic` map the
+   * shading alone, which a narrow map is without. `plain` is for outline()
+   * with the places over it, which show the roads and the places and nothing
+   * else of the ground. */
+  function creditsForGround(box, borders, options) {
+    if (!groundCovers(box)) return [];
+    var o = Object.assign({ named: false, thematic: false, relief: true, plain: false }, options);
+    var bordered = ['border'].concat(borders).some(function (kind) { return drawnIn(theGround().borders[kind], box); });
+    var credits = o.named || bordered ? [C.phrase('maps.credit_boundaries')] : [];
+    if (!o.plain) credits.push(C.phrase('maps.credit_basemap'));
+    else if (roadsShown(box) || placesIn(box)) credits.push(C.phrase('maps.credit_roads'));
+    if (o.relief && !o.plain && (!o.thematic || reliefFades(boxWidthKm(box)))) credits.push(C.phrase('maps.credit_relief'));
+    return credits;
   }
 
   var MAP_KEY = { size: 6.8, row: 11.2, line: 7.6, swatch: 17, gap: 14 };
@@ -5467,7 +5531,7 @@
         fill: entry.colour, stroke: entry.edge || '#7A7A7A', 'stroke-width': 0.5 }));
     } else if (entry.kind === 'line') {
       group.appendChild(svgEl('line', { x1: tenth(left), y1: tenth(middle), x2: tenth(left + MAP_KEY.swatch),
-        y2: tenth(middle), stroke: entry.colour, 'stroke-width': entry.width,
+        y2: tenth(middle), stroke: entry.colour, 'stroke-width': entry.width, 'stroke-opacity': entry.opacity || null,
         'stroke-dasharray': entry.dashes ? entry.dashes.join(' ') : null }));
     } else {
       group.appendChild(mapMarker(left + MAP_KEY.swatch / 2, middle, entry.marker || 'o', entry.size || 6,
@@ -5638,8 +5702,8 @@
 
   /* One colour for each area. `spec`: `features`; `value` and `name`, each a
    * function of a feature; `classes`, a fixed scale, the table the Python
-   * engine reads too; `borders`, those drawn over the colours; `title` and
-   * `legendTitle`.
+   * engine reads too; `borders`, those drawn over the colours; `credits`, the
+   * sources of the figures; `title` and `legendTitle`.
    *
    * The scale is fixed because it used to be five classes worked out from
    * whatever was on the map: the same chiefdom changed colour between the
@@ -5648,13 +5712,14 @@
    * so that the darkest areas read as the worst case there is and not as the
    * top of what this map happens to span. */
   function choropleth(spec) {
-    var features = spec.features || [];
+    var features = spec.features || [], box = boxAround(features);
+    var borders = spec.borders || ['chiefdom', 'district'];
     var sheet = mapSheet({
-      box: boxAround(features), width: spec.width, title: spec.title, keyTitle: spec.legendTitle,
+      box: box, width: spec.width, title: spec.title, keyTitle: spec.legendTitle,
       key: spec.classes.map(function (band) {
         return { label: band.label, kind: 'area', colour: band.colour };
-      }),
-      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap')],
+      }).concat(keyForGround(box, borders, { roads: false, rivers: false })),
+      credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true, relief: false })),
     });
     var map = sheet.frame;
     map.drawGround();
@@ -5665,8 +5730,7 @@
        * otherwise leave a hairline of paper between them */
       map.area(feature.geometry, { fill: colour, stroke: colour, 'stroke-width': 0.3, 'aria-label': said }, said);
     });
-    map.reference({ thematic: true, relief: 0, roads: false, rivers: false,
-      borders: spec.borders || ['chiefdom', 'district'] });
+    map.reference({ thematic: true, relief: 0, roads: false, rivers: false, borders: borders });
     map.scaleAndNorth();
     map.keepHeadquarters();
     map.districtNames();
@@ -5737,29 +5801,32 @@
    * the engine ({lon, lat, radiusKm, label, exact}) or null for the country;
    * `site`, {lon, lat, label}, where the position is known; `district`, the
    * site's, for a polygon that lies in none; `title` in place of the usual.
+   * Null for a window off the bundled ground.
    *
    * The key names the units that cover ground inside the window and inside the
    * country. Taken from the whole layer, a 10 km window over the Freetown
    * peninsula listed formations 200 km away, and Ordovician and Silurian rocks
-   * that lie wholly in Guinea. */
+   * that lie wholly in Guinea. What the layers call water is no unit: left
+   * out, it shows as land they do not map, with the real river on it. */
   function thematicMap(spec) {
     var kind = UNIT_MAPS[spec.kind], window_ = spec.window || null;
+    if (window_ && !onKnownGround(window_.lon, window_.lat)) return null;
     var units = ((C.geoLayers() || {})[kind.layer] || {}).features || [];
     var box = window_ ? windowBox(window_.lon, window_.lat, window_.radiusKm) : countryBox();
+    var site = spec.site && isOn(box)(spec.site) ? spec.site : null;
     /* Each polygon carries the district it is in rather than the site's,
      * because the crosswalk that names the rock is a regional table: scoped
      * by the site, the same Freetown Complex polygon came out as the
      * Freetown Layered Complex on one map and as "Paleozoic Igneous", the
      * age the crosswalk itself calls wrong, on another 100 km away. */
     var inView = units.filter(function (unit) {
-      return outerLines(unit.geometry).some(function (line) { return lineReachesBox(line, box); }) &&
-        meetsCountry(unit.geometry);
+      return !C.isWaterUnit(unit.properties) && unitShows(unit.geometry, box);
     }).map(function (unit) {
       return { props: unit.properties || {}, geometry: unit.geometry,
         district: unitDistrict(unit.geometry) || spec.district };
     });
 
-    var rows = [], notes = [], credits = [kind.credit];
+    var rows = [], notes = [];
     inView.forEach(function (unit) {
       var label = unitLabel(unit.props, kind, unit.district);
       if (!rows.some(function (row) { return row.key.label === label; })) {
@@ -5790,9 +5857,12 @@
         'sediments.');
     }
     /* of the window that was drawn: without a position there is none, and the
-     * national map is the scale the data was published at */
-    notes.push(C.scaleCaveat(window_ ? window_.radiusKm : null, kind.sourceScale, kind.publisherNote));
-    if (kind.nameLithology && inView.some(function (unit) { return lithologyFor(unit.props.glg, spec.district); })) {
+     * national map is the scale the data was published at. A window with none
+     * of the country in it has no unit on it, and says why. */
+    notes.push(rows.length ? C.scaleCaveat(window_ ? window_.radiusKm : null, kind.sourceScale, kind.publisherNote)
+      : window_ ? C.outsideCountrySentence(window_.lat, window_.lon) : '');
+    var credits = rows.length ? [kind.credit] : [];
+    if (kind.nameLithology && inView.some(function (unit) { return lithologyFor(unit.props.glg, unit.district); })) {
       credits.push(LITHOLOGY_CREDIT);
     }
     /* Era first and the source's own code after it: youngest at the top, the
@@ -5805,11 +5875,11 @@
 
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title || unitMapTitle(kind, window_, spec.site),
-      keyTitle: kind.keyTitle, key: rows.map(function (row) { return row.key; }), notes: notes,
-      credits: credits.concat(C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
-        C.phrase('maps.credit_relief')),
+      keyTitle: rows.length ? kind.keyTitle : '', notes: notes,
+      key: rows.map(function (row) { return row.key; }).concat(keyForGround(box, ['district'])),
+      credits: credits.concat(creditsForGround(box, ['district'], { named: true, thematic: true })),
     });
-    var map = sheet.frame, spots = spec.site ? [[spec.site.lon, spec.site.lat]] : [];
+    var map = sheet.frame, spots = site ? [spotOf(site)] : [];
     /* what is left showing in this tint is ground the source draws nothing for */
     map.drawGround({ land: MAP_NOT_MAPPED });
     inView.forEach(function (unit) {
@@ -5817,11 +5887,11 @@
         unitLabel(unit.props, kind, unit.district));
     });
     map.reference({ thematic: true, borders: ['district'] });
-    markSite(map, spec.site);
+    markSite(map, site);
     if (window_) map.inset(spots);
     map.scaleAndNorth(spots);
     map.keepHeadquarters();
-    nameSite(map, spec.site);
+    nameSite(map, site);
     map.districtNames();
     map.places({ most: Math.max(6, Math.floor(map.detail.places / 2)) });
     map.riverNames();
@@ -5879,33 +5949,46 @@
     return false;
   }
 
-  /* Does a unit cover any ground inside Sierra Leone? The layers are clipped
-   * to a rectangle and not to the border, and a unit wholly in Guinea is
-   * painted out when the map is drawn: in the key it would send a reader
-   * hunting for a colour that is not there. A point of the unit inside the
-   * country, or a point of the border inside the unit and in none of its
-   * holes: _ring_meets_country in the Python engine. */
-  var countryUnits = new WeakMap();
-  function meetsCountry(geometry) {
-    var ground = theGround();
+  /* Does a unit cover any ground of Sierra Leone inside the window? The layers
+   * are clipped to a rectangle and not to the border, and a unit in Guinea or
+   * out at sea is painted out when the map is drawn: in the key it would send a
+   * reader hunting for a colour that is not there. A point of the unit in the
+   * country, a point of the border in the unit and in none of its holes, or a
+   * corner of the window in both: _ring_meets_country in the Python engine. */
+  function unitShows(geometry, box) {
+    if (!outerLines(geometry).some(function (line) { return lineReachesBox(line, box); })) return false;
+    var ground = theGround(), rings = ringLines(geometry);
     if (!ground) return true;
-    if (!countryUnits.has(geometry)) {
-      var every = ringLines(geometry);
-      countryUnits.set(geometry, outerLines(geometry).some(function (ring) {
-        for (var i = 0; i < ring.at.length; i += 2) {
-          if (insideAny(ring.at[i], ring.at[i + 1], ground.country)) return true;
-        }
-        return false;
-      }) || ground.country.some(function (ring) {
-        for (var i = 0; i < ring.at.length; i += 2) {
-          var lon = ring.at[i], lat = ring.at[i + 1];
-          /* inside an odd number of its rings: in the unit, and in no hole */
-          if (every.filter(function (line) { return insideLine(lon, lat, line); }).length % 2) return true;
-        }
-        return false;
-      }));
+    function inCountry(lon, lat) { return insideAny(lon, lat, ground.country); }
+    /* inside an odd number of its rings: in the unit, and in no hole */
+    function inUnit(lon, lat) {
+      return rings.filter(function (ring) { return insideLine(lon, lat, ring); }).length % 2 === 1;
     }
-    return countryUnits.get(geometry);
+    return outlineMeets(rings, box, inCountry) || outlineMeets(ground.country, box, inUnit) ||
+      [box[0], box[2]].some(function (lon) {
+        return [box[1], box[3]].some(function (lat) { return inCountry(lon, lat) && inUnit(lon, lat); });
+      });
+  }
+
+  /* Whether `test` holds at a point of these outlines inside the window, or
+   * where one of them leaves it. */
+  function outlineMeets(lines, box, test) {
+    return lines.some(function (line) {
+      if (!boxesMeet(line.box, box)) return false;
+      var at = line.at;
+      for (var i = 0; i < at.length; i += 2) {
+        if (inBox(box, at[i], at[i + 1]) && test(at[i], at[i + 1])) return true;
+        for (var side = 0; i && side < 4; side++) {
+          var axis = side % 2, limit = box[side], from = at[i - 2 + axis], to = at[i + axis];
+          if ((from < limit) === (to < limit)) continue;
+          var share = (limit - from) / (to - from), other = 1 - axis;
+          var across = at[i - 2 + other] + share * (at[i + other] - at[i - 2 + other]);
+          if (across > box[other] && across < box[other + 2] &&
+              (axis ? test(across, limit) : test(limit, across))) return true;
+        }
+      }
+      return false;
+    });
   }
 
   /* Is there ground in the window that the source draws no polygon for? The
@@ -5930,20 +6013,35 @@
    * and `size` of its own; `site`, {lon, lat, label}, drawn as the red star;
    * `home`, {name, districts}, the districts to light, as C.homeDistrict gives
    * them; `fit: 'points'` to frame the map on the points and not on the
-   * country; `key`, the entries for the points; `named: true` to write the
-   * points' names where there is room; `title`. */
+   * country; `key`, the entries for the points, and `credits`, their sources;
+   * `named: true` to write the points' names where there is room; `title`. Null
+   * for a map to be framed on points that are off the bundled ground. */
   function siteMap(spec) {
-    var points = (spec.points || []).filter(isPlaced), site = isPlaced(spec.site) ? spec.site : null;
-    if (spec.fit === 'points' && (points.length || site)) {
-      return localMap({ box: pointsBox(points.concat(site || [])), title: spec.title, width: spec.width,
-        points: points, site: site, key: siteKey(site).concat(spec.key || []), named: spec.named });
+    var every = (spec.points || []).filter(isPlaced), placed = isPlaced(spec.site) ? spec.site : null;
+    var local = spec.fit === 'points' && (every.length || placed);
+    if (local && !(placed ? [placed] : every).some(function (at) { return onKnownGround(at.lon, at.lat); })) return null;
+    var box = local ? pointsBox(every.concat(placed || [])) : countryBox();
+    /* what is on the map is keyed, and what is not is said under it */
+    var points = every.filter(isOn(box)), site = placed && isOn(box)(placed) ? placed : null, notes = [];
+    var off = every.filter(function (point) { return points.indexOf(point) < 0; });
+    var credits = points.length ? spec.credits || [] : [];
+    if (off.length) {
+      notes.push(C.phrase('maps.note_off_the_map', { names: off.map(function (point) {
+        return point.label || 'site';
+      }).join(', ') }));
     }
-    var home = spec.home || { name: '', districts: [] }, box = countryBox();
+    if (local) {
+      return localMap({ box: box, title: spec.title, width: spec.width, notes: notes, credits: credits,
+        points: points, site: site, key: siteKey(site).concat(pointKeys(spec.key, points)), named: spec.named });
+    }
+    var home = spec.home || { name: '', districts: [] };
     /** @type {any[]} */
     var key = siteKey(site);
-    if (spec.home && !site) {
-      /* a location map without the site says so, because a locator with no
-       * locator on it is the kind of figure that gets signed off by mistake */
+    /* a location map without the site says so, because a locator with no
+     * locator on it is the kind of figure that gets signed off by mistake */
+    if (placed && !site) {
+      notes.push(C.outsideCountrySentence(placed.lat, placed.lon));
+    } else if (spec.home && !placed) {
       key.push({ label: C.phrase('maps.key_no_position'), kind: 'point', marker: '*', size: 8,
         colour: '#FFFFFF', edge: '#8A8A8A' });
     }
@@ -5952,10 +6050,9 @@
         colour: mapTable().colours.home, edge: mapTable().colours.district });
     }
     var sheet = mapSheet({
-      box: box, width: spec.width, title: spec.title,
-      key: key.concat(spec.key || [], keyForGround(box, ['district'])),
-      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
-        C.phrase('maps.credit_relief')],
+      box: box, width: spec.width, title: spec.title, notes: notes,
+      key: key.concat(pointKeys(spec.key, points), keyForGround(box, ['district'])),
+      credits: credits.concat(creditsForGround(box, ['district'], { named: true })),
     });
     var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
     map.drawGround({ reliefColour: true });
@@ -5982,10 +6079,23 @@
     return !!point && isFinite(point.lon) && isFinite(point.lat) && point.lon !== null && point.lat !== null;
   }
 
+  /* A test of whether a point is on a map of this box. */
+  function isOn(box) {
+    return function (point) { return inBox(box, point.lon, point.lat); };
+  }
+
   function spotOf(point) { return [point.lon, point.lat]; }
 
   function siteKey(site) {
     return site ? [{ label: 'site', kind: 'point', marker: '*', size: 9, colour: MAP_SITE }] : [];
+  }
+
+  /* Of the entries for the points, those a point on the map has: a status
+   * none of them is in is not in the key. */
+  function pointKeys(entries, points) {
+    return (entries || []).filter(function (entry) {
+      return points.some(function (point) { return pointLook(point).colour === entry.colour; });
+    });
   }
 
   /* What a point is drawn with: its kind's marker in the table both engines
@@ -6037,12 +6147,11 @@
   /* The ground around a site or a survey, with everything on it named that
    * there is room for: plot_study_area_map in the Python engine. */
   function localMap(spec) {
-    var box = spec.box, points = spec.points, site = spec.site;
+    var box = spec.box, points = spec.points, site = spec.site, borders = ['chiefdom', 'district'];
     var sheet = mapSheet({
-      box: box, width: spec.width, title: spec.title,
-      key: spec.key.concat(keyForGround(box, ['chiefdom', 'district'])),
-      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
-        C.phrase('maps.credit_relief')],
+      box: box, width: spec.width, title: spec.title, notes: spec.notes,
+      key: spec.key.concat(keyForGround(box, borders)),
+      credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true })),
     });
     var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
     map.drawGround({ reliefColour: true });
@@ -6110,9 +6219,11 @@
    * site, the survey points and any water points found nearby, with a
    * thumbnail of the country showing where in it this is, unless points lie in
    * every corner. `spec`: `window`, an area window of the engine; `points`, each
-   * {lon, lat, label, kind}; `site`, {lon, lat, label}, drawn as the red star. */
+   * {lon, lat, label, kind}; `site`, {lon, lat, label}, drawn as the red star.
+   * Null for a window off the bundled ground: there is nothing to draw it on. */
   function studyAreaMap(spec) {
     var window_ = spec.window, points = (spec.points || []).filter(isPlaced);
+    if (!onKnownGround(window_.lon, window_.lat)) return null;
     var site = window_.exact && isPlaced(spec.site) ? spec.site : null;
     /* A site with a fix is mapped at the scale its own points need. The
      * window was hard-wired wide, so no report carried a map on which the
@@ -6124,14 +6235,13 @@
     var box = windowBox(window_.lon, window_.lat, radius), kinds = [];
     /* only what the window holds: a key that names a sounding 20 km off the map
      * sends its reader looking for it */
-    points = points.filter(function (point) {
-      return point.lon >= box[0] && point.lon <= box[2] && point.lat >= box[1] && point.lat <= box[3];
-    });
+    points = points.filter(isOn(box));
     points.forEach(function (point) {
       if (kinds.indexOf(point.kind) < 0) kinds.push(point.kind);
     });
     return localMap({
       box: box, width: spec.width, points: points, site: site, named: true,
+      credits: kinds.indexOf('water point') < 0 ? [] : [C.phrase('maps.credit_water_points')],
       title: 'Study area - ' + window_.label + (window_.exact ? '' : ' (no site position recorded)'),
       key: siteKey(site).concat(kinds.map(function (kind) {
         var look = pointLook({ kind: kind });
@@ -7572,7 +7682,7 @@
      * where they end. */
     function smallPrint(top) {
       var middle = left + wide / 2, centred = { 'text-anchor': 'middle' };
-      var key = centredKey(spec.key || [], page.points - 14.4);
+      var key = centredKey((spec.key || []).concat(ground ? keyForGround(box, []) : []), page.points - 14.4);
       if (key.high) {
         if (spec.keyTitle) paper.small([spec.keyTitle], page.points / 2, top - 1, 7.2, 0, MAP_INK, centred);
         top += spec.keyTitle ? 12 : 0;
@@ -7584,9 +7694,8 @@
         paper.small(lines, middle, top, 7, 9.6, '#B00020', Object.assign({ 'data-note': 'survey' }, centred));
         top += lines.length * 9.6 + 2;
       });
-      var credit = !ground ? [] : typeLines(creditLine([C.phrase('maps.note_generalised'),
-        C.phrase('maps.credit_basemap'), frame_.reliefShows ? C.phrase('maps.credit_relief') : '']),
-      page.points - 60, 5.6);
+      var credit = !ground ? [] : typeLines(creditLine([C.phrase('maps.note_generalised')]
+        .concat(creditsForGround(box, []))), page.points - 60, 5.6);
       paper.small(credit, page.points / 2, top, 5.6, 7.7, MAP_INK_FAINT, centred);
       return top + credit.length * 7.7 + 5;
     }
@@ -8159,12 +8268,13 @@
     panel.under.appendChild(image);
   }
 
-  /* Contours of the land heights, by marching squares over the display's
+  /** Contours of the land heights, by marching squares over the display's
    * heights thinned again to at most 300 cells a side, every `interval`
    * metres. Sea, assumed sea and gaps are left out, so a contour stops at
-   * the coast and at a gap rather than running round a fill value. */
+   * the coast and at a gap rather than running round a fill value.
+   * @returns {Array<any>} their entry for the key, none where the map has none */
   function terrainContours(panel, display, geo, interval) {
-    if (!(interval > 0)) return;
+    if (!(interval > 0)) return [];
     var step = Math.max(1, Math.ceil(Math.max(display.rows, display.cols) / 300));
     var nx = Math.ceil(display.cols / step), ny = Math.ceil(display.rows / step), s = display.stride;
     var xs = [], ys = [], zs = [], lo = Infinity, hi = -Infinity, i, j;
@@ -8182,13 +8292,14 @@
         if (v > hi) hi = v;
       }
     }
-    if (!(hi >= lo)) return;
-    var levels = [];
+    if (!(hi >= lo)) return [];
+    var levels = [], drawn = false;
     for (var n = Math.ceil(lo / interval); n * interval <= hi && levels.length < 400; n++) {
       levels.push(n * interval);
     }
     contourLinePaths({ nx: nx, ny: ny, x: xs, y: ys, z: zs }, levels).forEach(function (segments) {
       if (!segments.length) return;
+      drawn = true;
       var d = '';
       segments.forEach(function (seg) {
         d += 'M' + seg[0][0].toFixed(1) + ' ' + seg[0][1].toFixed(1) +
@@ -8199,6 +8310,8 @@
         'data-contour': 'true',
       }));
     });
+    return !drawn ? [] : [{ kind: 'line', colour: TERRAIN_CONTOUR, width: 0.8, opacity: 0.7,
+      label: C.phrase('maps.key_contour', { interval: interval }) }];
   }
 
   /* The drainage lines' parts, which the analysis cut to the square shown:
@@ -8239,6 +8352,23 @@
     });
   }
 
+  /** The key entries for the drainage lines in a map of `box`: the whole ones,
+   * and the dashed ones, whose area is uncertain.
+   * @returns {Array<any>} */
+  function drainageKey(parts, geo, box) {
+    return [{ uncertain: false, dashes: null, label: C.phrase('maps.key_drainage') },
+      { uncertain: true, dashes: [4.3, 2.7], label: C.phrase('maps.key_drainage_uncertain') }]
+      .filter(function (kind) {
+        return drawnIn((parts || []).filter(function (part) {
+          return !!part.edge_contaminated === kind.uncertain && (part.vertices || []).length > 1;
+        }).map(function (part) {
+          return lineOf(part.vertices.map(function (v) { return [geo.lon(v[1]), geo.lat(v[0])]; }));
+        }), box);
+      }).map(function (kind) {
+        return { kind: 'line', colour: TERRAIN_LINE, width: 1.1, dashes: kind.dashes, label: kind.label };
+      });
+  }
+
   /* One terrain figure, on the paper every map is drawn on and in the frame
    * they share: its title; its panels, two across, each a map of `box`, the
    * square shown unless the figure gives another; a bar beside a single map,
@@ -8253,8 +8383,10 @@
    * two of either would argue.
    *
    * `bar` is {range, ramp, label}, or null; `key` the entries of the key under
-   * the map, to which the roads are added where there is one; and `caveat`,
-   * where given, is drawn in place of the captions' figure_caveat. */
+   * the map, read once the panels are drawn, to which the roads and the borders
+   * are added where there is one, as a road is straight too; `credits` the
+   * sources of the data drawn over the model's surface; and `caveat`, where
+   * given, is drawn in place of the captions' figure_caveat. */
   function terrainFigure(display, opts, spec) {
     var LEFT = 23, EDGE = 7.2, APART = 8;
     var page = mapPage(opts.width), paper = mapPaper(page, spec.title), sheet = paper.sheet;
@@ -8319,16 +8451,16 @@
     });
 
     var at = TOP + Math.ceil(panels.length / columns) * down;
-    var key = centredKey((spec.key || []).concat(spec.key && roadsShown(box)
-      ? [{ kind: 'line', colour: mapTable().colours.road_plain, width: 1.3, label: 'Road' }] : []),
-    page.points - 2 * EDGE);
+    var key = centredKey((spec.key || []).concat(known ? keyForGround(box, ['district'], { plain: true }) : []),
+      page.points - 2 * EDGE);
     if (key.high) {
       key.draw(sheet, page.points / 2, at + 3);
       at += key.high + 5;
     }
     /* the small print ends where the last map does */
     var end = left + (columns - 1) * across + wide, credit = opts.figureCredit || '';
-    if (known) credit = creditLine([credit, C.phrase('maps.credit_basemap')]) + '.';
+    var sources = (spec.credits || []).concat(known ? creditsForGround(box, ['district'], { plain: true }) : []);
+    if (sources.length) credit = creditLine([credit].concat(sources)) + '.';
     var caveat = spec.caveat !== undefined ? spec.caveat : opts.captions && opts.captions.figure_caveat;
     [[credit, MAP_INK_FAINT, { 'data-note': 'credit', 'font-style': 'italic' }],
       [caveat, MAP_INK_MUTED, { 'data-note': 'caveat' }]].forEach(function (note) {
@@ -8353,8 +8485,8 @@
    * @property {{lon: number, lat: number, label?: string}|null} [site] the site, starred where it
    *   falls in the square shown, with its label beside the star when it has one
    * @property {string|null} [figureCredit] the elevation model's credit line, as the read's
-   *   figureCredit gives it, drawn inside every figure above the caveat, with the roads' and the
-   *   towns' where a map shows them
+   *   figureCredit gives it, drawn inside every figure above the caveat, with those of the roads,
+   *   the towns and the borders where a map shows them
    * @property {Object|null} [cfg] the configuration's terrain section; hillshadeDirections names its
    *   panels' layers by hillshade_panel_azimuths_deg
    * @property {Object|null} [lineaments] what C.lineamentCandidates gives (lineamentMap and
@@ -8391,9 +8523,12 @@
       if (z[k] < lo) lo = z[k];
       if (z[k] > hi) hi = z[k];
     }
+    /** @type {any[]} */
+    var key = [];
     var land = rampTable('heights');
     return terrainFigure(display, o, {
       title: captions.title_relief,
+      key: key,
       panels: [{
         name: 'relief',
         colourOf: function (value, k, x, y) {
@@ -8406,7 +8541,8 @@
           return raised[k] ? mixPacked(c, TERRAIN_FILL_TINT, 0.25) : c;
         },
         overlay: function (panel, geo) {
-          terrainContours(panel, display, geo, summary.contour_interval);
+          key.push.apply(key, terrainContours(panel, display, geo, summary.contour_interval)
+            .concat(drainageKey(o.parts, geo, [geo.west, geo.south, geo.east, geo.north])));
           terrainDrainage(panel, o.parts, geo);
         },
       }],
@@ -8525,9 +8661,16 @@
     return [captions.figure_note, captions.figure_caveat].filter(Boolean).join(' ');
   }
 
-  /** @type {Array<any>} */
-  var LINEAMENT_KEY = [{ kind: 'line', colour: LINEAMENT_VALLEY, width: 2, label: 'Straight valley' },
-    { kind: 'line', colour: LINEAMENT_RIDGE, width: 2, label: 'Straight ridge' }];
+  /** The key entries for the candidates in a map of `box`, a valley's and a
+   * ridge's.
+   * @returns {Array<any>} */
+  function lineamentKey(segments, box) {
+    return [{ of: 'valley', colour: LINEAMENT_VALLEY, label: 'Straight valley' },
+      { of: 'ridge', colour: LINEAMENT_RIDGE, label: 'Straight ridge' }].filter(function (kind) {
+      return drawnIn(segments.filter(function (seg) { return seg.kind === kind.of; })
+        .map(function (seg) { return lineOf([seg.a, seg.b]); }), box);
+    }).map(function (kind) { return { kind: 'line', colour: kind.colour, width: 2, label: kind.label }; });
+  }
 
   /* The candidates' ends in longitude and latitude, and their lines. */
   function lineamentSegments(result, axes) {
@@ -8557,8 +8700,9 @@
    * as every terrain panel draws them. Each candidate is a straight line
    * from its start to its end, placed by C.lineamentLonLat on the analysed
    * grid's cell centres, a valley blue and a ridge orange, keyed under the
-   * map with the roads, which are straight too. The note that the candidates are inferred from terrain is
-   * drawn with the caveat under the credit.
+   * map with the roads, which are straight too, and the borders. The note that
+   * the candidates are inferred from terrain is drawn with the caveat under
+   * the credit.
    * @param {Object|null} display what C.terrainDisplayLayers gives
    * @param {TerrainFigureOptions} opts with `lineaments` and `axes`
    * @returns {SVGElement|null} the figure, or null without a display or candidates' analysis
@@ -8568,7 +8712,7 @@
     if (!display || !o.lineaments || !o.axes) return null;
     var captions = o.captions || {}, grey = rampTable('gray'), multi = display.hillshadeMulti;
     var result = o.lineaments, axes = o.axes;
-    var segments = lineamentSegments(result, axes);
+    var segments = lineamentSegments(result, axes), geo = terrainGeometry(display);
     return terrainFigure(display, o, {
       title: captions.title_lineaments,
       caveat: lineamentNote(captions),
@@ -8582,7 +8726,7 @@
         },
         overlay: function (panel) { drawLineaments(panel, segments); },
       }],
-      key: LINEAMENT_KEY, bar: null,
+      key: lineamentKey(segments, [geo.west, geo.south, geo.east, geo.north]), bar: null,
     });
   }
 
@@ -8793,10 +8937,32 @@
     var path = function (panel, points, attrs) {
       return polyline(points.map(function (p) { return panel.project(p[0], p[1]); }), attrs);
     };
+    var box = [southWest[0], southWest[1], northEast[0], northEast[1]];
+    var rings = plan.rings.map(function (ring) { return planRing(plan, axes, ring[0], ring[1], ring[3]); });
+    var mapped = plan.rings.some(function (ring) {
+      var spot = at([ring[0], ring[1]]);
+      return inBox(box, spot[0], spot[1]);
+    });
+    /* a survey plan is for walking by, so its key has what this one shows and
+     * nothing that only another would */
+    var key = drainageKey(parts, terrainGeometry(crop), box).concat(lineamentKey(segments, box),
+      { kind: 'line', colour: PLAN_LINE, width: 2, label: 'Profiling line' });
+    if (plan.soundings.length) {
+      key.push({ kind: 'marker', colour: '#FFFFFF', edge: PLAN_LINE, edgeWidth: 1.6, size: 8, label: 'Proposed sounding' },
+        { kind: 'line', colour: PLAN_LINE, width: 0.8, dashes: [3, 2], opacity: 0.75, label: C.phrase('maps.key_spread') });
+    }
+    if (mapped) {
+      key.push({ kind: 'marker', marker: 's', colour: PLAN_WATER, size: 4.5, label: C.phrase('maps.key_water_point') });
+    }
+    if (drawnIn(rings.map(lineOf), box)) {
+      key.push({ kind: 'line', colour: PLAN_RING, width: 0.9, dashes: [2, 2], label: 'Separation ring' });
+    }
+    key.push({ kind: 'line', colour: PLAN_RADIUS, width: 1.2, dashes: [5, 3], label: 'Service radius' });
     return terrainFigure(crop, o, {
       title: captions.title_plan,
       caveat: [captions.plan_note, captions.figure_caveat].filter(Boolean).join(' '),
-      box: [southWest[0], southWest[1], northEast[0], northEast[1]],
+      box: box,
+      credits: mapped ? [C.phrase('maps.credit_water_points')] : [],
       panels: [{
         name: 'plan',
         colourOf: function (value, k, x, y) {
@@ -8818,8 +8984,8 @@
           layer.appendChild(path(panel, planRing(plan, axes, sx, sy, plan.radius_m), {
             stroke: PLAN_RADIUS, 'stroke-width': 1.2, 'stroke-dasharray': '5 3', 'data-radius': plan.radius_m,
           }));
-          plan.rings.forEach(function (ring) {
-            layer.appendChild(path(panel, planRing(plan, axes, ring[0], ring[1], ring[3]), {
+          plan.rings.forEach(function (ring, i) {
+            layer.appendChild(path(panel, rings[i], {
               stroke: PLAN_RING, 'stroke-width': 0.9, 'stroke-dasharray': '2 2', 'data-ring': ring[2],
               'data-distance': ring[3],
             }));
@@ -8866,12 +9032,7 @@
           });
         },
       }],
-      key: LINEAMENT_KEY.concat([
-        { kind: 'line', colour: PLAN_LINE, width: 2, label: 'Profiling line' },
-        { kind: 'marker', colour: '#FFFFFF', edge: PLAN_LINE, edgeWidth: 1.6, size: 8, label: 'Proposed sounding' },
-        { kind: 'line', colour: PLAN_RING, width: 0.9, dashes: [2, 2], label: 'Separation ring' },
-        { kind: 'line', colour: PLAN_RADIUS, width: 1.2, dashes: [5, 3], label: 'Service radius' }]),
-      bar: null,
+      key: key, bar: null,
     });
   }
 

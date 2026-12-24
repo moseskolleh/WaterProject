@@ -318,7 +318,8 @@ def _cov_join(token: str, resolution: str, _points):
     no business touching.
     """
     if resolution == "chiefdom":
-        return group_points_by_chiefdom(_points, cov_polys())
+        population, _ = cov_chiefdom_population()
+        return group_points_by_chiefdom(_points, cov_polys(), population)
     return group_points_by_district(_points, cov_polys(), cov_crosswalk())
 
 

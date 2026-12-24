@@ -44,9 +44,11 @@
    * site, the survey points and any water points found nearby, with a
    * thumbnail of the country showing where in it this is, unless points lie in
    * every corner. `spec`: `window`, an area window of the engine; `points`, each
-   * {lon, lat, label, kind}; `site`, {lon, lat, label}, drawn as the red star. */
+   * {lon, lat, label, kind}; `site`, {lon, lat, label}, drawn as the red star.
+   * Null for a window off the bundled ground: there is nothing to draw it on. */
   function studyAreaMap(spec) {
     var window_ = spec.window, points = (spec.points || []).filter(isPlaced);
+    if (!onKnownGround(window_.lon, window_.lat)) return null;
     var site = window_.exact && isPlaced(spec.site) ? spec.site : null;
     /* A site with a fix is mapped at the scale its own points need. The
      * window was hard-wired wide, so no report carried a map on which the
@@ -58,14 +60,13 @@
     var box = windowBox(window_.lon, window_.lat, radius), kinds = [];
     /* only what the window holds: a key that names a sounding 20 km off the map
      * sends its reader looking for it */
-    points = points.filter(function (point) {
-      return point.lon >= box[0] && point.lon <= box[2] && point.lat >= box[1] && point.lat <= box[3];
-    });
+    points = points.filter(isOn(box));
     points.forEach(function (point) {
       if (kinds.indexOf(point.kind) < 0) kinds.push(point.kind);
     });
     return localMap({
       box: box, width: spec.width, points: points, site: site, named: true,
+      credits: kinds.indexOf('water point') < 0 ? [] : [C.phrase('maps.credit_water_points')],
       title: 'Study area - ' + window_.label + (window_.exact ? '' : ' (no site position recorded)'),
       key: siteKey(site).concat(kinds.map(function (kind) {
         var look = pointLook({ kind: kind });

@@ -222,12 +222,21 @@
     return String(name || '').split(' (')[0];
   }
 
+  /* A name by its letters and digits alone, which is how two are compared:
+   * _plain_name. A sheet has "Dembelia-Sinkunia" and the census "Loko Masama". */
+  function plainName(written) {
+    return String(written === null || written === undefined ? '' : written)
+      .toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
   /** The chiefdoms of today a written name covers, in the layer's order:
    * chiefdoms_named.
    *
-   * Usually one. "Makari Gbanti" is two, because it was split in 2017. "Koya"
-   * is two chiefdoms in two districts, and `district`, as the sheet gives it,
-   * says which. Empty when nothing answers to the name. The names table holds
+   * Usually one. "Makari Gbanti" was split in 2017 and is two, and a chiefdom
+   * split then is all of its parts, whatever district each is in today. "Koya"
+   * is three chiefdoms in three districts, and `district`, as the sheet gives
+   * it, says which. Empty when nothing answers to the name, or nothing in the
+   * district stated: the map is then the district's. The names table holds
    * the other ways a chiefdom is written: the census spells some its own way,
    * an older boundary file cut some short, and the chiefdoms split in 2017
    * still stand on older sheets under the name of the whole.
@@ -236,25 +245,24 @@
    * @returns {string[]}
    */
   function chiefdomsNamed(written, district) {
-    var wanted = String(written === null || written === undefined ? '' : written)
-      .trim().toLowerCase();
+    var wanted = plainName(written);
     if (!wanted) return [];
     var polys = regionalPolys();
-    for (var i = 0; i < polys.length; i++) {
-      if (polys[i].name.toLowerCase() === wanted) return [polys[i].name];
-    }
-    var covered = {};
-    ((GWT.data || {}).chiefdomNames || []).forEach(function (row) {
-      if (String(row.written || '').trim().toLowerCase() === wanted) {
-        covered[String(row.chiefdom || '').trim()] = true;
-      }
+    var rows = ((GWT.data || {}).chiefdomNames || []).filter(function (row) {
+      return plainName(row.written) === wanted;
     });
+    var listed = rows.map(function (row) { return String(row.chiefdom || '').trim(); });
     var found = polys.filter(function (poly) {
-      return own(covered, poly.name) || chiefdomLabel(poly.name).toLowerCase() === wanted;
+      return rows.length ? listed.indexOf(poly.name) >= 0 : plainName(poly.name) === wanted;
     });
-    var there = districtNamed(district).names;
-    var chosen = found.filter(function (poly) { return there.indexOf(poly.district) >= 0; });
-    return (chosen.length ? chosen : found).map(function (poly) { return poly.name; });
+    /* a district the layer does not know says nothing of where the site is */
+    var there = districtNamed(district).names.filter(function (name) {
+      return polys.some(function (poly) { return poly.district === name; });
+    });
+    if (there.length && rows.length && !rows.some(function (row) { return row.basis === 'before 2017'; })) {
+      found = found.filter(function (poly) { return there.indexOf(poly.district) >= 0; });
+    }
+    return found.map(function (poly) { return poly.name; });
   }
 
   /* The district polygons of the bundled boundary layer, each with its outer
@@ -407,9 +415,11 @@
         'a borehole that cannot be found again on the ground cannot be revisited ' +
         'or maintained.';
     }
+    var outside = outsideCountryNote(latlon.lat, latlon.lon);
     return (where ? 'The site is at ' + where + ', ' : 'The site is at ') +
       pyFixed(Math.abs(latlon.lat), 5) + ' ' + (latlon.lat >= 0 ? 'N' : 'S') + ', ' +
-      pyFixed(Math.abs(latlon.lon), 5) + ' ' + (latlon.lon >= 0 ? 'E' : 'W') + '.';
+      pyFixed(Math.abs(latlon.lon), 5) + ' ' + (latlon.lon >= 0 ? 'E' : 'W') + '.' +
+      (outside ? ' ' + outside : '');
   }
 
   /** Inside the polygon, and not in a hole that cuts it: _point_in_unit. A
@@ -461,6 +471,73 @@
     return unitAt((geoLayers() || {}).hydrogeology, lat, lon);
   }
 
+  /* The codes the two layers give a river, a lake or an estuary. */
+  var WATER_CODES = ['H2O', 'n/a'];
+
+  /* How far from a site its nearest unit is still named, in km. The coastal
+   * units stop as much as 5.4 km short of a village on the coast; the next
+   * ones, on the Banana and the Turtle Islands, are 9 km and more from any
+   * rock mapped. NEAREST_UNIT_KM in mapping/regional.py. */
+  var NEAREST_UNIT_KM = 6;
+
+  /** Whether a polygon of either layer is one it calls water. Both carry such
+   * areas, up to 5 km wide along the rivers and most of it dry land: a town on
+   * one was said to stand on "Surface water".
+   * @param {Rec|null} properties
+   * @returns {boolean}
+   */
+  function isWaterUnit(properties) {
+    var props = properties || {};
+    return WATER_CODES.indexOf(String(props.glg || props.code || '')) >= 0;
+  }
+
+  /** The rock or aquifer under a point, or the nearest within NEAREST_UNIT_KM,
+   * and how far off it is in km, 0 where the point is on it: _nearest_unit.
+   * @param {Rec|null|undefined} layer
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {{unit: Rec, km: number}|null}
+   */
+  function nearestUnit(layer, lat, lon) {
+    var best = null;
+    var features = ((layer || {}).features || []).filter(function (feature) {
+      return !isWaterUnit(feature.properties);
+    });
+    for (var i = 0; i < features.length; i++) {
+      var geometry = features[i].geometry;
+      if (pointInUnit(lon, lat, geometry)) return { unit: features[i], km: 0 };
+      var parts = geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates];
+      parts.forEach(function (part) {
+        part.forEach(function (ring) {
+          var km = ringDistanceM(lon, lat, ring) / 1000;
+          if (km <= NEAREST_UNIT_KM && (!best || km < best.km)) best = { unit: features[i], km: km };
+        });
+      });
+    }
+    return best;
+  }
+
+  /** The USGS geology unit at a site or near it, and its distance: rock_near.
+   * At 1:5,000,000 the layer stops short of the shore, and it has water where
+   * a wide valley is; the site is then named by the nearest rock, with its
+   * distance. Null where there is no rock within NEAREST_UNIT_KM.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {{unit: Rec, km: number}|null}
+   */
+  function rockNear(lat, lon) {
+    return nearestUnit((geoLayers() || {}).geology, lat, lon);
+  }
+
+  /** The same of the BGS aquifer classes: aquifer_near.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {{unit: Rec, km: number}|null}
+   */
+  function aquiferNear(lat, lon) {
+    return nearestUnit((geoLayers() || {}).hydrogeology, lat, lon);
+  }
+
   /** The district a polygon lies in, for the crosswalk that names it:
    * _unit_district. The crosswalk used to be scoped by the site's district, so
    * the same Freetown Complex polygon was "Freetown Layered Complex" on a
@@ -506,14 +583,23 @@
     'located through appropriate hydrogeological and geophysical investigations.';
 
   /** Whether the BGS map puts a position on sand and gravel, which hold water
-   * between their grains, rather than on rock: _on_sediment in
-   * reporting/geophysical.py. False without a position.
+   * between their grains, rather than on rock; by the nearest aquifer, where
+   * it has none under the position: _on_sediment in reporting/geophysical.py.
+   * Null where it has none near it either, and false without a position.
    * @param {{lat: number, lon: number}|null} [latlon]
-   * @returns {boolean}
+   * @returns {boolean|null}
    */
   function onSediment(latlon) {
-    var aquifer = latlon ? aquiferUnitAt(latlon.lat, latlon.lon) : null;
-    return aquifer ? /intergranular/i.test(String((aquifer.properties || {}).unit || '')) : false;
+    if (!latlon) return false;
+    var found = aquiferNear(latlon.lat, latlon.lon);
+    return found ? /intergranular/i.test(String((found.unit.properties || {}).unit || '')) : null;
+  }
+
+  /* The one of three catalogue sentences that fits the ground of a position:
+   * _of_the_ground. */
+  function ofTheGround(latlon, sediment, rock, unknown) {
+    var sand = onSediment(latlon);
+    return phrase(sand === null ? unknown : (sand ? sediment : rock));
   }
 
   /** What the soundings look for in the ground under a position, as the
@@ -522,7 +608,8 @@
    * @returns {string}
    */
   function groundProspects(latlon) {
-    return phrase(onSediment(latlon) ? 'ground.prospects_sediment' : 'ground.prospects_rock');
+    return ofTheGround(latlon, 'ground.prospects_sediment', 'ground.prospects_rock',
+      'ground.prospects_unknown');
   }
 
   /** The geology paragraph of the geophysical report, from the map under the
@@ -533,8 +620,9 @@
    * where the polygon is, as the key is, so the text and the figures cannot
    * disagree. The browser report said "crystalline basement complex" of every
    * site, the Bullom sands included, beside its own figures showing the
-   * Bullom Group and an intergranular aquifer. Without a position the
-   * district's region decides.
+   * Bullom Group and an intergranular aquifer. Where a map has nothing under
+   * the site it names the nearest it has, with its distance, or says that
+   * there is none. Without a position the district's region decides.
    * @param {Rec|null} site
    * @param {{lat: number, lon: number}|null} [latlon]
    * @param {string|null} [override] the analyst's own paragraph
@@ -544,27 +632,33 @@
     if (override) return override;
     var district = (site && site.district) || '';
     if (latlon) {
-      var unit = geologyUnitAt(latlon.lat, latlon.lon);
-      var aquifer = aquiferUnitAt(latlon.lat, latlon.lon);
+      var rock = rockNear(latlon.lat, latlon.lon), aquifer = aquiferNear(latlon.lat, latlon.lon);
       var parts = [];
-      if (unit) {
-        var props = unit.properties || {};
+      if (rock) {
+        var props = rock.unit.properties || {};
         var glg = String(props.glg || '');
-        var told = describeLithology(glg, unitDistrict(unit.geometry) || district);
-        parts.push('The site lies on the unit the USGS Geologic Map of Africa ' +
-          'maps as ' + String(props.unit || props.glg || 'unit') + ' (' + glg + '). ' +
-          told);
+        var rockName = String(props.unit || props.glg || 'unit') + ' (' + glg + ')';
+        parts.push(rock.km
+          ? phrase('ground.rock_near', { km: Math.max(rock.km, 0.1), unit: rockName })
+          : 'The site lies on the unit the USGS Geologic Map of Africa maps as ' + rockName + '.');
+        parts.push(describeLithology(glg, unitDistrict(rock.unit.geometry) || district));
+      } else {
+        parts.push(phrase('ground.rock_none', { km: NEAREST_UNIT_KM }));
       }
       if (aquifer) {
-        var aq = aquifer.properties || {};
-        parts.push('The BGS Africa Groundwater Atlas classes the aquifer here as ' +
-          String(aq.unit || 'unit') +
-          (aq.geology ? ' (' + String(aq.geology).toLowerCase() + ')' : '') + '.');
+        var aq = aquifer.unit.properties || {};
+        var aquiferName = String(aq.unit || 'unit') +
+          (aq.geology ? ' (' + String(aq.geology).toLowerCase() + ')' : '');
+        parts.push(aquifer.km
+          ? phrase('ground.aquifer_near', { km: Math.max(aquifer.km, 0.1), unit: aquiferName })
+          : 'The BGS Africa Groundwater Atlas classes the aquifer here as ' + aquiferName + '.');
+      } else {
+        parts.push(phrase('ground.aquifer_none', { km: NEAREST_UNIT_KM }));
       }
-      if (parts.length) {
-        return parts.map(function (p) { return p.trim(); }).join(' ') + ' ' +
-          phrase(onSediment(latlon) ? 'ground.potential_sediment' : 'ground.potential_rock');
-      }
+      if ((rock && rock.km) || (aquifer && aquifer.km)) parts.push(phrase('ground.near_check'));
+      parts.push(ofTheGround(latlon, 'ground.potential_sediment', 'ground.potential_rock',
+        'ground.potential_unknown'));
+      return parts.map(function (p) { return p.trim(); }).filter(Boolean).join(' ');
     }
     if (lithologyRegionOf(district) === 'Western Area') return FREETOWN_GEOLOGY;
     return DEFAULT_GEOLOGY;
@@ -618,6 +712,15 @@
   function outsideCountryNote(lat, lon) {
     if (lon >= SL_BOUNDS[0] && lon <= SL_BOUNDS[1] &&
         lat >= SL_BOUNDS[2] && lat <= SL_BOUNDS[3]) return '';
+    return outsideCountrySentence(lat, lon);
+  }
+
+  /** The same sentence, for a position already found to be outside.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {string}
+   */
+  function outsideCountrySentence(lat, lon) {
     return 'Coordinates convert to ' + pyFixed(Math.abs(lat), 4) + ' ' +
       (lat >= 0 ? 'N' : 'S') + ', ' + pyFixed(Math.abs(lon), 4) + ' ' +
       (lon >= 0 ? 'E' : 'W') + ' which is outside Sierra Leone; check ' +
@@ -711,8 +814,10 @@
     areaWindow: areaWindow, homeDistrict: homeDistrict, areaMapNote: areaMapNote,
     pointInUnit: pointInUnit, geologyUnitAt: geologyUnitAt,
     aquiferUnitAt: aquiferUnitAt, unitDistrict: unitDistrict,
+    isWaterUnit: isWaterUnit, rockNear: rockNear, aquiferNear: aquiferNear,
     geologyParagraph: geologyParagraph, groundProspects: groundProspects, onSediment: onSediment,
     HONEST_WINDOW_KM: HONEST_WINDOW_KM, scaleCaveat: scaleCaveat,
-    outsideCountryNote: outsideCountryNote, sitePosition: sitePosition,
+    outsideCountryNote: outsideCountryNote, outsideCountrySentence: outsideCountrySentence,
+    sitePosition: sitePosition,
     utmBoxesHoldDegrees: utmBoxesHoldDegrees, degreesInUtmBoxes: degreesInUtmBoxes,
   });

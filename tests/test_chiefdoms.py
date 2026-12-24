@@ -232,26 +232,68 @@ def test_a_name_written_another_way_still_finds_its_chiefdom():
     assert chiefdoms_named("Sanda Magbolont") == ("Sanda Magbolontor",)  # the release
     # one chiefdom until 2017, two today: both are the ground it means
     assert chiefdoms_named("Makari Gbanti") == ("Gbanti (Bombali)", "Makari")
-    assert chiefdoms_named("Atlantis") == ()
+    assert chiefdoms_named("Atlantis") == chiefdoms_named(" - ") == ()
+    # a space, a hyphen or a bracket more or less is the same name
+    for written, name in (("Loko Masama", "Lokomasama"), ("Dembelia-Sinkunia", "Dembelia Sinkunia"),
+                          ("Kholifa Mamuntha/ Mayosso", "Kholifa Mamuntha Mayosso"),
+                          ("Pejeh(Futa peje", "Pejeh (Futa Peje)"), ("Ngowahun", "N'gowahun")):
+        assert chiefdoms_named(written) == (name,), written
+    assert chiefdoms_named("Port Loko City") == ("Maforki",)             # the chiefdom it lies in
 
 
-def test_a_name_two_chiefdoms_share_is_settled_by_the_district():
-    """Koya is a chiefdom of Kenema and another of Port Loko, 170 km apart."""
+def test_a_chiefdom_divided_in_2017_is_all_of_its_parts():
+    """An old sheet names the whole, with the district of that day.
+
+    The full names were not in the table, or stood for the 20 and 12 square
+    kilometres the boundary file still files under them, and the parts that
+    lie in another district today were left out of the map.
+    """
     from groundwater.mapping import area_window
     from groundwater.mapping.regional import chiefdoms_named
     from groundwater.models import SiteMetadata
 
-    assert chiefdoms_named("Koya") == ("Koya (Kenema)", "Koya (Port Loko)")
+    whole = {
+        ("Gbanti Kamaranka", "Bombali"): {"Gbanti (Karene)", "Kamaranka"},
+        ("Folosaba Dembelia", "Koinadugu"): {"Dembelia", "Folosaba"},         # both in Falaba today
+        ("Malal Mara", "Tonkolili"): {"Malal", "Mara"},
+        ("TMS", "Port Loko"): {"Makama", "Safroko", "Tinkatopa"},
+        ("Bureh Kasseh Maconteh", "Port Loko"): {"Bureh", "Bureh Kasseh Maconteh", "Kasseh", "Makonteh"},
+        ("Gbendembu Ngowahun", "Bombali"): {"Gbendembu", "Gbendembu Ngowahun", "N'gowahun"},
+    }
+    for (written, district), parts in whole.items():
+        assert set(chiefdoms_named(written, district)) == parts, written
+        assert set(chiefdoms_named(written)) == parts, written
+    window = area_window(SiteMetadata(chiefdom="Bureh Kasseh Maconteh", district="Port Loko"))
+    assert window is not None and window.radius_km > 20.0                      # it was 12 km on the smallest piece
+    # a name a chiefdom of today carries is that chiefdom, whatever was divided off it
+    assert chiefdoms_named("Sengbe", "Koinadugu") == ("Sengbe",)
+
+
+def test_a_name_that_chiefdoms_share_is_settled_by_the_district():
+    """Koya is a chiefdom of Kenema, another of Port Loko, 170 km apart, and
+    the short name of Koya Rural in the Western Area."""
+    from groundwater.mapping import area_window
+    from groundwater.mapping.regional import chiefdoms_named
+    from groundwater.models import SiteMetadata
+
+    assert chiefdoms_named("Koya") == ("Koya (Kenema)", "Koya (Port Loko)", "Koya Rural")
     assert chiefdoms_named("Koya", "Port Loko") == ("Koya (Port Loko)",)
+    for district in ("Western Area Rural", "Western Area"):
+        assert chiefdoms_named("Koya", district) == ("Koya Rural",)
+    # there is none in Bo, so the map is of Bo and not of the other three
+    assert chiefdoms_named("Koya", "Bo") == ()
+    assert area_window(SiteMetadata(chiefdom="Koya", district="Bo")) == area_window(SiteMetadata(district="Bo"))
+    # a district nobody can read says nothing of which
+    assert len(chiefdoms_named("Koya", "Atlantis")) == 3
     west = area_window(SiteMetadata(chiefdom="Koya", district="Port Loko"))
     east = area_window(SiteMetadata(chiefdom="Koya", district="Kenema"))
     assert west is not None and east is not None
     assert west.label == east.label == "Koya chiefdom"
     assert west.lon < -12.5 and east.lon > -11.6
-    # with no district both are framed, and the label says which two they are
-    either = area_window(SiteMetadata(chiefdom="Koya"))
-    assert either is not None
-    assert either.label == "Koya (Kenema) and Koya (Port Loko) chiefdoms"
+    # with no district all are framed, and the label says which they are
+    any_of_them = area_window(SiteMetadata(chiefdom="Koya"))
+    assert any_of_them is not None
+    assert any_of_them.label == "Koya (Kenema), Koya (Port Loko) and Koya Rural chiefdoms"
 
 
 def test_every_spelling_in_the_names_table_leads_to_a_chiefdom_of_today():
@@ -262,5 +304,5 @@ def test_every_spelling_in_the_names_table_leads_to_a_chiefdom_of_today():
     text = (resources.files("groundwater") / "data" / "sl_chiefdom_names.csv").read_text(encoding="utf-8")
     today = {area.name for area in load_chiefdoms()}
     rows = list(csv.DictReader(io.StringIO(text)))
-    assert {row["basis"] for row in rows} == {"boundary release", "2015 census", "before 2017"}
+    assert {row["basis"] for row in rows} == {"boundary release", "2015 census", "before 2017", "short form"}
     assert not [row for row in rows if row["chiefdom"] not in today]

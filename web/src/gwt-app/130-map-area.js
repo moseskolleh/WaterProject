@@ -145,39 +145,28 @@
     var geo = mapLayers(), window_ = areaWindow();
     if (!geo.adminBoundaries || !window_) return [];
     var out = [];
+    /* a site off the bundled ground has its location map alone, which says
+     * that the position is outside the country */
+    async function add(node, caption) {
+      if (node) out.push({ image: await charts.toPng(node), caption: caption, widthCm: 14 });
+    }
     if (marks !== null) {
       var study = charts.studyAreaMap({
         window: window_, points: marks || [], site: window_.exact ? siteMark() : null });
-      out.push({
-        image: await charts.toPng(study),
-        caption: 'Study area at ' + window_.label +
-          (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
-          C.phrase('maps.caption_sources'),
-        widthCm: 14,
-      });
+      await add(study, 'Study area at ' + window_.label +
+        (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
+        C.phrase('maps.caption_sources'));
     }
-    out.push({
-      image: await charts.toPng(locatorNode()),
-      caption: 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'),
-      widthCm: 14,
-    });
+    await add(locatorNode(), 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'));
     if (!detail) return out;
 
     if (geo.hydrogeology) {
-      out.push({
-        image: await charts.toPng(unitMapNode('aquifer', window_)),
-        caption: 'Aquifer type and productivity around ' + window_.label +
-          ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).',
-        widthCm: 14,
-      });
+      await add(unitMapNode('aquifer', window_), 'Aquifer type and productivity around ' + window_.label +
+        ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).');
     }
     if (geo.geology) {
-      out.push({
-        image: await charts.toPng(unitMapNode('geology', window_)),
-        caption: 'Geological setting around ' + window_.label +
-          ', from the USGS Geologic Map of Africa (1:5,000,000).',
-        widthCm: 14,
-      });
+      await add(unitMapNode('geology', window_), 'Geological setting around ' + window_.label +
+        ', from the USGS Geologic Map of Africa (1:5,000,000).');
     }
     return out;
   }

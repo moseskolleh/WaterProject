@@ -31,14 +31,7 @@ from ..geo import geographic_to_utm, infer_zone_for_sierra_leone, utm_to_geograp
 from ..plotting import figure_context
 from ..text import phrase
 from . import cartography as carto
-from .basemap import (
-    BASEMAP_CREDIT,
-    RELIEF_CREDIT,
-    MapSheet,
-    ground_shown,
-    lines_meet,
-    marker_style,
-)
+from .basemap import MapSheet, credits_for_ground, ground_shown, key_for_ground, lines_meet, marker_style
 
 
 @dataclass
@@ -263,6 +256,8 @@ def _lay_out(fig, ax, points: list[MapPoint], zone: int, style: HouseStyle, titl
     box = _box_of(ax, zone)
     ground = ground_shown(box)
     foot = 32.0  # points under the frame, past the eastings
+    if ground:
+        handles = {**(handles or {}), **{entry.label: entry.handle() for entry in key_for_ground(box, ())}}
     if handles:
         columns = min(len(handles), 3)
         ax.legend(handles.values(), handles.keys(), loc="upper center", ncol=columns,
@@ -276,11 +271,8 @@ def _lay_out(fig, ax, points: list[MapPoint], zone: int, style: HouseStyle, titl
         text.set_transform(_below(fig, ax, foot))
         text.set_position((0.5, 0.0))
         foot += 9.6 * (text.get_text().count("\n") + 1) + 2.0
-    wide_km = (ax.get_xlim()[1] - ax.get_xlim()[0]) / 1000.0
     if ground:
-        credits = [phrase("maps.note_generalised"), BASEMAP_CREDIT]
-        if MapSheet.relief_fades(wide_km):
-            credits.append(RELIEF_CREDIT)
+        credits = [phrase("maps.note_generalised"), *credits_for_ground(box, ())]
         ax.text(0.5, 0.0, textwrap.fill(". ".join(c.rstrip(". ") for c in credits), 124),
                 transform=_below(fig, ax, foot), ha="center", va="top", fontsize=5.6,
                 color=carto.INK_FAINT, linespacing=1.36)

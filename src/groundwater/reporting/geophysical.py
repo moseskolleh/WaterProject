@@ -40,6 +40,7 @@ from ..mapping import (
     traverse_profile,
     unplaced_text,
 )
+from ..ingestion.checks import outside_country_note
 from ..models import DataFlag, LayeredModel, VESSounding
 from ..decisions import decision_numbers, recommended_points
 from ..siting.measurement import measurement_values
@@ -164,14 +165,31 @@ class GeophysicalReportInputs:
     cost_distribution: Any = None
 
 
-def _on_sediment(site) -> bool:
+def _on_sediment(site) -> bool | None:
     """Whether the BGS map puts the site on sand and gravel, which hold water
-    between their grains, rather than on rock. False without a position."""
-    from ..mapping import aquifer_unit_at
+    between their grains, rather than on rock; by the nearest aquifer, where it
+    has none under the site. ``None`` where it has none near it either, and
+    False without a position."""
+    from ..mapping import aquifer_near
 
     latlon = getattr(site, "latlon", None)
-    aquifer = aquifer_unit_at(*latlon) if latlon is not None else None
-    return aquifer is not None and "intergranular" in aquifer.unit.lower()
+    if latlon is None:
+        return False
+    found = aquifer_near(*latlon)
+    return "intergranular" in found[0].unit.lower() if found is not None else None
+
+
+def _of_the_ground(site, sediment: str, rock: str, unknown: str) -> str:
+    """The one of three catalogue sentences that fits the ground of the site."""
+    on_sediment = _on_sediment(site)
+    return phrase(unknown if on_sediment is None else sediment if on_sediment else rock)
+
+
+def _prospects_for(site) -> str:
+    """What the soundings look for in the ground of the site, as the field-work
+    section says it."""
+    return _of_the_ground(site, "ground.prospects_sediment", "ground.prospects_rock",
+                          "ground.prospects_unknown")
 
 
 def _formation_line(site, override: str) -> str:
@@ -179,7 +197,8 @@ def _formation_line(site, override: str) -> str:
     section names, read from the same map. It used to go by the district, so
     a report whose maps and text put Rokel on the Bullom Group concluded that
     it stands on the Freetown Complex. Empty where the analyst wrote the
-    geology section, and where nothing places the site."""
+    geology section, where nothing places the site, and where the crosswalk
+    has no name for the rock."""
     if override:
         return ""
     latlon = getattr(site, "latlon", None)
@@ -187,13 +206,21 @@ def _formation_line(site, override: str) -> str:
         if region_of(getattr(site, "district", "")) == "Western Area":
             return "The project area is part of the Freetown Basic Complex lithological formation."
         return ""
-    from ..mapping import geology_unit_at
+    from ..mapping import rock_near
     from ..mapping.lithology import lithology_for
-    from ..mapping.regional import _unit_district
+    from ..mapping.regional import NEAREST_UNIT_KM, _unit_district
 
-    unit = geology_unit_at(*latlon)
-    row = lithology_for(unit.glg, _unit_district(unit) or site.district) if unit is not None else None
-    return f"The geological map puts the site on this unit: {row.formation_name}." if row else ""
+    found = rock_near(*latlon)
+    if found is None:
+        return f"The geological map has no rock mapped within {NEAREST_UNIT_KM:g} km of the site."
+    unit, km = found
+    row = lithology_for(unit.glg, _unit_district(unit) or site.district)
+    if row is None:
+        return ""
+    if km:
+        return ("The geological map has no rock mapped under the site; the nearest unit, "
+                f"{max(km, 0.1):.1f} km away, is {row.formation_name}.")
+    return f"The geological map puts the site on this unit: {row.formation_name}."
 
 
 def _geology_for(site, override: str) -> str:
@@ -201,7 +228,10 @@ def _geology_for(site, override: str) -> str:
 
     With a GPS fix the paragraph names the USGS unit the site sits on and
     the BGS aquifer class, through the same crosswalk the map legend uses,
-    so the text and Figures 3 and 4 cannot disagree. Without a fix, the
+    so the text and Figures 3 and 4 cannot disagree. Where a map has nothing
+    under the site it names the nearest it has, with its distance, or says
+    that there is none: Lungi, on the coastal sand the maps stop short of, was
+    said to lie in the crystalline basement. Without a fix, the
     district's region decides; the Western Area gets the Freetown Complex
     paragraph because the whole peninsula is the Freetown Complex, not
     because the word "western" appears.
@@ -211,34 +241,38 @@ def _geology_for(site, override: str) -> str:
     district = getattr(site, "district", "") or ""
     latlon = getattr(site, "latlon", None)
     if latlon is not None:
-        from ..mapping import aquifer_unit_at, geology_unit_at
+        from ..mapping import aquifer_near, rock_near
         from ..mapping.lithology import describe
-        from ..mapping.regional import _unit_district
+        from ..mapping.regional import NEAREST_UNIT_KM, _unit_district
 
-        lat, lon = latlon
-        unit = geology_unit_at(lat, lon)
-        aquifer = aquifer_unit_at(lat, lon)
+        rock, aquifer = rock_near(*latlon), aquifer_near(*latlon)
         parts = []
-        if unit is not None:
+        if rock is None:
+            parts.append(phrase("ground.rock_none", km=NEAREST_UNIT_KM))
+        else:
+            unit, km = rock
+            named = f"{unit.unit} ({unit.glg})"
+            parts.append(
+                phrase("ground.rock_near", km=max(km, 0.1), unit=named) if km else
+                f"The site lies on the unit the USGS Geologic Map of Africa maps as {named}.")
             # Scoped by where the polygon is, as the map key is: scoped by
             # the sheet's district, a sheet that said Port Loko for a site on
             # the Freetown Complex got "Paleozoic Igneous (Pi)" here and
             # "Freetown Layered Complex" in the key of the figure beside it.
-            told = describe(unit.glg, _unit_district(unit) or district)
+            parts.append(describe(unit.glg, _unit_district(unit) or district))
+        if aquifer is None:
+            parts.append(phrase("ground.aquifer_none", km=NEAREST_UNIT_KM))
+        else:
+            unit, km = aquifer
+            named = unit.unit + (f" ({unit.era.lower()})" if unit.era else "")
             parts.append(
-                "The site lies on the unit the USGS Geologic Map of Africa "
-                f"maps as {unit.unit} ({unit.glg}). "
-                + (told if told else "")
-            )
-        if aquifer is not None:
-            parts.append(
-                "The BGS Africa Groundwater Atlas classes the aquifer here as "
-                f"{aquifer.unit}"
-                + (f" ({aquifer.era.lower()})" if aquifer.era else "") + "."
-            )
-        if parts:
-            return " ".join(p.strip() for p in parts) + " " + phrase(
-                "ground.potential_sediment" if _on_sediment(site) else "ground.potential_rock")
+                phrase("ground.aquifer_near", km=max(km, 0.1), unit=named) if km else
+                f"The BGS Africa Groundwater Atlas classes the aquifer here as {named}.")
+        if (rock and rock[1]) or (aquifer and aquifer[1]):
+            parts.append(phrase("ground.near_check"))
+        parts.append(_of_the_ground(site, "ground.potential_sediment", "ground.potential_rock",
+                                    "ground.potential_unknown"))
+        return " ".join(p.strip() for p in parts if p)
     if region_of(district) == "Western Area":
         return _FREETOWN_GEOLOGY
     return _DEFAULT_GEOLOGY
@@ -372,6 +406,7 @@ def build_geophysical_report(
             context_maps["admin"],
             f"Location of {community}. {phrase('maps.caption_sources')}",
         )
+    if "hydrogeology" in context_maps:
         rb.figure(
             context_maps["hydrogeology"],
             "Aquifer type and productivity around the site, from the BGS "
@@ -384,6 +419,9 @@ def build_geophysical_report(
             "(Ministry of Water Resources/SALWACO, 2017) gives the "
             "detailed local formations.",
         )
+    elif context_maps and site.latlon is not None:
+        # a zone typed wrongly: there is no map of the ground round it
+        rb.paragraph(outside_country_note(*site.latlon), align="justify")
 
     # ---- 3 field work -----------------------------------------------------------
     rb.heading("3. Field Work", 1)
@@ -415,7 +453,7 @@ def build_geophysical_report(
             align="justify",
         )
     rb.paragraph(
-        phrase("ground.prospects_sediment" if _on_sediment(site) else "ground.prospects_rock"),
+        _prospects_for(site),
         align="justify",
     )
     if inputs.site_map_path and Path(inputs.site_map_path).exists():
@@ -1567,14 +1605,16 @@ def _preferred(interpretations: list[SiteInterpretation]) -> SiteInterpretation:
 
 
 def _conclusions(
-    interpretations: list[SiteInterpretation], formation: str, on_sediment: bool,
+    interpretations: list[SiteInterpretation], formation: str, on_sediment: bool | None,
     tied: list[SiteInterpretation] | tuple = (),
 ) -> list[str]:
     items = [formation] if formation else []
     items.append(
-        "Groundwater potential (quality and quantity) could be favourable "
-        + ("within the saturated sands and gravels." if on_sediment else
-           "at depth within weathered zones and fractured bedrock.")
+        "Groundwater potential (quality and quantity) could be favourable"
+        + (", but the maps do not say whether the ground is rock or sand and gravel."
+           if on_sediment is None else
+           " within the saturated sands and gravels." if on_sediment else
+           " at depth within weathered zones and fractured bedrock.")
     )
     for interp in interpretations:
         if interp.water_zones:

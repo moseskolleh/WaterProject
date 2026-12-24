@@ -25,6 +25,13 @@ _REGIONAL_POSITIONS = [
     (9.85, -11.3, "Falaba"),
     (8.35, -13.10, "Western Area"),
     (8.77, -12.79, "Port Loko District"),
+    # where a map has nothing under the site: the coastal sand it stops short
+    # of, a town in an area it calls water, an island near an aquifer alone,
+    # and one near nothing
+    (8.640, -13.227, "Port Loko"),
+    (7.6071, -12.18, "Bonthe"),
+    (8.1009, -13.2362, "Western Area Rural"),
+    (8.0, -13.25, "Western Area Rural"),
 ]
 
 #: District names as sheets write them: the region, a trailing "District",
@@ -43,6 +50,9 @@ _WRITTEN_CHIEFDOMS = [
     ("sanda magbolontor", "Port Loko"), ("Makari Gbanti", "Bombali"), ("Makari Gbanti", ""),
     ("Koya", "Kenema"), ("Koya", "Port Loko District"), ("Koya", ""), ("Koya (Kenema)", ""),
     ("Gbanti", "Karene"), ("Gbanti", "Bombali"), (" Bo City ", "Bo"), ("Atlantis", "Bo"), ("", "Bo"),
+    ("Koya", "Western Area"), ("Koya", "Bo"), ("Koya", "Atlantis"), (" - ", "Bo"),
+    ("Gbendembu Ngowahun", "Bombali"), ("Folosaba Dembelia", "Koinadugu"), ("TMS", "Port Loko"),
+    ("Dembelia-Sinkunia", "Falaba"), ("Kholifa Mamuntha/ Mayosso", "Tonkolili"), ("Port Loko City", "Port Loko"),
 ]
 
 
@@ -66,8 +76,7 @@ def regional_reference() -> dict:
         load_chiefdoms,
     )
     from groundwater.reporting.context import area_map_note
-    from groundwater.reporting.geophysical import _geology_for, _on_sediment
-    from groundwater.text import phrase
+    from groundwater.reporting.geophysical import _geology_for, _prospects_for
 
     _, districts = load_admin()
 
@@ -110,8 +119,7 @@ def regional_reference() -> dict:
             "window": window(site), "note": area_map_note(site),
             "home": [name, sorted(names)],
             "geology": _geology_for(site, ""),
-            "prospects": phrase("ground.prospects_sediment" if _on_sediment(site)
-                                else "ground.prospects_rock"),
+            "prospects": _prospects_for(site),
         })
     unplaced = [{"district": district,
                  "geology": _geology_for(SiteMetadata(district=district), "")}

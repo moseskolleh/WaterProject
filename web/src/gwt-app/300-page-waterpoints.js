@@ -62,10 +62,10 @@
     return el('div', [
       points.length ? el('p.muted', [
         S.thousands(points.length) + ' water points loaded' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]) : el('p.muted', [
         'No usable water point came back from this inventory' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]),
       skipped.length ? el('p.muted', skipped.map(function (flag) {
         return flag.message;
@@ -224,8 +224,10 @@
             { label: 'Non-functional', kind: 'point', colour: charts.mapPalette().critical },
             { label: 'Unknown', kind: 'point', colour: charts.mapPalette().muted },
           ],
+          credits: [C.phrase('maps.credit_water_points')],
         }), 'Mapped water points around the proposed site',
-          { filename: 'water_points' }),
+          { filename: 'water_points' }) ||
+          el('div.callout.callout-bad', el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))),
       ]));
 
       if (decision.rehab_candidates.length) {

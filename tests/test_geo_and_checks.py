@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from groundwater.geo import (
     geodesic_distance_m,
     geographic_to_utm,
@@ -495,8 +497,81 @@ def test_the_district_edge_tolerance_is_the_drawing_error():
     from groundwater.ingestion.checks import DISTRICT_EDGE_TOLERANCE_M
 
     assert DISTRICT_EDGE_TOLERANCE_M == CHIEFDOM_EDGE_TOLERANCE_M == 50.0
+    # what is measured is the document that is written on the next line
     builder = (Path(__file__).resolve().parents[1] / "web" / "build_basemap.py").read_text(encoding="utf-8")
-    assert "check_drift(args.raw, rows)" in builder and "DISTRICT_EDGE_TOLERANCE_M" in builder
+    assert ("check_drift(args.raw, boundaries)\n"
+            '        _write_json(OUT / "sl_boundaries_cod_ab.topojson", boundaries)') in builder
+
+
+def _two_chiefdoms(folder, spike_m, half_width_m=55.0):
+    """A release of two square chiefdoms, 11 km a side, and a boundary file of
+    them whose shared border has a spike the release does not have."""
+    import json
+    import zipfile
+
+    from groundwater.coverage import _M_PER_DEG_LAT, _M_PER_DEG_LON
+
+    def square(west):
+        east = west + 0.1
+        return [[west, 8.0], [west, 8.1], [east, 8.1], [east, 8.0], [west, 8.0]]
+
+    release = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"adm3_pcode": code},
+         "geometry": {"type": "Polygon", "coordinates": [square(west)]}}
+        for code, west in (("SL1", -12.0), ("SL2", -11.9))]}
+    with zipfile.ZipFile(folder / "cod_ab.zip", "w") as archive:
+        archive.writestr("release/slv_admin3.geojson", json.dumps(release))
+
+    out = round(spike_m / (_M_PER_DEG_LON * math.cos(math.radians(8.05))) * 1e5)
+    half = round(half_width_m / _M_PER_DEG_LAT * 1e5)
+    lines = [
+        [(-1190000, 800000), (-1190000, 805000 - half), (-1190000 + out, 805000),
+         (-1190000, 805000 + half), (-1190000, 810000)],
+        [(-1190000, 810000), (-1200000, 810000), (-1200000, 800000), (-1190000, 800000)],
+        [(-1190000, 800000), (-1180000, 800000), (-1180000, 810000), (-1190000, 810000)],
+    ]
+    return {
+        "transform": {"scale": [1e-5, 1e-5], "translate": [0, 0]},
+        "arcs": [[list(line[0])] + [[b[0] - a[0], b[1] - a[1]] for a, b in zip(line, line[1:], strict=False)]
+                 for line in lines],
+        "objects": {"chiefdoms": {"geometries": [
+            {"type": "Polygon", "arcs": [[0, 1]], "properties": {"name": "West", "pcode": "SL1"}},
+            {"type": "MultiPolygon", "arcs": [[[2, ~0]]], "properties": {"name": "East", "pcode": "SL2"}},
+        ]}},
+    }
+
+
+def test_the_build_measures_the_borders_it_writes(tmp_path, capsys):
+    """The build measured the shapes the file is made from, before they were
+    laid on the storage grid and freed of crossings, and said 78 m where the
+    bundled file is 128 m from the release. It measures the document: each
+    border once, a shared one too, and the worst place to a metre although it
+    lies between two of the points measured at.
+    """
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "build_basemap", Path(__file__).resolve().parents[1] / "web" / "build_basemap.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+
+    share, worst = builder.border_drift(tmp_path, _two_chiefdoms(tmp_path, 0.0), 50.0)
+    assert share == 1.0 and worst < 0.1
+
+    document = _two_chiefdoms(tmp_path, 120.0)
+    share, worst = builder.border_drift(tmp_path, document, 50.0)
+    assert worst == pytest.approx(120.0, abs=1.0)
+    # 70 of the 120 m of either side of the spike is over 50 m; the border is
+    # 7 sides of a square long, because the shared one is taken once
+    over = 2 * (70 / 120) * math.hypot(55.0, 120.0)
+    side_ns, side_ew = 0.1 * 111_195.0, 0.1 * 111_195.0 * math.cos(math.radians(8.05))
+    assert 1.0 - share == pytest.approx(over / (3 * side_ns + 4 * side_ew), rel=0.2)
+    builder.check_drift(tmp_path, document)
+    assert "within 50 m of the release, and the worst place is 120 m off" in capsys.readouterr().out
+
+    with pytest.raises(ValueError, match="further than DISTRICT_EDGE_TOLERANCE_M"):
+        builder.check_drift(tmp_path, _two_chiefdoms(tmp_path, 400.0, 200.0))
 
 
 _JS_NEAR_DISTRICTS = r"""

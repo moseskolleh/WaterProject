@@ -99,6 +99,7 @@
     var mapNode = mapLayers().adminBoundaries ? locatorNode() : null;
     var areaNode = studyAreaNode();
     var local = latlon ? areaWindow(mapRadius) : null;
+    var aquiferNode = unitMapNode('aquifer', local), geologyNode = unitMapNode('geology', local);
 
     return [
       pageHead('Site & maps', 'The header block every report carries, and where ' +
@@ -166,8 +167,9 @@
           (latlon.chiefdom ? ' — inside ' + C.chiefdomLabel(latlon.chiefdom) + ' chiefdom' +
             (districtOf(latlon.chiefdom) ? ', ' + districtOf(latlon.chiefdom) +
               ' district' : '') : '')) : null,
-        /* a position outside the country is on no map below: it is said
-         * where the position is shown, in the words the engine uses */
+        /* a position outside the country is said where it is shown, in the
+         * words the engine uses. Where the bundled ground does not reach it
+         * either, there is no map of the area round it below. */
         latlon && latlon.outside
           ? el('div.callout.callout-bad', el('p', latlon.outside)) : null,
         /* the commonest copy-over error on a field sheet is a district that
@@ -208,10 +210,12 @@
           }, { min: 5, max: 400, step: 5 })) : el('p.muted',
           'Without site coordinates the national maps are drawn unmarked; ' +
           'enter a position above for the local window.'),
-        charts.figure(unitMapNode('aquifer', local),
+        latlon && !geologyNode ? el('div.callout.callout-bad',
+          el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))) : null,
+        charts.figure(aquiferNode,
           'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
           { filename: 'aquifer_map' }),
-        charts.figure(unitMapNode('geology', local), 'Geology (USGS Geologic Map of Africa)',
+        charts.figure(geologyNode, 'Geology (USGS Geologic Map of Africa)',
           { filename: 'geology_map' }),
       ]),
 

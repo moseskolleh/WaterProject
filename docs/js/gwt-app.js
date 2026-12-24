@@ -2524,6 +2524,7 @@
     var mapNode = mapLayers().adminBoundaries ? locatorNode() : null;
     var areaNode = studyAreaNode();
     var local = latlon ? areaWindow(mapRadius) : null;
+    var aquiferNode = unitMapNode('aquifer', local), geologyNode = unitMapNode('geology', local);
 
     return [
       pageHead('Site & maps', 'The header block every report carries, and where ' +
@@ -2591,8 +2592,9 @@
           (latlon.chiefdom ? ' — inside ' + C.chiefdomLabel(latlon.chiefdom) + ' chiefdom' +
             (districtOf(latlon.chiefdom) ? ', ' + districtOf(latlon.chiefdom) +
               ' district' : '') : '')) : null,
-        /* a position outside the country is on no map below: it is said
-         * where the position is shown, in the words the engine uses */
+        /* a position outside the country is said where it is shown, in the
+         * words the engine uses. Where the bundled ground does not reach it
+         * either, there is no map of the area round it below. */
         latlon && latlon.outside
           ? el('div.callout.callout-bad', el('p', latlon.outside)) : null,
         /* the commonest copy-over error on a field sheet is a district that
@@ -2633,10 +2635,12 @@
           }, { min: 5, max: 400, step: 5 })) : el('p.muted',
           'Without site coordinates the national maps are drawn unmarked; ' +
           'enter a position above for the local window.'),
-        charts.figure(unitMapNode('aquifer', local),
+        latlon && !geologyNode ? el('div.callout.callout-bad',
+          el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))) : null,
+        charts.figure(aquiferNode,
           'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
           { filename: 'aquifer_map' }),
-        charts.figure(unitMapNode('geology', local), 'Geology (USGS Geologic Map of Africa)',
+        charts.figure(geologyNode, 'Geology (USGS Geologic Map of Africa)',
           { filename: 'geology_map' }),
       ]),
 
@@ -2757,13 +2761,14 @@
   /* --- topography and terrain (PLAN.md step 4.1) ---------------------------
    *
    * No elevation model is bundled with the app and none is downloaded (the
-   * relief behind the other maps is a picture, with no heights in it), so the
-   * terrain is worked out from tiles the operator drops on the card. They are
-   * not kept with the sources a sheet is: a File costs nothing until it
-   * is read, and it is read only in the parts asked for - its directories
-   * when it is added, and the blocks the window meets when the terrain is
-   * analysed. Nothing of it is saved with the project, and another project,
-   * opened or started, or the workspace reset, drops it all (forgetTerrain).
+   * relief behind the other maps is a coloured picture of about 1 km a cell,
+   * and nothing is calculated from it), so the terrain is worked out from
+   * tiles the operator drops on the card. They are not kept with the sources
+   * a sheet is: a File costs nothing until it is read, and it is read only in
+   * the parts asked for - its directories when it is added, and the blocks
+   * the window meets when the terrain is analysed. Nothing of it is saved
+   * with the project, and another project, opened or started, or the
+   * workspace reset, drops it all (forgetTerrain).
    */
   function blankTerrainSession() {
     return {
@@ -3351,8 +3356,8 @@
     });
     return itemNode('terrain', card('Topography and terrain', [
       el('p.muted', 'No elevation model is bundled with this app and none is ' +
-        'downloaded (the relief behind the other maps is a picture, with no ' +
-        'heights in it), so the terrain is worked out from tiles you supply: ' +
+        'downloaded. ' + C.phrase('terrain.relief_picture') + ' The terrain ' +
+        'is worked out from tiles you supply: ' +
         'GeoTIFF tiles (.tif) in longitude and latitude, as Copernicus GLO-30 ' +
         'and USGS EarthExplorer SRTM tiles are published and as QGIS saves a ' +
         'clip, and SRTM-format tiles (.hgt), several tiles joined into one ' +
@@ -3575,39 +3580,28 @@
     var geo = mapLayers(), window_ = areaWindow();
     if (!geo.adminBoundaries || !window_) return [];
     var out = [];
+    /* a site off the bundled ground has its location map alone, which says
+     * that the position is outside the country */
+    async function add(node, caption) {
+      if (node) out.push({ image: await charts.toPng(node), caption: caption, widthCm: 14 });
+    }
     if (marks !== null) {
       var study = charts.studyAreaMap({
         window: window_, points: marks || [], site: window_.exact ? siteMark() : null });
-      out.push({
-        image: await charts.toPng(study),
-        caption: 'Study area at ' + window_.label +
-          (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
-          C.phrase('maps.caption_sources'),
-        widthCm: 14,
-      });
+      await add(study, 'Study area at ' + window_.label +
+        (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
+        C.phrase('maps.caption_sources'));
     }
-    out.push({
-      image: await charts.toPng(locatorNode()),
-      caption: 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'),
-      widthCm: 14,
-    });
+    await add(locatorNode(), 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'));
     if (!detail) return out;
 
     if (geo.hydrogeology) {
-      out.push({
-        image: await charts.toPng(unitMapNode('aquifer', window_)),
-        caption: 'Aquifer type and productivity around ' + window_.label +
-          ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).',
-        widthCm: 14,
-      });
+      await add(unitMapNode('aquifer', window_), 'Aquifer type and productivity around ' + window_.label +
+        ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).');
     }
     if (geo.geology) {
-      out.push({
-        image: await charts.toPng(unitMapNode('geology', window_)),
-        caption: 'Geological setting around ' + window_.label +
-          ', from the USGS Geologic Map of Africa (1:5,000,000).',
-        widthCm: 14,
-      });
+      await add(unitMapNode('geology', window_), 'Geological setting around ' + window_.label +
+        ', from the USGS Geologic Map of Africa (1:5,000,000).');
     }
     return out;
   }
@@ -7157,10 +7151,10 @@
     return el('div', [
       points.length ? el('p.muted', [
         S.thousands(points.length) + ' water points loaded' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]) : el('p.muted', [
         'No usable water point came back from this inventory' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]),
       skipped.length ? el('p.muted', skipped.map(function (flag) {
         return flag.message;
@@ -7319,8 +7313,10 @@
             { label: 'Non-functional', kind: 'point', colour: charts.mapPalette().critical },
             { label: 'Unknown', kind: 'point', colour: charts.mapPalette().muted },
           ],
+          credits: [C.phrase('maps.credit_water_points')],
         }), 'Mapped water points around the proposed site',
-          { filename: 'water_points' }),
+          { filename: 'water_points' }) ||
+          el('div.callout.callout-bad', el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))),
       ]));
 
       if (decision.rehab_candidates.length) {
@@ -7449,13 +7445,13 @@
         coverageYear + ')';
     } else {
       var pop = C.chiefdomPopulation();
-      var counts = C.countPointsByChiefdom(points, polys);
+      var counts = C.countPointsByChiefdom(points, polys, pop.population);
       censusPopulation = pop.population;
       var chiefdomProjection = C.projectPopulation(
         censusPopulation, coverageYear, { rate: coverageRate });
       areaPopulation = chiefdomProjection.projected;
       projection = chiefdomProjection.projection;
-      grouped = C.groupPointsByChiefdom(points, polys).grouped;
+      grouped = C.groupPointsByChiefdom(points, polys, pop.population).grouped;
       rows = C.chiefdomCoverageRows(areaPopulation, counts.counts, chiefdomDistrict);
       unplaced = counts.unassigned;
       var byChiefdom = {};
@@ -7473,6 +7469,7 @@
     }
 
     var stats = C.coverageStats(rows);
+    var sources = [C.phrase('maps.credit_water_points'), C.phrase('maps.credit_population')];
     nodes.push(card('Headline', [
       S.statRow([
         S.stat('Areas', String(stats.n_areas)),
@@ -7492,9 +7489,10 @@
         /* the chiefdoms of one district are one colour in the district view,
          * and a border between them would say that something changes there */
         borders: level === 'district' ? ['district'] : ['chiefdom', 'district'],
+        credits: sources,
       }), title, { filename: 'coverage_' + level }),
       el('p.muted', projection.note),
-      el('p.muted', C.POPULATION_CREDIT + ' ' + C.WPDX_CREDIT),
+      el('p.muted', sources.join('. ') + '.'),
     ]));
 
     /* the census figures, not the projected ones: planningCard projects them
@@ -7515,6 +7513,7 @@
         } },
     ].filter(Boolean);
 
+    var leftOut = { points: S.thousands((unplaced || []).length), n: (unplaced || []).length };
     nodes.push(card('Ranked need', [
       S.table(rankedColumns, rows.slice(0, TABLE_ROWS_SHOWN), {
         rowClass: function (row) {
@@ -7523,20 +7522,17 @@
         },
       }),
       tableTail(rows, rankedColumns, 'coverage_' + level + '.csv'),
-      /* A point that lands inside no chiefdom is left out of every area's
-       * ratio, so the ranking above is computed as though it were not there,
-       * and the areas it belonged to rank worse than the data supports.
-       * Border and offshore points have always done this and the boundary
-       * review now holds geometry back on purpose, which makes more of them.
-       * The Streamlit app has always said how many went; this page ranked the
+      /* A point that lands in no area is left out of every area's ratio, so
+       * the ranking above is computed as though it were not there, and the
+       * areas it belonged to rank worse than the data supports. The
+       * Streamlit app has always said how many went; this page ranked the
        * country without them and said nothing, so the same inventory read as
        * more complete here than it was. */
-      unplaced && unplaced.length ? el('p.muted',
-        S.thousands(unplaced.length) + ' water ' +
-        S.plural(unplaced.length, 'point') + ' fell outside every chiefdom ' +
-        'polygon (border, offshore, or geometry held back by the boundary ' +
-        'review) and ' + (unplaced.length === 1 ? 'was' : 'were') +
-        ' not counted in any area above.') : null,
+      unplaced && unplaced.length ? el('p.muted', level === 'district'
+        ? C.phrase('coverage.unplaced_district', leftOut)
+        : C.phrase('coverage.unplaced_chiefdom', leftOut)) : null,
+      el('p.muted', C.phrase('coverage.boundaries') + (level === 'district' ? ''
+        : ' ' + C.phrase('coverage.chiefdoms_counted'))),
     ].filter(Boolean)));
     nodes.push(allocationCard(rows, level));
     return nodes;
@@ -7638,7 +7634,7 @@
 
   /* A long table is cut short on screen so the page stays readable, which is
    * fine until nobody says so. This is the ranking that decides where to drill
-   * next: 209 chiefdoms shown as 60 looks like the whole country, and the
+   * next: 207 chiefdoms shown as 60 looks like the whole country, and the
    * areas that fall off the end are by definition the ones already doing
    * worst. Say how many are not shown, and hand over the whole set as a file
    * so the cut is a display choice rather than a limit on the answer. */
@@ -9571,8 +9567,7 @@
             '"Professional Water Well Drilling".'),
           el('li', C.phrase('maps.credit_boundaries') + '.'),
           el('li', C.phrase('maps.credit_basemap') + '.'),
-          el('li', C.phrase('maps.credit_relief') + '. It is a picture, for the look of the ground, ' +
-            'and holds no heights.'),
+          el('li', C.phrase('maps.credit_relief') + '. ' + C.phrase('terrain.relief_picture')),
           el('li', 'BGS Africa Groundwater Atlas hydrogeology of Sierra Leone (CC BY-SA 4.0).'),
           el('li', 'USGS Geologic Map of Africa.'),
           el('li', '2015 Population and Housing Census, Statistics Sierra Leone.'),

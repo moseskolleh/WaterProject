@@ -6,12 +6,21 @@
 # add an entry.
 
 # The line under a map. Each is one source, without a full stop: the map joins
-# the ones it used.
+# the ones whose data is in the picture.
+credit_water_points: >-
+  Water points: Water Point Data Exchange (WPdx+), CC BY 4.0,
+  https://www.waterpointdata.org
+credit_population: >-
+  Population: Statistics Sierra Leone, 2015 Population and Housing Census
 credit_boundaries: >-
   Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0
   IGO
 credit_basemap: >-
   Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL
+# Under a figure that has a surface and streams of its own, and shows the roads
+# and the places alone.
+credit_roads: >-
+  Roads and places: © OpenStreetMap contributors, ODbL
 credit_relief: >-
   Relief: SRTM (NASA/USGS)
 
@@ -27,15 +36,30 @@ key_trunk: Trunk road
 key_primary: Primary road
 key_secondary: Secondary road
 key_tertiary: Minor road
+key_road: Road
 key_river: River
 key_border: National border
 key_district: District border
 key_chiefdom: Chiefdom border
+key_contour: "Contour, every {interval:g} m"
+key_drainage: Drainage line
+key_drainage_uncertain: Drainage line of uncertain area
+key_spread: Spread of a sounding
+key_water_point: Mapped water point
 
-# Why there is a tint in the country with no unit in it.
+# Under a map of many boreholes, for those whose position is not on it.
+# {names} are the boreholes', with commas between them.
+note_off_the_map: >-
+  Not on this map, because the coordinates are outside Sierra Leone: {names}.
+  Check easting/northing and the UTM zone.
+
+# Why there is a tint in the country with no unit in it. The geology and the
+# aquifers have the same: units that end inland of the shore, and polygons of
+# water, wider than the rivers in them, over land that has a rock under it.
 note_not_mapped: >-
-  The not-mapped tint is land inside Sierra Leone that the source layer draws
-  no polygon for; at this scale its coastal units stop short of the shore.
+  The not-mapped tint is land inside Sierra Leone for which the source layer
+  gives no rock or aquifer: at this scale its units stop short of the shore,
+  and some valleys and estuaries are drawn as open water.
 
 # Under a survey map, whose pegs are placed far better than its background is.
 note_generalised: >-

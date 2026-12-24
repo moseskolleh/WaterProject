@@ -1,10 +1,31 @@
 # Where the water is in the ground under a site, as the geophysical report of
 # both engines says it: groundwater/reporting/geophysical.py, and
 # geologyParagraph and groundProspects in gwt-core.js. The BGS aquifer class
-# under the site decides which of a pair is written: sand and gravel hold water
-# between their grains, rock holds it in its weathered top and its fractures.
+# under the site decides which of a set is written: sand and gravel hold water
+# between their grains, rock holds it in its weathered top and its fractures,
+# and the last of a set is for ground the maps say nothing of.
 # The template rules are in src/groundwater/text.py; CONTRIBUTING.md says how
 # to add an entry.
+
+# The geology paragraph, where a map has nothing under the site: it stops
+# short of the shore at its scale, and it draws some valleys as open water,
+# which is neither a rock nor an aquifer. The nearest it has is named with its
+# distance, and nothing where it has none within {km:g} km.
+rock_near: >-
+  The USGS Geologic Map of Africa has no rock mapped under the site. The nearest
+  unit it has, {km:.1f} km away, is {unit}.
+rock_none: >-
+  The USGS Geologic Map of Africa, as this toolkit holds it for Sierra Leone,
+  has no rock mapped within {km:g} km of the site.
+aquifer_near: >-
+  The BGS Africa Groundwater Atlas has no aquifer mapped under the site. The
+  nearest it has, {km:.1f} km away, is {unit}.
+aquifer_none: >-
+  The BGS Africa Groundwater Atlas map of Sierra Leone has no aquifer mapped
+  within {km:g} km of the site.
+near_check: >-
+  Both maps are published at 1:5,000,000, so the ground under the site is to be
+  confirmed in the field.
 
 # The end of the geology paragraph.
 potential_rock: >-
@@ -13,6 +34,9 @@ potential_rock: >-
 potential_sediment: >-
   Groundwater potential depends on how thick the saturated sands and gravels
   are, which the soundings below look for.
+potential_unknown: >-
+  The maps do not say whether the ground is rock or sand and gravel, so the
+  groundwater potential rests on what the soundings below and the drilling show.
 
 # What the soundings were made for, in the survey method: "... were recorded
 # with the Schlumberger electrode configuration, {purpose}."
@@ -44,3 +68,8 @@ prospects_sediment: >-
   The soundings below are classed by a scale made for weathered and fractured
   rock, so a layer of low resistivity here can be wet sand, clay or saline
   water, and only drilling tells them apart.
+prospects_unknown: >-
+  The maps do not say whether the ground here is rock or sand and gravel. The
+  soundings below are classed by a scale made for weathered and fractured rock,
+  so a layer of low resistivity can be wet sand, clay or saline water, and only
+  drilling tells them apart.

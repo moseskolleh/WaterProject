@@ -260,7 +260,7 @@
      * where they end. */
     function smallPrint(top) {
       var middle = left + wide / 2, centred = { 'text-anchor': 'middle' };
-      var key = centredKey(spec.key || [], page.points - 14.4);
+      var key = centredKey((spec.key || []).concat(ground ? keyForGround(box, []) : []), page.points - 14.4);
       if (key.high) {
         if (spec.keyTitle) paper.small([spec.keyTitle], page.points / 2, top - 1, 7.2, 0, MAP_INK, centred);
         top += spec.keyTitle ? 12 : 0;
@@ -272,9 +272,8 @@
         paper.small(lines, middle, top, 7, 9.6, '#B00020', Object.assign({ 'data-note': 'survey' }, centred));
         top += lines.length * 9.6 + 2;
       });
-      var credit = !ground ? [] : typeLines(creditLine([C.phrase('maps.note_generalised'),
-        C.phrase('maps.credit_basemap'), frame_.reliefShows ? C.phrase('maps.credit_relief') : '']),
-      page.points - 60, 5.6);
+      var credit = !ground ? [] : typeLines(creditLine([C.phrase('maps.note_generalised')]
+        .concat(creditsForGround(box, []))), page.points - 60, 5.6);
       paper.small(credit, page.points / 2, top, 5.6, 7.7, MAP_INK_FAINT, centred);
       return top + credit.length * 7.7 + 5;
     }

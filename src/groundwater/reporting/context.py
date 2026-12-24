@@ -16,9 +16,10 @@ from pathlib import Path
 from threading import Lock
 
 from ..config import HouseStyle
-from ..ingestion.checks import district_label
+from ..ingestion.checks import district_label, outside_country_note
 from ..mapping import (
     area_window,
+    on_known_ground,
     plot_admin_map,
     plot_geological_map,
     plot_hydrogeology_map,
@@ -147,7 +148,8 @@ def context_map_figures(
     say so in their titles - the area is still worth mapping, and a
     report about a place that shows no map of it is worse than one whose
     map is a district rather than a point. Only a project that records
-    neither a position nor an area gets nothing.
+    neither a position nor an area gets nothing. A position off the bundled
+    ground, which is a zone typed wrongly, gets the location map alone.
 
     Returns paths keyed ``study_area``, ``admin``, ``geology`` and
     ``hydrogeology``, the last two only with ``detail``.
@@ -177,6 +179,9 @@ def context_map_figures(
     figures.mkdir(parents=True, exist_ok=True)
     token = _map_key(window)
     out: dict[str, Path] = {}
+    if not on_known_ground(window.lon, window.lat):
+        out["admin"] = plot_admin_map(site, path=figures / f"admin_map_{token}.png", style=style)
+        return out
     study = figures / f"study_area_map_{token}.png"
     # area_window found a centre, so this should not fail; if the boundary
     # layers cannot frame it the rest of the maps are still worth having, and
@@ -230,9 +235,11 @@ def area_map_note(site: SiteMetadata | None) -> str:
     lat, lon = site.latlon
     ns = "N" if lat >= 0 else "S"
     ew = "E" if lon >= 0 else "W"
+    outside = outside_country_note(lat, lon)
     return (
         (f"The site is at {where}, " if where else "The site is at ")
         + f"{abs(lat):.5f} {ns}, {abs(lon):.5f} {ew}."
+        + (f" {outside}" if outside else "")
     )
 
 
@@ -283,7 +290,7 @@ def add_area_section(
         f"Location of {where}. {phrase('maps.caption_sources')}",
         width_cm=14.0,
     )
-    if detail:
+    if detail and "hydrogeology" in maps:
         rb.figure(
             maps["hydrogeology"],
             "Aquifer type and productivity around the site, from the BGS "

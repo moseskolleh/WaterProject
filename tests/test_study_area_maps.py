@@ -508,7 +508,7 @@ def test_a_topographic_map_is_framed_on_the_square_asked_for_beyond_the_grid_edg
     import matplotlib.pyplot as plt
 
     from groundwater.mapping import area_window
-    from groundwater.mapping.regional import ADMIN_CREDIT
+    from groundwater.mapping.basemap import BASEMAP_CREDIT
     from groundwater.mapping.terrain import uncovered_cells
 
     grid = _grid(n=300)                     # 12.2-11.9 W, 8.9-9.2 N
@@ -526,9 +526,11 @@ def test_a_topographic_map_is_framed_on_the_square_asked_for_beyond_the_grid_edg
         assert ax.get_xlim() == pytest.approx((centre.lon - dlon, centre.lon + dlon))
         assert ax.get_ylim() == pytest.approx((centre.lat - dlat, centre.lat + dlat))
         # the catalogue's credit line, with the cell size worked out on the
-        # ellipsoid, then the boundaries' credit
+        # ellipsoid, then the ground's; no border runs through this square
         text = _figure_text(fig)
-        assert "Elevation: test grid. Cells about 110 by 111 m. " + ADMIN_CREDIT in text
+        assert "Elevation: test grid. Cells about 110 by 111 m. " + BASEMAP_CREDIT in text
+        key = [entry.get_text() for entry in ax.get_legend().get_texts()]
+        assert key[0].startswith("Contour, every ") and "River" in key and "District border" not in key
     finally:
         plt.close(fig)
 
@@ -605,7 +607,7 @@ def test_a_topographic_map_of_tiles_is_drawn_from_the_window_read_and_framed_on_
     import matplotlib.pyplot as plt
 
     from groundwater.mapping import read_elevation
-    from groundwater.mapping.regional import ADMIN_CREDIT
+    from groundwater.mapping.basemap import BASEMAP_CREDIT
 
     read = read_elevation([(n, DEM / n) for n in COPERNICUS_PAIR], None, 1.0, margin_km=0.0)
     assert read.uncovered > 0, "the 1 km window runs off the 40-row tiles"
@@ -615,7 +617,7 @@ def test_a_topographic_map_of_tiles_is_drawn_from_the_window_read_and_framed_on_
         assert ax.get_xlim() == (read.grid.lons[0], read.grid.lons[-1])
         assert ax.get_ylim() == (read.grid.lats[0], read.grid.lats[-1])
         text = _figure_text(fig)
-        assert " ".join(f"{read.figure_credit} {ADMIN_CREDIT}".split()) in text
+        assert " ".join(f"{read.figure_credit} {BASEMAP_CREDIT}".split()) in text
         assert "Copernicus WorldDEM-30" in read.figure_credit
         assert "One cell in" not in text, "read at the files' own spacing"
     finally:

@@ -74,7 +74,8 @@ def _portfolio(lat: float, lon: float) -> list[dict]:
 #: surface water, where the placeholder prior applies. D9 has an earlier
 #: project with a longitude and a latitude in its UTM boxes, beside the
 #: site, and water points whose install year is 0, 2009.6 and an
-#: installation_year.
+#: installation_year. D10 to D12 are off a unit of the maps: near an aquifer
+#: alone, on an aquifer and near a rock, and near neither.
 DESK_CASES = [
     {"case": "D1: inland, with water points and earlier projects", "site": {"community": "Rokel",
      "chiefdom": "Maforki", "district": "Port Loko"}, "where": "Rokel", "latlon": [8.6, -11.9],
@@ -110,6 +111,14 @@ DESK_CASES = [
                     "northing": 8.4657, "status": "Completed - successful", "total_depth_m": 48},
                    {"community": "Kissy", "easting": "13.2", "northing": "8.47"},
                    {"community": "Nowhere", "status": "dry"}], "plan": None},
+    {"case": "D10: the Banana Islands", "site": {"community": "Ricketts", "district": "Western Area Rural"},
+     "where": "Ricketts", "latlon": [8.1009, -13.2362], "water": [], "radius": 1000.0, "portfolio": [],
+     "plan": None},
+    {"case": "D11: an island in the estuary", "site": {"community": "Tasso Town", "district": "Port Loko"},
+     "where": "Tasso Town", "latlon": [8.565, -13.086], "water": [], "radius": 1000.0, "portfolio": [],
+     "plan": None},
+    {"case": "D12: near no unit of either map", "site": {"community": "T"}, "where": "T",
+     "latlon": [8.0, -13.25], "water": [], "radius": 1000.0, "portfolio": [], "plan": None},
 ]
 
 

@@ -53,7 +53,7 @@ committed file so a silent substitution is detectable.
 | **Source** | Sierra Leone - Subnational Administrative Boundaries, Common Operational Dataset v01, https://data.humdata.org/dataset/cod-ab-sle, dataset date 17 January 2023, file updated 18 December 2026 |
 | **Licence** | CC BY 3.0 IGO, from the dataset's own page |
 | **Required attribution** | "Administrative boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by the World Food Programme), CC BY 3.0 IGO" |
-| **Changes made** | Simplified so that neighbours still share their borders (97 m from the release at the worst place) and stored with each border once. Eighteen names respelt, and the two pairs of chiefdoms that share a name told apart by their district. Mara and Wollay Barawa are placed in Bombali and Falaba, where the 2015 census counts them, instead of Tonkolili and Koinadugu. |
+| **Changes made** | Simplified so that neighbours still share their borders and stored with each border once. 99.98% of the length of the borders is within 50 m of the release, and the worst place, on the shore of Sittia in Bonthe, is 128 m off. The smallest islets, none over 5 hectares, and the narrowest creeks and spits left out. Sixteen chiefdoms respelt, the two districts of the Western Area written in full, and the two pairs of chiefdoms that share a name told apart by their district. Mara and Wollay Barawa are placed in Bombali and Falaba, where the 2015 census counts them, instead of Tonkolili and Koinadugu. |
 
 ### AWS Terrain Tiles — the shaded relief pictures · **public domain sources**
 
@@ -63,7 +63,7 @@ committed file so a silent substitution is detectable.
 | **Source** | Terrain Tiles on the Registry of Open Data on AWS, https://registry.opendata.aws/terrain-tiles/: SRTM on land, ETOPO1 at sea |
 | **Licence** | Public domain (NASA and USGS; NOAA), from the attribution page of Joerd, which makes the tiles |
 | **Credit used** | "Relief: SRTM (NASA/USGS)" |
-| **Changes made** | Shaded and tinted into two pictures by `web/build_basemap.py`. No height can be read back out of them and nothing is calculated from them. |
+| **Changes made** | Shaded and tinted into two pictures by `web/build_basemap.py`, the tint on cells of about 1 km. They are not an elevation model: a rough height can be worked back out of the tint, but nothing in the toolkit is calculated from either, and they are too coarse to site a borehole by. |
 
 ### USGS Geologic Map of Africa · **US Government work, public domain**
 
