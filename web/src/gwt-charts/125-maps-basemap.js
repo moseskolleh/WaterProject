@@ -1042,6 +1042,9 @@
     var townsKept = [], townsNamed = [];
     /* whether names are only being tried on the board: see onTrial */
     var trying = false;
+    /* whether anything on the map is the boundaries': a border, the name of a
+     * district or a chiefdom, or the thumbnail of the country */
+    var bounded = false;
 
     /* longitude and latitude to points from the frame's lower left */
     function toPoints(lon, lat) {
@@ -1249,6 +1252,9 @@
       ['chiefdom', 'district'].forEach(function (kind) {
         if (o.borders.indexOf(kind) >= 0) drawBorder(top, kind);
       });
+      bounded = bounded || ['border'].concat(o.borders).some(function (kind) {
+        return drawnIn(ground.borders[kind], box);
+      });
       stroke(top, ground.borders.border, colours.border_band, table.lines.border_band, { 'stroke-opacity': 0.35 });
       drawBorder(top, 'border');
       if (shore) {
@@ -1406,6 +1412,7 @@
         var w = widestOf(rows, size, o.weight, o.slant) + 2, h = size * 1.12 * rows.length;
         var at = board.inside(shown, w, h, o.need || 0.6);
         if (at) write(at[0], at[1], rows, size, colour, o);
+        bounded = bounded || !!at;
         return !!at;
       });
     }
@@ -1612,6 +1619,7 @@
             if (trying) return true;
             leader(line, colour, text);
             write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
+            bounded = true;
             return true;
           });
         });
@@ -1824,10 +1832,14 @@
 
     /* A thumbnail of the country with this map's ground marked on it. It is
      * left out where it would cover a marker or push the scale bar or the arrow
-     * onto one: a covered point is gone, and nothing on the map would say so. */
+     * onto one: a covered point is gone, and nothing on the map would say so.
+     * So it is on a map of most of the country, which shows where it is. */
     function inset(spots) {
       if (!ground) return;
       var land = boxOfLines(ground.country);
+      var shown = [Math.max(box[0], land[0]), Math.max(box[1], land[1]), Math.min(box[2], land[2]),
+        Math.min(box[3], land[3])];
+      if ((shown[2] - shown[0]) * (shown[3] - shown[1]) > 0.5 * (land[2] - land[0]) * (land[3] - land[1])) return;
       /* more room above, for the name of the country over its straight
        * northern border, and over this map's own ground where that reaches
        * past it; none past the ground that is known, which ends in Guinea and
@@ -1838,6 +1850,7 @@
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = insetCorner(w + 10, h + 10, spots);
       if (!at) return;
+      bounded = true;
       reserve(at, w + 10, h + 10);
       var group = svgEl('g', { 'data-furniture': 'inset',
         transform: 'translate(' + tenth(at.x + 5) + ' ' + tenth(high - at.y - 5 - h) + ')' });
@@ -1946,7 +1959,7 @@
 
     return {
       box: box, ground: ground, detail: detail, layer: layer, board: board, waits: waits, widthKm: widthKm,
-      page: spec.page,
+      page: spec.page, bounded: function () { return bounded; },
       toPoints: toPoints, drawGround: drawGround, reference: reference, outline: outline, area: area, lines: lines,
       marker: marker_, markerName: markerName, write: write, places: places, riverNames: riverNames,
       keepHeadquarters: keepHeadquarters,
@@ -2033,12 +2046,13 @@
 
   /* Whose data a map of this window shows of the ground, a line to a source:
    * credits_for_ground in the Python engine. The boundaries where a border is
-   * drawn in the window, and always on a map that names the districts or has
-   * the thumbnail of the country (`named`). The relief unless the map has none
-   * of it (`relief: false`): the wash of colour, or on a `thematic` map the
-   * shading alone, which a narrow map is without. `plain` is for outline()
-   * with the places over it, which show the roads and the places and nothing
-   * else of the ground. */
+   * drawn in the window, and on a map that names the districts or has the
+   * thumbnail of the country (`named`), whose sheet takes the line off again
+   * where neither found room. The relief unless the map has none of it
+   * (`relief: false`): the wash of colour, or on a `thematic` map the shading
+   * alone, which a narrow map is without. `plain` is for outline() with the
+   * places over it, which show the roads and the places and nothing else of
+   * the ground. */
   function creditsForGround(box, borders, options) {
     if (!groundCovers(box)) return [];
     var o = Object.assign({ named: false, thematic: false, relief: true, plain: false }, options);
@@ -2046,7 +2060,9 @@
     var credits = o.named || bordered ? [C.phrase('maps.credit_boundaries')] : [];
     if (!o.plain) credits.push(C.phrase('maps.credit_basemap'));
     else if (roadsShown(box) || placesIn(box)) credits.push(C.phrase('maps.credit_roads'));
-    if (o.relief && !o.plain && (!o.thematic || reliefFades(boxWidthKm(box)))) credits.push(C.phrase('maps.credit_relief'));
+    if (o.relief && !o.plain && (!o.thematic || reliefFades(boxWidthKm(box)))) {
+      credits.push(C.phrase('maps.credit_relief'));
+    }
     return credits;
   }
 
@@ -2213,7 +2229,6 @@
     /* a frame as wide as the page allows, shaped like the ground it shows */
     var wide = Math.min(page.points - LEFT - RIGHT, 460.8 / shape), high = wide * shape;
     var room = page.points - 2 * EDGE, title = titleRows(spec.title, room), TOP = 24.5 + title.more;
-    var credit = typeLines(creditLine(spec.credits || []), room, LEAST_TYPE);
     var notes = typeLines((spec.notes || []).filter(Boolean).join('  '), room, 6.4);
     var key = mapKeyRows(spec.key || [], room), keyTitle = key.rows.length ? spec.keyTitle : '';
     var keyTop = TOP + high + BOTTOM, noteTop = keyTop + key.high + (keyTitle ? 11.5 : 0);
@@ -2234,6 +2249,11 @@
         if (keyTitle) paper.small([keyTitle], EDGE, keyTop - 1.1, 7.2, 0, MAP_INK, { 'font-weight': 700 });
         drawMapKey(sheet, key, EDGE, keyTop + 1.4 + (keyTitle ? 11.5 : 0), room);
         paper.small(notes, EDGE, noteTop, 6.4, 8.8, MAP_INK_MUTED);
+        /* a source is credited for what came to be on the map: the names and the
+         * thumbnail find room, or do not, while it is drawn */
+        var credit = typeLines(creditLine((spec.credits || []).filter(function (line) {
+          return frame_.bounded() || line !== C.phrase('maps.credit_boundaries');
+        })), room, LEAST_TYPE);
         paper.small(credit, EDGE, creditTop, LEAST_TYPE, 8.1, MAP_INK_FAINT);
         return paper.finish(creditTop + (credit.length ? credit.length * 8.1 + 3.6 : 0) + 2, frame_.waits);
       },

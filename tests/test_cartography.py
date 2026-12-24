@@ -379,6 +379,39 @@ def test_a_credit_names_the_data_in_the_picture_and_no_other():
     assert all(source in phrase("maps.caption_sources") for source in ("OCHA COD-AB", "OpenStreetMap", "SRTM"))
 
 
+def _filled(lat: float, lon: float, reach_km: float, count: int) -> list[dict]:
+    """Water points in rows and columns, as far as `reach_km` each way."""
+    steps = np.linspace(-reach_km, reach_km, count)
+    return [{"lat": lat + y / 111.32, "lon": lon + x / (111.32 * np.cos(np.radians(lat))), "kind": "water point"}
+            for x in steps for y in steps]
+
+
+def test_the_boundaries_are_credited_only_where_they_are_on_the_map():
+    """The study area map named their source for the thumbnail and the names of
+    the chiefdoms, whether or not either had found room on it."""
+    from groundwater.mapping.basemap import ADMIN_CREDIT, BASEMAP_CREDIT
+
+    bumpe, points = _site(7.8914, -11.9045, "Bumpe"), _filled(7.8914, -11.9045, 4.8, 17)
+    for overlay, credited in ((points, False), ([], True)):
+        drawn = {}
+        fig = plot_study_area_map(bumpe, radius_km=5.0, points=overlay, drawn=drawn)
+        said = _written(fig)
+        plt.close(fig)
+        assert drawn["inset"] is credited
+        assert not any("border" in text for text in said), "a border is on it, and is the boundaries' own"
+        assert any(ADMIN_CREDIT in text for text in said) is credited
+        assert any(BASEMAP_CREDIT in text for text in said)
+
+
+def test_a_map_of_most_of_the_country_has_no_thumbnail_of_it():
+    """A window 400 km across had one all the same, washed over from edge to
+    edge, on the ground it was meant to place."""
+    for radius_km, inset in ((40.0, True), (150.0, False), (400.0, False)):
+        drawn = {}
+        plt.close(plot_study_area_map(_site(8.45, -11.8, "Middle"), radius_km=radius_km, drawn=drawn))
+        assert drawn["inset"] is inset, radius_km
+
+
 def test_the_tinted_study_area_explains_its_tints_and_says_where_their_names_come_from():
     """The names are the 1:600,000 map's and only the 1:5,000,000 one was
     credited, and the land it maps nothing for was white, with no entry."""

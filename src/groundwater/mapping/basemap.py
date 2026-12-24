@@ -929,13 +929,14 @@ def credits_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district
                        own: dict[str, tuple[Line, ...]] | None = None) -> list[str]:
     """Whose data a map of this window shows of the ground, a line to a source.
 
-    The boundaries where a border is drawn in the window, and always on a map
-    that names the districts or has the thumbnail of the country (``named``).
-    The relief unless the map has none of it (``relief``): the wash of
-    colour, or on a ``thematic`` map the shading alone, which a narrow map is
-    without. ``plain`` is for :meth:`MapSheet.outline` with the places over
-    it, which show the roads and the places and nothing else of the ground.
-    ``own`` are borders of the caller's, which are not the bundled source's.
+    The boundaries where a border is drawn in the window, and on a map that
+    names the districts or has the thumbnail of the country (``named``), whose
+    sheet takes the line off again where neither found room. The relief unless
+    the map has none of it (``relief``): the wash of colour, or on a
+    ``thematic`` map the shading alone, which a narrow map is without.
+    ``plain`` is for :meth:`MapSheet.outline` with the places over it, which
+    show the roads and the places and nothing else of the ground. ``own`` are
+    borders of the caller's, which are not the bundled source's.
     """
     mid = math.radians((box[1] + box[3]) / 2.0)
     width_km = (box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid)
@@ -1017,14 +1018,15 @@ class MapSheet:
             wide = tallest / shape
         high = wide * shape
         columns = int((page - 0.3) * 72 / (_CREDIT_SIZE * 0.52))
-        self._credit = textwrap.fill(". ".join(c.rstrip(". ") for c in credits if c), columns)
+        self._credits, self._credit_columns = [c for c in credits if c], columns
+        credit = self._credit_text(self._credits)
         self._notes = textwrap.fill("  ".join(n for n in notes if n),
                                     int((page - 0.2) * 72 / (_NOTE_SIZE * 0.50)))
         self._key, key_in = _key_rows(key, (page - 0.2) * 72)
         self._key_title = key_title if key else ""
         if self._key_title:
             key_in += 0.16
-        credit_in = (self._credit.count("\n") + 1) * _CREDIT_LINE + 0.05 if self._credit else 0.0
+        credit_in = (credit.count("\n") + 1) * _CREDIT_LINE + 0.05 if credit else 0.0
         note_in = (self._notes.count("\n") + 1) * _NOTE_LINE + 0.05 if self._notes else 0.0
         foot = _BOTTOM + key_in + credit_in + note_in
         rows, size = title_rows(title, (page - 0.2) * 72) if title else ([], _TITLE_SIZE)
@@ -1040,6 +1042,9 @@ class MapSheet:
         if rows:
             self.fig.text(0.5, 1 - 0.09 / total, "\n".join(rows), ha="center", va="top",
                           fontsize=size, fontweight="bold", color=carto.INK)
+
+    def _credit_text(self, credits: Sequence[str]) -> str:
+        return textwrap.fill(". ".join(c.rstrip(". ") for c in credits), self._credit_columns)
 
     @classmethod
     def over(cls, ax, box: Box, style: HouseStyle, zone: int | None = None) -> MapSheet:
@@ -1073,6 +1078,9 @@ class MapSheet:
         self._towns_named: set[Place] = set()
         #: whether names are only being tried on the board: see _on_trial
         self._trying = False
+        #: whether anything on the map is the boundaries': a border, the name
+        #: of a district or a chiefdom, or the thumbnail of the country
+        self._bounded = False
         self._exact: dict[str, None] = dict.fromkeys(
             [*self.colours.values(), carto.SEA, carto.LAND, carto.FOREIGN_LAND, carto.INK,
              carto.INK_MUTED, carto.SITE, "#FFFFFF"])
@@ -1295,6 +1303,8 @@ class MapSheet:
         for kind, zorder in (("chiefdom", 4.6), ("district", 4.7)):
             if kind in borders:
                 self.stroke(kinds[kind], zorder, colours[kind], lines[kind], dashes[kind])
+        if own is None and any(drawn_in(kinds[kind], self.box) for kind in ("border", *borders)):
+            self._bounded = True
         self.stroke(kinds["border"], 4.75, colours["border_band"], lines["border_band"],
                     alpha=0.35)
         self.stroke(kinds["border"], 4.8, colours["border"], lines["border"], dashes["border"])
@@ -1440,6 +1450,7 @@ class MapSheet:
             at = self.names_board.inside(shown, w, h, need)
             if at is not None:
                 self.write(at[0], at[1], form, size, colour, weight=weight, slant=slant)
+                self._bounded = True
                 return True
         return False
 
@@ -1656,6 +1667,7 @@ class MapSheet:
                     if not self._trying:
                         self.leader((x, y, ex, ey), colour)
                         self.write(cx, cy, "\n".join(rows), size, colour, weight="bold")
+                        self._bounded = True
                     return True
         return False
 
@@ -1846,11 +1858,16 @@ class MapSheet:
 
         It is left out, and the answer is no, where it would cover a marker or
         push the scale bar or the arrow onto one: a covered point is gone, and
-        nothing on the map would say so.
+        nothing on the map would say so. So it is on a map of most of the
+        country, which shows where it is.
         """
         frame_w, frame_h = self.frame_points
         country = _country_rings()
         west, south, east, north = _bounds(np.concatenate(country))
+        shown = ((min(self.box[2], east) - max(self.box[0], west))
+                 * (min(self.box[3], north) - max(self.box[1], south)))
+        if shown > 0.5 * (east - west) * (north - south):
+            return False
         # more room above, for the name of the country over its straight
         # northern border, and over this map's own ground where that reaches
         # past it; none past the ground that is known, which ends in Guinea
@@ -1863,6 +1880,7 @@ class MapSheet:
         corner = self._inset_corner(wide + 2 * gx, high + 2 * gy, points)
         if corner is None:
             return False
+        self._bounded = True
         x, y = self.reserve(corner, wide + 2 * gx, high + 2 * gy)
         axes = self.ax.inset_axes((x + gx, y + gy, wide, high), zorder=9.0)
         axes.set_xlim(west, east)
@@ -1913,9 +1931,12 @@ class MapSheet:
         self.ax.set_ylabel("")
         page, total = self._page
         self._draw_key()
+        # a source is credited for what came to be on the map: the names and
+        # the thumbnail find room, or do not, while it is drawn
+        credit = self._credit_text([c for c in self._credits if self._bounded or c != ADMIN_CREDIT])
         for text, top, size, tone in (
             (self._notes, self._note_top, _NOTE_SIZE, carto.INK_MUTED),
-            (self._credit, self._credit_top, _CREDIT_SIZE, carto.INK_FAINT),
+            (credit, self._credit_top, _CREDIT_SIZE, carto.INK_FAINT),
         ):
             if text:
                 self.fig.text(0.1 / page, (top - 0.03) / total, text, ha="left", va="top",

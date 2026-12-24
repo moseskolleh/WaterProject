@@ -346,6 +346,26 @@ async function keysAndSources() {
     lines(keyed(study(at('Benduma', 8.0007, -12.1413, 5))), [wideRiver], ['River', sea]) &&
     lines(keyed(study(at('Falaba', 9.8528, -11.3203, 10))), ['Primary road'], [abroad, sea, wideRiver, 'River']) &&
     lines(keyed(study(balie)), [sea, wideRiver], [abroad]) && lines(aquifers, [abroad, sea, wideRiver], []);
+  /* the boundaries, where neither a border nor a chiefdom's name nor the
+   * thumbnail is on the map; no thumbnail on a map of most of the country; and
+   * no key for a district there is not */
+  const bumpe = { label: 'Bumpe', lat: 7.8914, lon: -11.9045, radiusKm: 5, exact: true };
+  const filled = Array.from({ length: 289 }, (_, i) => ({ kind: 'water point',
+    lat: bumpe.lat + (Math.floor(i / 17) - 8) * 0.6 / 111.32,
+    lon: bumpe.lon + (i % 17 - 8) * 0.6 / 111.32 / Math.cos(bumpe.lat * Math.PI / 180) }));
+  const [full, open] = [filled, []].map((points) => charts.studyAreaMap({ window: bumpe, points, site: null }));
+  const inset = (svg) => !!svg.querySelector('[data-furniture="inset"]');
+  out.boundaries = !inset(full) && inset(open) && has(full, ['basemap', 'relief'], ['boundaries']) &&
+    has(open, ['boundaries', 'basemap', 'relief'], []) &&
+    [full, open].every((svg) => !keyed(svg).some((name) => /border/.test(name)));
+  const around = (km) => inset(charts.thematicMap({ kind: 'geology', window: at('Middle', 8.45, -11.8, km), site: null }));
+  out.thumbnail = [40, 150, 400].map(around).join() === 'true,false,false';
+  const lit = (name) => {
+    const svg = charts.siteMap({ title: 'Location map', site: null, home: C.homeDistrict({ district: name }, null) });
+    return svg.querySelectorAll('[data-home]').length + ':' + keyed(svg).filter((label) => label.startsWith(name)).join();
+  };
+  out.district = [lit('Kono'), lit('Narnia')].join(' ') === '1:Kono District 0:';
+
   out.valley = ['geology', 'aquifer'].every((kind) => {
     const names = keyed(unit(kind, at('Mattru Jong', 7.6071, -12.18, 20), 'Bonthe'));
     return lines(names, [C.phrase('maps.key_not_mapped'), 'River'], ['Surface water']) &&
@@ -567,6 +587,9 @@ await withPage(async (page, base, consoleErrors) => {
   check('a stream without a name is keyed where one is drawn, and no river where none is', said.streams);
   check('the maps of the ground key their roads, rivers and borders, and no aquifer that is off the shore', said.ground);
   check('the sea, the wide rivers and the ground across the border are keyed where they are drawn', said.areas);
+  check('the boundaries are credited only where a border, a name of theirs or the inset is on the map', said.boundaries);
+  check('a map of most of the country has no thumbnail of it', said.thumbnail);
+  check('a district that is not one lights no ground and is not keyed', said.district);
   check('a valley the source layers call water is land they do not map, with its river', said.valley);
   check('a rock or a strip that is not mapped is keyed where it can be seen, and not where the frame covers it',
     said.slivers);
