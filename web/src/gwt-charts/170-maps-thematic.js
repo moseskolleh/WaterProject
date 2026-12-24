@@ -54,7 +54,7 @@
      * Freetown Layered Complex on one map and as "Paleozoic Igneous", the
      * age the crosswalk itself calls wrong, on another 100 km away. */
     var inView = units.filter(function (unit) {
-      return !C.isWaterUnit(unit.properties) && unitShows(unit.geometry, box);
+      return !C.isWaterUnit(unit.properties) && unitShows(unit.geometry, clearOfTheFrame(box));
     }).map(function (unit) {
       return { props: unit.properties || {}, geometry: unit.geometry,
         district: unitDistrict(unit.geometry) || spec.district };
@@ -183,6 +183,17 @@
     return false;
   }
 
+  /* The points a side at which a map is asked for ground that is not mapped:
+   * about a millimetre apart on the printed page. */
+  var ASKED = 160;
+
+  /* A window without the half millimetre at its edge that the line of the
+   * frame is drawn over: what lies there alone is not on the map. */
+  function clearOfTheFrame(box) {
+    var across = (box[2] - box[0]) / ASKED / 2, up = (box[3] - box[1]) / ASKED / 2;
+    return [box[0] + across, box[1] + up, box[2] - across, box[3] - up];
+  }
+
   /* Does a unit cover any ground of Sierra Leone inside the window? The layers
    * are clipped to a rectangle and not to the border, and a unit in Guinea or
    * out at sea is painted out when the map is drawn: in the key it would send a
@@ -227,12 +238,14 @@
 
   /* Is there ground in the window that the source draws no polygon for? The
    * layers stop short of the coast in places, the Bullom shore and the Sherbro
-   * estuaries most of all. The same 56 by 56 grid as _unmapped_land_in_view in
-   * the Python engine, so that the two agree on whether the entry is earned. */
+   * estuaries most of all, and leave strips open between two rocks. The same
+   * grid of points as _unmapped_land_in_view in the Python engine, so that the
+   * two agree on whether the entry is earned. */
   function unmappedLandIn(box, units) {
     var ground = theGround();
     if (!ground) return false;
-    var xs = spread(box[0], box[2], 56), ys = spread(box[1], box[3], 56);
+    var seen = clearOfTheFrame(box);
+    var xs = spread(seen[0], seen[2], ASKED), ys = spread(seen[1], seen[3], ASKED);
     var bare = gridOn(ground.country, xs, ys);
     units.forEach(function (unit) {
       gridOn(ringLines(unit.geometry), xs, ys).forEach(function (on, i) { if (on) bare[i] = 0; });

@@ -296,6 +296,15 @@ def test_a_key_has_every_line_on_the_map_and_no_other():
     assert ground | {"Unconsolidated intergranular aquifer - moderate to high productivity"} <= aquifers
     # off the shore of this window, and in the country only beyond it
     assert not any(text.startswith("Igneous intrusive aquifer") for text in aquifers)
+    # a rock that no more than the line of the frame would cover
+    edge = _written(plot_geological_map(_site(8.8517, -13.073, "Bake - Laimbray", "Port Loko"), radius_km=40.0))
+    assert "Bullom Group (Q, Tb; USGS Qe)" in edge
+    assert not any(text.startswith("Freetown Layered Complex") for text in edge)
+    # strips up to half a kilometre wide that the layer leaves between two rocks
+    strips = _written(plot_geological_map(_site(9.2735, -12.5882, "Kathantineh", "Karene"), radius_km=40.0))
+    assert phrase("maps.key_not_mapped") in strips
+    whole = _written(plot_geological_map(_site(9.8528, -11.3203, "Falaba", "Falaba"), radius_km=40.0))
+    assert phrase("maps.key_not_mapped") not in whole
 
 
 def test_a_key_has_every_area_of_the_ground_on_the_map_and_no_other():
