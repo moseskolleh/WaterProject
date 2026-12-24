@@ -16,10 +16,11 @@ streamlit run app/streamlit_app.py
 The drilling log the Borehole design page parsed is the hole the spine draws;
 the pumping test and the water quality analysis fill in the other two stages as
 they are loaded, and the page says which are still missing rather than showing
-an empty tab. Screens placed on the section are written back to
-``st.session_state.borehole_design``, so the design drawing, the Costing & BoQ
-page and the completion report all follow from the same object — a screen moved
-here is a screen moved everywhere.
+an empty tab. Screens placed on the section are kept with the hole, and the
+project's design, ``st.session_state.borehole_design``, is made again around
+them, so the design drawing, the Costing & BoQ page and the completion report
+all follow from the same object — a screen moved here is a screen moved
+everywhere.
 
 ## Two renderings, one workspace
 
@@ -27,8 +28,9 @@ The workspace draws two ways, because two deployments support different things:
 
 | | Streamlit app | Browser demo (WebAssembly) |
 | --- | --- | --- |
-| Rendered by | the custom component | `st.iframe` / `st.components.v1.html` |
+| Rendered by | the custom component | `st.iframe` |
 | Screens edited by | dragging the handles | typing the intervals |
+| Decisions | signed on each stage | not signed; the page lists those a project file holds |
 | Everything else | identical | identical |
 
 A custom component serves its frontend from disk over HTTP, which the
@@ -63,16 +65,22 @@ worse.
 ui/depth-spine/                     React + Vite + TypeScript frontend
   src/domain/view.ts                types for the payload — types only, no logic
   src/domain/scale.ts               THE depth <-> pixel mapping, built per hole
+  src/domain/decision.ts            a signed decision, and whether it still stands
   src/components/                   Workspace, stages, columns, charts, SignOff
-  dist/                             committed build (Streamlit Cloud has no npm)
 
 src/groundwater/depth_spine/
   view.py                           builds the payload from the analysis objects
+  kept.py                           the screens and the decisions kept for a hole
   projects.py                       loads the bundled samples via normal ingestion
   __init__.py                       the component wrapper
+  inline.py                         the self-contained page
+  frontend/, static/                the two committed builds (Streamlit Cloud has no npm)
+
+src/groundwater/signoff.py          what is signed at a stage, and what the reports print of it
 
 app/views/depth_spine.py            the Depth Spine page and the round-trip
 tests/test_depth_spine.py           payload, override and clipping behaviour
+tests/test_signoff.py               what a signature stands for, in every copy of the rule
 ```
 
 ## What each stage shows
@@ -113,6 +121,28 @@ because the override is what ends up in front of the client with a name on it.
 Moving a screen reopens the design and costing decisions — a signature has to
 belong to the numbers that were in front of the person when they gave it.
 
+What else changes the design or the bill, such as a corrected log, another
+annual swing or an edited rate, leaves the decision in place and out of date.
+The figure signed cannot show that alone: a pump intake moves and the yield is
+the same, or two lines of the bill cancel out. So a decision keeps a short text
+of what was signed beside its figure. For a design that is the total depth, the
+diameters of the hole and the casing, the screens, the slot, the annular fill,
+the grout, the water level, the pump intake and the rising main; for a price,
+the lines of the bill, its overheads and its margin. `to_sign` in `signoff.py`
+writes the text and `superseded` compares it. The page, the reports, the count
+of stages signed and the list under the section all go by that, and say what
+has changed. A decision from an older file has no such text and is held to its
+figure.
+
+The component and the browser app keep their own copies of the rule, in
+`decision.ts` and `435-signoff.js`; `tests/test_signoff.py` holds the three
+together. The words are in `data/text/signoff.yaml`. Changing those of the
+signed text makes every design and price already signed read as out of date.
+
+A price is also signed for a contract. The Procurement page keeps the decision
+with the contract when it is awarded, and the payment certificate holds it to
+the contract sum, which does not move with the estimate.
+
 ## Changes to existing code
 
 Three, all small and additive:
@@ -125,7 +155,7 @@ Three, all small and additive:
    test asserts it.
 
 2. **`web/build_demo.py`** inlines `.html` files from the package, so the static
-   workspace travels into the demo bundle (about 250 KB). Importing the package
+   workspace travels into the demo bundle (about 520 KB). Importing the package
    no longer requires either build — the component is declared on first use —
    so the demo can import it and use the static path.
 
@@ -139,10 +169,11 @@ Three, all small and additive:
 The workspace reads whatever the project has loaded — an uploaded workbook, a
 bundled sample, or a reloaded project file — through the app's normal ingestion.
 Nothing is fixture data. With the bundled Dr. Timbo's Residence sample loaded,
-BH-1 is 70 m in Western Area Rural, strikes at 12 and 30 m, four generated
-screens, safe yield 0.97 m³/h (0.28 to 1.2), and water that is **not** suitable
-for drinking on manganese and total coliforms, in water the toolkit classes as
-strongly corrosive.
+BH-1 is 70 m in Western Area Rural, strikes at 12 and 30 m, three generated
+screens (25-35, 48-53 and 59-63 m), safe yield 0.39 m³/h (0.22 to 0.71), and
+water that is **not** suitable for drinking: manganese is over its health based
+guideline, total coliforms are over the national limit, and the toolkit classes
+the water as strongly corrosive.
 
 `depth_spine/projects.py` loads the bundled samples through the same ingestion
 chain without the app, for scripts and for the tests. Kuntolo and Rokel carry a

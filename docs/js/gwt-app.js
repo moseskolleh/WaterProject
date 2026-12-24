@@ -145,14 +145,15 @@
       photoPosition: false,
       coverage: { level: 'district' },
       waterpoints: { radius: 1000 },
-      spine: { stage: 'design', ledger: {}, signatory: '' },
+      /* signatory: the name typed there; null until one is */
+      spine: { stage: 'design', ledger: {}, signatory: null },
       extraction: { model: '' },
       /* per report kind: { requirementKey: {reason, by} } */
       overrides: {},
       asset: null,
       seasonal: {},
       /* due: the contract's completion date, for the contractor scorecards */
-      procurement: { contract: null, measured: {}, variations: [],
+      procurement: { contract: null, decision: null, measured: {}, variations: [],
         number: 1, date: '', previous: 0, due: '' },
       /* 'auto' follows the device's light or dark setting; the theme button
        * goes round auto, light, dark */
@@ -1147,12 +1148,27 @@
 
   /* A project saved before the checklists carried stable ids keys its
    * answers by position. Carry them onto the questions they answered so a
-   * row inserted in the CSV never moves anybody's ticks. */
+   * row inserted in the CSV never moves anybody's ticks.
+   *
+   * The decisions signed on the Depth Spine are held to what a decision
+   * needs, the one kept with a contract too. An empty name in an older file
+   * is one that was never typed. */
   function migrateLoadedState(state) {
     var sup = state && state.supervision;
     if (sup && sup.responses && typeof sup.responses === 'object') {
       sup.responses = C.migrateChecklistResponses(sup.responses);
     }
+    var spine = state && state.spine;
+    if (spine) {
+      var ledger = {};
+      SPINE_STAGES.forEach(function (stage) {
+        var record = C.cleanDecision(stage[0], (spine.ledger || {})[stage[0]]);
+        if (record) ledger[stage[0]] = record;
+      });
+      state.spine = Object.assign({}, spine, { ledger: ledger, signatory: spine.signatory || null });
+    }
+    var awarded = state && state.procurement;
+    if (awarded && awarded.decision) awarded.decision = C.cleanDecision('costing', awarded.decision);
     return state;
   }
 
@@ -4029,16 +4045,19 @@
 
   function spineLedger() { return store.get('spine.ledger') || {}; }
 
-  /* Who signs: whoever was typed last, else the project's supervisor. */
+  /* Who signs: whoever was typed last. The project's supervisor is offered
+   * until something is typed, and a box that was emptied signs nothing. */
   function spineSignatory() {
-    return String(store.get('spine.signatory') || store.get('site.supervisor') || '').trim();
+    var typed = store.get('spine.signatory');
+    if (typed === null || typed === undefined) typed = store.get('site.supervisor');
+    return String(typed || '').trim();
   }
 
   /* Whether a decision still belongs to the figures on the page. A new pumping
-   * test, sample or rate changes what is recommended, and a signature made
-   * before it is of another figure. */
+   * test, log, sample or rate changes what is recommended, or the design or the
+   * bill behind it, and a signature made before it is of another one. */
   function decisionStands(record, view) {
-    return record.recommended === view.signOff[record.stage].recommended;
+    return !C.superseded(record, view.signOff[record.stage]);
   }
 
   function spineDecide(stage, record) {
@@ -4058,9 +4077,9 @@
   function signOffCard(view, spec) {
     var record = spineLedger()[spec.stage] || null, said = view.signOff[spec.stage];
     if (record) {
-      var accepted = record.status === 'accepted', stands = decisionStands(record, view);
+      var accepted = record.status === 'accepted', changed = C.superseded(record, said);
       return card('Signed off', [
-        el('div.callout' + (accepted && stands ? '.callout-ok' : '.callout-warn'), [
+        el('div.callout' + (accepted && !changed ? '.callout-ok' : '.callout-warn'), [
           el('p', el('strong', (accepted ? 'Accepted' : 'Overridden') + ': ' + record.value)),
           el('p.muted', record.signatory + ' · ' + record.at + ' UTC' +
             (record.clean ? '' : ' · signed over an open flag')),
@@ -4068,9 +4087,9 @@
             el('span.muted', 'The toolkit recommended ' + record.recommended + '. '),
             record.reason,
           ]),
-          stands ? null : el('p', 'The figures have changed since: the toolkit recommended ' +
-            record.recommended + ' then and ' + said.recommended + ' now. Reopen the decision ' +
-            'and sign again.'),
+          changed ? el('p', 'The figures have changed since: the toolkit recommended ' +
+            changed[0] + ' then and ' + changed[1] + ' now. Reopen the decision ' +
+            'and sign again.') : null,
         ]),
         button('Reopen decision', function () { spineDecide(spec.stage, null); },
           { variant: 'ghost' }),
@@ -4086,7 +4105,7 @@
       spineDecide(spec.stage, Object.assign({
         stage: spec.stage, recommended: said.recommended, signatory: name,
         at: spineStamp(), clean: spec.clean,
-      }, decision));
+      }, said.detail ? { detail: said.detail } : {}, decision));
     }
     var overrideValue = { value: spec.overrideStart, reason: '' };
     var open = store.get('spine.overriding') === spec.stage;
@@ -5063,7 +5082,7 @@
    * ---------------------------------------------------------------------- */
 
   function procurementState() {
-    return Object.assign({ contract: null, measured: {}, variations: [],
+    return Object.assign({ contract: null, decision: null, measured: {}, variations: [],
       number: 1, date: '', previous: 0, due: '' }, store.get('procurement') || {});
   }
 
@@ -5119,6 +5138,8 @@
                       retention_percent: store.get('procurement.retention', 10),
                       advance_percent: store.get('procurement.advance', 0),
                     }),
+                  /* the price signed for it, which the certificates print */
+                  decision: spineLedger().costing || null,
                   measured: {}, variations: [], number: 1, previous: 0,
                 });
                 S.toast('Contract frozen.', 'ok');
@@ -5164,7 +5185,7 @@
         ? el('div.callout.callout-warn', el('p', C.phrase('scorecards.page_due_unread'))) : null,
       el('div.btn-row', [
         button('Start again from the estimate', function () {
-          saveProcurement({ contract: null, measured: {}, variations: [] });
+          saveProcurement({ contract: null, decision: null, measured: {}, variations: [] });
         }, { variant: 'ghost' }),
       ]),
     ].filter(Boolean)));
@@ -5296,9 +5317,12 @@
         charts.usePrintPalette(true);
         try {
           await S.withBusy(host, 'Building the certificate…', async function () {
+            /* the price signed for this contract, not the one on today's
+             * estimate, which goes on moving after the award */
+            var signed = C.contractDecision(state.decision, spineLedger().costing, contract);
             var builder = await GWT.docx.paymentCertificate({
-              style: config().style, contract: contract,
-              certificate: certificate, signOff: signOffFor('procurement'),
+              style: config().style, contract: contract, certificate: certificate,
+              signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
               /* a certificate makes no claim about the water, so it is not
                * held back by the costing gate's design requirements */
               readiness: reportReadiness('procurement'),
@@ -9724,8 +9748,8 @@
   /* The decisions signed on the Depth Spine that a report prints, beside the
    * figures it prints them with. */
   function signOffFor(kind) {
-    return C.signOffLines(kind, spineLedger(),
-      { analysis: derived.analysis, assessment: derived.assessment, estimate: derived.estimate });
+    return C.signOffLines(kind, spineLedger(), { design: derived.design, analysis: derived.analysis,
+      assessment: derived.assessment, estimate: derived.estimate });
   }
 
   /* Build and download a report, rasterising the on-screen figures so the

@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +30,7 @@ from groundwater.design import design_borehole
 from groundwater.ingestion import read_drilling_workbook
 from groundwater.models import WaterQualityResult
 from groundwater.quality.diagrams import facies_of
+from groundwater.text import phrase
 
 
 @pytest.fixture(scope="module")
@@ -72,6 +74,18 @@ def test_view_carries_the_toolkits_own_numbers(dr_timbo):
     block = payload["design"]["yield"]
     assert block["lowM3PerH"] < block["safeYieldM3PerH"] < block["highM3PerH"]
     assert "to" in block["rangeText"]
+
+
+def test_the_document_gives_the_samples_own_numbers(dr_timbo):
+    """docs/depth-spine.md still gave four screens and 0.97 m3/h after the
+    design and the yield rules had changed."""
+    design = build_view(dr_timbo)["design"]
+    block, screens = design["yield"], [f"{s['top']:g}-{s['base']:g}" for s in design["screens"]]
+    document = Path(__file__).resolve().parents[1] / "docs" / "depth-spine.md"
+    said = " ".join(document.read_text(encoding="utf-8").split())
+    assert len(screens) == 3
+    assert f"three generated screens ({', '.join(screens[:-1])} and {screens[-1]} m)" in said
+    assert f"safe yield {block['safeYieldM3PerH']:g} m³/h ({block['lowM3PerH']:g} to {block['highM3PerH']:g})" in said
 
 
 def test_pumping_level_is_labelled_as_unstabilised(dr_timbo):
@@ -361,6 +375,13 @@ def test_the_view_draws_the_design_it_is_given(dr_timbo):
     assert levels["pumpingLevel"] == pytest.approx(rested + dr_timbo.analysis.max_drawdown_m, abs=0.01)
     assert view["design"]["screens"] == [{"top": 28.0, "base": 36.0}]
     assert view["edited"] and view["costing"]["quantityBasis"]["screenM"] == 8.0
+    # and that design, with its bill, is what is signed there
+    signed = view["signOff"]
+    assert "screens 28-36 m;" in signed["design"]["detail"] and "level 15.00 m; pump intake 57 m;" in (
+        signed["design"]["detail"])
+    assert any(line.startswith("uPVC screen") and ", 8 m at US$ " in line
+               for line in signed["costing"]["detail"].split("; "))
+    assert signed["quality"]["detail"] is None
 
 
 def _signed(value="0.39 m3/h", **more):
@@ -440,5 +461,16 @@ def test_only_what_can_be_kept_is_kept():
     assert kept["part"] == {"screens": [(40.0, 45.0)]}
     signed = _signed(status="overridden", reason="A lower dry-season level.")
     assert clean_kept({"h": {"decisions": {"costing": signed}}})["h"]["decisions"]["costing"]["reason"]
+    # the first browser app signed a decision without a name as "unsigned", and
+    # had other words for a design whose yield is not there yet
+    assert clean_kept({"h": {"decisions": {"design": _signed(signatory="unsigned")}}}) == {}
+    old = _signed("a pending yield", recommended="a pending yield")
+    pending = phrase("signoff.yield_pending")
+    assert clean_kept({"h": {"decisions": {"design": old}}})["h"]["decisions"]["design"] == {
+        "stage": "design", **_signed(pending, recommended=pending)}
+    # what the figure stood for is kept with it, where the record says
+    for given, kept_as in (("screens 25-35 m", {"detail": "screens 25-35 m"}), (" ", {}), (7, {})):
+        record = clean_kept({"h": {"decisions": {"design": _signed(detail=given)}}})["h"]["decisions"]["design"]
+        assert record == {"stage": "design", **_signed(), **kept_as}
     for junk in (None, [], "x", {"h": None}):
         assert clean_kept(junk) == {}

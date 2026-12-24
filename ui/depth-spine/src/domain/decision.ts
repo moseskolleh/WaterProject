@@ -18,6 +18,9 @@ export interface DecisionRecord {
   value: string;
   /** The toolkit's recommendation when it was signed, kept either way. */
   recommended: string;
+  /** The design or the bill it stood for. A verdict has none, and neither has
+   * a decision from an older file. */
+  detail?: string;
   /** Present when status is 'overridden'. */
   reason?: string;
   signatory: string;
@@ -44,12 +47,38 @@ const TONES: Record<string, Tone> = {
 
 export const verdictTone = (state: string): Tone => TONES[state] ?? 'warn';
 
+/** Said of a line that only one of two bills has. */
+const NOTHING = 'no such line';
+
+/**
+ * What was recommended when a decision was signed and what is now, or null
+ * while the decision stands. A name put to one design is not a name put to the
+ * next, although both give the same yield: so where the figure is the same,
+ * the design or the bill behind it is compared, and the two texts are the
+ * parts that differ. The second is null where what was signed is no longer in
+ * the project. This is `superseded` in groundwater/signoff.py, which the
+ * reports go by; tests/test_signoff.py holds the two together.
+ */
+export function superseded(
+  record: DecisionRecord, now: { recommended: string | null; detail: string | null },
+): [string, string | null] | null {
+  if (now.recommended !== record.recommended) return [record.recommended, now.recommended];
+  if (!record.detail) return null;
+  if (!now.detail) return [record.recommended, null];
+  const before = record.detail.split('; ');
+  const after = now.detail.split('; ');
+  const old = before.filter((part) => !after.includes(part));
+  const fresh = after.filter((part) => !before.includes(part));
+  if (!old.length && !fresh.length) return null;
+  return [old.join('; ') || NOTHING, fresh.join('; ') || NOTHING];
+}
+
 /**
  * Whether a decision still belongs to the figures on the page. A new pumping
- * test, sample or rate changes what is recommended, and a signature made
- * before it is of another figure.
+ * test, log, sample or rate changes what is recommended, or the design or the
+ * bill behind it, and a signature made before it is of another one.
  */
 export const stands = (record: DecisionRecord, view: SpineView) =>
-  record.recommended === view.signOff[record.stage].recommended;
+  !superseded(record, view.signOff[record.stage]);
 
 export const timestamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ');

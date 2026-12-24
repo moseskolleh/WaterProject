@@ -7,8 +7,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from groundwater.costing import load_rates
+from groundwater.depth_spine.kept import clean_record
 from groundwater.depth_spine.view import build_view, SpineCosting, SpineInputs
-from groundwater.signoff import recommendation, REPORT_STAGES, sign_off_lines
+from groundwater.design import design_borehole
+from groundwater.signoff import contract_decision, recommendation, REPORT_STAGES, sign_off_lines, to_sign
 
 from .common import clean
 
@@ -121,7 +123,9 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
 
     # What is signed there, and what each report prints of it. The records
     # travel with the answer: one that stands, one signed over another value
-    # with a check flagged, and one whose figure has moved since.
+    # with a check flagged, and one whose figure has moved since. A design and
+    # a price can be of other parts than the ones signed while the yield and
+    # the rounded price are the same.
     decisions = {
         "design": {"stage": "design", "status": "overridden", "value": "0.3 m3/h",
                    "recommended": recommendation("design", analysis=analysis),
@@ -136,16 +140,66 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
                     "at": "2026-01-15 09:35", "clean": True},
     }
     # a price on the half dollar: both engines round it to the even one
-    price = 9462.5
-    figures = {"analysis": analysis, "assessment": assessed,
-               "estimate": SimpleNamespace(price_usd=price)}
+    estimate = {"price_usd": 9462.5, "overheads_percent": 15.0, "margin_percent": 20.0,
+                "items": [{"item": "uPVC screen", "quantity": 19.0, "unit": "m", "unit_cost_usd": 20.0},
+                          {"item": "uPVC plain casing", "quantity": 51.5, "unit": "m", "unit_cost_usd": 12.0}]}
+    figures = {"analysis": analysis, "assessment": assessed, "design": design_borehole(log=log),
+               "estimate": SimpleNamespace(**{**estimate, "items": [
+                   SimpleNamespace(**line) for line in estimate["items"]]})}
+    signed = {stage: to_sign(stage, **figures) for stage in ("design", "costing")}
+    of_other_parts = {
+        "quality": decisions["quality"],
+        "design": {**decisions["design"], "detail": signed["design"]["detail"].replace(
+            "pump intake not known", "pump intake 54 m")},
+        "costing": {**decisions["costing"], "value": "US$ 9,462", "recommended": "US$ 9,462",
+                    "detail": signed["costing"]["detail"].replace(", 19 m at", ", 24 m at")},
+    }
+    assert all(of_other_parts[stage]["detail"] != signed[stage]["detail"] for stage in signed)
+    # A payment certificate prints the price signed for its contract, whatever
+    # is signed on the page since. The sum is the price above, with the last
+    # digits that adding up the lines gives it.
+    price = {**decisions["costing"], "value": "US$ 9,462", "recommended": "US$ 9,462"}
+    lower = {**price, "status": "overridden", "value": "US$ 9,000", "reason": "Agreed with the client."}
+    contract = SimpleNamespace(sum_usd=9462.500000000002)
+    kept_and_present = [
+        [price, None], [price, decisions["costing"]], [None, price], [None, decisions["costing"]],
+        [decisions["costing"], None], [decisions["costing"], price], [lower, None],
+    ]
+    # what a file can hold where a decision is kept
+    held = [
+        ["design", {**decisions["design"], "detail": "screens 25-35 m", "note": "x"}],
+        ["design", {**decisions["quality"], "value": "a pending yield", "recommended": "a pending yield"}],
+        ["design", {**decisions["design"], "recommended": "a pending yield"}],
+        ["quality", {**decisions["quality"], "value": "a pending yield"}],
+        ["quality", {**decisions["quality"], "signatory": "unsigned"}],
+        ["quality", {**decisions["quality"], "signatory": " "}],
+        ["costing", {**decisions["costing"], "reason": "None needed.", "clean": 1, "detail": 7}],
+        ["costing", {**decisions["costing"], "status": "overridden"}],
+        ["costing", {**decisions["costing"], "status": "signed"}],
+        ["costing", {**decisions["costing"], "value": 9463}],
+        ["costing", {**decisions["costing"], "at": None}],
+        ["costing", None], ["costing", "US$ 9,463"], ["costing", ["US$ 9,463"]],
+    ]
     out["sign_off"] = {
         "decisions": decisions,
-        "price": price,
+        "estimate": estimate,
         "lines": {report: list(sign_off_lines(report, decisions, **figures))
                   for report in (*REPORT_STAGES, "geophysical")},
         "nothing_signed": list(sign_off_lines("handover", None, **figures)),
+        # the sample taken out, and a design and a bill that are not there
+        "gone": {report: list(sign_off_lines(report, of_other_parts, analysis=analysis))
+                 for report in REPORT_STAGES},
+        "to_sign": signed,
+        "of_other_parts": of_other_parts,
+        "other_parts": {report: list(sign_off_lines(report, of_other_parts, **figures))
+                        for report in REPORT_STAGES},
         "verdicts": {state: recommendation("quality", assessment=SimpleNamespace(verdict_state=state))
                      for state in ("pass", "aesthetic", "indeterminate", "national_fail", "health_fail")},
         "no_figures": [recommendation(stage) for stage in ("design", "quality", "costing")],
+        "held": held,
+        "kept": [clean_record(stage, record) for stage, record in held],
+        "contract": {"sum_usd": contract.sum_usd, "kept_and_present": kept_and_present},
+        "certificate": [list(sign_off_lines(
+            "procurement", {"costing": contract_decision(kept, present, contract)}, contract=contract))
+            for kept, present in kept_and_present],
     }

@@ -591,7 +591,7 @@ def build_completion_report(
         )
     rb.bullets(bullets)
 
-    rb.sign_off("completion", inputs.decisions, analysis=inputs.pumping)
+    rb.sign_off("completion", inputs.decisions, design=inputs.design, analysis=inputs.pumping)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("completion"))

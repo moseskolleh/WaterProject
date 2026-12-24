@@ -19,6 +19,7 @@ from pathlib import Path
 from ..config import Config
 from ..verification import Issue
 from ..decisions import pump_decision, yield_decision
+from ..design.designer import BoreholeDesign
 from ..hydraulics.analysis import (
     LEVEL_FLAGS,
     METHOD_LABELS,
@@ -69,6 +70,10 @@ class PumpingReportInputs:
     #: (:mod:`groundwater.signoff`), printed where the report carries the
     #: figure they were signed on.
     decisions: dict | None = None
+    #: The project's design of the borehole. The report does not print it:
+    #: the yield is signed with the design, and a decision signed on another
+    #: design says so.
+    design: BoreholeDesign | None = None
 
 
 #: Where the levels are measured from. The sheets record depth to water from
@@ -613,7 +618,7 @@ def build_pumping_report(
         ]
     )
 
-    rb.sign_off("pumping", inputs.decisions, analysis=inputs.analysis)
+    rb.sign_off("pumping", inputs.decisions, design=inputs.design, analysis=inputs.analysis)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("pumping"))

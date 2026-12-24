@@ -325,7 +325,8 @@ def _through_the_year(test, analysis) -> None:
         report_path = build_pumping_report(
             PumpingReportInputs(analysis=analysis, figures_dir=workdir(),
                                 readiness=_pump_gate, seasonal=_seasonal,
-                                decisions=spine_decisions()),
+                                decisions=spine_decisions(),
+                                design=st.session_state.get("borehole_design")),
             workdir() / "Pumping_Test_Report.docx",
             app_config(),
             issue=issue_for("pumping"),

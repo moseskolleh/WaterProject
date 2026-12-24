@@ -64,8 +64,8 @@
   /* The decisions signed on the Depth Spine that a report prints, beside the
    * figures it prints them with. */
   function signOffFor(kind) {
-    return C.signOffLines(kind, spineLedger(),
-      { analysis: derived.analysis, assessment: derived.assessment, estimate: derived.estimate });
+    return C.signOffLines(kind, spineLedger(), { design: derived.design, analysis: derived.analysis,
+      assessment: derived.assessment, estimate: derived.estimate });
   }
 
   /* Build and download a report, rasterising the on-screen figures so the

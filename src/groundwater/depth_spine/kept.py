@@ -20,6 +20,8 @@ from __future__ import annotations
 import math
 from collections.abc import MutableMapping
 
+from ..text import phrase
+
 #: Where the session keeps it.
 KEPT = "spine_kept"
 
@@ -101,7 +103,7 @@ def clean_kept(value) -> dict[str, dict]:
             entry["screens"] = screens
         records = held.get("decisions")
         decisions = {stage: record for stage in STAGES
-                     if (record := _record(stage, records.get(stage) if isinstance(records, dict) else None))}
+                     if (record := clean_record(stage, records.get(stage) if isinstance(records, dict) else None))}
         if decisions:
             entry["decisions"] = decisions
         if entry:
@@ -121,11 +123,28 @@ def _interval(pair) -> tuple[float, float] | None:
     return (top, base) if math.isfinite(top) and math.isfinite(base) else None
 
 
-def _record(stage: str, record) -> dict | None:
+def clean_record(stage: str, record) -> dict | None:
+    """One signed stage as it is kept, or None where it is not a decision: a
+    signature needs its value, its name and its time. ``detail``, the design
+    or the bill that the recommendation stood for, is kept where there is one.
+
+    The first browser app signed a decision without a name as "unsigned", and
+    wrote "a pending yield" for the design whose test gives no yield yet. The
+    one is nobody's signature, and the other is read in the words of today, or
+    the design would read as changed. The browser's ``cleanDecision`` is this
+    function.
+    """
     if not isinstance(record, dict) or record.get("status") not in ("accepted", "overridden"):
         return None
     text = {field: record[field] for field in _TEXT if isinstance(record.get(field), str) and record[field].strip()}
     needed = _TEXT if record["status"] == "overridden" else _TEXT[:-1]
-    if any(field not in text for field in needed):
+    if any(field not in text for field in needed) or text["signatory"].strip() == "unsigned":
         return None
+    if stage == "design":
+        for field in ("value", "recommended"):
+            if text[field] == "a pending yield":
+                text[field] = phrase("signoff.yield_pending")
+    detail = record.get("detail")
+    if isinstance(detail, str) and detail.strip():
+        text["detail"] = detail
     return {"stage": stage, "status": record["status"], "clean": record.get("clean") is True, **text}

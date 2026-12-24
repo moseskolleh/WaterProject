@@ -510,10 +510,9 @@
     };
     var printedIn = phraseTable('signoff.printed_in');
     Object.keys(printedIn).forEach(function (stage) {
-      payload.signOff[stage] = {
-        recommended: recommendation(stage, { analysis: analysis, assessment: assessment, estimate: estimate }),
-        printedIn: printedIn[stage],
-      };
+      payload.signOff[stage] = Object.assign(toSign(stage,
+        { design: design, analysis: analysis, assessment: assessment, estimate: estimate }),
+      { printedIn: printedIn[stage] });
     });
 
     if (assessment) payload.quality = spineQuality(assessment);

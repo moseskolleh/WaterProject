@@ -75,8 +75,9 @@ Project inputs (saved in the project file)
     photographs attached to supervision checklist items, each with its
     provenance record, saved under ``evidence``), and the contract awarded
     on the Procurement page (``proc_contract_lines``, ``proc_measured``,
-    ``proc_variations``, saved under ``procurement``; a load clears the
-    outgoing project's with every other ``proc_`` key). A save also writes
+    ``proc_variations`` and ``proc_contract_decision``, the price signed for
+    it, saved under ``procurement``; a load clears the outgoing project's with
+    every other ``proc_`` key). A save also writes
     the works record ``shared.current_works`` makes of the project, under
     ``works``, for the Portfolio page's contractor scorecards; it is worked
     out again at every save and not kept in the session.

@@ -131,6 +131,24 @@ def test_screens_and_signatures_are_saved_with_the_project():
     assert set(stale) == {"spine_kept", "spine_workspace Rokel"}
 
 
+def test_the_price_signed_for_a_contract_is_saved_with_it():
+    """The certificates of a contract print it, whatever is signed on the
+    Depth Spine by then."""
+    line = {"code": "MOB", "item": "Mobilisation", "unit": "lump sum", "quantity": 1.0, "rate_usd": 552.0}
+    signed = {"stage": "costing", "status": "accepted", "value": "US$ 552", "recommended": "US$ 552",
+              "detail": "Mobilisation, 1 lump sum at US$ 400.00; overheads 15%; margin 20%",
+              "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}
+
+    def back(decision):
+        session = {"proc_contract_lines": [line], "proc_contract_decision": decision}
+        return deserialize_project(serialize_project(session, "0.3.0"))["procurement"]
+
+    assert back(signed) == {"lines": [line], "measured": [], "variations": [], "decision": signed}
+    # a price nobody signed is no decision
+    for nothing in (None, "US$ 552", {**signed, "signatory": " "}):
+        assert "decision" not in back(nothing)
+
+
 def test_loading_clears_the_outgoing_project_including_the_uploaders():
     """A file left in a file_uploader outlives the src_ entry it produced.
 

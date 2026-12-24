@@ -25,7 +25,7 @@ from ..hydraulics.analysis import PumpingTestAnalysis
 from ..models import DataFlag, DrillingLog, WaterQualitySample
 from ..quality.assess import WaterQualityAssessment, assess_sample
 from ..quality.standards import Limit
-from ..signoff import recommendation
+from ..signoff import to_sign
 from ..text import phrase_table
 
 
@@ -613,7 +613,7 @@ def build_view(
         # what is signed at each stage, and the reports that print it
         "signOff": {
             stage: {
-                "recommended": recommendation(stage, analysis=analysis, assessment=assessment, estimate=estimate),
+                **to_sign(stage, design=design, analysis=analysis, assessment=assessment, estimate=estimate),
                 "printedIn": printed_in,
             }
             for stage, printed_in in phrase_table("signoff.printed_in").items()

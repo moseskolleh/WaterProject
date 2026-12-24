@@ -294,7 +294,8 @@ await withPage(async (page, base, consoleErrors) => {
 
     // what is signed there, and what each report prints of it
     const signed = SIGN_OFF.decisions;
-    const signedFigures = { analysis, assessment: assessed, estimate: { price_usd: SIGN_OFF.price } };
+    const signedFigures = { analysis, assessment: assessed, estimate: SIGN_OFF.estimate,
+      design: C.designBorehole({ log, rules: C.defaultConfig().design }) };
     const signedLines = (report, decisions) => {
       const lines = C.signOffLines(report, decisions, signedFigures);
       return [lines.rows, lines.notes];
@@ -303,9 +304,24 @@ await withPage(async (page, base, consoleErrors) => {
       lines: Object.fromEntries(Object.keys(SIGN_OFF.lines)
         .map((report) => [report, signedLines(report, signed)])),
       nothing_signed: signedLines('handover', null),
+      gone: Object.fromEntries(Object.keys(SIGN_OFF.gone).map((report) => {
+        const lines = C.signOffLines(report, SIGN_OFF.of_other_parts, { analysis });
+        return [report, [lines.rows, lines.notes]];
+      })),
+      to_sign: Object.fromEntries(Object.keys(SIGN_OFF.to_sign)
+        .map((stage) => [stage, C.toSign(stage, signedFigures)])),
+      other_parts: Object.fromEntries(Object.keys(SIGN_OFF.other_parts)
+        .map((report) => [report, signedLines(report, SIGN_OFF.of_other_parts)])),
       verdicts: Object.fromEntries(Object.keys(SIGN_OFF.verdicts)
         .map((state) => [state, C.recommendation('quality', { assessment: { verdict_state: state } })])),
       no_figures: ['design', 'quality', 'costing'].map((stage) => C.recommendation(stage, {})),
+      kept: SIGN_OFF.held.map(([stage, record]) => C.cleanDecision(stage, record)),
+      certificate: SIGN_OFF.contract.kept_and_present.map(([kept, present]) => {
+        const contract = { lines: [{ quantity: 1, rate_usd: SIGN_OFF.contract.sum_usd }] };
+        const lines = C.signOffLines('procurement',
+          { costing: C.contractDecision(kept, present, contract) }, { contract });
+        return [lines.rows, lines.notes];
+      }),
     };
 
     // priced with the Costing page's settings, the ones the reference used
@@ -1175,6 +1191,7 @@ await withPage(async (page, base, consoleErrors) => {
       });
       return {
         rows: C.designSummaryRows(d).map((r) => [r[0], r[1]]),
+        signed: C.toSign('design', { design: d }).detail,
         basis: d.design_basis.slice(),
         flags: d.flags.map((f) => [f.level, f.code, f.message]),
         pump: d.pump_intake_m,
@@ -1203,7 +1220,7 @@ await withPage(async (page, base, consoleErrors) => {
 
   const R = reference;
   R.design_cases.forEach((ref, i) => {
-    for (const key of ['rows', 'basis', 'flags', 'pump', 'cement', 'works']) {
+    for (const key of ['rows', 'signed', 'basis', 'flags', 'pump', 'cement', 'works']) {
       check(`design case ${i + 1}: ${key}`,
         JSON.stringify(cases.design[i][key]) === JSON.stringify(ref[key]),
         `js ${JSON.stringify(cases.design[i][key])}\n     py ${JSON.stringify(ref[key])}`);
@@ -2467,7 +2484,8 @@ await withPage(async (page, base, consoleErrors) => {
   deep('spine: levels', parsed.spine.levels, R.spine.levels);
   deep('spine: piper percentages', parsed.spine.piper_percent, R.spine.piper_percent);
   deep('spine: quantity basis', parsed.spine.quantity_basis, R.spine.quantity_basis);
-  for (const key of ['lines', 'nothing_signed', 'verdicts', 'no_figures']) {
+  for (const key of ['lines', 'nothing_signed', 'gone', 'to_sign', 'other_parts', 'verdicts', 'no_figures',
+    'kept', 'certificate']) {
     deep(`sign-off: ${key}`, parsed.sign_off[key], R.sign_off[key]);
   }
   deep('portfolio: statistics', parsed.portfolio.stats, R.portfolio.stats);

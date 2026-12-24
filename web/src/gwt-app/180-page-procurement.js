@@ -7,7 +7,7 @@
    * ---------------------------------------------------------------------- */
 
   function procurementState() {
-    return Object.assign({ contract: null, measured: {}, variations: [],
+    return Object.assign({ contract: null, decision: null, measured: {}, variations: [],
       number: 1, date: '', previous: 0, due: '' }, store.get('procurement') || {});
   }
 
@@ -63,6 +63,8 @@
                       retention_percent: store.get('procurement.retention', 10),
                       advance_percent: store.get('procurement.advance', 0),
                     }),
+                  /* the price signed for it, which the certificates print */
+                  decision: spineLedger().costing || null,
                   measured: {}, variations: [], number: 1, previous: 0,
                 });
                 S.toast('Contract frozen.', 'ok');
@@ -108,7 +110,7 @@
         ? el('div.callout.callout-warn', el('p', C.phrase('scorecards.page_due_unread'))) : null,
       el('div.btn-row', [
         button('Start again from the estimate', function () {
-          saveProcurement({ contract: null, measured: {}, variations: [] });
+          saveProcurement({ contract: null, decision: null, measured: {}, variations: [] });
         }, { variant: 'ghost' }),
       ]),
     ].filter(Boolean)));
@@ -240,9 +242,12 @@
         charts.usePrintPalette(true);
         try {
           await S.withBusy(host, 'Building the certificate…', async function () {
+            /* the price signed for this contract, not the one on today's
+             * estimate, which goes on moving after the award */
+            var signed = C.contractDecision(state.decision, spineLedger().costing, contract);
             var builder = await GWT.docx.paymentCertificate({
-              style: config().style, contract: contract,
-              certificate: certificate, signOff: signOffFor('procurement'),
+              style: config().style, contract: contract, certificate: certificate,
+              signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
               /* a certificate makes no claim about the water, so it is not
                * held back by the costing gate's design requirements */
               readiness: reportReadiness('procurement'),

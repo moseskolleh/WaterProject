@@ -33,6 +33,28 @@ verdicts:
 yield_pending: >-
   the design, its yield still pending
 
+# What a signature stands for beside the figure recommended: the design, and
+# the bill of quantities behind the price. The yield and the rounded price can
+# stay as they were while a screen moves or two lines of the bill cancel out.
+# A decision keeps this text, "; " between its parts, and is out of date once a
+# part of it is another. So changing these words makes every design and every
+# price already signed read as out of date.
+signed_design: >-
+  total depth {depth:g} m; hole {hole}; casing {casing:g} in {material};
+  screens {screens}; slot {slot:g} mm; annular fill {fill}; grout {grout};
+  water level {level}; pump intake {intake}; rising main {rising_main}
+
+signed_line: >-
+  {item}, {quantity:g} {unit} at US$ {rate:.2f}
+
+signed_rates: >-
+  overheads {overheads:g}%; margin {margin:g}%
+
+# A water level, an intake or a rising main the design has none of, and a line
+# that only one of two bills has.
+not_known: not known
+no_such_line: no such line
+
 introduction: >-
   Each figure below was reviewed against the toolkit's recommendation before
   this report was issued.
@@ -47,9 +69,21 @@ overridden: >-
 flagged: >-
   {label}: signed while a check on the figures was still flagged.
 
-# A new test, sample or rate changes what is recommended after a decision was
-# signed. The report says so beside the decision instead of dropping it.
+# A new test, sample, log or rate changes what is recommended after a decision
+# was signed. The report says so beside the decision instead of dropping it.
+# Where the figure is the same, {before} and {now} are the parts of the design
+# or of the bill that differ.
 superseded: >-
   {label}: the figures have changed since this was signed. The toolkit
   recommended {before} then and recommends {now} now, so the decision needs
   to be signed again.
+
+# A verdict whose water sample was taken out: there is nothing to compare it
+# with, and the report around it says that there is no analysis.
+figures_gone: >-
+  {label}: the figures this was signed on are no longer in the project.
+
+# On a payment certificate, whose figure is the contract's sum and not an
+# estimate that can still change.
+contract_differs: >-
+  {label}: {value} was signed, and the contract was awarded at {contract}.

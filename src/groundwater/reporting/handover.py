@@ -405,7 +405,8 @@ def build_handover_report(
         ]
     # one page to sign, with what is signed for at the head of it
     rb.keep_together(signed)
-    rb.sign_off("handover", inputs.decisions, analysis=inputs.pumping, assessment=inputs.quality)
+    rb.sign_off("handover", inputs.decisions, design=inputs.design, analysis=inputs.pumping,
+                assessment=inputs.quality)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("handover"))

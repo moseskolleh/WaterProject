@@ -271,7 +271,12 @@ export interface SpineView {
   quality: QualityBlock | null;
   /** By stage: what is signed there, as raw text, and the reports that print
    * the decision. The recommendation is null where a stage has no figures. */
-  signOff: Record<'design' | 'quality' | 'costing', { recommended: string | null; printedIn: string }>;
+  signOff: Record<'design' | 'quality' | 'costing', {
+    recommended: string | null;
+    /** The design or the bill it stands for, "; " between its parts. */
+    detail: string | null;
+    printedIn: string;
+  }>;
   /** True when this payload was re-derived from analyst-placed screens. */
   edited: boolean;
 }

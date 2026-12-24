@@ -2752,6 +2752,8 @@ def test_the_depth_spine_prices_as_the_costing_page_does(sample_data):
     the catalogue rates, the default percentages and no mobilisation, so with
     the Costing page's overheads, VAT and distance changed the two disagreed.
     """
+    from groundwater.signoff import to_sign
+
     at = AppTest.from_file(APP, default_timeout=600)
     at.run()
     assert not at.exception, at.exception
@@ -2781,6 +2783,11 @@ def test_the_depth_spine_prices_as_the_costing_page_does(sample_data):
     assert costing["vat"] == pytest.approx(estimate.vat_usd, abs=0.005) and costing["vat"] > 0
     assert costing["directCost"] == pytest.approx(estimate.direct_cost_usd, abs=0.005)
     assert costing["overheadsPercent"] == 25.0
+    # and so is the bill behind the price, line for line, or a price signed
+    # here would read as out of date in the report built there
+    now = to_sign("costing", estimate=estimate)
+    signed = json.loads(workspace.proto.json_args)["view"]["signOff"]["costing"]
+    assert {key: signed[key] for key in now} == now
 
 
 def test_screens_placed_on_the_depth_spine_are_the_projects_design(sample_data):
@@ -2873,10 +2880,66 @@ def test_a_signed_decision_is_shown_and_saved_with_the_project(sample_data):
     assert json.loads(drawn.proto.json_args)["ledger"]["costing"]["value"] == "US$ 9,000"
 
 
+def test_the_list_of_decisions_is_held_to_the_figures_there_now(sample_data):
+    """The list under the section went by what had been signed, and called a
+    price accepted, in green, under a section that said it had changed. In
+    the browser demo of this app nothing else shows a decision."""
+    from groundwater.depth_spine.kept import hole_key
+
+    def said() -> dict[str, str]:
+        goto(at, "Depth Spine")
+        notes = [str(c.value) for c in at.caption]
+        return {name: next(line for line in (str(m.value) for m in at.markdown) if line.startswith(f"**{name}**"))
+                + " ".join(note for note in notes if label in note)
+                for name, label in (("Design", "Design and safe yield"), ("Water quality", "Water quality verdict"),
+                                    ("Costing & BoQ", "Price to client"))}
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    for role, name in (("log", "drilling_log"), ("pump", "constant_test"), ("wq", "water_quality")):
+        at.session_state[f"src_{role}"] = {"sample": f"dr_timbo/dr_timbo_{name}.xlsx"}
+    at.session_state["_project_files"] = ["log", "pump", "wq"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    now = json.loads(drawn.proto.json_args)["view"]["signOff"]
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {stage: {
+            "stage": stage, "status": "accepted", "value": what["recommended"], "recommended": what["recommended"],
+            "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True,
+            **({"detail": what["detail"]} if what["detail"] else {})} for stage, what in now.items()}}
+    at.run()
+    assert not at.exception, at.exception
+    assert all(line.endswith(":green[accepted]") for line in said().values()), said()
+
+    goto(at, "Pumping test")
+    at.number_input(key="seasonal_range").set_value(9.0)
+    at.run()
+    lines = said()
+    assert "pump intake 54 m then and recommends pump intake 55 m now" in lines["Design"]
+    # every dollar sign escaped, or Streamlit sets what is between two as a formula
+    assert r"recommended US\$ 10,873 then and recommends US\$ 10,901 now" in lines["Costing & BoQ"]
+    assert not any(":green[" in lines[name] for name in ("Design", "Costing & BoQ"))
+    assert lines["Water quality"].endswith(":green[accepted]")
+
+    # the sample taken out: the verdict was of figures that are gone
+    for key in ("src_wq", "wq_assessment"):
+        del at.session_state[key]
+    at.session_state["_project_files"] = ["log", "pump"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    lines = said()
+    assert "the figures this was signed on are no longer in the project" in lines["Water quality"]
+    assert ":green[" not in lines["Water quality"]
+
+
 def test_the_reports_print_the_decision_signed_on_their_figures(sample_data, monkeypatch):
     """The page signed decisions that no report printed. The completion
     report prints the design's as it was signed; a level typed afterwards
-    makes another design, and takes the signature with it."""
+    makes another design, and takes the signature with it. One that changes
+    from elsewhere, here with the annual swing the pumping page takes, keeps
+    the signature and has to say so, although the yield is the same."""
     import sys
 
     from docx import Document
@@ -2900,30 +2963,119 @@ def test_the_reports_print_the_decision_signed_on_their_figures(sample_data, mon
     at.run()
     goto(at, "Depth Spine")
     [drawn] = at.get("component_instance")
-    recommended = json.loads(drawn.proto.json_args)["view"]["signOff"]["design"]["recommended"]
+    now = json.loads(drawn.proto.json_args)["view"]["signOff"]["design"]
+    recommended = now["recommended"]
     at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
         "id": "1-1", "ledger": {"design": {
             "stage": "design", "status": "accepted", "value": recommended, "recommended": recommended,
-            "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}}}
+            "detail": now["detail"], "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}}}
     at.run()
     assert not at.exception, at.exception
 
-    def signed() -> list[list[str]]:
+    def signed(note: str = "") -> list[list[str]]:
         goto(at, "Borehole design")
         at.button(key="build_completion_report").click()
         at.run()
         assert not at.exception, at.exception
         document = Document(str(built.pop()))
-        # nothing the report prints has moved since it was signed
-        assert not any("to be signed again" in p.text for p in document.paragraphs)
+        # what the report says has moved since it was signed
+        said = [p.text for p in document.paragraphs if "to be signed again" in p.text]
+        assert len(said) == bool(note) and all(note in text for text in said), said
         return [[cell.text for cell in row.cells] for table in document.tables for row in table.rows
                 if "A. Kamara\n" in row.cells[-1].text]
 
-    assert signed() == [["Design and safe yield", "Accepted", recommended,
-                         "A. Kamara\n2026-01-15 09:30 UTC"]]
+    row = ["Design and safe yield", "Accepted", recommended, "A. Kamara\n2026-01-15 09:30 UTC"]
+    assert signed() == [row]
+    goto(at, "Pumping test")
+    at.number_input(key="seasonal_range").set_value(9.0)
+    at.run()
+    assert signed("recommended pump intake 54 m then and recommends pump intake 55 m now") == [row]
     at.number_input(key="design_swl").set_value(12.0)
     at.run()
     assert signed() == []
+
+
+def test_the_certificate_prints_the_price_signed_for_its_contract(sample_data, monkeypatch):
+    """A contract is frozen when it is awarded, and its certificate asked the
+    Depth Spine who had signed: a screen moved afterwards took the signature
+    out of it, and a rate changed afterwards said that the price had to be
+    signed again. The price signed is kept with the contract, in the project
+    file too."""
+    import sys
+
+    from docx import Document
+    from groundwater.depth_spine.kept import hole_key
+    from groundwater.project_io import serialize_project
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+    from views import procurement
+
+    built, saved = [], []
+    build = procurement.build_payment_certificate
+    monkeypatch.setattr(procurement, "build_payment_certificate",
+                        lambda *args, **more: built.append(build(*args, **more)) or built[-1])
+    monkeypatch.setattr(shared, "serialize_project",
+                        lambda *args: saved.append(serialize_project(*args)) or saved[-1])
+
+    def printed(at) -> list[list[str]]:
+        goto(at, "Procurement")
+        at.button(key="proc_build").click()
+        at.run()
+        assert not at.exception, at.exception
+        document = Document(str(built.pop()))
+        assert not any("to be signed again" in p.text or "was awarded at" in p.text for p in document.paragraphs)
+        return [[cell.text for cell in row.cells] for table in document.tables for row in table.rows
+                if row.cells[0].text == "Price to client"]
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["src_log"] = {"sample": "dr_timbo/dr_timbo_drilling_log.xlsx"}
+    at.session_state["_project_files"] = ["log"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    now = json.loads(drawn.proto.json_args)["view"]["signOff"]["costing"]
+    workspace = f"spine_workspace {hole_key(at.session_state['drilling_log'])}"
+    at.session_state[workspace] = {"id": "1-1", "ledger": {"costing": {
+        "stage": "costing", "status": "accepted", "value": now["recommended"],
+        "recommended": now["recommended"], "detail": now["detail"],
+        "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}}}
+    at.run()
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    row = ["Price to client", "Accepted", now["recommended"], "A. Kamara\n2026-01-15 09:30 UTC"]
+    assert printed(at) == [row]
+
+    # the margin raised, and then a screen moved, which takes the signatures off the section
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_margin").set_value(35.0)
+    at.run()
+    at.button(key="run_cost").click()
+    at.run()
+    assert printed(at) == [row]
+    goto(at, "Depth Spine")
+    at.session_state[workspace] = {"id": "1-2", "ledger": {}, "screens": [[27.5, 35.0]]}
+    at.run()
+    assert not at.exception, at.exception
+    assert not (at.session_state["spine_kept"].popitem()[1]).get("decisions")
+    assert printed(at) == [row]
+
+    # what Save project holds now; the next session saves its own
+    data = saved[-1]
+    fresh = AppTest.from_file(APP, default_timeout=600)
+    fresh.run()
+    fresh.file_uploader(key="project_upload").set_value(("timbo.yaml", data, "application/x-yaml"))
+    fresh.run()
+    fresh.button(key="project_load").click()
+    fresh.run()
+    assert printed(fresh) == [row]
 
 
 def test_the_scanned_sheets_page_says_what_it_could_not_read(sample_data):

@@ -21,10 +21,10 @@ from typing import Any
 from pathlib import Path
 
 from ..config import Config
-from ..costing.model import CostEstimate
 from ..verification import Issue
 from ..models import SiteMetadata
 from ..procurement import Certificate, Contract, contract_summary
+from ..signoff import contract_decision
 from .context import _figures_dir, add_area_section
 from .docx_utils import ReportBuilder
 
@@ -43,12 +43,14 @@ class PaymentCertificateInputs:
     #: unless a directory is named.
     site: SiteMetadata | None = None
     figures_dir: Path | None = None
-    #: The decisions signed on the Depth Spine, by stage
-    #: (:mod:`groundwater.signoff`), printed where the report carries the
-    #: figure they were signed on.
+    #: The price decision kept with the contract when it was awarded. It is the
+    #: one printed: a later change to the design or to a rate takes the
+    #: signature off the Depth Spine, or puts it on another price, and leaves
+    #: the contract as it is.
+    awarded: dict | None = None
+    #: The decisions on the Depth Spine now, by stage
+    #: (:mod:`groundwater.signoff`), for a price signed after the award.
     decisions: dict | None = None
-    #: The estimate the price was signed on, to say whether it has moved since.
-    estimate: CostEstimate | None = None
 
 
 def build_payment_certificate(inputs: PaymentCertificateInputs,
@@ -156,5 +158,6 @@ def build_payment_certificate(inputs: PaymentCertificateInputs,
         name=inputs.prepared_by, role=inputs.prepared_role,
         organisation=(config.style.organisation if config else ""),
     )
-    rb.sign_off("procurement", inputs.decisions, estimate=inputs.estimate)
+    signed = contract_decision(inputs.awarded, (inputs.decisions or {}).get("costing"), contract)
+    rb.sign_off("procurement", {"costing": signed}, contract=contract)
     return rb.save(out_path)
