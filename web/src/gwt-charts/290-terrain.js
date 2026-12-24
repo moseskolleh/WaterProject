@@ -385,9 +385,9 @@
       sheet.appendChild(host);
       /* as far as the edge of the page, or the latitudes of the map beside it */
       var right = ((i + 1) % columns ? x + across - 12 : page.points) - x - wide;
-      var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high, plain: !known, right: right });
+      var frame_ = mapFrame({ page: page, host: host, box: box, wide: wide, high: high, plain: !known, right: right });
       var panel = {
-        under: frame_.layer.ground, layer: frame_.layer.data, over: frame_.layer.marks,
+        under: frame_.layer.ground, layer: frame_.layer.data, over: frame_.layer.marks, page: page, wide: wide,
         project: function (lon, lat) {
           var at = frame_.toPoints(lon, lat);
           return [at[0], high - at[1]];
@@ -406,10 +406,7 @@
         spots.push([site.lon, site.lat]);
       }
       frame_.scaleAndNorth(spots);
-      if (spots.length) {
-        frame_.markerName(site.lon, site.lat, site.label || 'Site', 8.6, MAP_SITE,
-          { weight: 'bold', gap: 8, must: true, kind: 'site' });
-      }
+      if (spots.length) nameSite(frame_, site);
       if (known) frame_.places({ most: 10 });
       frame_.graticule(several);
       frame_.neatline();
@@ -977,10 +974,14 @@
                 fill: PLAN_LINE, 'data-station': line.id }));
             });
             var name = C.phrase('survey_plan.line_name', { line: line.id }), east = line.direction[0] >= 0;
-            var x = points[0][0] + (east ? -4 : 4), y = points[0][1], w = typeWidth(name, 7, 'bold');
+            var size = nameSize(panel.page, 7), w = typeWidth(name, size, 'bold');
+            var x = points[0][0] + (east ? -4 : 4), y = points[0][1];
+            /* a line that starts by the edge of the map has its name over it */
+            var in_ = east ? Math.max(x, w + 3) : Math.min(x, panel.wide - w - 3);
+            if (in_ !== x) { x = in_; y -= 10; }
             layer.appendChild(svgEl('text', {
               x: tenth(x), y: tenth(y + 2.5), 'text-anchor': east ? 'end' : 'start',
-              'font-size': 7, 'font-weight': 700, fill: PLAN_LINE, stroke: '#FFFFFF', 'stroke-width': 2.2,
+              'font-size': tenth(size, 100), 'font-weight': 700, 'data-line-name': line.id, fill: PLAN_LINE, stroke: '#FFFFFF', 'stroke-width': 2.2,
               'stroke-opacity': 0.9, 'paint-order': 'stroke', text: name,
             }));
             panel.keepClear(east ? x - w : x, y - 4, east ? x : x + w, y + 4);

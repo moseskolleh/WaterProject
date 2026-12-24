@@ -62,9 +62,8 @@ async function faults({ width, print }) {
         if (meet(boxes[i], boxes[j], 0.7 * unit)) said.push(`"${t.textContent}" is written over "${texts[j].textContent}"`);
       }
       const seen = Number(t.getAttribute('font-size')) * ctm.a;
-      /* a survey whose labels have no room on a phone's map is given the
-       * report's, to be read by enlarging it */
-      if (!print && seen < 5.9 && !(width < 500 && name === 'drill targets along a line')) {
+      /* on a phone nothing under 8 px, which is as small as can be read there */
+      if (!print && seen < (width < 500 ? 8 : 5.9)) {
         said.push(`"${t.textContent}" is ${seen.toFixed(1)} px high`);
       }
     });

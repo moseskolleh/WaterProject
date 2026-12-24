@@ -116,8 +116,8 @@
       return Number(a.kind !== 'recommended point') - Number(b.kind !== 'recommended point');
     }).forEach(function (point) {
       if (!point.label) return;
-      map.markerName(point.lon, point.lat, String(point.label), 7.2, '#222222',
-        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5),
+      map.markerName(point.lon, point.lat, String(point.label), nameSize(map.page, 7.2), '#222222',
+        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5) * map.page.names,
           must: point.kind === 'recommended point', kind: 'point' });
     });
   }

@@ -1030,7 +1030,9 @@
   function mapFrame(spec) {
     var box = spec.box, wide = spec.wide, high = spec.high, zone = spec.zone || null;
     var extent = spec.extent || box;
-    var table = mapTable(), colours = table.colours, sizes = table.type;
+    var table = mapTable(), colours = table.colours, sizes = Object.assign({}, table.type);
+    Object.keys(sizes).forEach(function (kind) { sizes[kind] = nameSize(spec.page, sizes[kind]); });
+    var dots = TOWN_DOTS.map(function (dot) { return tenth(dot * spec.page.names, 100); });
     var widthKm = zone ? (extent[2] - extent[0]) / 1000 : boxWidthKm(box);
     var detail = detailFor(widthKm);
     var ground = !spec.plain && groundCovers(box) ? theGround() : null;
@@ -1329,15 +1331,15 @@
     /* A marker, and the ground under it kept clear of names. One with a title
      * answers the pointer, so that it says its name under it. */
     function marker_(lon, lat, shape, size, colour, options) {
-      var at = toPoints(lon, lat), o = options || {};
-      var node = mapMarker(at[0], high - at[1], shape, size, colour, o.edge || '#FFFFFF', 1);
+      var at = toPoints(lon, lat), o = options || {}, across = tenth(size * spec.page.names, 100);
+      var node = mapMarker(at[0], high - at[1], shape, across, colour, o.edge || '#FFFFFF', 1);
       if (o.title) {
         node.appendChild(svgEl('title', { text: o.title }));
         node.setAttribute('pointer-events', 'all');
       }
       if (o.kind) node.setAttribute('data-marker', o.kind);
       layer.marks.appendChild(node);
-      keepClear(lon, lat, size / 2);
+      keepClear(lon, lat, across / 2);
     }
 
     /* No name within `radius` points of a marker drawn here, and none that
@@ -1424,7 +1426,7 @@
     function keepHeadquarters() {
       if (!ground) return;
       townsHere(1).forEach(function (town) {
-        var radius = TOWN_DOTS[town.place.rank] / 2;
+        var radius = dots[town.place.rank] / 2;
         if (!town.place.home || !board.dotFits(town.at[0], town.at[1], radius, 0.6)) return;
         board.mark(town.at[0], town.at[1], radius);
         townsKept.push(town.place);
@@ -1442,7 +1444,7 @@
 
     /* One town, its dot and its name, if there is room for both. */
     function nameTown(town) {
-      var place = town.place, at = town.at, dot = TOWN_DOTS[place.rank], kept = townsKept.indexOf(place) >= 0;
+      var place = town.place, at = town.at, dot = dots[place.rank], kept = townsKept.indexOf(place) >= 0;
       if (townsNamed.indexOf(place) >= 0) return true;
       if (!kept && !board.dotFits(at[0], at[1], dot / 2)) return false;
       var tone = !place.home ? colours.country_name : place.rank < 3 ? colours.town : colours.village;
@@ -1694,7 +1696,7 @@
       ground.peaks.forEach(function (peak) {
         var lon = peak[1], lat = peak[2];
         if (!(lon > box[0] && lon < box[2] && lat > box[1] && lat < box[3])) return;
-        if (markerName(lon, lat, peak[0] + ' ' + S.thousands(Math.round(peak[3])) + ' m', 5.8, colours.peak,
+        if (markerName(lon, lat, peak[0] + ' ' + S.thousands(Math.round(peak[3])) + ' m', LEAST_TYPE, colours.peak,
           { kind: 'peak' })) {
           var at = toPoints(lon, lat);
           layer.marks.appendChild(mapMarker(at[0], high - at[1], '^', 3.8, colours.peak));
@@ -1785,12 +1787,15 @@
           width: tenth(bar / 4, 100), height: tenth(thick, 100), fill: i % 2 ? '#FFFFFF' : MAP_INK,
           stroke: MAP_INK, 'stroke-width': 0.5 }));
       }
-      var inMetres = km < 1, unit = inMetres ? 1000 : 1;
-      [[0, '0'], [0.5, C.formatG(km * unit / 2)], [1, C.formatG(km * unit) + (inMetres ? ' m' : ' km')]]
-        .forEach(function (mark) {
-          group.appendChild(svgEl('text', { x: tenth(left + bar * mark[0]), y: tenth(foot - thick * 1.7),
-            'text-anchor': 'middle', 'font-size': 6.2, fill: MAP_INK, text: mark[1] }));
-        });
+      var inMetres = km < 1, unit = inMetres ? 1000 : 1, half = C.formatG(km * unit / 2), whole = C.formatG(km * unit);
+      var last = whole + (inMetres ? ' m' : ' km'), wideLast = typeWidth(last, 6.2);
+      /* on a bar this short "25" and "50 km" would read as 2550 km: the number
+       * alone stands over the end of the bar there, and its unit after it */
+      var on = bar / 2 < (typeWidth(half, 6.2) + wideLast) / 2 + 4 ? (wideLast - typeWidth(whole, 6.2)) / 2 : 0;
+      [[0, '0'], [bar / 2, half], [bar + on, last]].forEach(function (mark) {
+        group.appendChild(svgEl('text', { x: tenth(left + mark[0]), y: tenth(foot - thick * 1.7),
+          'text-anchor': 'middle', 'font-size': 6.2, fill: MAP_INK, text: mark[1] }));
+      });
 
       var arrow = plate(placed(two[1]), 22, 34, 'north');
       var base = 34 * 0.88, tip = 34 * 0.32, notch = base - (base - tip) * 0.22;
@@ -1941,6 +1946,7 @@
 
     return {
       box: box, ground: ground, detail: detail, layer: layer, board: board, waits: waits, widthKm: widthKm,
+      page: spec.page,
       toPoints: toPoints, drawGround: drawGround, reference: reference, outline: outline, area: area, lines: lines,
       marker: marker_, markerName: markerName, write: write, places: places, riverNames: riverNames,
       keepHeadquarters: keepHeadquarters,
@@ -2132,19 +2138,29 @@
 
   /* -------------------------------------------------------------- the page */
 
+  /* The credits: the smallest type there is on a map. */
+  var LEAST_TYPE = 5.8;
+
   /* The page a map is laid out on: its width in points and in the units of
-   * its SVG. In a report it is the 6.3 inches the figure is printed at. On a
-   * phone a page that wide is shown at half its size and its names at a third
-   * of a letter's height, so there it is a narrower page, with fewer names. */
+   * its SVG, and the size of the names and markers on it against those in a
+   * report. There it is the 6.3 inches the figure is printed at. On a phone a
+   * page that wide is shown at half its size and its names at a third of a
+   * letter's height, so there it is a narrower page, with fewer names: so narrow
+   * that the credits show 8 px high. The names and markers are smaller beside
+   * the rest of it, though no name is under 8 px: at full size a map of the
+   * country had no room there for the names of its districts. */
   function mapPage(width) {
     var page = reportPage(width);
     if (printDepth > 0 || typeof window === 'undefined' || (window.innerWidth || 1000) >= 700) return page;
     var narrow = figureWidth(640);
-    return { units: narrow, points: narrow / 1.5 };
+    return { units: narrow, points: narrow / 1.8, names: 1.5 / 1.8 };
   }
 
   /* The page of a report: 6.3 inches between its margins. */
-  function reportPage(width) { return { units: width || 640, points: 6.3 * 72 }; }
+  function reportPage(width) { return { units: width || 640, points: 6.3 * 72, names: 1 }; }
+
+  /* The size of a name on a map of this page. */
+  function nameSize(page, size) { return Math.max(LEAST_TYPE, size * page.names); }
 
   /* The sheet of paper a map is drawn on: light in the dark theme too, because
    * its colours are the data's. Draw on `.sheet`, whose units are points, and
@@ -2197,7 +2213,7 @@
     /* a frame as wide as the page allows, shaped like the ground it shows */
     var wide = Math.min(page.points - LEFT - RIGHT, 460.8 / shape), high = wide * shape;
     var room = page.points - 2 * EDGE, title = titleRows(spec.title, room), TOP = 24.5 + title.more;
-    var credit = typeLines(creditLine(spec.credits || []), room, 5.8);
+    var credit = typeLines(creditLine(spec.credits || []), room, LEAST_TYPE);
     var notes = typeLines((spec.notes || []).filter(Boolean).join('  '), room, 6.4);
     var key = mapKeyRows(spec.key || [], room), keyTitle = key.rows.length ? spec.keyTitle : '';
     var keyTop = TOP + high + BOTTOM, noteTop = keyTop + key.high + (keyTitle ? 11.5 : 0);
@@ -2208,7 +2224,7 @@
     var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high), 'data-box': box.join(' '),
       transform: 'translate(' + tenth(LEFT + slack) + ' ' + tenth(TOP) + ')' });
     sheet.appendChild(host);
-    var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high, right: RIGHT + slack });
+    var frame_ = mapFrame({ page: page, host: host, box: box, wide: wide, high: high, right: RIGHT + slack });
 
     return {
       frame: frame_, svg: paper.svg,
@@ -2218,7 +2234,7 @@
         if (keyTitle) paper.small([keyTitle], EDGE, keyTop - 1.1, 7.2, 0, MAP_INK, { 'font-weight': 700 });
         drawMapKey(sheet, key, EDGE, keyTop + 1.4 + (keyTitle ? 11.5 : 0), room);
         paper.small(notes, EDGE, noteTop, 6.4, 8.8, MAP_INK_MUTED);
-        paper.small(credit, EDGE, creditTop, 5.8, 8.1, MAP_INK_FAINT);
+        paper.small(credit, EDGE, creditTop, LEAST_TYPE, 8.1, MAP_INK_FAINT);
         return paper.finish(creditTop + (credit.length ? credit.length * 8.1 + 3.6 : 0) + 2, frame_.waits);
       },
     };
