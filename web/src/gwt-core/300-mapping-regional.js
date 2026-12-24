@@ -222,12 +222,21 @@
     return String(name || '').split(' (')[0];
   }
 
+  /* A name by its letters and digits alone, which is how two are compared:
+   * _plain_name. A sheet has "Dembelia-Sinkunia" and the census "Loko Masama". */
+  function plainName(written) {
+    return String(written === null || written === undefined ? '' : written)
+      .toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
   /** The chiefdoms of today a written name covers, in the layer's order:
    * chiefdoms_named.
    *
-   * Usually one. "Makari Gbanti" is two, because it was split in 2017. "Koya"
-   * is two chiefdoms in two districts, and `district`, as the sheet gives it,
-   * says which. Empty when nothing answers to the name. The names table holds
+   * Usually one. "Makari Gbanti" was split in 2017 and is two, and a chiefdom
+   * split then is all of its parts, whatever district each is in today. "Koya"
+   * is three chiefdoms in three districts, and `district`, as the sheet gives
+   * it, says which. Empty when nothing answers to the name, or nothing in the
+   * district stated: the map is then the district's. The names table holds
    * the other ways a chiefdom is written: the census spells some its own way,
    * an older boundary file cut some short, and the chiefdoms split in 2017
    * still stand on older sheets under the name of the whole.
@@ -236,25 +245,24 @@
    * @returns {string[]}
    */
   function chiefdomsNamed(written, district) {
-    var wanted = String(written === null || written === undefined ? '' : written)
-      .trim().toLowerCase();
+    var wanted = plainName(written);
     if (!wanted) return [];
     var polys = regionalPolys();
-    for (var i = 0; i < polys.length; i++) {
-      if (polys[i].name.toLowerCase() === wanted) return [polys[i].name];
-    }
-    var covered = {};
-    ((GWT.data || {}).chiefdomNames || []).forEach(function (row) {
-      if (String(row.written || '').trim().toLowerCase() === wanted) {
-        covered[String(row.chiefdom || '').trim()] = true;
-      }
+    var rows = ((GWT.data || {}).chiefdomNames || []).filter(function (row) {
+      return plainName(row.written) === wanted;
     });
+    var listed = rows.map(function (row) { return String(row.chiefdom || '').trim(); });
     var found = polys.filter(function (poly) {
-      return own(covered, poly.name) || chiefdomLabel(poly.name).toLowerCase() === wanted;
+      return rows.length ? listed.indexOf(poly.name) >= 0 : plainName(poly.name) === wanted;
     });
-    var there = districtNamed(district).names;
-    var chosen = found.filter(function (poly) { return there.indexOf(poly.district) >= 0; });
-    return (chosen.length ? chosen : found).map(function (poly) { return poly.name; });
+    /* a district the layer does not know says nothing of where the site is */
+    var there = districtNamed(district).names.filter(function (name) {
+      return polys.some(function (poly) { return poly.district === name; });
+    });
+    if (there.length && rows.length && !rows.some(function (row) { return row.basis === 'before 2017'; })) {
+      found = found.filter(function (poly) { return there.indexOf(poly.district) >= 0; });
+    }
+    return found.map(function (poly) { return poly.name; });
   }
 
   /* The district polygons of the bundled boundary layer, each with its outer

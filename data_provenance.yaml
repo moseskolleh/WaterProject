@@ -623,11 +623,14 @@ datasets:
     share_alike: false
     changes_made: >-
       One row per other spelling. A chiefdom from before 2017 is matched to
-      each chiefdom of today that has more than half of its ground inside it.
+      each chiefdom of today that has more than half of its ground inside it,
+      under the name as the older layer cuts it off and under the whole name.
+      Koya is entered for Koya Rural as well, as it is written in the Western
+      Area.
     files:
       - path: src/groundwater/data/sl_chiefdom_names.csv
-        bytes: 3013
-        sha256: 03c93b24edd869b0fa70383e6a152d44cda7b0629b68502e600b9d4a95b5c4f0
+        bytes: 3549
+        sha256: 2015c1b83facd0e27fece1251b0026dace57632bc1c608ba80a88a8f78e63e1e
         derived: true
 
 

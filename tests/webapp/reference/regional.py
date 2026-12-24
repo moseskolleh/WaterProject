@@ -43,6 +43,9 @@ _WRITTEN_CHIEFDOMS = [
     ("sanda magbolontor", "Port Loko"), ("Makari Gbanti", "Bombali"), ("Makari Gbanti", ""),
     ("Koya", "Kenema"), ("Koya", "Port Loko District"), ("Koya", ""), ("Koya (Kenema)", ""),
     ("Gbanti", "Karene"), ("Gbanti", "Bombali"), (" Bo City ", "Bo"), ("Atlantis", "Bo"), ("", "Bo"),
+    ("Koya", "Western Area"), ("Koya", "Bo"), ("Koya", "Atlantis"), (" - ", "Bo"),
+    ("Gbendembu Ngowahun", "Bombali"), ("Folosaba Dembelia", "Koinadugu"), ("TMS", "Port Loko"),
+    ("Dembelia-Sinkunia", "Falaba"), ("Kholifa Mamuntha/ Mayosso", "Tonkolili"), ("Port Loko City", "Port Loko"),
 ]
 
 

@@ -26,6 +26,7 @@ import csv
 import functools
 import io
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Iterable
@@ -262,9 +263,15 @@ def district_of(
     return hit.name if hit is not None else ""
 
 
+def _plain_name(written: str) -> str:
+    """A name by its letters and digits alone, which is how two are compared:
+    a sheet has "Dembelia-Sinkunia" and the census "Loko Masama"."""
+    return re.sub(r"[^a-z0-9]", "", (written or "").lower())
+
+
 @functools.lru_cache(maxsize=1)
-def _written_names() -> tuple[tuple[str, str], ...]:
-    """The other ways a chiefdom is written: ``(as written, chiefdom)``.
+def _written_names() -> tuple[tuple[str, str, str], ...]:
+    """The other ways a chiefdom is written: ``(as written, chiefdom, basis)``.
 
     The census spells some its own way, the boundary release cuts some
     short, and the chiefdoms split in 2017 still stand on older sheets
@@ -272,7 +279,7 @@ def _written_names() -> tuple[tuple[str, str], ...]:
     """
     text = bundled_text("sl_chiefdom_names.csv")
     return tuple(
-        (row["written"].strip().lower(), row["chiefdom"].strip())
+        (_plain_name(row["written"]), row["chiefdom"].strip(), row["basis"].strip())
         for row in csv.DictReader(io.StringIO(text))
     )
 
@@ -280,23 +287,25 @@ def _written_names() -> tuple[tuple[str, str], ...]:
 def chiefdoms_named(written: str, district: str = "") -> tuple[str, ...]:
     """The chiefdoms of today a written name covers, in the layer's order.
 
-    Usually one. "Makari Gbanti" is two, because it was split in 2017.
-    "Koya" is two chiefdoms in two districts, and ``district``, as the sheet
-    gives it, says which. Empty when nothing answers to the name.
+    Usually one. "Makari Gbanti" was split in 2017 and is two, and a chiefdom
+    split then is all of its parts, whatever district each is in today.
+    "Koya" is three chiefdoms in three districts, and ``district``, as the
+    sheet gives it, says which. Empty when nothing answers to the name, or
+    nothing in the district stated: the map is then the district's.
     """
-    wanted = (written or "").strip().lower()
+    wanted = _plain_name(written)
     if not wanted:
         return ()
     areas = _cached_chiefdoms()
-    for area in areas:
-        if area.name.lower() == wanted:
-            return (area.name,)
-    covered = {name for other, name in _written_names() if other == wanted}
-    found = [area for area in areas
-             if area.name in covered or area.label.lower() == wanted]
-    there = set(_district_named(district)[1])
-    chosen = [area for area in found if area.district in there] or found
-    return tuple(area.name for area in chosen)
+    listed = {name: basis for other, name, basis in _written_names() if other == wanted}
+    if not listed:
+        return tuple(area.name for area in areas if _plain_name(area.name) == wanted)
+    found = [area for area in areas if area.name in listed]
+    # a district the layer does not know says nothing of where the site is
+    there = {area.district for area in areas} & set(_district_named(district)[1])
+    if there and "before 2017" not in listed.values():
+        found = [area for area in found if area.district in there]
+    return tuple(area.name for area in found)
 
 
 def load_chiefdoms(path: str | Path | None = None) -> list[AdminArea]:

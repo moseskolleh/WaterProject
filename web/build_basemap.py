@@ -167,6 +167,19 @@ CENSUS_TO_CHIEFDOM = {
     ("Western Area Urban", "West 3"): "West III",
 }
 
+#: A chiefdom as the sheets of its district write it. The Western Area has a
+#: Koya of its own, which the census and the boundary file call Koya Rural.
+WRITTEN_SHORT = {"Koya": "Koya Rural"}
+
+#: The chiefdoms divided in 2017 whose names the older layer cuts off at its
+#: fifteenth letter, in full.
+FORMER_NAMES = {
+    "Bureh Kasseh Ma": "Bureh Kasseh Maconteh",
+    "Folosaba Dembel": "Folosaba Dembelia",
+    "Gbanti Kamarank": "Gbanti Kamaranka",
+    "Gbendembu Ngowa": "Gbendembu Ngowahun",
+}
+
 #: Two pieces, 20 and 12 square kilometres, that the release still files under
 #: the chiefdom divided in 2017 instead of under one of its successors. They
 #: keep that name and their district. Which successor each belongs to is not
@@ -735,15 +748,19 @@ def build_tables(rows: list[dict], former: Path | None) -> None:
         if row["released"] != row["name"]:
             other[row["released"], row["name"]] = "boundary release"
     for _, census, name in crosswalk:
-        if census != name and census != "Port Loko City":
+        if census != name:
             other.setdefault((census, name), "2015 census")
+    for written, name in WRITTEN_SHORT.items():
+        other.setdefault((written, name), "short form")
     for written, name in _kept_names() if former is None else former_names(rows, former):
         other.setdefault((written, name), "before 2017")
-    known = {_plain(name) for name in by_name}
-    listed = [
-        [written, name, basis] for (written, name), basis in sorted(other.items())
-        if not (_plain(written) in known and written not in ("Koya", "Gbanti"))
-    ]
+    # The lookups compare names by their letters alone, so one that differs
+    # from a chiefdom's own in a space or a hyphen needs no row. The names of
+    # the two pieces that were not divided do: on a sheet they mean the whole
+    # chiefdom they were left over from.
+    known = {_plain(name) for name in by_name if name not in NOT_DIVIDED}
+    listed = [[written, name, basis] for (written, name), basis in sorted(other.items())
+              if _plain(written) not in known]
     _write_csv(OUT / "sl_chiefdom_names.csv", ["written", "chiefdom", "basis"], listed)
 
 
@@ -778,7 +795,7 @@ def former_names(rows: list[dict], former: Path) -> list[tuple[str, str]]:
         name = feature["properties"]["name"].strip()
         for new, ground in today:
             if ground.area and shapely.intersection(ground, old).area > 0.5 * ground.area:
-                out.append((name, new))
+                out += [(written, new) for written in {name, FORMER_NAMES.get(name, name)}]
     return out
 
 

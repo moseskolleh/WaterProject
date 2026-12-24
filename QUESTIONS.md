@@ -61,7 +61,8 @@ need real project inputs or decisions to finish calibrating it.
    (d) Koya and Gbanti, which are each the name of two chiefdoms in two
    districts. The toolkit writes the district after the name, for
    example "Koya (Kenema)"; a sheet that says only "Koya" is read
-   together with its district.
+   together with its district, and in the Western Area it means Koya
+   Rural.
 
 8. **Costing unit rates are indicative (added with the costing
    module).** The catalogue in
