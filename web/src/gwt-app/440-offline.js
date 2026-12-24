@@ -14,7 +14,12 @@
     navigator.serviceWorker.register('sw.js').then(function (reg) {
       /* Once it controls the page the app is on disk; say so where the user
        * is deciding whether to trust it in the field. */
-      navigator.serviceWorker.ready.then(refreshInstallCard);
+      navigator.serviceWorker.addEventListener('controllerchange', refreshInstallCard);
+      navigator.serviceWorker.ready.then(function (ready) {
+        /* A page that was on its way while the worker took over is not among
+         * those it claimed, and has to ask (sw.js). */
+        if (!offlineReady() && ready.active) ready.active.postMessage('claim');
+      });
       reg.addEventListener('updatefound', function () {
         var incoming = reg.installing;
         if (!incoming) return;

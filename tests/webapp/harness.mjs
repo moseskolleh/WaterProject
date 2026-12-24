@@ -28,6 +28,7 @@ const TYPES = {
  * need this to stage a release that cannot install - a worker listing a file
  * the server will not serve - and a deploy that is missing a file is not
  * something to reproduce by deleting it out of docs/ mid-test.
+ * With `after`, a function that gives a promise, the answer waits for it.
  *
  * `network` is how those checks take the network away. Setting `network.down`
  * makes the server drop connections rather than answer them, which is what
@@ -50,6 +51,7 @@ export async function serveDocs(options = {}) {
       if (Object.prototype.hasOwnProperty.call(overlay, url.pathname)) {
         const entry = overlay[url.pathname];
         if (!entry) throw new Error('withheld');
+        if (entry.after) await entry.after();
         res.writeHead(200, { 'Content-Type': entry.type || 'text/javascript' });
         res.end(entry.body);
         return;

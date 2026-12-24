@@ -440,6 +440,52 @@ await withPage(async (page, base, consoleErrors) => {
     unexpected.length === 0, unexpected.slice(0, 10).join('\n     '));
 }, { overlay, network });
 
+// --- a page on its way while the worker takes over -------------------------
+// Reloading in the first second, or opening a second tab, asks for a page before
+// there is a worker, and the page is there only after the worker has claimed the
+// ones it found. It belonged to no worker for as long as it stayed open: what it
+// fetches on demand, the maps and the reports among it, came from the network or
+// not at all. The page here is held back until the worker has taken over, and the
+// worker until the page has been asked for.
+await (async () => {
+  const pages = {}, asked = Promise.withResolvers(), taken = Promise.withResolvers();
+  await withPage(async (page, base) => {
+    const shell = await readFile(new URL('../../docs/index.html', import.meta.url), 'utf-8');
+    pages['/depth-spine.md'] = { body: '', type: 'text/markdown', after: () => asked.promise };
+    pages['/later.html'] = { body: shell, type: 'text/html',
+      after: () => { asked.resolve(); return taken.promise; } };
+    const controlled = async (tab, tenths) => tab.evaluate(async (most) => {
+      const worker = navigator.serviceWorker;
+      await worker.ready;
+      for (let i = 0; i < most && !worker.controller; i += 1) await new Promise((r) => setTimeout(r, 100));
+      return !!worker.controller;
+    }, tenths);
+
+    const watcher = await page.context().newPage();
+    await watcher.goto(base + '/__engine.html');
+    await page.goto(base + '/index.html', { waitUntil: 'load' });
+    const second = page.goto(base + '/later.html', { waitUntil: 'load' });
+    const first = await controlled(watcher, 100);
+    taken.resolve();
+    await second;
+    const late = await controlled(page, 50);
+    check('install: a page on its way while the worker takes over is claimed as well',
+      first && late, JSON.stringify({ first, late }));
+
+    // Shift and Reload goes round the worker on purpose, and can bring a newer
+    // release than the worker's: the two are not mixed under one page
+    const browser = await page.context().newCDPSession(page);
+    await browser.send('ServiceWorker.enable');
+    await browser.send('ServiceWorker.stopAllWorkers');
+    const loaded = page.waitForEvent('load');
+    await browser.send('Page.reload', { ignoreCache: true });
+    await loaded;
+    await page.waitForFunction(() => window.GWT && window.GWT.app);
+    check('install: a page that went round the worker later is left to the network',
+      await controlled(page, 15) === false);
+  }, { overlay: pages });
+})();
+
 // --- the Depth Spine, with no network at all --------------------------------
 // The workspace is a separate build, drawn in Streamlit and in the browser
 // demo rather than from docs/, and it was the one page that asked Google for
