@@ -434,8 +434,8 @@
     var grid = svgEl('g', { 'aria-hidden': 'true' });
     svg.appendChild(grid);
 
-    var xTicks = spec.xTicks || (xLog ? logTicks(xd) : linTicks(xd, 6));
-    var yTicks = spec.yTicks || (yLog ? logTicks(yd) : linTicks(yd, 6));
+    var xTicks = spec.xTicks || (xLog ? logAxisTicks(xd) : linTicks(xd, 6));
+    var yTicks = spec.yTicks || (yLog ? logAxisTicks(yd) : linTicks(yd, 6));
 
     /* log paper is ruled at every whole step of the decade, lightly */
     if (spec.minorGrid) {
@@ -457,8 +457,10 @@
       }
     }
 
+    /* what a number stands for is written on it for the checks of
+     * tests/webapp/figures.mjs */
     xTicks.forEach(function (t) {
-      var x = fx(t.value === undefined ? t : t.value);
+      var value = t.value === undefined ? t : t.value, x = fx(value);
       if (!isFinite(x)) return;
       /* A figure whose fill carries the reading rules its own grid off: the
        * geoelectric section and the layer pseudo-section call ax.grid(False)
@@ -473,7 +475,7 @@
       }
       /* a tick label centred on the last tick hangs off the right edge of the
        * viewBox; the outermost ones are anchored inwards instead */
-      var label = t.label === undefined ? tickLabel(t) : t.label;
+      var label = tickLabel(t);
       var half = textWidth(label, 11) / 2;
       var anchor = 'middle';
       if (x + half > width - 3) anchor = 'end';
@@ -482,11 +484,11 @@
         x: anchor === 'end' ? Math.min(x + half, width - 3)
           : (anchor === 'start' ? Math.max(x - half, 3) : x),
         y: margin.top + plotH + 17, 'text-anchor': anchor,
-        'font-size': 11, fill: p.muted, text: label,
+        'font-size': 11, fill: p.muted, 'data-tick': 'x ' + value, text: label,
       }));
     });
     yTicks.forEach(function (t) {
-      var y = fy(t.value === undefined ? t : t.value);
+      var value = t.value === undefined ? t : t.value, y = fy(value);
       if (!isFinite(y)) return;
       if (spec.grid !== false) {
         grid.appendChild(svgEl('line', {
@@ -496,8 +498,7 @@
       }
       grid.appendChild(svgEl('text', {
         x: margin.left - 8, y: y + 4, 'text-anchor': 'end',
-        'font-size': 11, fill: p.muted,
-        text: t.label === undefined ? tickLabel(t) : t.label,
+        'font-size': 11, fill: p.muted, 'data-tick': 'y ' + value, text: tickLabel(t),
       }));
     });
 
@@ -556,14 +557,14 @@
     };
   }
 
+  /* The label of a tick, or its number to six figures, as Python's :g writes
+   * one. Rounded to three decimals, 0, 0.0005, 0.001 and 0.0015 were labelled
+   * 0, 0.001, 0.001 and 0.002. */
   function tickLabel(t) {
+    if (t.label !== undefined) return t.label;
     var v = t.value === undefined ? t : t.value;
     if (v === 0) return '0';
-    var abs = Math.abs(v);
-    if (abs >= 10000) return S.thousands(v, 0);
-    if (abs >= 10) return String(Math.round(v * 100) / 100);
-    if (abs >= 1) return String(Math.round(v * 100) / 100);
-    return String(Math.round(v * 1000) / 1000);
+    return Math.abs(v) >= 10000 ? C.plainNumber(v) : C.formatG(v);
   }
 
   function linTicks(domain, count) {
@@ -580,39 +581,20 @@
     return ticks;
   }
 
-  function logTicks(domain) {
-    var lo = Math.max(domain[0], 1e-12), hi = domain[1];
-    var ticks = [];
-    var start = Math.floor(Math.log(lo) / Math.LN10);
-    var end = Math.ceil(Math.log(hi) / Math.LN10);
-    for (var e = start; e <= end; e++) {
-      [1, 2, 5].forEach(function (m) {
-        var v = m * Math.pow(10, e);
-        if (v >= lo * 0.999 && v <= hi * 1.001) ticks.push(v);
-      });
-    }
-    if (ticks.length > 12) {
-      ticks = ticks.filter(function (v) {
-        var r = Math.log(v) / Math.LN10;
-        return Math.abs(r - Math.round(r)) < 1e-9;
-      });
-    }
-    return ticks;
+  /* An axis number written out in full, with the thousands marked: 0.1, 2.5
+   * and 1,000, as plain_number writes them on the Python's axes. */
+  function plainTick(v) {
+    return { value: v, label: C.plainNumber(v) };
   }
 
-  /* linTicks with the thousands marked: 9,500 beside 10,000. */
   function plainLinTicks(domain, count) {
-    return linTicks(domain, count).map(function (v) {
-      return { value: v, label: Math.abs(v) >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
-    });
+    return linTicks(domain, count).map(function (v) { return plainTick(v); });
   }
 
-  /* logTicks written out in full, with the thousands marked: 0.1, 1, 10 and
-   * 1,000, as plain_number writes them on the Python's axes. */
-  function plainLogTicks(domain) {
-    return logTicks(domain).map(function (v) {
-      return { value: v, label: v >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
-    });
+  /* The numbers of a log axis: 1, 2 and 5 in each decade, or round ones where
+   * those are too few to read a scale from. rule_log_axis in plotting.py. */
+  function logAxisTicks(domain, most, least) {
+    return C.scaleTicks(Math.max(domain[0], 1e-12), domain[1], most, least).map(function (v) { return plainTick(v); });
   }
 
   /* Every whole step of each decade inside a domain: 2, 3, 4 ... 9, 20, 30. */
@@ -699,85 +681,6 @@
     return svgEl('circle', {
       cx: x, cy: y, r: r, fill: colour, stroke: ring, 'stroke-width': 1.6,
     });
-  }
-
-  /* A legend is always present for two or more series, so identity never
-   * rests on colour alone. */
-  /* Pick the corner of the plot holding the fewest marks, so the legend never
-   * lands on the data. Falls back to top-left when nothing is passed. */
-  function freeCorner(f, points, boxW, boxH) {
-    var corners = [
-      { x: f.margin.left + 10, y: f.margin.top + 12, cx: 0, cy: 0 },
-      { x: f.margin.left + f.plotW - boxW - 4, y: f.margin.top + 12, cx: 1, cy: 0 },
-      { x: f.margin.left + 10, y: f.margin.top + f.plotH - boxH + 6, cx: 0, cy: 1 },
-      { x: f.margin.left + f.plotW - boxW - 4,
-        y: f.margin.top + f.plotH - boxH + 6, cx: 1, cy: 1 },
-    ];
-    if (!points || !points.length) return corners[0];
-    var best = /** @type {{corner: any, hits: number}|null} */ (null);
-    corners.forEach(function (corner) {
-      var x0 = corner.x - 10, x1 = x0 + boxW + 14;
-      var y0 = corner.y - 16, y1 = y0 + boxH + 8;
-      var hits = 0;
-      points.forEach(function (pt) {
-        if (pt.px >= x0 && pt.px <= x1 && pt.py >= y0 && pt.py <= y1) hits += 1;
-      });
-      if (!best || hits < best.hits) best = { corner: corner, hits: hits };
-    });
-    return best.corner;
-  }
-
-  function legend(f, entries, options) {
-    var opts = options || {};
-    var g = svgEl('g');
-    var x, y;
-    if (opts.avoid) {
-      var widest0 = Math.max.apply(null, entries.map(function (e) {
-        return String(e.label).length;
-      }));
-      var spot = freeCorner(f, opts.avoid, 30 + widest0 * 6.1 + 7,
-        entries.length * 17 + 6);
-      x = spot.x; y = spot.y;
-    } else {
-      x = opts.x === undefined ? f.margin.left + 10 : opts.x;
-      y = opts.y === undefined ? f.margin.top + 12 : opts.y;
-    }
-    var pad = 7;
-    var box = svgEl('rect', {
-      x: x - pad, y: y - 13, rx: 4, fill: f.palette.surface,
-      stroke: f.palette.grid, 'stroke-width': 1, 'fill-opacity': 0.92,
-    });
-    g.appendChild(box);
-    var widest = 0;
-    entries.forEach(function (entry, i) {
-      var ly = y + i * 17;
-      if (entry.kind === 'line') {
-        g.appendChild(svgEl('line', {
-          x1: x, y1: ly - 4, x2: x + 16, y2: ly - 4, stroke: entry.colour,
-          'stroke-width': 2, 'stroke-dasharray': entry.dash || null,
-        }));
-      } else if (entry.kind === 'down') {
-        g.appendChild(downMark(x + 8, ly - 4, entry.colour, f.palette.surface));
-      } else if (entry.kind === 'tick') {
-        g.appendChild(svgEl('line', {
-          x1: x + 8, y1: ly - 9, x2: x + 8, y2: ly + 1, stroke: entry.colour,
-          'stroke-width': 1.6,
-        }));
-      } else if (entry.kind === 'hollow') {
-        g.appendChild(marker(x + 8, ly - 4, 'circle', f.palette.surface, entry.colour));
-      } else {
-        g.appendChild(marker(x + 8, ly - 4, entry.kind || 'circle', entry.colour,
-          f.palette.surface));
-      }
-      g.appendChild(svgEl('text', {
-        x: x + 22, y: ly, 'font-size': 11, fill: f.palette.inkSoft, text: entry.label,
-      }));
-      widest = Math.max(widest, textWidth(entry.label, 11));
-    });
-    box.setAttribute('width', 30 + widest + pad);
-    box.setAttribute('height', entries.length * 17 + 6);
-    f.svg.appendChild(g);
-    return g;
   }
 
   /* ------------------------------------------- a figure with its key below
@@ -904,6 +807,11 @@
   function keyedFrame(spec) {
     var width = spec.width || 640;
     var margin = Object.assign({ top: 30, right: 22, bottom: 50, left: 62 }, spec.margin || {});
+    /* 0.0025 and 10,000 reached the label beside them, which ends at 17 px */
+    var yTicks = spec.yTicks || (spec.yLog ? logAxisTicks(spec.yDomain) : linTicks(spec.yDomain, 6));
+    margin.left = Math.max.apply(null, [margin.left].concat(yTicks.map(function (t) {
+      return 30 + textWidth(tickLabel(t), 11) * 1.15;
+    })));
     var room = width - margin.left - margin.right;
     var titleLines = wrapText(spec.title, room, TITLE_SIZE * TITLE_BOLD_WIDTH).length;
     var results = spec.subtitle ? wrapText(spec.subtitle, room, 11.5) : [];
@@ -917,10 +825,7 @@
     var f = frame(Object.assign({}, spec, {
       width: width, height: (spec.height || 380) + above + footer, footer: footer,
       margin: Object.assign({}, margin, { top: margin.top + above, bottom: margin.bottom + footer }),
-      titleWidth: room,
-      xTicks: spec.xTicks || (spec.xLog ? plainLogTicks(spec.xDomain) : undefined),
-      yTicks: spec.yTicks || (spec.yLog ? plainLogTicks(spec.yDomain) : undefined),
-      minorGrid: true,
+      titleWidth: room, minorGrid: true,
     }));
     results.forEach(function (line, i) {
       f.svg.appendChild(svgEl('text', { x: margin.left, y: 18 + titleLines * 16 + i * 15,
@@ -1297,7 +1202,7 @@
     var inner = (plotW - set.left - set.right) / (domain[1] - domain[0]);
     var xDomain = [Math.pow(10, domain[0] - set.left / inner), Math.pow(10, domain[1] + set.right / inner)];
     /* the decades alone where there are many, unless that leaves one number */
-    var ticks = plainLogTicks(xDomain);
+    var ticks = logAxisTicks(xDomain, 12, 2);
     var decades = ticks.filter(function (t) {
       var power = Math.log(t.value) / Math.LN10;
       return Math.abs(power - Math.round(power)) < 1e-9;
@@ -1477,10 +1382,11 @@
     });
   }
 
-  /* What the sheet's own checks say of levels that cannot be right: the
-   * first sentence of each, as the page and the report print it. */
+  /* What is said under a figure of the water level: that the sheet gave no
+   * reading to draw, and what its own checks say of levels that cannot be
+   * right, the first sentence of each, as the page and the report print it. */
   function levelNotes(test) {
-    var said = [];
+    var said = (test.steps || []).length ? [] : [C.phrase('pumping.no_readings_drawn')];
     C.LEVEL_FLAGS.forEach(function (code) {
       (test.flags || []).forEach(function (flag) {
         if (flag.code !== code) return;
@@ -1566,7 +1472,9 @@
     var f = keyedFrame({
       width: opts.width || figureWidth(740, 620), height: opts.height || 360,
       title: opts.title || 'Pumping test overview',
-      xLabel: 'Time since pumping started (min)', yLabel: 'Water level (m below datum)',
+      /* a recovery whose pumping could not be read counts from the stop */
+      xLabel: 'Time since pumping ' + (recShift.length && !steps.length ? 'stopped' : 'started') + ' (min)',
+      yLabel: 'Water level (m below datum)',
       yDown: true,
       xDomain: [0, Math.max.apply(null, [1].concat(allT, recShift)) * 1.02],
       yDomain: levelDomain(levels.length ? levels : [0, 1],
@@ -1701,12 +1609,20 @@
       width: Math.max(0, f.fx(cj.fit_window_min[1]) - f.fx(cj.fit_window_min[0])),
       height: f.plotH, fill: p.accent, 'fill-opacity': 0.08,
     }));
+    /* The line goes through the middle of the readings it was fitted to, where
+     * a least squares line passes, and is not set down from t0: 20 m of
+     * drawdown that grows by 5 cm a log cycle puts t0 at 10^-400 minutes,
+     * which no number here can hold, and that line was not drawn. */
+    var fitted = t.map(function (x, i) { return [Math.log(x) / Math.LN10, s[i]]; })
+      .filter(function (at, i) { return inWindow[i] && isFinite(at[1]); });
+    var middle = [0, 1].map(function (k) {
+      return fitted.reduce(function (sum, at) { return sum + at[k]; }, 0) / fitted.length;
+    });
+    function lineAt(x) {
+      return [f.fx(x), f.fy(middle[1] + cj.slope_m_per_log_cycle * (Math.log(x) / Math.LN10 - middle[0]))];
+    }
     clippedLine(f, lineAt(Math.max(cj.intercept_t0_min, xd[0])), lineAt(xd[1]),
       { stroke: p.secondary, 'stroke-width': 2 });
-    function lineAt(x) {
-      return [f.fx(x), f.fy(cj.slope_m_per_log_cycle *
-        Math.log(x / cj.intercept_t0_min) / Math.LN10)];
-    }
 
     var pts = [];
     t.forEach(function (x, i) {
@@ -1959,28 +1875,29 @@
   }
 
   /* The gap between the two triangles, in lengths of a side. It sets where the
-   * diamond sits, and holds the names of the two sides that face it;
-   * C.piperPoints is given the same figure, so the three plots stay one
-   * construction. */
-  var PIPER_GAP = 0.34;
+   * diamond sits, and holds the names of the two sides that face it, which
+   * take PIPER_NAMES px however short the sides are: on a phone those names
+   * stood on the diamond. C.piperPoints is given the same gap, so the three
+   * plots stay one construction. */
+  var PIPER_GAP = 0.34, PIPER_NAMES = 46;
 
   /* Where a water with these shares of the anions and the cations plots. The
    * four corners are the four water types: bottom sodium bicarbonate, left
    * calcium bicarbonate, right sodium chloride, top calcium chloride and
    * sulphate. */
-  function piperDiamond(so4Cl, caMg) {
-    return [1 + PIPER_GAP / 2 + 0.5 * (so4Cl - caMg), SQ3 / 2 * (PIPER_GAP + so4Cl + caMg)];
+  function piperDiamond(so4Cl, caMg, gap) {
+    return [1 + gap / 2 + 0.5 * (so4Cl - caMg), SQ3 / 2 * (gap + so4Cl + caMg)];
   }
 
   /* Every graduated side: where it reads 0 and 100 percent, the direction its
    * grid lines leave the frame in (which is where a number has to stand for
    * the eye to take it down the right line), and its name with the arrow it
    * grows along. _piper_sides in quality/diagrams.py is the same table. */
-  function piperSides() {
-    var up = SQ3 / 2, o = 1 + PIPER_GAP, i = ION_TEXT;
+  function piperSides(gap) {
+    var up = SQ3 / 2, o = 1 + gap, i = ION_TEXT;
     var ca = [0, 0], nak = [1, 0], mg = [0.5, up];
     var hco3 = [o, 0], cl = [o + 1, 0], so4 = [o + 0.5, up];
-    var left = piperDiamond(0, 1), top = piperDiamond(1, 1), right = piperDiamond(1, 0);
+    var left = piperDiamond(0, 1, gap), top = piperDiamond(1, 1, gap), right = piperDiamond(1, 0, gap);
     return [
       { zero: nak, full: ca, out: [0.5, -up], name: '← ' + i.Ca },
       { zero: ca, full: mg, out: [-1, 0], name: i.Mg + ' →' },
@@ -1999,12 +1916,61 @@
     [0.75, 0.75, 'Ca-Mg-Cl-SO₄'], [0.25, 0.25, 'Na-HCO₃'],
   ];
 
+  /* Whether the line from `a` to `b` passes through the box about (x, y). */
+  function passesBox(a, b, x, y, halfWidth, halfHeight) {
+    var enter = 0, leave = 1;
+    return [[a[0], b[0], x, halfWidth], [a[1], b[1], y, halfHeight]].every(function (way) {
+      var along = way[1] - way[0], near = way[2] - way[3] - way[0], far = way[2] + way[3] - way[0];
+      if (Math.abs(along) < 1e-9) return near < 0 && far > 0;
+      enter = Math.max(enter, Math.min(near / along, far / along));
+      leave = Math.min(leave, Math.max(near / along, far / along));
+      return enter < leave;
+    });
+  }
+
+  /* Where the name of a field is written about `c`, the middle of its
+   * quarter, and whether on one line or two, `size` px being the side of a
+   * triangle: the nearest place to the middle that is clear of every sample,
+   * then in the inner half of its quarter, so that nobody reads it as the name
+   * of the next one, then clear of the `lines` drawn over the diamond, or of
+   * as many as can be. It is never on a side of the diamond, where the numbers
+   * stand: on a phone "Ca-Mg-Cl-SO₄" ran from the 40 of one side to the 40 of
+   * the other. _field_name in quality/diagrams.py. */
+  function fieldName(name, c, middle, size, samples, lines) {
+    var best = null;
+    [name, name.replace('Mg-', 'Mg-\n')].forEach(function (words, broken) {
+      var rows = words.split('\n');
+      var halfWidth = (Math.max.apply(null, rows.map(function (row) { return textWidth(row, 11); })) / 2 + 2) / size;
+      var halfHeight = 6 * rows.length / size;
+      for (var across = -10; across <= 10; across++) {
+        for (var rise = -16; rise <= 16; rise++) {
+          var x = c[0] + across / 50, y = c[1] + rise / 50;
+          /* the diamond is 1 wide and the root of 3 high, a quarter half that */
+          var out = Math.abs(across) / 50 / 0.25 + Math.abs(rise) / 50 / (SQ3 / 4);
+          if (out > 1 || (Math.abs(x - middle[0]) + halfWidth) / 0.5 +
+              (Math.abs(y - middle[1]) + halfHeight) / (SQ3 / 2) > 1) continue;
+          var cost = Math.hypot(across, rise) / 50 + broken / 50 + (out > 0.5 ? 5 : 0);
+          samples.forEach(function (pt) {
+            if (passesBox(pt, pt, x, y, halfWidth + 7 / size, halfHeight + 7 / size)) cost += 10;
+          });
+          lines.forEach(function (line) {
+            if (passesBox(line[0], line[1], x, y, halfWidth, halfHeight)) cost += 1;
+          });
+          if (!best || cost < best.cost - 1e-9) best = { rows: rows, x: x, y: y, cost: cost };
+        }
+      }
+    });
+    return best || { rows: [], x: c[0], y: c[1] };
+  }
+
   function piper(samples, options) {
     var opts = options || {};
     var p = palette();
-    var width = opts.width || (opts.size ? opts.size * (2 + PIPER_GAP) + 92 : figureWidth(560));
-    var size = opts.size || (width - 92) / (2 + PIPER_GAP);
-    var ox = (width - size * (2 + PIPER_GAP)) / 2;
+    var width = opts.width || (opts.size ? Math.max(opts.size * (2 + PIPER_GAP), opts.size * 2 + PIPER_NAMES) + 92 :
+      figureWidth(560));
+    var size = opts.size || Math.min((width - 92) / (2 + PIPER_GAP), (width - 92 - PIPER_NAMES) / 2);
+    var gap = Math.max(PIPER_GAP, PIPER_NAMES / size);
+    var ox = (width - size * (2 + gap)) / 2;
     var titleH = opts.title === null ? 10 : 34;
 
     /* what is plotted, and the key that names it, before the figure's height
@@ -2012,7 +1978,7 @@
     var kinds = ['circle', 'square', 'triangle', 'diamond'];
     var plotted = [];
     (samples || []).forEach(function (sample, i) {
-      var pts = C.piperPoints(sample, { size: 1.0, gap: PIPER_GAP });
+      var pts = C.piperPoints(sample, { size: 1.0, gap: gap });
       if (!pts) return;
       var facies = C.faciesOf(sample);
       plotted.push({
@@ -2024,7 +1990,7 @@
     var layout = keyLayout(plotted, width - 24, 2);
     /* the construction is measured, not guessed: the figure is exactly as
      * tall as the diamond's apex, the names under the triangles and the key */
-    var oy = titleH + 14 + SQ3 * (1 + PIPER_GAP / 2) * size;
+    var oy = titleH + 14 + SQ3 * (1 + gap / 2) * size;
     var under = oy + 62;
     var height = opts.height || (under + layout.height + 6);
 
@@ -2039,23 +2005,31 @@
         text: opts.title || 'Piper diagram',
       }));
     }
+    /* the letters stand on the lines, which stop short of them, and under the
+     * three frames, which are whole */
+    var grid = svgEl('g', { 'aria-hidden': 'true' }), frames = svgEl('g', {});
+    var letters = svgEl('g', { stroke: p.surface, 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke' });
+    [grid, letters, frames].forEach(function (layer) { svg.appendChild(layer); });
     function at(pt) { return [ox + pt[0] * size, oy - pt[1] * size]; }
+    function diamond(so4Cl, caMg) { return piperDiamond(so4Cl, caMg, gap); }
     function text(pt, words, attrs) {
       var q = at(pt);
-      svg.appendChild(svgEl('text', Object.assign({ x: q[0], y: q[1], 'text-anchor': 'middle',
+      letters.appendChild(svgEl('text', Object.assign({ x: q[0], y: q[1], 'text-anchor': 'middle',
         'dominant-baseline': 'central', text: words }, attrs)));
     }
 
     /* ---- the two triangles and the diamond, ruled every 20 percent */
-    var up = SQ3 / 2, o = 1 + PIPER_GAP;
-    var grid = svgEl('g', { 'aria-hidden': 'true' });
-    svg.appendChild(grid);
+    var up = SQ3 / 2, o = 1 + gap;
     function rule(a, b, attrs) {
       grid.appendChild(polyline([at(a), at(b)], attrs || { stroke: p.grid, 'stroke-width': 0.9 }));
     }
-    function outline(corners) {
-      svg.appendChild(polyline(corners.concat([corners[0]]).map(at),
-        { stroke: p.neutral, 'stroke-width': 1.3 }));
+    /* how the point of a sample in the diamond comes from the two under it */
+    function way(a, b, colour) {
+      rule(a, b, { stroke: colour, 'stroke-width': 1, 'stroke-dasharray': '2 3', 'stroke-opacity': 0.8, 'data-way': '' });
+    }
+    function outline(corners, name) {
+      frames.appendChild(polyline(corners.concat([corners[0]]).map(at),
+        { stroke: p.neutral, 'stroke-width': 1.3, 'data-outline': name }));
     }
     [0, o].forEach(function (x0) {
       [0.2, 0.4, 0.6, 0.8].forEach(function (f) {
@@ -2063,17 +2037,30 @@
         rule([x0 + 1 - f, 0], [x0 + 0.5 - 0.5 * f, up * (1 - f)]);
         rule([x0 + 0.5 * f, up * f], [x0 + 1 - 0.5 * f, up * f]);
       });
-      outline([[x0, 0], [x0 + 1, 0], [x0 + 0.5, up]]);
+      outline([[x0, 0], [x0 + 1, 0], [x0 + 0.5, up]], 'triangle');
     });
     [0.2, 0.4, 0.5, 0.6, 0.8].forEach(function (f) {
       var attrs = f === 0.5
-        ? { stroke: p.muted, 'stroke-width': 1, 'stroke-dasharray': '4 3' } : null;
-      rule(piperDiamond(f, 0), piperDiamond(f, 1), attrs);
-      rule(piperDiamond(0, f), piperDiamond(1, f), attrs);
+        ? { stroke: p.muted, 'stroke-width': 1, 'stroke-dasharray': '4 3', 'data-way': '' } : null;
+      rule(diamond(f, 0), diamond(f, 1), attrs);
+      rule(diamond(0, f), diamond(1, f), attrs);
     });
-    outline([piperDiamond(0, 0), piperDiamond(1, 0), piperDiamond(1, 1), piperDiamond(0, 1)]);
+    outline([diamond(0, 0), diamond(1, 0), diamond(1, 1), diamond(0, 1)], 'diamond');
 
-    piperSides().forEach(function (side) {
+    var points = plotted.map(function (s) {
+      return [s.points.cation, s.points.diamond, s.points.anion].map(function (pt) { return [pt.x, pt.y]; });
+    });
+    var ways = [];
+    /* while there are few enough of them to follow */
+    if (plotted.length <= 3) {
+      points.forEach(function (pts, i) {
+        ways.push([pts[0], pts[1]], [pts[1], pts[2]]);
+        way(pts[0], pts[1], plotted[i].colour);
+        way(pts[1], pts[2], plotted[i].colour);
+      });
+    }
+
+    piperSides(gap).forEach(function (side) {
       var dx = side.full[0] - side.zero[0], dy = side.full[1] - side.zero[1];
       [0.2, 0.4, 0.6, 0.8].forEach(function (f) {
         text([side.zero[0] + f * dx + side.out[0] * 9.5 / size,
@@ -2096,32 +2083,22 @@
     });
 
     /* ---- the water types, lightly named where no sample stands on them */
-    var inside = plotted.map(function (s) { return [s.points.diamond.x, s.points.diamond.y]; });
+    var inside = points.map(function (pts) { return pts[1]; });
+    var lines = ways.concat([[diamond(0.5, 0), diamond(0.5, 1)], [diamond(0, 0.5), diamond(1, 0.5)]]);
     PIPER_FIELDS.forEach(function (field) {
-      var c = piperDiamond(field[0], field[1]);
-      var half = textWidth(field[2], 11) / 2 / size;
-      var shift = [0, 0.12, -0.12, 0.2, -0.2].find(function (dy) {
-        return inside.every(function (pt) {
-          return Math.abs(pt[0] - c[0]) > half + 0.05 || Math.abs(pt[1] - c[1] - dy) > 0.075;
-        });
-      }) || 0;
-      text([c[0], c[1] + shift], field[2], { 'font-size': 11, fill: p.muted, stroke: p.surface,
-        'stroke-width': 3, 'paint-order': 'stroke' });
+      var name = fieldName(field[2], diamond(field[0], field[1]), diamond(0.5, 0.5), size, inside, lines);
+      name.rows.forEach(function (row, i) {
+        text([name.x, name.y + ((name.rows.length - 1) / 2 - i) * 12 / size], row, { 'font-size': 11, fill: p.muted,
+          'data-field': '' });
+      });
     });
 
-    /* ---- the samples, with how the point in the diamond comes from the two
-     * under it */
-    if (plotted.length <= 3) {
-      plotted.forEach(function (s) {
-        svg.appendChild(polyline([s.points.cation, s.points.diamond, s.points.anion]
-          .map(function (pt) { return at([pt.x, pt.y]); }),
-        { stroke: s.colour, 'stroke-width': 1, 'stroke-dasharray': '2 3', 'stroke-opacity': 0.8 }));
-      });
-    }
-    plotted.forEach(function (s) {
-      [s.points.cation, s.points.anion, s.points.diamond].forEach(function (pt) {
-        var q = at([pt.x, pt.y]);
-        svg.appendChild(marker(q[0], q[1], s.kind, s.colour, p.surface, 5));
+    /* ---- the samples */
+    plotted.forEach(function (s, i) {
+      points[i].forEach(function (pt) {
+        var q = at(pt), mark = marker(q[0], q[1], s.kind, s.colour, p.surface, 5);
+        mark.setAttribute('data-sample', '');
+        svg.appendChild(mark);
       });
     });
 
@@ -2145,7 +2122,12 @@
     var opts = options || {};
     var rows = C.stiffRows(sample);
     if (!rows) return null;
-    var width = opts.width || figureWidth(480), height = opts.height || 262;
+    var width = opts.width || figureWidth(480);
+    /* a sample's name can be any length: the diagram stands lower by the
+     * lines its title needs */
+    var title = wrapText(opts.title || ('Stiff diagram - ' + (sample.sample_id ||
+      (sample.site && sample.site.community) || 'sample')), width - 32, TITLE_SIZE * TITLE_BOLD_WIDTH);
+    var titleH = (title.length - 1) * 16, height = (opts.height || 262) + titleH;
     var p = palette();
     var svg = svgEl('svg', {
       viewBox: '0 0 ' + width + ' ' + height, width: '100%', xmlns: NS,
@@ -2157,7 +2139,7 @@
       Math.max.apply(null, rows.map(function (r) { return r.left; })),
       Math.max.apply(null, rows.map(function (r) { return r.right; })), 0.5) * 1.12;
     var x0 = 82, x1 = width - 116;
-    var cx = (x0 + x1) / 2, top = 40, base = height - 50;
+    var cx = (x0 + x1) / 2, top = 40 + titleH, base = height - 50;
     var rowH = (base - top) / 2.9;
     function fx(meq) { return cx + meq / span * (x1 - x0) / 2; }
     function fy(i) { return top + rowH * (0.45 + i); }
@@ -2206,11 +2188,10 @@
       'font-size': 11.5, fill: p.inkSoft, text: '← Cations (meq/L)' }));
     svg.appendChild(svgEl('text', { x: cx + 14, y: height - 12,
       'font-size': 11.5, fill: p.inkSoft, text: 'Anions (meq/L) →' }));
-    svg.appendChild(svgEl('text', {
-      x: 16, y: 22, 'font-size': 13, 'font-weight': 600, fill: p.ink,
-      text: opts.title || ('Stiff diagram - ' + (sample.sample_id ||
-        (sample.site && sample.site.community) || 'sample')),
-    }));
+    title.forEach(function (line, i) {
+      svg.appendChild(svgEl('text', { x: 16, y: 22 + i * 16, 'font-size': TITLE_SIZE, 'font-weight': 600,
+        fill: p.ink, text: line }));
+    });
     return svg;
   }
 
@@ -3051,6 +3032,11 @@
     return f.svg;
   }
 
+  /* How the line of a group is broken once the colours have been used, one
+   * pattern for each turn of them: a ninth contractor was drawn exactly as the
+   * first. _DASHES in survival_plots.py, which counts in widths of the line. */
+  var SURVIVAL_DASHES = [undefined, '6 3', '2 2.4', '8 2.4 2 2.4'];
+
   /* How long boreholes keep working (PLAN.md step 7.4): for each group
    * judged, the share still working as a step from 100 percent at
    * commissioning, its 95 percent band shaded behind it from the first
@@ -3065,9 +3051,10 @@
     shown.forEach(function (g) { right = Math.max(right, g.last_days / perYear); });
     var p = palette();
     var colours = [p.accent, p.secondary].concat(p.cat.slice(2));
-    /** @type {Array<{kind: string, colour: string, label: string}>} */
+    function dashOf(i) { return SURVIVAL_DASHES[Math.floor(i / colours.length) % SURVIVAL_DASHES.length]; }
+    /** @type {Array<{kind: string, colour: string, label: string, dash?: string}>} */
     var entries = shown.map(function (g, i) {
-      return { kind: 'line', colour: colours[i % colours.length],
+      return { kind: 'line', colour: colours[i % colours.length], dash: dashOf(i),
         label: C.phrase('survival.legend', { label: g.label, n: g.n }) };
     });
     if (shown.length) {
@@ -3099,7 +3086,7 @@
         d += 'H' + f.fx(s.days / perYear).toFixed(2) + 'V' + f.fy(100 * s.survival).toFixed(2);
       });
       f.plot.appendChild(svgEl('path', { d: d, fill: 'none', stroke: colour, 'stroke-width': 2,
-        'stroke-linejoin': 'round' }));
+        'stroke-dasharray': dashOf(i), 'stroke-linejoin': 'round' }));
       steps.forEach(function (s) {
         var px = f.fx(s.days / perYear), py = f.fy(100 * s.survival);
         if (!s.censored) return;
@@ -6037,7 +6024,8 @@
         x1: x + w, y1: y, x2: x + w + 3, y2: y, stroke: p.axis, 'stroke-width': 0.8,
       }));
       g.appendChild(svgEl('text', {
-        x: x + w + 6, y: y + 3.4, 'font-size': size, fill: p.muted, text: tick.label,
+        x: x + w + 6, y: y + 3.4, 'font-size': size, fill: p.muted, 'data-tick': 'scale ' + tick.value,
+        text: tick.label,
       }));
       widest = Math.max(widest, textWidth(tick.label, size));
     });
@@ -6053,12 +6041,7 @@
   /* The numbers on a scale of resistivity, written out: 10, 200 and 1,000.
    * plain_colour_bar in ves/plots.py. */
   function resistivityTicks(range) {
-    var ticks = C.logTicks(range[0], range[1], 9);
-    /* readings within one half of a decade: 1, 2 and 5 leave the bar bare */
-    if (ticks.length < 3) ticks = linTicks(range, 5);
-    return ticks.map(function (v) {
-      return { value: v, label: v >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
-    });
+    return logAxisTicks(range, 9);
   }
 
   /* The scale of resistivity lying under the axes, where a narrow figure has
@@ -6083,7 +6066,7 @@
       if (x - half < free) return;
       free = x + half + 6;
       f.svg.appendChild(svgEl('text', { x: x, y: spec.y + 23, 'text-anchor': 'middle', 'font-size': size,
-        fill: p.muted, text: tick.label }));
+        fill: p.muted, 'data-tick': 'scale ' + tick.value, text: tick.label }));
     });
     f.svg.appendChild(svgEl('text', { x: spec.x + spec.width / 2, y: spec.y + 37, 'text-anchor': 'middle',
       'font-size': size, fill: p.inkSoft, text: spec.label }));
@@ -6458,11 +6441,14 @@
     }
     var width = opts.width || 420;
     var height = opts.height || Math.round(width * 3.6 / (FIGURE_WIDTH_IN * 0.72));
+    /* the name of a sounding can be any length */
+    var title = opts.title || ((model.sounding_id || 'VES') + ' layer section'), titleWidth = width - 72;
+    var above = (wrapText(title, titleWidth, TITLE_SIZE * TITLE_BOLD_WIDTH).length - 1) * 16;
 
     var f = frame({
-      width: width, height: height,
-      margin: { top: 30, right: 108, bottom: 34, left: 60 },
-      title: opts.title || ((model.sounding_id || 'VES') + ' layer section'),
+      width: width, height: height + above,
+      margin: { top: 30 + above, right: 108, bottom: 34, left: 60 },
+      title: title, titleWidth: titleWidth,
       yLabel: 'Depth (m)', yDown: true, grid: false,
       xDomain: [0, 1], yDomain: [0, depthMax], xTicks: [],
     });
@@ -8469,8 +8455,8 @@
   }
 
   GWT.charts = {
-    palette: palette, mapPalette: paperPalette, frame: frame, marker: marker, legend: legend,
-    polyline: polyline, padDomain: padDomain, freeCorner: freeCorner, linTicks: linTicks, logTicks: logTicks,
+    palette: palette, mapPalette: paperPalette, keyedFrame: keyedFrame, figureWidth: figureWidth,
+    marker: marker, polyline: polyline, padDomain: padDomain,
     vesCurve: vesCurve, layeredModel: layeredModel,
     /* The survey's own figures. Each takes what gwt-core.js mirrored out of
      * the Python and returns null where the Python refused to draw, so the

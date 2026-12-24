@@ -297,6 +297,41 @@ def test_the_handover_and_completion_reports_say_what_they_hold(sample_data, tmp
     assert PROVISIONAL_NATIONAL_NOTE in text
 
 
+@pytest.mark.parametrize("sheet, reason", [
+    ("clock", "no pumping readings were read from the sheet"),
+    ("blank", "static water level is missing and no pumping readings were read from the sheet"),
+])
+def test_the_reports_of_a_sheet_with_no_reading_say_there_is_no_curve(unread_sheets, sample_data, tmp_path,
+                                                                      sheet, reason):
+    """They spoke of curves "plotted from the readings as recorded", printed
+    "Discharge rates: ." and asked for a discharge the sheet records."""
+    from groundwater.hydraulics import analyse_pumping_test
+    from groundwater.ingestion import read_drilling_workbook, read_pumping_workbook
+    from groundwater.readiness import assess_readiness
+    from groundwater.reporting.completion import CompletionReportInputs, build_completion_report
+    from groundwater.reporting.pumping import PumpingReportInputs, build_pumping_report
+    from groundwater.text import phrase
+
+    analysis = analyse_pumping_test(read_pumping_workbook(unread_sheets[sheet]))
+    pumping = _text(build_pumping_report(
+        PumpingReportInputs(analysis=analysis, figures_dir=tmp_path), tmp_path / "p.docx"))
+    assert phrase("pumping.no_readings_summary", reason=reason) in pumping
+    assert phrase("pumping.no_readings_drawn") in pumping
+    assert f"Transmissivity: pending ({reason})." in pumping
+    log = read_drilling_workbook(sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx")
+    completion = _text(build_completion_report(
+        CompletionReportInputs(log=log, pumping=analysis, figures_dir=tmp_path), tmp_path / "c.docx"))
+    assert phrase("pumping.no_readings_results") in completion
+    assert phrase("pumping.no_readings_advice") in completion
+    for text in (pumping, completion):
+        for wrong in ("plotted from the readings", "Discharge rates", "discharge rate was not recorded",
+                      "discharge not recorded", "discharge is pending", "discharge must be supplied"):
+            assert wrong not in text
+    measured = next(r for r in assess_readiness({"pump_analysis": analysis}, "pumping").unmet
+                    if r.key == "pumping_measured")
+    assert "discharge" not in measured.detail.lower()
+
+
 def _tables(path) -> list[list[list[str]]]:
     return [[[c.text for c in row.cells] for row in t.rows] for t in Document(str(path)).tables]
 

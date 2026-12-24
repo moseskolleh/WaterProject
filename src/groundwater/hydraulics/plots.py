@@ -17,7 +17,8 @@ from matplotlib.patches import Patch
 
 from ..config import HouseStyle
 from ..models import PumpingTest, step_offsets_min
-from ..plotting import WARNING_COLOUR, figure_context, key_below, rule_log_axis, save_figure
+from ..plotting import WARNING_COLOUR, figure_context, fit_title, key_below, rule_log_axis, save_figure
+from ..text import phrase
 from ..utils import fmt_num
 from .analysis import (
     LEVEL_FLAGS,
@@ -101,27 +102,33 @@ def _level_axis(ax, test: PumpingTest, levels, others, offset: float) -> list:
     the static level has a negative drawdown. Kuntolo's sheet has both, and
     the figures drew them as any other reading: they are still drawn as they
     were recorded, over a hatched band the key names. The bands are drawn
-    only where a reading is in one. Returns their entries for the key.
+    only where a reading is in one. A sheet nobody could read a level from (a
+    blank one, or clock times where the minutes belong) keeps its axis, with
+    the lines it was drawn for and no reading, as ``testOverview`` draws it
+    in the browser. Returns the bands' entries for the key.
     """
     swl, bottom = test.static_water_level_m, test.borehole_depth_m
-    values = np.concatenate([np.asarray(levels, dtype=float), np.asarray(others, dtype=float)])
-    values = values[np.isfinite(values)]
-    low, high = float(values.min()), float(values.max())
+    read = np.asarray(levels, dtype=float)
+    read = read[np.isfinite(read)]
+    values = [*(read if len(read) else (0.0, 1.0)), *(v for v in others if np.isfinite(v))]
+    low, high = float(min(values)), float(max(values))
     pad = 0.06 * ((high - low) or 1.0)
     ax.set_ylim(high + pad, low - pad)
     bands = []
-    if bottom and np.nanmax(levels) > bottom - offset:
+    if bottom and len(read) and read.max() > bottom - offset:
         bands.append(_shaded(ax, bottom - offset, high + pad, *BELOW_BOTTOM))
-    if swl is not None and np.nanmin(levels) < swl - offset - 0.01:
+    if swl is not None and len(read) and read.min() < swl - offset - 0.01:
         bands.append(_shaded(ax, low - pad, swl - offset, *ABOVE_STATIC))
     return bands
 
 
 def _level_notes(test: PumpingTest) -> list[str]:
-    """What the sheet's own checks say of levels that cannot be right: the
-    first sentence of each, as the report and the page print it."""
+    """What is said under a figure of the water level: that the sheet gave no
+    reading to draw, and what its own checks say of levels that cannot be
+    right, the first sentence of each, as the report and the page print it."""
     said = [flag.message for code in LEVEL_FLAGS for flag in test.flags if flag.code == code]
-    return [re.split(r"(?<=\.)\s+(?=[A-Z])", message, maxsplit=1)[0] for message in said]
+    return ([] if test.steps else [phrase("pumping.no_readings_drawn")]) + [
+        re.split(r"(?<=\.)\s+(?=[A-Z])", message, maxsplit=1)[0] for message in said]
 
 
 def _key(fig, ax, extra=(), notes=(), most: int = 3):
@@ -171,10 +178,13 @@ def plot_test_overview(
                        label=f"Static water level {test.static_water_level_m:.2f} m")
         others += _depth_references(ax, test, test.static_water_level_m, as_drawdown=False)
         bands = _level_axis(ax, test, levels, others, 0.0)
-        ax.set_xlabel("Time since pumping started (min)")
+        # a recovery whose pumping could not be read counts from the stop
+        alone = test.recovery_time_min is not None and not test.steps
+        ax.set_xlabel(f"Time since pumping {'stopped' if alone else 'started'} (min)")
         ax.set_ylabel("Water level (m below datum)")
-        ax.set_title(_figure_title("Pumping test overview", test))
+        title = ax.set_title(_figure_title("Pumping test overview", test))
         _key(fig, ax, bands, _level_notes(test))
+        fit_title(title)
         if path is not None:
             return save_figure(fig, path, style)
         return fig
@@ -191,7 +201,11 @@ def plot_cooper_jacob(
     """Semi-log drawdown against time with the fitted straight line.
 
     The line is drawn from where it meets zero drawdown, which is the t0 the
-    storativity is read from, to the edge of the plot, and stops there.
+    storativity is read from, to the edge of the plot, and stops there. It is
+    set down through the middle of the readings it was fitted to, where a
+    least squares line passes, and not from t0: 20 m of drawdown that grows by
+    5 cm a log cycle puts t0 at 10^-400 minutes, which no computer can hold,
+    and the line of such a test was missing from under its own key.
     """
     style = style or HouseStyle()
     t = np.asarray(time_min, dtype=float)
@@ -221,7 +235,8 @@ def plot_cooper_jacob(
         if result is not None:
             ax.axvspan(*result.fit_window_min, color=style.accent_color, alpha=0.08, lw=0)
             t_line = np.geomspace(max(result.intercept_t0_min, low), high, 50)
-            s_line = result.slope_m_per_log_cycle * np.log10(t_line / result.intercept_t0_min)
+            on = fitted & np.isfinite(s)
+            s_line = s[on].mean() + result.slope_m_per_log_cycle * (np.log10(t_line) - np.log10(t[on]).mean())
             ax.plot(t_line, s_line, "-", color=style.secondary_color, lw=1.8, zorder=2,
                     label=_fitted_line_label(result))
         rule_log_axis(ax, "x")
@@ -387,9 +402,9 @@ def plot_step_test(
         ax.set_xlabel("Time since test start (min)")
         ax.set_ylabel("Drawdown below static (m)" if swl is not None else "Water level (m)")
         if ax2 is None:
-            ax.set_title(_figure_title("Step drawdown test", test))
+            title = ax.set_title(_figure_title("Step drawdown test", test))
         else:
-            fig.suptitle(_figure_title("Step drawdown test", test), fontsize=11, fontweight="bold")
+            title = fig.suptitle(_figure_title("Step drawdown test", test), fontsize=11, fontweight="bold")
             ax.set_title("Drawdown of each step", fontsize=9)
 
         if ax2 is not None and result is not None:
@@ -416,6 +431,7 @@ def plot_step_test(
                      f"C = {result.well_loss_C:.2e} day²/m⁵", transform=ax2.transAxes,
                      ha="right", va="bottom", fontsize=8, color="#333333")
         _key(fig, ax, bands, _level_notes(test))
+        fit_title(title)
         if path is not None:
             return save_figure(fig, path, style)
         return fig

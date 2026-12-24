@@ -68,7 +68,6 @@ export function WaterQualityStage({ quality: q, signOff }: { quality: QualityBlo
         {q.piper && (
           <Card title="Piper diagram: the type of water">
             <PiperDiagram data={q.piper} />
-            <p>Each grid line is 20% of the total, in meq/L.</p>
           </Card>
         )}
         {q.piper && (

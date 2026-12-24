@@ -667,6 +667,9 @@ await withPage(async (page, base, consoleErrors) => {
     const base = { style: app.config().style, site: app.store.get('site'), figures: [] };
     const log = { borehole_ref: 'KTL-01', total_depth_m: 70, status: 'Successful',
       intervals: [], water_strikes_m: [] };
+    // the same sheet with the time of day in its minutes, which gives no step
+    const unread = C.analysePumpingTest(Object.assign(JSON.parse(JSON.stringify(d.analysis.test)),
+      { steps: [], recovery_time_min: null, recovery_level_m: null, pumping_duration_min: null, flags: [] }));
     const text = async (builder) => window.__docText(await (await builder).build());
     const withQ = (pump) => {
       const test = JSON.parse(JSON.stringify(d.analysis.test));
@@ -681,6 +684,13 @@ await withPage(async (page, base, consoleErrors) => {
         Object.assign({ analysis: withQ() }, base))),
       noDischarge: await text(window.GWT.docx.completionReport(
         Object.assign({ analysis: d.analysis, log }, base))),
+      unread: await text(window.GWT.docx.pumpingReport(Object.assign({ analysis: unread }, base))),
+      unreadCompletion: await text(window.GWT.docx.completionReport(
+        Object.assign({ analysis: unread, log }, base))),
+      unreadGate: C.assessReadiness({ pump_analysis: unread }, 'pumping').unmet
+        .find((r) => r.key === 'pumping_measured').detail,
+      phrases: ['drawn', 'advice', 'results'].map((id) => C.phrase('pumping.no_readings_' + id))
+        .concat(C.phrase('pumping.no_readings_summary', { reason: C.phrase('pumping.no_readings_pending') })),
       // rates on the sheet, and a pump set too shallow to leave any drawdown
       shallowPump: await text(window.GWT.docx.completionReport(
         Object.assign({ analysis: withQ(20), log }, base))),
@@ -704,6 +714,15 @@ await withPage(async (page, base, consoleErrors) => {
   check('pumping report: a step left out of the fit keeps the sheet\'s number',
     /Well efficiency\n2\n2\.20\n[^\n]*\n[^\n]*\n[^\n]*\n3\n3\.00\n/.test(kuntoloDocs.stepped),
     (kuntoloDocs.stepped.match(/Well efficiency(\n[^\n]*){12}/) || [''])[0]);
+  // "The drawdown and recovery curves are plotted from the readings as
+  // recorded", and a discharge the sheet records was asked for
+  check('a sheet with no reading: the reports say there is no curve, and why',
+    [0, 3].every((i) => kuntoloDocs.unread.includes(kuntoloDocs.phrases[i])) &&
+    kuntoloDocs.unread.includes('Transmissivity: pending (no pumping readings were read from the sheet).') &&
+    !/plotted from the readings|discharge not recorded/.test(kuntoloDocs.unread) &&
+    kuntoloDocs.unreadCompletion.includes(kuntoloDocs.phrases[1]) &&
+    !kuntoloDocs.unreadCompletion.includes('discharge must be supplied') &&
+    kuntoloDocs.unreadGate === kuntoloDocs.phrases[2], JSON.stringify([kuntoloDocs.unreadGate, kuntoloDocs.phrases]));
   check('completion: a discharge is asked for only when the sheet has none',
     kuntoloDocs.noDischarge.includes('The pumping test discharge must be supplied') &&
     !kuntoloDocs.shallowPump.includes('The pumping test discharge must be supplied'),

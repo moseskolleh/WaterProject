@@ -10,27 +10,40 @@ The browser's figures are held to the same in tests/webapp/figures.mjs.
 from __future__ import annotations
 
 import copy
+import dataclasses
+import json
 import math
+import random
 import re
+import shutil
+import subprocess
+import warnings
 from itertools import combinations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
+from matplotlib.path import Path as Path2D
 from matplotlib.transforms import Bbox
 
-from groundwater.config import PumpingConfig
+from groundwater import calibration_plots, survival_plots
+from groundwater.config import HouseStyle, PumpingConfig
 from groundwater.costing import CostingInputs, estimate_borehole_cost, estimate_programme_cost
 from groundwater.costing import plots as costing_plots
 from groundwater.hydraulics import analyse_pumping_test
 from groundwater.hydraulics import plots as hydraulics_plots
 from groundwater.ingestion import read_pumping_workbook, read_quality_workbook, read_ves_workbook
-from groundwater.plotting import log_ticks, plain_number
+from groundwater.mapping import subsurface
+from groundwater.models import LayeredModel, SiteMetadata, VESSounding
+from groundwater.plotting import log_ticks, plain_number, save_figure, scale_ticks
 from groundwater.quality import diagrams
-from groundwater.models import LayeredModel
-from groundwater.ves.plots import plot_sounding_curve
+from groundwater.text import phrase
+from groundwater.ves.interpret import interpret_model
+from groundwater.ves.plots import plot_model_pseudosection, plot_sounding_curve
 
+REPO = Path(__file__).resolve().parents[1]
 PLAIN = re.compile(r"^-?\d[\d,]*(\.\d+)?$")
 
 
@@ -92,9 +105,10 @@ def _pumping_figures(kuntolo, timbo):
 
 
 def _undrawn(fig) -> set:
-    """The numbers of ticks outside their axis, which matplotlib keeps but
-    does not draw."""
-    unseen = set()
+    """The numbers of ticks outside their axis, and of axes that are switched
+    off, which matplotlib keeps but does not draw."""
+    unseen = {text for ax in fig.axes if not ax.axison
+              for axis in (ax.xaxis, ax.yaxis) for text in axis.findobj(plt.Text)}
     for ax in fig.axes:
         for axis in (ax.xaxis, ax.yaxis):
             low, high = sorted(axis.get_transform().transform(axis.get_view_interval()))
@@ -106,13 +120,35 @@ def _undrawn(fig) -> set:
     return unseen
 
 
-def _texts(fig) -> list[tuple[str, np.ndarray]]:
-    """Every piece of text a reader sees on the figure, with the four corners
-    of its box, which is turned as the text is."""
+def _shown(fig) -> list:
+    """The pieces of text a reader sees on the figure."""
     fig.draw_without_rendering()
-    renderer, unseen, seen = fig.canvas.get_renderer(), _undrawn(fig), []
-    for text in fig.findobj(plt.Text):
-        if text in unseen or not text.get_visible() or not text.get_text().strip():
+    unseen = _undrawn(fig)
+    return [text for text in fig.findobj(plt.Text)
+            if text not in unseen and text.get_visible() and text.get_text().strip()]
+
+
+def _lines(text, renderer):
+    """A text of several lines, line by line, each with the box of its own."""
+    words, box = text.get_text(), text.get_window_extent(renderer)
+    lines = words.split("\n")
+    for k, line in enumerate(lines):
+        text.set_text(line or " ")
+        width = text.get_window_extent(renderer).width
+        left = {"left": box.x0, "right": box.x1 - width}.get(text.get_ha(), (box.x0 + box.x1 - width) / 2)
+        yield line, Bbox.from_bounds(left, box.y1 - (k + 1) * box.height / len(lines), width, box.height / len(lines))
+    text.set_text(words)
+
+
+def _texts(fig, by_line: bool = False) -> list[tuple[str, np.ndarray]]:
+    """Every piece of text a reader sees on the figure, with the four corners
+    of its box, which is turned as the text is. Of a title of several lines
+    the box is as wide as the longest: ``by_line`` gives each line its own."""
+    shown, renderer, seen = _shown(fig), fig.canvas.get_renderer(), []
+    for text in shown:
+        if by_line and "\n" in text.get_text() and not text.get_rotation() % 180:
+            seen += [(line, np.array([[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]]))
+                     for line, box in _lines(text, renderer)]
             continue
         box = text.get_window_extent(renderer)
         width, height, angle = box.width, box.height, text.get_rotation() % 180
@@ -147,7 +183,35 @@ def _meet(one: np.ndarray, two: np.ndarray, spare: float = 1.0) -> bool:
 
 def _collisions(fig) -> list[tuple[str, str]]:
     """Pairs of texts written over one another by more than a hair."""
-    return [(a, b) for (a, one), (b, two) in combinations(_texts(fig), 2) if _meet(one, two)]
+    return [(a, b) for (a, one), (b, two) in combinations(_texts(fig, by_line=True), 2) if _meet(one, two)]
+
+
+def _numbers_read(fig, name: str) -> int:
+    """Every numbered axis, and every scale of colour, has at least two
+    numbers that can be read, each written once and rightly, and none of them
+    in two parts ("+1.2e1" at the end of the axis). Returns how many axes
+    there were."""
+    fig.draw_without_rendering()
+    unseen, numbered = _undrawn(fig), 0
+    for ax in fig.axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            shown = [(label.get_text(), tick.get_loc()) for tick in axis.get_major_ticks()
+                     for label in (tick.label1, tick.label2)
+                     if label.get_visible() and label.get_text() and label not in unseen]
+            words, places = [text for text, _at in shown], [at for _text, at in shown]
+            if not words and axis.get_scale() == "linear":
+                continue
+            numbered += 1
+            assert not axis.get_offset_text().get_text(), (name, axis.get_offset_text().get_text())
+            assert len(words) >= 2, (name, words)
+            assert len(set(words)) == len(words), (name, words)
+            values = [float(text.replace(",", "").replace("\N{MINUS SIGN}", "-").rstrip("%")) for text in words]
+            if name == "pseudo-section" and axis.get_label_text() == "AB/2 (m)":
+                # the spacings of that figure stand at their logarithm
+                values = [math.log10(v) for v in values]
+            step = min(abs(b - a) for a, b in zip(places, places[1:], strict=False))
+            assert all(abs(v - at) <= step / 100 for v, at in zip(values, places, strict=True)), (name, shown)
+    return numbered
 
 
 def _key_box(fig) -> Bbox:
@@ -195,6 +259,28 @@ def test_a_fitted_line_does_not_leave_its_plot_or_stretch_it(kuntolo, timbo):
     assert fits >= 3
 
 
+@pytest.mark.parametrize("reached, slope", [(20.0, 0.05), (12.0, 0.03)])
+def test_a_level_that_nearly_holds_has_the_line_its_key_names(timbo, reached, slope):
+    """The line was set down from where it meets zero drawdown, which is 10 to
+    the power of -400 minutes for these levels: no point of it was a number."""
+    minutes = np.array([1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360], float)
+    held = copy.deepcopy(timbo)
+    held.recovery_time_min = held.recovery_level_m = None
+    (step,) = held.steps
+    step.time_min, step.discharge_m3_per_h = minutes, 2.0
+    step.water_level_m = held.static_water_level_m + reached + slope * np.log10(minutes)
+    fit = analyse_pumping_test(held, PumpingConfig()).cooper_jacob
+    assert fit.intercept_t0_min == 0.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig = hydraulics_plots.plot_cooper_jacob(minutes, step.water_level_m - held.static_water_level_m, fit)
+    ax = fig.axes[0]
+    (line,) = [line for line in ax.get_lines() if str(line.get_label()).startswith("Fitted line")]
+    xs, ys = np.asarray(line.get_xdata(), float), np.asarray(line.get_ydata(), float)
+    assert ys == pytest.approx(reached + slope * np.log10(xs))
+    assert (xs[0], xs[-1]) == pytest.approx(ax.get_xlim())
+
+
 def test_drawdown_increases_downwards_and_time_is_logged(timbo):
     found = analyse_pumping_test(timbo, PumpingConfig())
     step = timbo.steps[0]
@@ -214,7 +300,7 @@ def test_a_log_axis_is_numbered_plainly(kuntolo, timbo, rokel_ves_a):
     figures["sounding"] = plot_sounding_curve(rokel_ves_a)
     logged = 0
     for name, fig in figures.items():
-        fig.draw_without_rendering()
+        assert _numbers_read(fig, name) == 2 * len(fig.axes)
         for ax in fig.axes:
             for which, scale in ((ax.xaxis, ax.get_xscale()), (ax.yaxis, ax.get_yscale())):
                 if scale != "log":
@@ -234,6 +320,89 @@ def test_a_log_axis_is_numbered_plainly(kuntolo, timbo, rokel_ves_a):
 def test_the_log_ticks_are_one_two_five_or_the_decades(low, high, want):
     assert log_ticks(low, high) == pytest.approx(want)
     assert [plain_number(v) for v in (0.1, 2.0, 1000.0, 12500.0)] == ["0.1", "2", "1,000", "12,500"]
+
+
+_JS_TICKS = """
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const sandbox = { console };
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+for (const f of ['support.js', 'gwt-data.js', 'gwt-core.js']) {
+  vm.runInContext(readFileSync(process.argv[2] + '/' + f, 'utf8'), sandbox, { filename: f });
+}
+const C = sandbox.GWT.core;
+console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(([low, high, most, least]) => (
+  C.scaleTicks(low, high, most, least).map((tick) => [tick, C.plainNumber(tick)])))));
+"""
+
+
+def test_the_numbers_of_a_scale_are_the_browsers(tmp_path):
+    """For ranges from a twentieth of a percent to six decades: two numbers or
+    more, inside the range, each written once and rightly, and the same in
+    both engines."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed; run `node --version` to check")
+    rng = random.Random(5)
+    lows = [10 ** rng.uniform(-3, 5) for _ in range(1500)]
+    ratios = [10 ** (10 ** rng.uniform(-3.6, 0.8)) for _ in lows]
+    cases = [(low, low * ratio, rng.choice((4, 9, 12)), rng.choice((2, 3)))
+             for low, ratio in zip(lows, ratios, strict=True)]
+    script = tmp_path / "ticks.mjs"
+    script.write_text(_JS_TICKS, encoding="utf-8")
+    done = subprocess.run([node, str(script), str(REPO / "docs" / "js")], input=json.dumps(cases),
+                          capture_output=True, text=True, check=True, timeout=120)
+    rounded = 0
+    for case, theirs in zip(cases, json.loads(done.stdout), strict=True):
+        ticks = scale_ticks(*case)
+        low, high, most, least = case
+        words = [plain_number(tick) for tick in ticks]
+        assert [text for _tick, text in theirs] == words, case
+        assert [tick for tick, _text in theirs] == pytest.approx(ticks), case
+        assert len(set(words)) == len(words) >= (2 if most > 4 else 1), (case, words)
+        assert low * 0.999 <= ticks[0] and ticks[-1] <= high * 1.001, (case, words)
+        step = min((b - a for a, b in zip(ticks, ticks[1:], strict=False)), default=1.0)
+        assert all(abs(float(text.replace(",", "")) - tick) <= step / 100
+                   for text, tick in zip(words, ticks, strict=True)), (case, words)
+        rounded += len(log_ticks(low, high)) < least
+    assert 300 < rounded < 1200
+
+
+@pytest.mark.parametrize("low, high, near, far", [
+    (206, 342, 1.5, 100), (110, 181, 1.5, 100), (520, 948, 30, 45), (11, 18, 11, 18), (99.9, 100.2, 1.5, 100),
+    (5400, 9100, 60, 95), (12000, 12100, 1.5, 100), (0.31, 0.47, 1.5, 100)])
+def test_readings_close_to_one_another_still_have_a_scale(low, high, near, far):
+    """1, 2 and 5 are not on an axis from 206 to 342 ohm-m, or on the scale of
+    its colours: the figure had one number to read them by, or none."""
+    ab2 = np.geomspace(near, far, 9)
+    soundings = [VESSounding(SiteMetadata(), name, ab2=ab2, mn=np.full(9, 0.5), rho_app=np.geomspace(low, high, 9))
+                 for name in ("VES 1", "VES 2")]
+    assert _numbers_read(plot_sounding_curve(soundings[0]), "sounding") == 2
+    assert _numbers_read(subsurface.apparent_resistivity_pseudosection(soundings), "pseudo-section") == 3
+
+
+def test_a_well_that_hardly_moves_and_one_drawn_down_far_have_a_scale(timbo):
+    """A drawdown of three millimetres was numbered 0, 0.001, 0.001, 0.002."""
+    def drawn(times: float, minutes: tuple[float, float] | None = None):
+        test = copy.deepcopy(timbo)
+        still = test.static_water_level_m
+        for step in test.steps:
+            kept = slice(None) if minutes is None else (step.time_min >= minutes[0]) & (step.time_min <= minutes[1])
+            step.water_level_m = (still + (step.water_level_m - still) * times)[kept]
+            step.time_min = step.time_min[kept]
+        test.recovery_level_m = still + (test.recovery_level_m - still) * times
+        return test
+
+    for times, minutes in ((0.01, None), (0.001, None), (3.0, None), (1.0, (20.0, 45.0))):
+        test = drawn(times, minutes)
+        found, step = analyse_pumping_test(test, PumpingConfig()), test.steps[0]
+        drawdown = step.water_level_m - test.static_water_level_m
+        for fig in (hydraulics_plots.plot_test_overview(test), hydraulics_plots.plot_step_test(test, None),
+                    hydraulics_plots.plot_cooper_jacob(step.time_min, drawdown, found.cooper_jacob),
+                    hydraulics_plots.plot_recovery(test.recovery_time_min, test.residual_drawdown(),
+                                                   found.recovery.pumping_time_min, found.recovery)):
+            assert _numbers_read(fig, f"{times:g} times {minutes}") == 2
 
 
 def test_levels_no_water_can_stand_at_are_marked_in_the_checks_own_words(kuntolo, timbo):
@@ -261,6 +430,28 @@ def test_levels_no_water_can_stand_at_are_marked_in_the_checks_own_words(kuntolo
     assert not fig.axes[0].patches
 
 
+def test_a_sheet_with_no_reading_draws_the_lines_it_gives_and_says_so(unread_sheets, timbo):
+    """A blank template, or one with the time of day in its minutes, stopped
+    the page and both reports: the axis had no level to take its ends from."""
+    named = {"blank": [], "clock": ["Static water level 9.44 m", "Test pump intake 67 m", "Borehole bottom 70 m"]}
+    for name, sheet in unread_sheets.items():
+        test = read_pumping_workbook(sheet)
+        assert not test.steps
+        for fig, lines in ((hydraulics_plots.plot_test_overview(test), named[name]),
+                           (hydraulics_plots.plot_step_test(test, None), named[name][1:])):
+            (key,) = fig.legends
+            assert " ".join(key.get_title().get_text().split()) == phrase("pumping.no_readings_drawn")
+            assert [text.get_text() for text in key.get_texts()] == lines, "the key names what is drawn"
+            assert len(fig.axes[0].get_lines()) == len(lines)
+            _keys_clear(fig, name)
+            assert not _collisions(fig), name
+    # the recovery is still drawn, on the only clock there is for it
+    alone = dataclasses.replace(timbo, steps=[], pumping_duration_min=None)
+    ax = hydraulics_plots.plot_test_overview(alone).axes[0]
+    assert ax.get_xlabel() == "Time since pumping stopped (min)"
+    assert list(ax.get_lines()[0].get_xdata()) == list(timbo.recovery_time_min)
+
+
 def test_the_sounding_curve_s_key_is_clear_of_both_panels(sample_data):
     """Rokel B (2)'s legend lay on the rising limb of its own curve."""
     soundings = read_ves_workbook(sample_data / "rokel" / "rokel_ves.xlsx")
@@ -273,6 +464,42 @@ def test_the_sounding_curve_s_key_is_clear_of_both_panels(sample_data):
                 fig.draw_without_rendering()
                 assert all(ax.get_legend() is None for ax in fig.axes)
             _keys_clear(fig, sounding.sounding_id)
+
+
+SCHOOL = "Kuntolo Roman Catholic Primary School handpump borehole, wet season 2026"
+
+
+@pytest.mark.parametrize("name", [SCHOOL, SCHOOL.replace(" ", "_")], ids=["in words", "in one word"])
+def test_a_long_name_goes_on_to_another_line(kuntolo, water, rokel_ves_a, tmp_path, name):
+    """The picture was widened to hold its title, and shrunk with all its
+    lettering to its place in the report. Over the first of two panels the
+    title ran into that of the other."""
+    def figures(name: str) -> dict:
+        test, sample, sounding = (copy.deepcopy(thing) for thing in (kuntolo, water, rokel_ves_a))
+        test.site.community = sample.sample_id = sounding.sounding_id = name
+        for step, rate in zip(test.steps, (1.5, 2.2, 3.0), strict=True):
+            step.discharge_m3_per_h = rate
+        found = analyse_pumping_test(test, PumpingConfig()).step_test
+        model = LayeredModel([420.0, 95.0, 1800.0], [2.5, 18.0], fit_error_percent=4.2, sounding_id=name)
+        return {
+            "overview": lambda path=None: hydraulics_plots.plot_test_overview(test, path),
+            "step curves": lambda path=None: hydraulics_plots.plot_step_test(test, None, path),
+            "step test": lambda path=None: hydraulics_plots.plot_step_test(test, found, path),
+            "Stiff": lambda path=None: diagrams.plot_stiff(sample, path),
+            "Piper": lambda path=None: diagrams.plot_piper([sample, _varied(water, "Saline", chloride=30)], path),
+            "sounding": lambda path=None: plot_sounding_curve(sounding, path=path),
+            "sounding, model and ground": lambda path=None: plot_sounding_curve(
+                sounding, model, path=path, interpretation=interpret_model(sounding, model)),
+            "layer section": lambda path=None: plot_model_pseudosection(model, path, investigation_depth_m=40.0),
+        }
+
+    usual = figures("BH 1")
+    for what, draw in figures(name).items():
+        wide, wanted = (plt.imread(fn(tmp_path / f"{k}.png")).shape[1] for k, fn in enumerate((draw, usual[what])))
+        assert wide <= wanted * 1.02, f"{what}: {wide} dots wide, and {wanted} with a short name"
+        fig = draw()
+        assert not _collisions(fig), what
+        assert any(name[:20] in text for text, _box in _texts(fig)), what
 
 
 # --------------------------------------------------------- Piper and Stiff
@@ -307,6 +534,32 @@ def test_the_piper_diagram_is_ruled_and_numbered_on_all_three_plots(monkeypatch,
     assert [name.split(":")[0] for name in named] == [water.sample_id, "Saline", "Hard"]
     # the numbers and the names stand off the three frames, not on the points
     assert not re.search(r"HCO3|SO4", sides + " ".join(named)), "the formulas are set as formulas"
+
+
+def test_the_letters_of_the_piper_diagram_are_clear_of_its_frames_samples_and_lines(water):
+    """The name of a water type stood under the sample of that type, and the
+    dashes from the triangles ran through it."""
+    saline, hard = _varied(water, "Saline", sodium=9, chloride=30), _varied(water, "Hard", calcium=6)
+    for samples in ([water], [water, saline], [water, saline, hard]):
+        fig = diagrams.plot_piper(samples)
+        written, ax = _texts(fig, by_line=True), fig.axes[0]
+        drawn = [(line, line.get_transform().transform_path(line.get_path())) for line in ax.get_lines()]
+        frames = [path for line, path in drawn if line.get_color() == "#333333"]
+        dashed = [(line, path) for line, path in drawn if line.is_dashed()]
+        marks = [ax.transData.transform(line.get_xydata()) for line in ax.get_lines() if line.get_marker() != "None"]
+        assert (len(frames), len(marks)) == (3, len(samples)) and len(dashed) > 2
+        types = {row for _x, _y, name in diagrams._PIPER_FIELDS
+                 for row in (name, *name.replace("Mg-", "Mg-\n").split("\n"))}
+        assert len({text for text, _box in written} & types) >= 4
+        for text, corners in written:
+            # the box of a number is as tall as a line of letters
+            middle, share = corners.mean(axis=0), 0.75 if text.isdigit() else 1.0
+            box = Path2D([*(middle + (corners - middle) * share), middle], closed=True)
+            assert not any(box.contains_points(points, radius=4.0).any() for points in marks), text
+            assert not any(frame.intersects_path(box, filled=False) for frame in frames), text
+            if text in types and len(samples) < 3:
+                assert not any(path.intersects_path(box, filled=True) for _line, path in dashed), text
+        assert max(line.get_zorder() for line, _path in dashed) < min(text.get_zorder() for text in ax.texts)
 
 
 def test_a_water_plots_in_the_corner_of_the_diamond_its_type_names():
@@ -412,9 +665,8 @@ def test_the_cost_breakdown_and_the_programme_print_at_their_own_size(monkeypatc
 # --------------------------------------------- calibration and survival
 
 
-def test_the_calibration_and_survival_keys_stand_under_the_axes(monkeypatch, tmp_path):
-    from groundwater import calibration_plots, survival_plots
-
+def _kept_records() -> dict:
+    """The figures over the records of many boreholes: how to draw each."""
     band = (18.0, 25.0, 33.0)
     points = [{"band": band, "predicted": 24.0, "found": f, "total_depth_m": 40.0, "check": c}
               for f, c in ((22.0, "inside"), (12.0, "shallower"), (None, "unreached_allowed"))]
@@ -425,13 +677,82 @@ def test_the_calibration_and_survival_keys_stand_under_the_axes(monkeypatch, tmp
               "upper": None if k == 0 else 1.0 - 0.1 * k, "censored": int(k == 2)} for k in range(5)]
     groups = [{"judged": True, "label": label, "n": 6, "steps": steps, "last_days": 1200.0}
               for label in ("India Mark II", "Afridev")]
-    for module, draw in (
-            (calibration_plots, lambda: calibration_plots.plot_depth_calibration({"points": points}, "x.png")),
-            (calibration_plots, lambda: calibration_plots.plot_reliability(odds, "x.png")),
-            (survival_plots, lambda: survival_plots.plot_survival(groups, "x.png", by="pump_type"))):
-        fig = _kept(monkeypatch, module, draw)
-        _keys_clear(fig, module.__name__)
-        assert not _collisions(fig), module.__name__
+    return {
+        "depth to basement": (calibration_plots, lambda path: calibration_plots.plot_depth_calibration(
+            {"points": points}, path)),
+        "reliability": (calibration_plots, lambda path: calibration_plots.plot_reliability(odds, path)),
+        "survival": (survival_plots, lambda path: survival_plots.plot_survival(groups, path, by="pump_type")),
+    }
+
+
+def test_the_calibration_and_survival_keys_stand_under_the_axes(monkeypatch, tmp_path):
+    for name, (module, draw) in _kept_records().items():
+        fig = _kept(monkeypatch, module, lambda draw=draw: draw(tmp_path / "x.png"))
+        _keys_clear(fig, name)
+        assert not _collisions(fig), name
+
+
+# ----------------------------------------------------------------- on paper
+
+
+@pytest.fixture(scope="module")
+def survey_line():
+    """Four soundings walked in a line, and what each was read as."""
+    spacing, soundings, read = np.array([1.5, 3.0, 6.0, 10.0, 20.0, 40.0, 65.0, 100.0]), [], []
+    for k in range(4):
+        site = SiteMetadata(community="Line", utm_zone=28, easting=790000.0 + 110.0 * k,
+                            northing=940000.0 + 40.0 * k, elevation_m=70.0 + 3.0 * k)
+        soundings.append(VESSounding(
+            site, f"VES {k + 1}", spacing, np.full(8, 0.5),
+            np.array([310.0, 210.0, 120.0, 95.0, 90.0, 180.0, 330.0, 520.0]) * (1.0 + 0.1 * k)))
+        model = LayeredModel([320.0, 60.0 + 9.0 * k, 4200.0], [2.5, 14.0 + 5.0 * k], sounding_id=f"VES {k + 1}")
+        read.append(interpret_model(soundings[-1], model))
+        read[-1].site_easting, read[-1].site_northing = site.easting, site.northing
+        read[-1].site_elevation_m = site.elevation_m
+    return soundings, read
+
+
+def test_the_smallest_letters_of_a_figure_print_at_seven_point(
+        kuntolo, timbo, water, rokel_ves_a, survey_line, monkeypatch, tmp_path):
+    """A report places a figure narrower than it is saved, letters and all."""
+    letters, save = [], Figure.savefig
+
+    def savefig(fig, path, **how):
+        letters[:] = [(text.get_fontsize(), text.get_text()) for text in _shown(fig)]
+        save(fig, path, **how)
+
+    monkeypatch.setattr(Figure, "savefig", savefig)
+    model = LayeredModel([420.0, 95.0, 1800.0], [2.5, 18.0], fit_error_percent=4.2, sounding_id="A (1)")
+    ground = dataclasses.replace(interpret_model(rokel_ves_a, model), investigation_depth_m=30.0)
+    cost = estimate_borehole_cost(CostingInputs(total_depth_m=65, mobilisation_distance_km=120))
+    works = estimate_programme_cost(CostingInputs(total_depth_m=65), 5)
+    marks = [("Bill of quantities", CURVE[3]), ("Planning budget", CURVE[84])]
+    soundings, read = survey_line
+    figures = {
+        "sounding": lambda path: plot_sounding_curve(
+            rokel_ves_a, model, path=path, interpretation=ground, depth_max=60.0),
+        "layer section": lambda path: plot_model_pseudosection(model, path, investigation_depth_m=30.0),
+        "geoelectric section": lambda path: subsurface.geoelectric_section_along_traverse(read, path),
+        "pseudo-section": lambda path: subsurface.apparent_resistivity_pseudosection(soundings, None, path),
+        "ground profile": lambda path: subsurface.ground_profile_along_traverse(read, path),
+        "cost": lambda path: costing_plots.plot_cost_breakdown(cost, path),
+        "cost range": lambda path: costing_plots.plot_cost_distribution(CURVE, marks, path),
+        "programme": lambda path: costing_plots.plot_programme_gantt(works, path),
+        "Stiff": lambda path: diagrams.plot_stiff(water, path),
+        "Piper": lambda path: diagrams.plot_piper([water], path),
+        **{name: draw for name, (_module, draw) in _kept_records().items()},
+        **_pumping_figures(kuntolo, timbo),
+    }
+    # as reporting/quality.py places these two; every other one as the
+    # figure method of the report builder does by itself
+    placed_cm = {"Stiff": 11.0, "Piper": 13.0}
+    for name, draw in figures.items():
+        path = tmp_path / "figure.png"
+        save_figure(draw, path) if isinstance(draw, Figure) else draw(path)
+        saved_cm = plt.imread(path).shape[1] / HouseStyle().figure_dpi * 2.54
+        size, words = min(letters)
+        printed = size * placed_cm.get(name, 15.0) / saved_cm
+        assert printed >= 7.0, f"{name}: {words!r} prints at {printed:.2f} point"
 
 
 def test_a_figure_is_the_same_file_every_time(kuntolo, tmp_path: Path):

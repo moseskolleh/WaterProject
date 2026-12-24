@@ -16,6 +16,8 @@
  *     the device clock, with nothing lost;
  *   - the live Cooper-Jacob estimate runs in the engine worker and says
  *     when it is steady;
+ *   - the live charts can be read on this phone: the letters, the numbers of
+ *     both axes, and a key that covers no reading and names what is drawn;
  *   - the workbook written is read back by this app's own reader, and is
  *     the same, cell for cell, as the copies committed in fixtures/, which
  *     tests/test_pumping_copilot.py reads with the Python reader.
@@ -126,6 +128,34 @@ async function warnings() {
 }
 
 function codes(list) { return list.map((w) => w[0]); }
+
+/* The live chart of a co-pilot as this phone shows it: the words of its key,
+ * and what stops the crew from reading it. */
+async function liveChart(title) {
+  return page.evaluate((start) => {
+    const svg = Array.from(document.querySelectorAll('#page-host svg'))
+      .find((s) => (s.getAttribute('aria-label') || '').startsWith(start));
+    const plot = svg && svg.querySelector('[data-plot]'), key = svg && svg.querySelector('[data-key]');
+    if (!plot || !key) return { key: [], faults: ['no chart with a key of its own'] };
+    const faults = [], shown = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+    svg.querySelectorAll('text').forEach((t) => {
+      const px = Number(t.getAttribute('font-size')) * shown;
+      if (px < 8) faults.push(`"${t.textContent}" is ${px.toFixed(1)} px high`);
+    });
+    const [, top, , high] = plot.getAttribute('data-plot').split(' ').map(Number);
+    if (key.getBBox().y < top + high) faults.push('the key is on the plot');
+    ['x', 'y'].forEach((axis) => {
+      const numbers = Array.from(svg.querySelectorAll(`[data-tick^="${axis} "]`)).map((t) => t.textContent);
+      if (new Set(numbers).size < 2) faults.push(`numbers on the ${axis} axis: ${numbers}`);
+    });
+    const ink = (node) => [node.getAttribute('fill'), node.getAttribute('stroke')].find((c) => c && c !== 'none');
+    const drawn = Array.from(plot.querySelectorAll('path,line,rect,circle')).map(ink);
+    key.querySelectorAll('path,line,rect,circle').forEach((mark) => {
+      if (!drawn.includes(ink(mark))) faults.push('the key shows a mark that is not on the plot: ' + mark.outerHTML);
+    });
+    return { key: Array.from(key.querySelectorAll('text')).map((t) => t.textContent), faults };
+  }, title);
+}
 
 async function setUp(values) {
   await page.evaluate((v) => {
@@ -548,6 +578,10 @@ try {
     est30 === 'storage', est30);
   const chart = await page.evaluate(() => document.querySelectorAll('#page-host svg circle').length);
   check('plot: drawdown against log time, one mark a reading', chart >= 10, String(chart));
+  /* the key lay over the 1-minute reading, and its letters were 5 px high */
+  const pumped = await liveChart('Drawdown as read');
+  check('plot: the phone shows it in letters that can be read, with its key off the readings',
+    !pumped.faults.length && String(pumped.key) === 'Pumping,Pump intake,Casing storage', JSON.stringify(pumped));
 
   const early = await page.evaluate(() => window.GWT.pumpCopilot.save()
     .then(() => '', (e) => e.message));
@@ -604,6 +638,21 @@ try {
     await page.evaluate(([l, mm]) => window.GWT.pumpCopilot.record(l, { min: mm }), [level, m]);
   }
   await redraw();
+  const recovered = await liveChart('Drawdown as read');
+  // a crew that read nothing while it pumped has a recovery alone
+  const all = await page.evaluate(() => {
+    const s = window.GWT.pumpCopilot.session(), readings = s.readings;
+    s.readings = readings.filter((r) => r.phase === 'recovery');
+    return readings;
+  });
+  await redraw();
+  const alone = await liveChart('Drawdown as read');
+  await page.evaluate((readings) => { window.GWT.pumpCopilot.session().readings = readings; }, all);
+  await redraw();
+  check('plot: its key names the recovery and the pumping only while there are readings of each',
+    !recovered.faults.length && !alone.faults.length &&
+    recovered.key.slice(0, 2).join() === 'Pumping,Recovery' && alone.key[0] === 'Recovery',
+    JSON.stringify([recovered, alone]));
   await click('button[data-cp="save"]');
   const timbo = await lastDownload(1);
   check('workbook: written once the pump has stopped', !!timbo &&
@@ -836,6 +885,35 @@ try {
 
   /* ---------------------------------------- the drilling log co-pilot */
   await drillingPlayback();
+
+  /* ------------------------------------- the sounding co-pilot's curve */
+  await page.evaluate(() => window.GWT.app.goto('vescopilot'));
+  await page.waitForFunction(() => !!window.GWT.vesCopilot && !!document.querySelector('#page-host [data-vc="target"]'));
+  const curve = async (readings, fitted) => {
+    await page.evaluate(async ([list, fit]) => {
+      const V = window.GWT.vesCopilot, app = window.GWT.app;
+      V.cancelPreview('idle');
+      app.store.set('vesCopilot', Object.assign(V.blankSession(), { readings: list.map(([ab2, rho, v]) => (
+        { ab2, mn: 1, rho, v_mV: v || null, i_mA: null, at: '2026-10-03T09:00:00Z' })) }));
+      await app.render();
+      if (!fit) return;
+      V.runPreview();
+      for (let i = 0; i < 1200 && V.preview().status !== 'done'; i += 1) await new Promise((r) => setTimeout(r, 25));
+    }, [readings, fitted]);
+    return liveChart('Sounding curve');
+  };
+  /* readings between two of 1, 2 and 5, which left its axis with no number */
+  const flat = [[1.5, 299], [2, 297], [3, 292], [4, 284], [5, 276], [7, 260], [10, 246]];
+  const seven = await curve(flat);
+  check('sounding curve: the phone shows it in letters and numbers that can be read, with its key under it',
+    !seven.faults.length && String(seven.key) === 'Reading', JSON.stringify(seven));
+  const steep = await curve([[1.5, 420], [2, 380], [3, 310], [4, 940], [5, 190], [7, 140]]);
+  const weak = await curve([[1.5, 420, 0.001]]);
+  const model = await curve(flat, true);
+  check('sounding curve: its key names a reading to repeat, the preview\'s model and plain readings where there are any',
+    [steep, weak, model].every((c) => !c.faults.length) && String(steep.key) === 'Reading,Re-measure' &&
+    String(weak.key) === 'Re-measure' && String(model.key) === 'Reading,Preview model',
+    JSON.stringify([steep, weak, model]));
 
   /* -------------------------------------------------------- offline */
   const sw = await readFile(new URL('../../docs/sw.js', import.meta.url), 'utf-8');

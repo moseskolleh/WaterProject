@@ -470,6 +470,17 @@
     return [lo, hi];
   }
 
+  /** plotting.py plain_number: an axis number written out, 0.1, 2.5 and 1,000.
+   * @param {number} value
+   * @returns {string}
+   */
+  function plainNumber(value) {
+    if (Math.abs(value) >= 1 && Math.abs(value - Math.round(value)) < 1e-9 * Math.abs(value)) {
+      return commaFixed0(value);
+    }
+    return formatG(value).replace(/\d+/, function (whole) { return thousandsFixed(Number(whole), 0); });
+  }
+
   /** plotting.py log_ticks: the numbers a log axis is labelled at, which are
    * 1, 2 and 5 in each decade, or the decades alone where that would be more
    * than `most`.
@@ -489,6 +500,44 @@
       });
     }
     return ticks.length > (most || 12) ? decades : ticks;
+  }
+
+  /** plotting.py round_ticks: round numbers from `low` to `high`, one even
+   * step apart. The step is the smallest of 1, 2, 2.5 and 5 in any decade that
+   * crosses the range in five steps or fewer, or the next below it until three
+   * numbers fall inside.
+   * @param {number} low
+   * @param {number} high
+   * @returns {number[]}
+   */
+  function roundTicks(low, high) {
+    if (!(high > low)) return [low];
+    var rough = (high - low) / 5 * (1 - 1e-9), power = Math.floor(log10Of(rough));
+    var steps = [], ticks = [];
+    [power - 1, power, power + 1].forEach(function (e) {
+      [1, 2, 2.5, 5].forEach(function (m) { steps.push(m * Math.pow(10, e)); });
+    });
+    var at = steps.filter(function (step) { return step < rough; }).length;
+    for (; at >= 0 && ticks.length < 3; at -= 1) {
+      ticks = [];
+      var last = Math.floor(high / steps[at] + 1e-9);
+      for (var k = Math.ceil(low / steps[at] - 1e-9); k <= last; k += 1) ticks.push(k * steps[at]);
+    }
+    return ticks;
+  }
+
+  /** plotting.py scale_ticks: the numbers of a log axis or a log colour scale.
+   * Readings within a factor of two or three of one another can lie between
+   * two of 1, 2 and 5, and an axis with one number or none has no scale to
+   * read: with fewer than `least` of those inside, the numbers are round ones.
+   * @param {number} low
+   * @param {number} high
+   * @param {number} [most] 12 by default
+   * @param {number} [least] 3 by default
+   * @returns {number[]}
+   */
+  function scaleTicks(low, high, most, least) {
+    return logTicks(low, high).length < (least || 3) ? roundTicks(low, high) : logTicks(low, high, most);
   }
 
   /** ves/plots.py layer_symbols: the symbol of each layer, read from the
@@ -880,8 +929,8 @@
     });
     /* the spacings the readings reach, and no others: an 80 m spread does not
      * get a 100 m tick */
-    var ticks = logTicks(arrMin(ys), arrMax(ys), 9).map(function (tick) {
-      return [log10Of(tick), tick < 1 ? formatG(tick) : commaFixed0(tick)];
+    var ticks = scaleTicks(arrMin(ys), arrMax(ys), 9).map(function (tick) {
+      return [log10Of(tick), plainNumber(tick)];
     });
     var spacing = spacingName(ordered);
     var notes = [spacingNote(spacing)];
@@ -2521,7 +2570,8 @@
     singularValues2: singularValues2, principalAxis: principalAxis,
     traverseProfile: traverseProfile, bearingText: bearingText, wideGaps: wideGaps,
     correlationNote: correlationNote, rhoColourRange: rhoColourRange,
-    logTicks: logTicks, layerSymbols: layerSymbols, columnHalfWidth: columnHalfWidth,
+    logTicks: logTicks, roundTicks: roundTicks, scaleTicks: scaleTicks, plainNumber: plainNumber,
+    layerSymbols: layerSymbols, columnHalfWidth: columnHalfWidth,
     sectionGround: sectionGround,
     geoelectricSectionGeometry: geoelectricSectionGeometry,
     pseudosectionGeometry: pseudosectionGeometry,

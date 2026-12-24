@@ -24,11 +24,14 @@
     }
     var width = opts.width || 420;
     var height = opts.height || Math.round(width * 3.6 / (FIGURE_WIDTH_IN * 0.72));
+    /* the name of a sounding can be any length */
+    var title = opts.title || ((model.sounding_id || 'VES') + ' layer section'), titleWidth = width - 72;
+    var above = (wrapText(title, titleWidth, TITLE_SIZE * TITLE_BOLD_WIDTH).length - 1) * 16;
 
     var f = frame({
-      width: width, height: height,
-      margin: { top: 30, right: 108, bottom: 34, left: 60 },
-      title: opts.title || ((model.sounding_id || 'VES') + ' layer section'),
+      width: width, height: height + above,
+      margin: { top: 30 + above, right: 108, bottom: 34, left: 60 },
+      title: title, titleWidth: titleWidth,
       yLabel: 'Depth (m)', yDown: true, grid: false,
       xDomain: [0, 1], yDomain: [0, depthMax], xTicks: [],
     });

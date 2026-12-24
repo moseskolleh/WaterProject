@@ -470,6 +470,20 @@ def test_a_loaded_project_opens_on_the_pages_that_made_it(sample_data):
     assert "sample_wq" in [box.key for box in at.selectbox]
 
 
+def test_the_pumping_page_goes_on_when_the_sheet_gives_no_reading(unread_sheets):
+    """The page ended in a traceback where the results stood, because the
+    figure had no level to set its axis by."""
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, "Pumping test")
+    for sheet in unread_sheets.values():
+        at.file_uploader(key="upload_pump").set_value([(sheet.name, sheet.read_bytes(), "application/octet-stream")])
+        at.run()
+        assert not at.exception, at.exception
+        assert not at.session_state["pump_analysis"].test.steps
+        assert {"Results", "Through the year", "Field kit"} <= {str(s.value) for s in at.subheader}
+
+
 def test_a_data_check_is_said_in_words():
     """The page showed the machine-readable code in front of every check
     ("[WARNING] thin_annulus: ..."), and a sentence with two amounts in it

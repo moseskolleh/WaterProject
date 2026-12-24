@@ -61,10 +61,11 @@
     });
   }
 
-  /* What the sheet's own checks say of levels that cannot be right: the
-   * first sentence of each, as the page and the report print it. */
+  /* What is said under a figure of the water level: that the sheet gave no
+   * reading to draw, and what its own checks say of levels that cannot be
+   * right, the first sentence of each, as the page and the report print it. */
   function levelNotes(test) {
-    var said = [];
+    var said = (test.steps || []).length ? [] : [C.phrase('pumping.no_readings_drawn')];
     C.LEVEL_FLAGS.forEach(function (code) {
       (test.flags || []).forEach(function (flag) {
         if (flag.code !== code) return;
@@ -150,7 +151,9 @@
     var f = keyedFrame({
       width: opts.width || figureWidth(740, 620), height: opts.height || 360,
       title: opts.title || 'Pumping test overview',
-      xLabel: 'Time since pumping started (min)', yLabel: 'Water level (m below datum)',
+      /* a recovery whose pumping could not be read counts from the stop */
+      xLabel: 'Time since pumping ' + (recShift.length && !steps.length ? 'stopped' : 'started') + ' (min)',
+      yLabel: 'Water level (m below datum)',
       yDown: true,
       xDomain: [0, Math.max.apply(null, [1].concat(allT, recShift)) * 1.02],
       yDomain: levelDomain(levels.length ? levels : [0, 1],
@@ -285,12 +288,20 @@
       width: Math.max(0, f.fx(cj.fit_window_min[1]) - f.fx(cj.fit_window_min[0])),
       height: f.plotH, fill: p.accent, 'fill-opacity': 0.08,
     }));
+    /* The line goes through the middle of the readings it was fitted to, where
+     * a least squares line passes, and is not set down from t0: 20 m of
+     * drawdown that grows by 5 cm a log cycle puts t0 at 10^-400 minutes,
+     * which no number here can hold, and that line was not drawn. */
+    var fitted = t.map(function (x, i) { return [Math.log(x) / Math.LN10, s[i]]; })
+      .filter(function (at, i) { return inWindow[i] && isFinite(at[1]); });
+    var middle = [0, 1].map(function (k) {
+      return fitted.reduce(function (sum, at) { return sum + at[k]; }, 0) / fitted.length;
+    });
+    function lineAt(x) {
+      return [f.fx(x), f.fy(middle[1] + cj.slope_m_per_log_cycle * (Math.log(x) / Math.LN10 - middle[0]))];
+    }
     clippedLine(f, lineAt(Math.max(cj.intercept_t0_min, xd[0])), lineAt(xd[1]),
       { stroke: p.secondary, 'stroke-width': 2 });
-    function lineAt(x) {
-      return [f.fx(x), f.fy(cj.slope_m_per_log_cycle *
-        Math.log(x / cj.intercept_t0_min) / Math.LN10)];
-    }
 
     var pts = [];
     t.forEach(function (x, i) {

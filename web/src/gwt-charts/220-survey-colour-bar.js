@@ -32,7 +32,8 @@
         x1: x + w, y1: y, x2: x + w + 3, y2: y, stroke: p.axis, 'stroke-width': 0.8,
       }));
       g.appendChild(svgEl('text', {
-        x: x + w + 6, y: y + 3.4, 'font-size': size, fill: p.muted, text: tick.label,
+        x: x + w + 6, y: y + 3.4, 'font-size': size, fill: p.muted, 'data-tick': 'scale ' + tick.value,
+        text: tick.label,
       }));
       widest = Math.max(widest, textWidth(tick.label, size));
     });
@@ -48,12 +49,7 @@
   /* The numbers on a scale of resistivity, written out: 10, 200 and 1,000.
    * plain_colour_bar in ves/plots.py. */
   function resistivityTicks(range) {
-    var ticks = C.logTicks(range[0], range[1], 9);
-    /* readings within one half of a decade: 1, 2 and 5 leave the bar bare */
-    if (ticks.length < 3) ticks = linTicks(range, 5);
-    return ticks.map(function (v) {
-      return { value: v, label: v >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
-    });
+    return logAxisTicks(range, 9);
   }
 
   /* The scale of resistivity lying under the axes, where a narrow figure has
@@ -78,7 +74,7 @@
       if (x - half < free) return;
       free = x + half + 6;
       f.svg.appendChild(svgEl('text', { x: x, y: spec.y + 23, 'text-anchor': 'middle', 'font-size': size,
-        fill: p.muted, text: tick.label }));
+        fill: p.muted, 'data-tick': 'scale ' + tick.value, text: tick.label }));
     });
     f.svg.appendChild(svgEl('text', { x: spec.x + spec.width / 2, y: spec.y + 37, 'text-anchor': 'middle',
       'font-size': size, fill: p.inkSoft, text: spec.label }));
