@@ -130,12 +130,12 @@ def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[
         bits.append(s + ".")
     if yr is not None and yr.safe_yield_m3_per_h:
         bits.append(
-            phrase("design.intake_summary", safe=yr.safe_yield_m3_per_h,
-                   rec=yr.pump_installation_depth_m, intake=_pump_intake(inputs))
-            if _intake_by(inputs) == "analyst" else
-            f"The recommended safe yield is {fmt_num(yr.safe_yield_m3_per_h)} m3/h "
-            f"with the pump intake at {fmt_num(_pump_intake(inputs))} m "
-            "below the top of the casing."
+            f"The recommended safe yield is {fmt_num(yr.safe_yield_m3_per_h)} m3/h"
+            + (", " + phrase("design.intake_summary", rec=yr.pump_installation_depth_m,
+                             intake=_pump_intake(inputs))
+               if _intake_by(inputs) == "analyst" else
+               f" with the pump intake at {fmt_num(_pump_intake(inputs))} m "
+               "below the top of the casing.")
         )
         # The pumping report carried the "treat as indicative" basis and its
         # warnings; this one printed the same yield without them, and the

@@ -116,10 +116,10 @@ intake_row_analyst: Pump intake set by the analyst
 
 intake_analyst: pump intake {intake} m (the analyst's)
 
+# After "The recommended safe yield is 0.391 m3/h, ":
 intake_summary: >-
-  The recommended safe yield is {safe:num} m3/h, worked out with the pump
-  intake at {rec:num} m below the top of the casing. The analyst has set the
-  intake at {intake:num} m.
+  worked out with the pump intake at {rec:num} m below the top of the casing.
+  The analyst has set the intake at {intake:num} m.
 
 intake_too_shallow: >-
   The pump intake the analyst set at {intake:g} m is shallower than the

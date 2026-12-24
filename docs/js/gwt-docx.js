@@ -1620,12 +1620,12 @@
        * warnings; this one used to print the same yield without them, and
        * the handover certificate followed it */
       summaryRec && summaryRec.safe_yield_m3_per_h
-        ? (pumpIntakeBy(context) === 'analyst' ? C.phrase('design.intake_summary', {
-          safe: summaryRec.safe_yield_m3_per_h, rec: summaryRec.pump_installation_depth_m,
-          intake: pumpIntake(context) })
-          : 'The recommended safe yield is ' + C.fmtNum(summaryRec.safe_yield_m3_per_h) +
-            ' m3/h with the pump intake at ' + C.fmtNum(pumpIntake(context)) +
-            ' m below the top of the casing.') +
+        ? 'The recommended safe yield is ' + C.fmtNum(summaryRec.safe_yield_m3_per_h) + ' m3/h' +
+          (pumpIntakeBy(context) === 'analyst'
+            ? ', ' + C.phrase('design.intake_summary',
+              { rec: summaryRec.pump_installation_depth_m, intake: pumpIntake(context) })
+            : ' with the pump intake at ' + C.fmtNum(pumpIntake(context)) +
+              ' m below the top of the casing.') +
           (summaryRec.is_indicative ? ' ' + summaryRec.confidence_text : '')
         : '',
     ], [
