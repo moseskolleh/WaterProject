@@ -1587,41 +1587,44 @@
           if (insideLine(at[0], at[1], big)) starts.push(at);
         });
       });
-      return starts.some(function (at) { return nameFrom(toPoints(at[0], at[1]), text, size, colour); });
+      var spots = starts.map(function (at) { return toPoints(at[0], at[1]); });
+      /* the nearest place first, from whichever of these spots it is near: with
+       * all the places round the middle tried before the next spot, a name
+       * stood a quarter of the map away */
+      return [16, 26, 38, 52, 68, 86, 106].some(function (far) {
+        return spots.some(function (at) { return nameFrom(at, far * Math.min(1, wide / 400), text, size, colour); });
+      });
     }
 
     /* The outside name whose leader starts at this spot, if one has room. The
      * leader is shorter on a phone's map: a third of the map long, it leads
      * nowhere. */
-    function nameFrom(at, text, size, colour) {
+    function nameFrom(at, reach, text, size, colour) {
       if (!(at[0] > 6 && at[0] < wide - 6 && at[1] > 6 && at[1] < high - 6)) return false;
       var words = text.split(' ');
       var forms = words.length < 3 ? [[text]] : [[words.slice(0, -1).join(' '), words[words.length - 1]], words];
-      return [16, 26, 38, 52, 68, 86, 106].some(function (far) {
-        var reach = far * Math.min(1, wide / 400);
-        return forms.some(function (rows) {
-          var w = widestOf(rows, size, 'bold') + 2, h = size * 1.12 * rows.length;
-          return [200, 180, 225, 160, 240, 255, 140, 20, 340, 45, 315, 90, 270].some(function (turn) {
-            var cos = Math.cos(turn * RADIAN), sin = Math.sin(turn * RADIAN);
-            var cx = at[0] + cos * (reach + w / 2 * Math.abs(cos)), cy = at[1] + sin * (reach + h / 2 * Math.abs(sin));
-            cx = Math.min(Math.max(cx, 3.5 + w / 2), wide - 3.5 - w / 2);
-            var spot = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
-            if (!board.fits(spot, 1.5) || board.crossings(spot) > 3) return false;
-            var claimed = spread(spot[0], spot[2], 5).some(function (x) {
-              return spread(spot[1], spot[3], 3).some(function (y) { return lies('country', x, y); });
-            });
-            if (claimed) return false;
-            var line = [at[0], at[1], Math.min(Math.max(at[0], spot[0]), spot[2]),
-              Math.min(Math.max(at[1], spot[1]), spot[3])];
-            if (Math.hypot(line[2] - at[0], line[3] - at[1]) < 8 ||
-              board.taken.some(function (box_) { return lineMeets(line, box_); })) return false;
-            board.takeLeader(spot, line);
-            if (trying) return true;
-            leader(line, colour, text);
-            write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
-            bounded = true;
-            return true;
+      return forms.some(function (rows) {
+        var w = widestOf(rows, size, 'bold') + 2, h = size * 1.12 * rows.length;
+        return [200, 180, 225, 160, 240, 255, 140, 20, 340, 45, 315, 90, 270].some(function (turn) {
+          var cos = Math.cos(turn * RADIAN), sin = Math.sin(turn * RADIAN);
+          var cx = at[0] + cos * (reach + w / 2 * Math.abs(cos)), cy = at[1] + sin * (reach + h / 2 * Math.abs(sin));
+          cx = Math.min(Math.max(cx, 3.5 + w / 2), wide - 3.5 - w / 2);
+          var spot = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+          if (!board.fits(spot, 1.5) || board.crossings(spot) > 3) return false;
+          var claimed = spread(spot[0], spot[2], 5).some(function (x) {
+            return spread(spot[1], spot[3], 3).some(function (y) { return lies('country', x, y); });
           });
+          if (claimed) return false;
+          var line = [at[0], at[1], Math.min(Math.max(at[0], spot[0]), spot[2]),
+            Math.min(Math.max(at[1], spot[1]), spot[3])];
+          if (Math.hypot(line[2] - at[0], line[3] - at[1]) < 8 ||
+            board.taken.some(function (box_) { return lineMeets(line, box_); })) return false;
+          board.takeLeader(spot, line);
+          if (trying) return true;
+          leader(line, colour, text);
+          write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
+          bounded = true;
+          return true;
         });
       });
     }

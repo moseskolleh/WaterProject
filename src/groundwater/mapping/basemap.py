@@ -1629,11 +1629,18 @@ class MapSheet:
         starts = [_middle(big), *(at for at in ((west + (east - west) * u, south + (north - south) * v)
                                                 for u in (0.5, 0.25, 0.75) for v in (0.5, 0.25, 0.75))
                                   if point_in_ring(*at, big))]
-        return any(self._name_from(float(x), float(y), text, size, colour)
-                   for x, y in self.to_points(np.array(starts)))
+        spots = [(float(x), float(y)) for x, y in self.to_points(np.array(starts))]
+        # the nearest place first, from whichever of these spots it is near:
+        # with all the places round the middle tried before the next spot, a
+        # name stood a quarter of the map away
+        return any(self._name_from(spot, reach, text, size, colour)
+                   for reach in (16.0, 26.0, 38.0, 52.0, 68.0, 86.0, 106.0) for spot in spots)
 
-    def _name_from(self, x: float, y: float, text: str, size: float, colour: str) -> bool:
-        """The outside name whose leader starts at this spot, if one has room."""
+    def _name_from(self, spot: tuple[float, float], reach: float, text: str, size: float,
+                   colour: str) -> bool:
+        """The outside name as far as `reach` off this spot, where its leader
+        starts, if one has room."""
+        x, y = spot
         board = self.names_board
         if not (6 < x < board.width - 6 and 6 < y < board.height - 6):
             return False
@@ -1641,34 +1648,33 @@ class MapSheet:
         forms = [[text]] if len(words) < 3 else [[" ".join(words[:-1]), words[-1]], words]
         lon0, lat0, lon1, lat1 = self.box
         wide, high = self.frame_points
-        for reach in (16.0, 26.0, 38.0, 52.0, 68.0, 86.0, 106.0):
-            for rows in forms:
-                w = max(_text_width(row, size, "bold", "normal") for row in rows) + 2.0
-                h = size * 1.12 * len(rows)
-                for turn in (200, 180, 225, 160, 240, 255, 140, 20, 340, 45, 315, 90, 270):
-                    a = math.radians(turn)
-                    cx = x + math.cos(a) * (reach + w / 2 * abs(math.cos(a)))
-                    cy = y + math.sin(a) * (reach + h / 2 * abs(math.sin(a)))
-                    cx = min(max(cx, 3.5 + w / 2), wide - 3.5 - w / 2)
-                    box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-                    if not board.fits(box, 1.5) or board.crossings(box) > 3:
-                        continue
-                    gx, gy = np.meshgrid(np.linspace(box[0], box[2], 5),
-                                         np.linspace(box[1], box[3], 3))
-                    lon = lon0 + gx.ravel() / wide * (lon1 - lon0)
-                    lat = lat0 + gy.ravel() / high * (lat1 - lat0)
-                    if any(points_in_ring(lon, lat, ring).any() for ring in _country_rings()):
-                        continue
-                    ex, ey = min(max(x, box[0]), box[2]), min(max(y, box[1]), box[3])
-                    if (math.hypot(ex - x, ey - y) < 8.0
-                            or lines_meet((x, y, ex, ey), board.taken).any()):
-                        continue
-                    board.take_with_leader(box, (x, y, ex, ey))
-                    if not self._trying:
-                        self.leader((x, y, ex, ey), colour)
-                        self.write(cx, cy, "\n".join(rows), size, colour, weight="bold")
-                        self._bounded = True
-                    return True
+        for rows in forms:
+            w = max(_text_width(row, size, "bold", "normal") for row in rows) + 2.0
+            h = size * 1.12 * len(rows)
+            for turn in (200, 180, 225, 160, 240, 255, 140, 20, 340, 45, 315, 90, 270):
+                a = math.radians(turn)
+                cx = x + math.cos(a) * (reach + w / 2 * abs(math.cos(a)))
+                cy = y + math.sin(a) * (reach + h / 2 * abs(math.sin(a)))
+                cx = min(max(cx, 3.5 + w / 2), wide - 3.5 - w / 2)
+                box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                if not board.fits(box, 1.5) or board.crossings(box) > 3:
+                    continue
+                gx, gy = np.meshgrid(np.linspace(box[0], box[2], 5),
+                                     np.linspace(box[1], box[3], 3))
+                lon = lon0 + gx.ravel() / wide * (lon1 - lon0)
+                lat = lat0 + gy.ravel() / high * (lat1 - lat0)
+                if any(points_in_ring(lon, lat, ring).any() for ring in _country_rings()):
+                    continue
+                ex, ey = min(max(x, box[0]), box[2]), min(max(y, box[1]), box[3])
+                if (math.hypot(ex - x, ey - y) < 8.0
+                        or lines_meet((x, y, ex, ey), board.taken).any()):
+                    continue
+                board.take_with_leader(box, (x, y, ex, ey))
+                if not self._trying:
+                    self.leader((x, y, ex, ey), colour)
+                    self.write(cx, cy, "\n".join(rows), size, colour, weight="bold")
+                    self._bounded = True
+                return True
         return False
 
     def country_names(self) -> None:

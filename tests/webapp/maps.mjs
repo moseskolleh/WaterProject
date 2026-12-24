@@ -511,6 +511,22 @@ async function places() {
   };
 }
 
+/* Runs in the page. How far the names of the two small districts of the
+ * peninsula stand from them, as shares of the width of a location map. */
+function leaders({ width, print, site }) {
+  const { charts, core: C } = window.GWT;
+  if (print) charts.usePrintPalette(true);
+  const svg = charts.siteMap({ title: 'Location map', site, home: C.homeDistrict({ district: '' }, site), width });
+  if (print) charts.usePrintPalette(false);
+  const across = Number(svg.querySelector('[data-frame]').getAttribute('data-frame').split(' ')[0]);
+  return ['Rural', 'Urban'].map((name) => {
+    const line = svg.querySelector(`[data-leader="Western Area ${name}"] line`);
+    if (!line) return null;
+    const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => Number(line.getAttribute(k)));
+    return Math.hypot(x2 - x1, y2 - y1) / across;
+  });
+}
+
 await withPage(async (page, base, consoleErrors) => {
   await page.goto(base + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => window.GWT && window.GWT.app);
@@ -539,6 +555,11 @@ await withPage(async (page, base, consoleErrors) => {
         .filter((n) => !(districts[name] || []).includes(n));
       check(`${where}: ${name} names the districts`, missing.length === 0, 'missing: ' + missing.join(', '));
     });
+    const site = width < 500 ? { label: 'Bambara Town', lat: 8.4866, lon: -13.2282 } :
+      { label: 'Ricketts', lat: 8.1009, lon: -13.2362 };
+    const far = await page.evaluate(leaders, { width, print, site });
+    check(`${where}: the names of the districts of the peninsula stand near it`,
+      far.every((share) => share !== null && share < (width < 500 ? 0.22 : 0.16)), JSON.stringify(far));
     /* a reader finds a place by the main towns, which stood under the names.
      * The star of a site at Rokel stands on Waterloo, and on a phone that of
      * Yengema on Koidu */
