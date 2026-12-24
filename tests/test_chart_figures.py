@@ -24,17 +24,20 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 from matplotlib.transforms import Bbox
 
-from groundwater.config import PumpingConfig
+from groundwater import calibration_plots, survival_plots
+from groundwater.config import HouseStyle, PumpingConfig
 from groundwater.costing import CostingInputs, estimate_borehole_cost, estimate_programme_cost
 from groundwater.costing import plots as costing_plots
 from groundwater.hydraulics import analyse_pumping_test
 from groundwater.hydraulics import plots as hydraulics_plots
 from groundwater.ingestion import read_pumping_workbook, read_quality_workbook, read_ves_workbook
-from groundwater.plotting import log_ticks, plain_number, scale_ticks
-from groundwater.quality import diagrams
+from groundwater.mapping import subsurface
 from groundwater.models import LayeredModel, SiteMetadata, VESSounding
+from groundwater.plotting import log_ticks, plain_number, save_figure, scale_ticks
+from groundwater.quality import diagrams
 from groundwater.text import phrase
 from groundwater.ves.interpret import interpret_model
 from groundwater.ves.plots import plot_model_pseudosection, plot_sounding_curve
@@ -116,6 +119,14 @@ def _undrawn(fig) -> set:
     return unseen
 
 
+def _shown(fig) -> list:
+    """The pieces of text a reader sees on the figure."""
+    fig.draw_without_rendering()
+    unseen = _undrawn(fig)
+    return [text for text in fig.findobj(plt.Text)
+            if text not in unseen and text.get_visible() and text.get_text().strip()]
+
+
 def _lines(text, renderer):
     """A text of several lines, line by line, each with the box of its own."""
     words, box = text.get_text(), text.get_window_extent(renderer)
@@ -132,11 +143,8 @@ def _texts(fig, by_line: bool = False) -> list[tuple[str, np.ndarray]]:
     """Every piece of text a reader sees on the figure, with the four corners
     of its box, which is turned as the text is. Of a title of several lines
     the box is as wide as the longest: ``by_line`` gives each line its own."""
-    fig.draw_without_rendering()
-    renderer, unseen, seen = fig.canvas.get_renderer(), _undrawn(fig), []
-    for text in fig.findobj(plt.Text):
-        if text in unseen or not text.get_visible() or not text.get_text().strip():
-            continue
+    shown, renderer, seen = _shown(fig), fig.canvas.get_renderer(), []
+    for text in shown:
         if by_line and "\n" in text.get_text() and not text.get_rotation() % 180:
             seen += [(line, np.array([[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]]))
                      for line, box in _lines(text, renderer)]
@@ -366,13 +374,11 @@ def test_the_numbers_of_a_scale_are_the_browsers(tmp_path):
 def test_readings_close_to_one_another_still_have_a_scale(low, high, near, far):
     """1, 2 and 5 are not on an axis from 206 to 342 ohm-m, or on the scale of
     its colours: the figure had one number to read them by, or none."""
-    from groundwater.mapping.subsurface import apparent_resistivity_pseudosection
-
     ab2 = np.geomspace(near, far, 9)
     soundings = [VESSounding(SiteMetadata(), name, ab2=ab2, mn=np.full(9, 0.5), rho_app=np.geomspace(low, high, 9))
                  for name in ("VES 1", "VES 2")]
     assert _numbers_read(plot_sounding_curve(soundings[0]), "sounding") == 2
-    assert _numbers_read(apparent_resistivity_pseudosection(soundings), "pseudo-section") == 3
+    assert _numbers_read(subsurface.apparent_resistivity_pseudosection(soundings), "pseudo-section") == 3
 
 
 def test_a_well_that_hardly_moves_and_one_drawn_down_far_have_a_scale(timbo):
@@ -632,9 +638,8 @@ def test_the_cost_breakdown_and_the_programme_print_at_their_own_size(monkeypatc
 # --------------------------------------------- calibration and survival
 
 
-def test_the_calibration_and_survival_keys_stand_under_the_axes(monkeypatch, tmp_path):
-    from groundwater import calibration_plots, survival_plots
-
+def _kept_records() -> dict:
+    """The figures over the records of many boreholes: how to draw each."""
     band = (18.0, 25.0, 33.0)
     points = [{"band": band, "predicted": 24.0, "found": f, "total_depth_m": 40.0, "check": c}
               for f, c in ((22.0, "inside"), (12.0, "shallower"), (None, "unreached_allowed"))]
@@ -645,13 +650,82 @@ def test_the_calibration_and_survival_keys_stand_under_the_axes(monkeypatch, tmp
               "upper": None if k == 0 else 1.0 - 0.1 * k, "censored": int(k == 2)} for k in range(5)]
     groups = [{"judged": True, "label": label, "n": 6, "steps": steps, "last_days": 1200.0}
               for label in ("India Mark II", "Afridev")]
-    for module, draw in (
-            (calibration_plots, lambda: calibration_plots.plot_depth_calibration({"points": points}, "x.png")),
-            (calibration_plots, lambda: calibration_plots.plot_reliability(odds, "x.png")),
-            (survival_plots, lambda: survival_plots.plot_survival(groups, "x.png", by="pump_type"))):
-        fig = _kept(monkeypatch, module, draw)
-        _keys_clear(fig, module.__name__)
-        assert not _collisions(fig), module.__name__
+    return {
+        "depth to basement": (calibration_plots, lambda path: calibration_plots.plot_depth_calibration(
+            {"points": points}, path)),
+        "reliability": (calibration_plots, lambda path: calibration_plots.plot_reliability(odds, path)),
+        "survival": (survival_plots, lambda path: survival_plots.plot_survival(groups, path, by="pump_type")),
+    }
+
+
+def test_the_calibration_and_survival_keys_stand_under_the_axes(monkeypatch, tmp_path):
+    for name, (module, draw) in _kept_records().items():
+        fig = _kept(monkeypatch, module, lambda draw=draw: draw(tmp_path / "x.png"))
+        _keys_clear(fig, name)
+        assert not _collisions(fig), name
+
+
+# ----------------------------------------------------------------- on paper
+
+
+@pytest.fixture(scope="module")
+def survey_line():
+    """Four soundings walked in a line, and what each was read as."""
+    spacing, soundings, read = np.array([1.5, 3.0, 6.0, 10.0, 20.0, 40.0, 65.0, 100.0]), [], []
+    for k in range(4):
+        site = SiteMetadata(community="Line", utm_zone=28, easting=790000.0 + 110.0 * k,
+                            northing=940000.0 + 40.0 * k, elevation_m=70.0 + 3.0 * k)
+        soundings.append(VESSounding(
+            site, f"VES {k + 1}", spacing, np.full(8, 0.5),
+            np.array([310.0, 210.0, 120.0, 95.0, 90.0, 180.0, 330.0, 520.0]) * (1.0 + 0.1 * k)))
+        model = LayeredModel([320.0, 60.0 + 9.0 * k, 4200.0], [2.5, 14.0 + 5.0 * k], sounding_id=f"VES {k + 1}")
+        read.append(interpret_model(soundings[-1], model))
+        read[-1].site_easting, read[-1].site_northing = site.easting, site.northing
+        read[-1].site_elevation_m = site.elevation_m
+    return soundings, read
+
+
+def test_the_smallest_letters_of_a_figure_print_at_seven_point(
+        kuntolo, timbo, water, rokel_ves_a, survey_line, monkeypatch, tmp_path):
+    """A report places a figure narrower than it is saved, letters and all."""
+    letters, save = [], Figure.savefig
+
+    def savefig(fig, path, **how):
+        letters[:] = [(text.get_fontsize(), text.get_text()) for text in _shown(fig)]
+        save(fig, path, **how)
+
+    monkeypatch.setattr(Figure, "savefig", savefig)
+    model = LayeredModel([420.0, 95.0, 1800.0], [2.5, 18.0], fit_error_percent=4.2, sounding_id="A (1)")
+    ground = dataclasses.replace(interpret_model(rokel_ves_a, model), investigation_depth_m=30.0)
+    cost = estimate_borehole_cost(CostingInputs(total_depth_m=65, mobilisation_distance_km=120))
+    works = estimate_programme_cost(CostingInputs(total_depth_m=65), 5)
+    marks = [("Bill of quantities", CURVE[3]), ("Planning budget", CURVE[84])]
+    soundings, read = survey_line
+    figures = {
+        "sounding": lambda path: plot_sounding_curve(
+            rokel_ves_a, model, path=path, interpretation=ground, depth_max=60.0),
+        "layer section": lambda path: plot_model_pseudosection(model, path, investigation_depth_m=30.0),
+        "geoelectric section": lambda path: subsurface.geoelectric_section_along_traverse(read, path),
+        "pseudo-section": lambda path: subsurface.apparent_resistivity_pseudosection(soundings, None, path),
+        "ground profile": lambda path: subsurface.ground_profile_along_traverse(read, path),
+        "cost": lambda path: costing_plots.plot_cost_breakdown(cost, path),
+        "cost range": lambda path: costing_plots.plot_cost_distribution(CURVE, marks, path),
+        "programme": lambda path: costing_plots.plot_programme_gantt(works, path),
+        "Stiff": lambda path: diagrams.plot_stiff(water, path),
+        "Piper": lambda path: diagrams.plot_piper([water], path),
+        **{name: draw for name, (_module, draw) in _kept_records().items()},
+        **_pumping_figures(kuntolo, timbo),
+    }
+    # as reporting/quality.py places these two; every other one as the
+    # figure method of the report builder does by itself
+    placed_cm = {"Stiff": 11.0, "Piper": 13.0}
+    for name, draw in figures.items():
+        path = tmp_path / "figure.png"
+        save_figure(draw, path) if isinstance(draw, Figure) else draw(path)
+        saved_cm = plt.imread(path).shape[1] / HouseStyle().figure_dpi * 2.54
+        size, words = min(letters)
+        printed = size * placed_cm.get(name, 15.0) / saved_cm
+        assert printed >= 7.0, f"{name}: {words!r} prints at {printed:.2f} point"
 
 
 def test_a_figure_is_the_same_file_every_time(kuntolo, tmp_path: Path):

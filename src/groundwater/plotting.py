@@ -26,6 +26,11 @@ from .config import HouseStyle
 
 _DEFAULT = HouseStyle()
 
+#: The smallest letters of a figure as wide as the text, in points. It is
+#: saved 16.5 cm wide and a report places it at 15 cm, where these are 7.1
+#: point on the paper.
+SMALLEST = 7.8
+
 #: Held while a figure is drawn. matplotlib's settings, its registry of open
 #: figures and its reader of mathematical text are one set for the whole
 #: process, and the web app runs each visitor's page in a thread of its own:

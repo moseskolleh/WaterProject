@@ -32,6 +32,7 @@ from ..design.patterns import draw_pattern, ground_colours, mix
 from ..design.sheet import COLOURS, INK, stack_blocks
 from ..models import LayeredModel, VESSounding
 from ..plotting import (
+    SMALLEST,
     figure_context,
     fit_title,
     key_below,
@@ -263,9 +264,7 @@ def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
     # a layer that ends at the axis
     texts = [fmt_num(model.resistivities[k], 4) + (" (half-space)" if k == model.n_layers - 1 else "")
              for k in shown]
-    # the figure is saved 16.5 cm wide and placed at 15 cm in the report: this
-    # is 7.1 point on paper
-    size, said = 7.8, "depth of investigation"
+    size, said = SMALLEST, "depth of investigation"
     notes = []
     if investigation_depth_m is not None and investigation_depth_m < depth_max:
         level = investigation_depth_m / depth_max * room[1]
@@ -335,7 +334,7 @@ _INFERRED, _INFERRED_DASH = 0.95, (4.0, 2.6)
 
 #: The sizes of the names of the soundings and of the numbers on a section.
 NAME_SIZE = 8.5
-_NUMBER_SIZE = 7.2
+_NUMBER_SIZE = SMALLEST
 
 
 class Paper:
