@@ -225,7 +225,21 @@ export function drawSpine({ section, screens, paper, id, drag }: DrawProps) {
     .map((b) => ({ ...b, base: Math.min(b.base, total) }))
     .filter((b) => b.base > b.top);
   const symbols = symbolsIn(bands);
-  const scale = makeScale(total, TOP, HEIGHT - 44 - Math.ceil(symbols.length / KEYS_A_ROW) * 21);
+  const { restLevel, pumpingLevel, pumpIntake, maxDrawdown, stabilised } = section.levels;
+  const atRest = (m: number) => `at rest (SWL) ${m.toFixed(2)} m`;
+  const pumpedTo = (m: number) => `${stabilised ? 'pumping' : 'deepest'} level ${m.toFixed(2)} m`;
+  const intakeAt = (m: number) => `pump intake ${plain(m)} m`;
+  /* A level or an intake below the bottom of the hole has no place in the
+   * column. It is written under it, and the key moves down to make room: left
+   * out, it was a column that said "none recorded". */
+  const deeper = ([
+    [restLevel, atRest, paper.water], [pumpingLevel, pumpedTo, paper.pumping], [pumpIntake, intakeAt, paper.ink],
+  ] as const)
+    .flatMap(([at, says, fill]) => (at !== undefined && at > total ? [{ at, text: says(at), fill }] : []))
+    .sort((a, b) => a.at - b.at);
+  const deeperRoom = deeper.length * 15;
+  const scale = makeScale(total, TOP,
+    HEIGHT - 44 - Math.ceil(symbols.length / KEYS_A_ROW) * 21 - deeperRoom);
   const { y, bottom } = scale;
   const paint = paintbox(id);
   const room = bottom - TOP;
@@ -348,9 +362,8 @@ export function drawSpine({ section, screens, paper, id, drag }: DrawProps) {
   );
 
   /* --- the casing, with the water standing in it --------------------------- */
-  const { restLevel, pumpingLevel, pumpIntake, maxDrawdown, stabilised } = section.levels;
-  const rest = restLevel !== undefined && restLevel < total ? restLevel : null;
-  const pumped = pumpingLevel !== undefined && pumpingLevel < total ? pumpingLevel : null;
+  const rest = restLevel !== undefined && restLevel <= total ? restLevel : null;
+  const pumped = pumpingLevel !== undefined && pumpingLevel <= total ? pumpingLevel : null;
   const stick = 26;
   const pipe = (y0: number, y1: number, tint: string) => [CENTRE - CASING, CENTRE + INNER].map((x) => (
     <rect key={x} x={x} y={y0} width={CASING - INNER} height={y1 - y0} fill={tint} stroke="#37444A"
@@ -456,15 +469,14 @@ export function drawSpine({ section, screens, paper, id, drag }: DrawProps) {
   const tankWide = TANK[1] - TANK[0];
   const levels: Call[] = [];
   if (pumpIntake !== undefined && pumpIntake <= total) {
-    levels.push({ x: mid + 17, y: y(pumpIntake), colour: paper.ink,
-      lines: [[`pump intake ${plain(pumpIntake)} m`, false]] });
+    levels.push({ x: mid + 17, y: y(pumpIntake), colour: paper.ink, lines: [[intakeAt(pumpIntake), false]] });
   }
   if (rest !== null) {
-    levels.push({ x: TANK[1], y: y(rest), colour: paper.water, lines: [[`at rest (SWL) ${rest.toFixed(2)} m`, false]] });
+    levels.push({ x: TANK[1], y: y(rest), colour: paper.water, lines: [[atRest(rest), false]] });
   }
   if (pumped !== null) {
     levels.push({ x: TANK[1], y: y(pumped), colour: paper.pumping, lines: [
-      [`${stabilised ? 'pumping' : 'deepest'} level ${pumped.toFixed(2)} m`, false],
+      [pumpedTo(pumped), false],
       ...(stabilised === false ? [['not stabilised when the test ended', true] as Line] : []),
     ] });
   }
@@ -507,7 +519,9 @@ export function drawSpine({ section, screens, paper, id, drag }: DrawProps) {
           strokeWidth={1.4} />
       )}
       {named(levels, LEVELS[0], LEVELS[1])}
-      {!levels.length && words(LEVELS[0], TOP + 14, 'none recorded', { fill: paper.muted })}
+      {!levels.length && !deeper.length && words(LEVELS[0], TOP + 14, 'none recorded', { fill: paper.muted })}
+      {deeper.length > 0 && words(TANK[0], bottom + 20, 'deeper than the hole:', { fill: paper.soft })}
+      {deeper.map(({ text, fill }, i) => words(TANK[0], bottom + 35 + i * 15, text, { fill }))}
     </g>
   );
 
@@ -521,7 +535,7 @@ export function drawSpine({ section, screens, paper, id, drag }: DrawProps) {
   }
   const key = symbols.map((symbol, i) => {
     const x = ROCK[0] + (i % KEYS_A_ROW) * 154;
-    const at = bottom + 34 + Math.floor(i / KEYS_A_ROW) * 21;
+    const at = bottom + 34 + deeperRoom + Math.floor(i / KEYS_A_ROW) * 21;
     const box = { x, y: at, width: 26, height: 14 };
     return (
       <g key={symbol.key}>
@@ -536,7 +550,7 @@ export function drawSpine({ section, screens, paper, id, drag }: DrawProps) {
 
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="spine-drawing"
-      data-metres={scale.metres(1)} fontFamily={FACES} role={drag ? 'group' : 'img'}
+      ref={drag?.claim} data-metres={scale.metres(1)} fontFamily={FACES} role={drag ? 'group' : 'img'}
       aria-label="The borehole on one depth axis">
       <defs>{paint.defs}</defs>
       <rect width={WIDTH} height={HEIGHT} fill={paper.surface} />

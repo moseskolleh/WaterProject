@@ -236,7 +236,7 @@
      * a drawing and would take the drag for a scroll after a few pixels, so
      * the touch is claimed as it starts, by a listener that may do so. */
     holder.addEventListener('touchstart', function (event) {
-      if (event.cancelable && partOf(event)) event.preventDefault();
+      if (event.cancelable && event.touches.length === 1 && partOf(event)) event.preventDefault();
     }, { passive: false });
 
     holder.addEventListener('pointerdown', function (event) {

@@ -235,11 +235,6 @@ nav > span {
   user-select: none;
 }
 
-.spine-body,
-.spine-handle {
-  touch-action: none;
-}
-
 .spine-body {
   cursor: grab;
 }

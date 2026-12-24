@@ -34,13 +34,14 @@
      * left out, it was a column that said "none recorded". */
     var levels = section.levels || {};
     var pumpedName = levels.stabilised ? 'pumping level ' : 'deepest level ';
-    var under = [
+    var deeper = [
       { at: levels.restLevel, says: 'at rest (SWL) ', places: 2, colour: p.accent },
       { at: levels.pumpingLevel, says: pumpedName, places: 2, colour: p.secondary },
       { at: levels.pumpIntake, says: 'pump intake ', colour: p.ink },
-    ].filter(function (level) { return level.at > total; });
-    var underRoom = under.length * 14;
-    var top = 78, bottom = height - 40 - keyRows * 20 - underRoom;
+    ].filter(function (level) { return level.at > total; })
+      .sort(function (a, b) { return a.at - b.at; });
+    var deeperRoom = deeper.length * 14;
+    var top = 78, bottom = height - 40 - keyRows * 20 - deeperRoom;
     var perMetre = (bottom - top) / total;
     function fy(d) { return top + Math.min(Math.max(d, 0), total) * perMetre; }
 
@@ -353,11 +354,11 @@
     levelCalls.forEach(function (call) { call.lines = call.lines.filter(function (l) { return l[0]; }); });
     levelCalls.sort(function (a, b) { return a.y - b.y; });
     writeCalls(levelCalls, levelX, levelW, null);
-    if (!levelCalls.length && !under.length) {
+    if (!levelCalls.length && !deeper.length) {
       words(levelX, top + 14, 'none recorded', p.muted);
     }
-    if (under.length) words(tankX0, bottom + 18, 'below the hole:', p.inkSoft);
-    under.forEach(function (level, i) {
+    if (deeper.length) words(tankX0, bottom + 18, 'deeper than the hole:', p.inkSoft);
+    deeper.forEach(function (level, i) {
       words(tankX0, bottom + 32 + i * 14, level.says +
         (level.places ? pyFixedText(level.at, level.places) : C.formatG(level.at)) + ' m', level.colour);
     });
@@ -365,7 +366,7 @@
     /* --- the depth drilled, and the key ----------------------------------- */
     words(cx, bottom + 18, 'drilled to ' + pyFixedText(total) + ' m', p.ink, { 'text-anchor': 'middle' });
     key.forEach(function (entry, i) {
-      var x = rockX0 + (i % 6) * 154, y = bottom + 30 + underRoom + Math.floor(i / 6) * 20;
+      var x = rockX0 + (i % 6) * 154, y = bottom + 30 + deeperRoom + Math.floor(i / 6) * 20;
       svg.appendChild(rockSwatch(defs, fills, entry[0], x, y, 26, 13, 1.2));
       words(x + 33, y + 10.6, entry[1], p.inkSoft, { 'font-size': 11 });
     });

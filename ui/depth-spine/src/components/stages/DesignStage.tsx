@@ -21,9 +21,11 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
   const { section, design, site } = view;
   const id = `spine${useId().replace(/[^\w-]/g, '')}`;
   const [preview, setPreview] = useState<Interval[] | null>(null);
-  const screens = preview ?? moved ?? design.screens;
+  const placed = moved ?? design.screens;
+  const screens = preview ?? placed;
   const drag = useScreenDrag({
     screens,
+    placed,
     limits: section.screenLimits,
     onPreview: setPreview,
     onCommit: (next) => {

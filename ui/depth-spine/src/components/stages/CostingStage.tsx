@@ -6,6 +6,9 @@ import { SignOff, type SignOffProps } from '../SignOff';
 const quantity = (n: number, unit: string) =>
   /^m[3³]$/.test(unit) ? n.toFixed(2) : Number.isInteger(n) ? String(n) : n.toFixed(1);
 
+/** A unit cost to the cent where it is not whole dollars: a km costs 2.50. */
+const rate = (n: number) => (Number.isInteger(n) ? usd(n) : n.toFixed(2));
+
 /** Quantities the design drives, so the analyst can see what moved with it. */
 const DESIGN_DRIVEN = /casing|screen|gravel|grout|seal|drill/i;
 
@@ -89,7 +92,7 @@ export function CostingStage({ view, signOff }: { view: SpineView; signOff: Sign
                     <td className={`number${DESIGN_DRIVEN.test(l.item) ? ' is-derived' : ''}`}>
                       {quantity(l.quantity, l.unit)}
                     </td>
-                    <td className="number">{usd(l.unitCost)}</td>
+                    <td className="number">{rate(l.unitCost)}</td>
                     <td className="number">{usd(l.amount)}</td>
                   </tr>
                 ))}
