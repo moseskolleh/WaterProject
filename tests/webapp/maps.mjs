@@ -771,6 +771,30 @@ await withPage(async (page, base, consoleErrors) => {
   check('the boundaries are credited only where one is in the picture',
     JSON.stringify(island) === '[[false,false,false,true],[true,true,true,true]]', JSON.stringify(island));
 
+  /* the outline of the land runs from bank to bank where a wide river ends at
+   * the sea: drawn as a shore it was a dam across the Sierra Leone River */
+  const estuary = await page.evaluate(() => {
+    const at = { lon: -13.0510, lat: 8.5640, label: 'Pepel' }, host = document.createElement('div');
+    document.body.append(host);
+    host.append(window.GWT.charts.studyAreaMap({ site: at, points: [],
+      window: Object.assign({ radiusKm: 10, exact: true }, at) }));
+    const map = host.querySelector('[data-box]'), shore = host.querySelector('[data-ground="coast"]');
+    const [west, south, east, north] = map.getAttribute('data-box').split(' ').map(Number);
+    const [wide, high] = map.getAttribute('data-frame').split(' ').map(Number);
+    const on = ([lon, lat]) => {
+      const spot = host.querySelector('svg').createSVGPoint();
+      spot.x = (lon - west) / (east - west) * wide;
+      spot.y = (north - lat) / (north - south) * high;
+      return shore.isPointInStroke(spot);
+    };
+    const out = { mouth: [[-13.05355, 8.5669], [-13.04725, 8.5555], [-13.0407, 8.54375]].map(on),
+      shore: [[-13.03935, 8.5389]].map(on) };
+    host.remove();
+    return out;
+  });
+  check('no shore is drawn across the mouth of a river, and the shore beside it is',
+    !estuary.mouth.includes(true) && estuary.shore[0] === true, JSON.stringify(estuary));
+
   /* the lit district's name stood beside the star in the same red, and was read
    * as the site's */
   const kono = await page.evaluate(() => {

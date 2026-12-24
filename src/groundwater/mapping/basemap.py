@@ -108,6 +108,9 @@ class Basemap:
     land: tuple[Line, ...]
     abroad: tuple[Line, ...]
     water: tuple[Line, ...]
+    #: where the outline of the land runs over the mouth of a wide river: the
+    #: place in ``land``, the first and the last point, the place in ``water``
+    mouths: tuple[tuple[int, int, int, int], ...]
     rivers: tuple[River, ...]
     roads: dict[str, tuple[Line, ...]]
     places: tuple[Place, ...]
@@ -167,6 +170,7 @@ def load_basemap() -> Basemap:
         land=lines(data["land"]), abroad=lines(data["abroad"]), water=lines(data["water"]),
         rivers=tuple(rivers),
         roads={row["kind"]: lines(row["lines"]) for row in data["roads"]},
+        mouths=tuple((outline, first, last, river) for outline, first, last, river in data["mouths"]),
         places=tuple(Place(name, rank, bool(home), lon, lat)
                      for name, rank, home, lon, lat in data["places"]),
         peaks=tuple((name, lon, lat, metres) for name, lon, lat, metres in data["peaks"]),
@@ -272,11 +276,31 @@ def _rivers_shown(detail: dict) -> Iterator[River]:
             yield river
 
 
+def _is_wide(water: Line, detail: dict) -> bool:
+    """Whether a map of this detail draws this river or lake as wide as it is."""
+    west, south, east, north = water.box
+    return max(east - west, north - south) >= detail["smallest_water_km"] / KM_PER_DEGREE
+
+
 def _wide_water(detail: dict) -> list[Line]:
     """The rivers and lakes a map of this detail draws as wide as they are."""
-    smallest = detail["smallest_water_km"] / KM_PER_DEGREE
-    return [w for w in load_basemap().water
-            if max(w.box[2] - w.box[0], w.box[3] - w.box[1]) >= smallest]
+    return [w for w in load_basemap().water if _is_wide(w, detail)]
+
+
+def _shore(detail: dict) -> list[Line]:
+    """The shore a map of this detail draws: the outlines of the land, open at
+    the mouth of each river it draws as wide as it is. A line from one bank to
+    the other was a dam across the estuary."""
+    base = load_basemap()
+    shore = []
+    for place, line in enumerate(base.land):
+        at = 0
+        for outline, first, last, river in base.mouths:
+            if outline == place and _is_wide(base.water[river], detail):
+                shore += [Line.of(line.points[at:first + 1])] if first > at else []
+                at = last
+        shore += [Line.of(line.points[at:])] if at < len(line.points) - 1 else []
+    return shore
 
 
 def _filled(lines: Iterable[Line], lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
@@ -1316,7 +1340,7 @@ class MapSheet:
         self.stroke(kinds["border"], 4.75, colours["border_band"], lines["border_band"],
                     alpha=0.35)
         self.stroke(kinds["border"], 4.8, colours["border"], lines["border"], dashes["border"])
-        self.stroke([Line.of(r.points) for r in base.land], 4.85, colours["coast"], lines["coast"])
+        self.stroke(_shore(detail), 4.85, colours["coast"], lines["coast"])
         for line in (*base.land, *(ln for kind in ("border", *borders) for ln in kinds[kind])):
             if _touches(line.box, self.box):
                 self.names_board.avoid(line.points)

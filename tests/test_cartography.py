@@ -281,6 +281,28 @@ def test_a_line_is_on_a_map_where_a_part_of_it_crosses_the_window():
         assert drawn_in([Line.of(np.array(ends, dtype=float))], box) is on, ends
 
 
+def test_no_shore_is_drawn_across_the_mouth_of_a_river():
+    """The area of a wide river ends at the sea, and the outline of the land
+    runs there from bank to bank. Drawn as a shore it was a dam 4.6 km long
+    across the Sierra Leone River, on the map of the example survey too."""
+    from groundwater.mapping.basemap import _filled, _shore, _wide_water, detail_for, load_basemap
+
+    detail = detail_for(15.0)
+    water, land = _wide_water(detail), load_basemap().land
+    steps = np.concatenate([np.hstack([line.points[:-1], line.points[1:]]) for line in _shore(detail)])
+    a, step = steps[:, :2], steps[:, 2:] - steps[:, :2]
+    # the land lies to the left of its outline: 55 m inland of each stretch
+    inland = np.column_stack([-step[:, 1], step[:, 0]]) / np.hypot(*step.T)[:, None] * 0.0005
+    over = np.ones(len(step), dtype=bool)
+    for along in (0.25, 0.5, 0.75):
+        lon, lat = (a + step * along + inland).T
+        over &= _filled(water, lon, lat) & _filled(land, lon, lat)
+    assert not over.any()
+    # and no more of the shore is left out than the mouths
+    whole = sum(len(line.points) - 1 for line in land)
+    assert whole - len(steps) == sum(last - first for _, first, last, _ in load_basemap().mouths)
+
+
 def test_no_piece_of_a_wide_road_stands_by_itself():
     """A mine's own road of 2.5 km, entered in the source as a motorway 38 km
     from the next trunk road, was a red mark by itself on the map of the

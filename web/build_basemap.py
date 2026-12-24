@@ -953,6 +953,56 @@ def _rings(shape, tolerance: float, smallest: float) -> list[list[int]]:
     return sorted(out, key=lambda line: (-len(line), line))
 
 
+#: How far inland of the shore the build looks for a river, in degrees: about
+#: 55 m, a little more than the two outlines can be simplified apart.
+MOUTH_REACH = 0.0005
+
+
+def _mouths(land: list[list[int]], water: list[list[int]]) -> list[list[int]]:
+    """The stretches of the shore that lie across the mouth of a wide river.
+
+    The area of a river ends where the sea begins, and there the outline of
+    the land runs from one bank to the other over open water. Drawn as a shore
+    it is a dam across the estuary. Each stretch is the place of its outline in
+    ``land``, the first and the last of its points, and the place in ``water``
+    of the river, which a map of the whole country can leave out.
+
+    The land lies to the left of every outline, holes and all.
+    """
+    import numpy as np
+    from shapely import STRtree, points as as_points
+    from shapely.geometry import LinearRing, Polygon
+
+    def ring(row: list[int]):
+        return np.cumsum(np.reshape(row, (-1, 2)), axis=0) * SCALE
+
+    outlines = [ring(row) for row in water]
+    outer = [LinearRing(outline).is_ccw for outline in outlines]
+    tree = STRtree([Polygon(outline) for outline in outlines])
+    mouths: list[list[int]] = []
+    for place, row in enumerate(land):
+        at = ring(row)
+        step = np.diff(at, axis=0)
+        inland = np.column_stack([-step[:, 1], step[:, 0]]) / np.hypot(*step.T)[:, None] * MOUTH_REACH
+        rivers: list[set[int]] = []
+        for along in (0.25, 0.5, 0.75):
+            spots, held = tree.query(as_points(at[:-1] + step * along + inland), predicate="within")
+            found: list[set[int]] = [set() for _ in step]
+            for spot, river in zip(spots.tolist(), held.tolist(), strict=True):
+                found[spot].add(river)
+            # an island in the river is no river
+            rivers = [a & b for a, b in zip(rivers, found, strict=True)] if rivers else found
+        for k, here in enumerate(rivers):
+            wide = [river for river in here if outer[river]]
+            if not wide or any(not outer[river] for river in here):
+                continue
+            if mouths and mouths[-1][0] == place and mouths[-1][2] == k and mouths[-1][3] == wide[0]:
+                mouths[-1][2] = k + 1
+            else:
+                mouths.append([place, k, k + 1, wide[0]])
+    return mouths
+
+
 def _joined(shapes: list, tolerance: float, shortest: float) -> list[list[int]]:
     """Lines merged end to end, simplified, the stubs left out.
 
@@ -1140,6 +1190,7 @@ def build_basemap(raw: Path, rows: list[dict], build: str) -> tuple[dict, object
             parks.append({"name": name, "rings": _rings(ground, 0.001, 2e-5)})
 
     west, south, east, north = WINDOW
+    shore, wide = _rings(earth, SHORE_TOLERANCE, 1.5e-6), _rings(water, SHORE_TOLERANCE, 4e-6)
     document = {
         "name": "sl_basemap_osm",
         "attribution": OSM_ATTRIBUTION,
@@ -1150,9 +1201,10 @@ def build_basemap(raw: Path, rows: list[dict], build: str) -> tuple[dict, object
             "window": list(WINDOW), "shade": "sl_relief_shade.jpg",
             "tint": "sl_relief_tint.jpg", "attribution": RELIEF_ATTRIBUTION,
         },
-        "land": _rings(earth, SHORE_TOLERANCE, 1.5e-6),
+        "land": shore,
         "abroad": _rings(abroad, SHORE_TOLERANCE, 2e-4),
-        "water": _rings(water, SHORE_TOLERANCE, 4e-6),
+        "water": wide,
+        "mouths": _mouths(shore, wide),
         "rivers": river_rows,
         "roads": road_rows,
         "places": places,
