@@ -338,7 +338,25 @@ def serialize_project(session: dict, version: str) -> bytes:
     kept = clean_kept(session.get(KEPT))
     if kept:
         payload["depth_spine"] = kept
+    # the pumping tests and the water samples that went with the hole they
+    # name, which are in no box while another hole's log is in hand
+    away = [{"hole": list(hole), "sources": {key: _encode_source(source) for key, source in files.items()}}
+            for hole, files in (session.get("sheets_away") or {}).items() if files]
+    if away:
+        payload["sheets_away"] = away
     return yaml.safe_dump(payload, sort_keys=True).encode("utf-8")
+
+
+def _sheets_away(value) -> dict:
+    """The sheets a file holds for holes that were not in hand when it was
+    saved, by the names of the hole; an entry that is not one is left out."""
+    away = {}
+    for entry in value if isinstance(value, list) else []:
+        hole, files = (entry.get("hole"), entry.get("sources")) if isinstance(entry, dict) else (None, None)
+        if isinstance(hole, list) and len(hole) == 2 and isinstance(files, dict):
+            read = {str(key): _decode_source(stored) for key, stored in files.items()}
+            away[str(hole[0]), str(hole[1])] = {key: source for key, source in read.items() if source}
+    return {hole: files for hole, files in away.items() if files}
 
 
 def _rows(value) -> list[dict]:
@@ -536,6 +554,10 @@ def _updates_from_payload(payload: dict) -> dict:
     kept = clean_kept(payload.get("depth_spine"))
     if kept:
         updates[KEPT] = kept
+
+    away = _sheets_away(payload.get("sheets_away"))
+    if away:
+        updates["sheets_away"] = away
 
     # always, so a loaded project never keeps the outgoing one's ledger; a
     # hand-edited entry is dropped or blanked, not raised
