@@ -178,7 +178,8 @@ def plot_piper(
     style = style or HouseStyle()
     an_origin = (1.0 + _PIPER_GAP, 0.0)
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.95, 5.1), layout="constrained")
+        # as wide as the drawing comes out, so that the key keeps to that width
+        fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.83, 5.1), layout="constrained")
         ax.set_aspect("equal")
         ax.axis("off")
         _piper_frame(ax)

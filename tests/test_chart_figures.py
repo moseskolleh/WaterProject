@@ -36,7 +36,8 @@ from groundwater.plotting import log_ticks, plain_number, scale_ticks
 from groundwater.quality import diagrams
 from groundwater.models import LayeredModel, SiteMetadata, VESSounding
 from groundwater.text import phrase
-from groundwater.ves.plots import plot_sounding_curve
+from groundwater.ves.interpret import interpret_model
+from groundwater.ves.plots import plot_model_pseudosection, plot_sounding_curve
 
 REPO = Path(__file__).resolve().parents[1]
 PLAIN = re.compile(r"^-?\d[\d,]*(\.\d+)?$")
@@ -100,9 +101,10 @@ def _pumping_figures(kuntolo, timbo):
 
 
 def _undrawn(fig) -> set:
-    """The numbers of ticks outside their axis, which matplotlib keeps but
-    does not draw."""
-    unseen = set()
+    """The numbers of ticks outside their axis, and of axes that are switched
+    off, which matplotlib keeps but does not draw."""
+    unseen = {text for ax in fig.axes if not ax.axison
+              for axis in (ax.xaxis, ax.yaxis) for text in axis.findobj(plt.Text)}
     for ax in fig.axes:
         for axis in (ax.xaxis, ax.yaxis):
             low, high = sorted(axis.get_transform().transform(axis.get_view_interval()))
@@ -114,13 +116,30 @@ def _undrawn(fig) -> set:
     return unseen
 
 
-def _texts(fig) -> list[tuple[str, np.ndarray]]:
+def _lines(text, renderer):
+    """A text of several lines, line by line, each with the box of its own."""
+    words, box = text.get_text(), text.get_window_extent(renderer)
+    lines = words.split("\n")
+    for k, line in enumerate(lines):
+        text.set_text(line or " ")
+        width = text.get_window_extent(renderer).width
+        left = {"left": box.x0, "right": box.x1 - width}.get(text.get_ha(), (box.x0 + box.x1 - width) / 2)
+        yield line, Bbox.from_bounds(left, box.y1 - (k + 1) * box.height / len(lines), width, box.height / len(lines))
+    text.set_text(words)
+
+
+def _texts(fig, by_line: bool = False) -> list[tuple[str, np.ndarray]]:
     """Every piece of text a reader sees on the figure, with the four corners
-    of its box, which is turned as the text is."""
+    of its box, which is turned as the text is. Of a title of several lines
+    the box is as wide as the longest: ``by_line`` gives each line its own."""
     fig.draw_without_rendering()
     renderer, unseen, seen = fig.canvas.get_renderer(), _undrawn(fig), []
     for text in fig.findobj(plt.Text):
         if text in unseen or not text.get_visible() or not text.get_text().strip():
+            continue
+        if by_line and "\n" in text.get_text() and not text.get_rotation() % 180:
+            seen += [(line, np.array([[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]]))
+                     for line, box in _lines(text, renderer)]
             continue
         box = text.get_window_extent(renderer)
         width, height, angle = box.width, box.height, text.get_rotation() % 180
@@ -155,7 +174,7 @@ def _meet(one: np.ndarray, two: np.ndarray, spare: float = 1.0) -> bool:
 
 def _collisions(fig) -> list[tuple[str, str]]:
     """Pairs of texts written over one another by more than a hair."""
-    return [(a, b) for (a, one), (b, two) in combinations(_texts(fig), 2) if _meet(one, two)]
+    return [(a, b) for (a, one), (b, two) in combinations(_texts(fig, by_line=True), 2) if _meet(one, two)]
 
 
 def _numbers_read(fig, name: str) -> int:
@@ -438,6 +457,42 @@ def test_the_sounding_curve_s_key_is_clear_of_both_panels(sample_data):
                 fig.draw_without_rendering()
                 assert all(ax.get_legend() is None for ax in fig.axes)
             _keys_clear(fig, sounding.sounding_id)
+
+
+SCHOOL = "Kuntolo Roman Catholic Primary School handpump borehole, wet season 2026"
+
+
+@pytest.mark.parametrize("name", [SCHOOL, SCHOOL.replace(" ", "_")], ids=["in words", "in one word"])
+def test_a_long_name_goes_on_to_another_line(kuntolo, water, rokel_ves_a, tmp_path, name):
+    """The picture was widened to hold its title, and shrunk with all its
+    lettering to its place in the report. Over the first of two panels the
+    title ran into that of the other."""
+    def figures(name: str) -> dict:
+        test, sample, sounding = (copy.deepcopy(thing) for thing in (kuntolo, water, rokel_ves_a))
+        test.site.community = sample.sample_id = sounding.sounding_id = name
+        for step, rate in zip(test.steps, (1.5, 2.2, 3.0), strict=True):
+            step.discharge_m3_per_h = rate
+        found = analyse_pumping_test(test, PumpingConfig()).step_test
+        model = LayeredModel([420.0, 95.0, 1800.0], [2.5, 18.0], fit_error_percent=4.2, sounding_id=name)
+        return {
+            "overview": lambda path=None: hydraulics_plots.plot_test_overview(test, path),
+            "step curves": lambda path=None: hydraulics_plots.plot_step_test(test, None, path),
+            "step test": lambda path=None: hydraulics_plots.plot_step_test(test, found, path),
+            "Stiff": lambda path=None: diagrams.plot_stiff(sample, path),
+            "Piper": lambda path=None: diagrams.plot_piper([sample, _varied(water, "Saline", chloride=30)], path),
+            "sounding": lambda path=None: plot_sounding_curve(sounding, path=path),
+            "sounding, model and ground": lambda path=None: plot_sounding_curve(
+                sounding, model, path=path, interpretation=interpret_model(sounding, model)),
+            "layer section": lambda path=None: plot_model_pseudosection(model, path, investigation_depth_m=40.0),
+        }
+
+    usual = figures("BH 1")
+    for what, draw in figures(name).items():
+        wide, wanted = (plt.imread(fn(tmp_path / f"{k}.png")).shape[1] for k, fn in enumerate((draw, usual[what])))
+        assert wide <= wanted * 1.02, f"{what}: {wide} dots wide, and {wanted} with a short name"
+        fig = draw()
+        assert not _collisions(fig), what
+        assert any(name[:20] in text for text, _box in _texts(fig)), what
 
 
 # --------------------------------------------------------- Piper and Stiff

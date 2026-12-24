@@ -31,7 +31,16 @@ from ..design.lithology import LithologySymbol, lithology_symbol
 from ..design.patterns import draw_pattern, ground_colours, mix
 from ..design.sheet import COLOURS, INK, stack_blocks
 from ..models import LayeredModel, VESSounding
-from ..plotting import figure_context, key_below, log_ticks, plain_number, rule_log_axis, save_figure, scale_ticks
+from ..plotting import (
+    figure_context,
+    fit_title,
+    key_below,
+    log_ticks,
+    plain_number,
+    rule_log_axis,
+    save_figure,
+    scale_ticks,
+)
 from ..text import phrase
 from ..utils import fmt_num
 from .forward import forward_schlumberger, forward_wenner
@@ -1027,7 +1036,7 @@ def plot_sounding_curve(
             ("a" if sounding.array_type.startswith("wenner") else "AB/2") + " (m, log scale)"
         )
         ax.set_ylabel("Apparent resistivity (Ω·m, log scale)")
-        ax.set_title(f"{sounding.label} sounding curve")
+        title = ax.set_title(f"{sounding.label} sounding curve")
         # the room vesCurve leaves around the curve in the browser, so that a
         # number at the edge of the axis is on both figures or on neither
         ax.margins(x=0.05, y=0.06)
@@ -1087,6 +1096,7 @@ def plot_sounding_curve(
             ground = list(dict.fromkeys(symbol.label for symbol in shown))
             handles, labels = handles + _key_handles(ground, shown), labels + ground
         key_below(fig, handles, labels, most=3)
+        fit_title(title)
         if axm is not None and model is not None:
             _write_layer_figures(fig, axm, model, depth_max, doi)
         if axg is not None and symbols is not None and model is not None:
@@ -1168,13 +1178,15 @@ def plot_model_pseudosection(
         ax.set_xlim(0, 1)
         ax.set_xticks([])
         ax.set_ylabel("Depth (m)")
-        ax.set_title(title or f"{model.sounding_id or 'VES'} layer section")
+        heading = ax.set_title(title or f"{model.sounding_id or 'VES'} layer section")
         sm = cm.ScalarMappable(norm=norm, cmap=cmap)
         cbar = fig.colorbar(sm, ax=ax, pad=0.04)
         cbar.set_label("Resistivity (ohm-m)")
         plain_colour_bar(cbar)
         ax.grid(False)
         fig.tight_layout()
+        if fit_title(heading):
+            fig.tight_layout()
         if path is not None:
             return save_figure(fig, path, style)
         return fig

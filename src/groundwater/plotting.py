@@ -208,27 +208,34 @@ def _break_text(text, room: float) -> None:
     text.set_text(words if width_of(words) <= room else _break_lines(words, room, width_of))
 
 
-def fit_title(title) -> None:
-    """Put a title that is wider than its figure on as many lines as it needs.
+def fit_title(title) -> bool:
+    """Put a title that is wider than its place on as many lines as it needs.
 
     ``title`` is what ``set_title`` or ``suptitle`` returned. A name out of
     the survey can be any length, and :func:`save_figure` widens the picture
     to hold a title that runs past it: placed at its usual width in a report,
-    all its lettering was then too small to read. The figure is made taller
-    by the lines added, so the plot keeps its size. Call it last, once the
-    axes have what decides their place.
+    all its lettering was then too small to read. Over one of two panels a
+    long title ran into that of the other. The figure is made taller by the
+    lines added, so the plot keeps its size. Call it last, once the axes have
+    what decides their place. Returns whether the title was broken.
     """
     fig = title.get_figure()
+    beside = [] if title.axes is None else [ax for ax in fig.axes if ax is not title.axes and ax.get_title()]
     before, inch = title.get_window_extent(), fig.dpi
     # the numbers and the label of an axis push the middle of the axes, and the
     # title over it, off the middle of the figure, though never this far
-    if before.width <= fig.bbox.width - 1.4 * inch:
-        return
+    if not beside and before.width <= fig.bbox.width - 1.4 * inch:
+        return False
     fig.draw_without_rendering()
-    box = title.get_window_extent()
+    box, others = title.get_window_extent(), [ax.get_tightbbox() for ax in beside]
     middle = (box.x0 + box.x1) / 2
-    _break_text(title, 2 * min(middle, fig.bbox.width - middle) - 0.1 * inch)
-    fig.set_figheight(fig.get_figheight() + (title.get_window_extent().height - before.height) / inch)
+    left = max([0.0, *(other.x1 for other in others if other.x1 < middle)])
+    right = min([fig.bbox.width, *(other.x0 for other in others if other.x0 > middle)])
+    _break_text(title, 2 * min(middle - left, right - middle) - 0.1 * inch)
+    more = title.get_window_extent().height - before.height
+    if more > 0:
+        fig.set_figheight(fig.get_figheight() + more / inch)
+    return more > 0
 
 
 def key_below(fig, handles: Sequence, labels: Sequence[str], notes: Sequence[str] = (),

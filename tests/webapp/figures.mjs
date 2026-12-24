@@ -177,6 +177,10 @@ async function faults(print) {
     }
   };
   const still = { hover: false };
+  /* groups of water points with a curve of survival each, a little apart */
+  const judged = (labels) => labels.map((label, g) => ({ judged: true, label, n: 6, last_days: 1200,
+    steps: [0, 1, 2, 3, 4].map((k) => ({ days: k ? 300 * k - 9 * g : 0, survival: 1 - (0.15 + 0.01 * g) * k,
+      lower: k ? 0.9 - 0.2 * k : null, upper: k ? 1 - 0.1 * k : null, censored: k === 2 ? 1 : 0 })) }));
 
   if (print) charts.usePrintPalette(true);
   try {
@@ -263,6 +267,19 @@ async function faults(print) {
     look('Piper, three waters', charts.piper([water, saline, hard]), 13);
     look('Stiff', charts.stiff(water), 11);
     look('Stiff, saline', charts.stiff(saline), 11);
+    /* a name out of a register can be any length, and hold no space */
+    const school = 'Kuntolo Roman Catholic Primary School handpump borehole, wet season 2026';
+    [school, school.replace(/ /g, '_')].forEach((id) => {
+      const named = varied(id, {}), how = id.includes(' ') ? 'long name' : 'long name in one word';
+      const alone = copy(timbo), site = Object.assign({}, alone.site, { community: id });
+      const elsewhere = Object.assign(alone, { borehole_ref: 'KTL-01 (school borehole)', site });
+      const model = C.layeredModel([420, 95, 1800], [2.5, 18], { sounding_id: id });
+      [['Stiff', 11, () => charts.stiff(named)], ['Piper', 13, () => charts.piper([named, saline])],
+        ['overview', 15, () => charts.testOverview(elsewhere, null, still)],
+        ['layer section', 15, () => charts.modelPseudosection(model, { investigationDepth: 40 })],
+        ['survival', 15, () => charts.survivalCurves(judged([id, 'Afridev']), {})],
+      ].forEach(([what, widthCm, draw]) => look(`${what}, ${how}`, draw(), widthCm));
+    });
     look('cost by stage', charts.costBreakdown(estimate, { mode: 'stage' }), 15);
     look('cost by category', charts.costBreakdown(estimate, { mode: 'category' }), 15);
     const curve = Array.from({ length: 101 }, (_, k) => 9000 + 8 * k + 0.12 * k * k);
@@ -281,10 +298,7 @@ async function faults(print) {
       { band, predicted: null, found: 27, total_depth_m: 40, check: 'inside' }] }), 15);
     look('reliability', charts.reliabilityDiagram({ bins: [[3, 0], [2, 0.3], [0, null], [4, 0.8], [2, 1]]
       .map(([n, observed], k) => ({ n, observed, low: k / 5, mean_p: k / 5 + 0.1 })) }), 15);
-    const steps = [0, 1, 2, 3, 4].map((k) => ({ days: 300 * k, survival: 1 - 0.15 * k,
-      lower: k ? 0.9 - 0.2 * k : null, upper: k ? 1 - 0.1 * k : null, censored: k === 2 ? 1 : 0 }));
-    look('survival', charts.survivalCurves(['India Mark II', 'Afridev'].map((label) => (
-      { judged: true, label, n: 6, steps, last_days: 1200 })), {}), 15);
+    look('survival', charts.survivalCurves(judged(['India Mark II', 'Afridev']), {}), 15);
 
     await app.loadSample('rokel');
     for (let i = 0; i < 1200 && (app.recomputeState.running || !(app.derived.inversions || []).length); i++) {
