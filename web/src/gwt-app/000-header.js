@@ -123,6 +123,7 @@
       reports: { queue: [], held: [] },
       sources: {},
       ves: { preferredOrder: [] },
+      /* manualDischarges: the discharges typed, by test and step: see takeTest */
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
       /* the hole the design, the signatures and the overburden typed are of

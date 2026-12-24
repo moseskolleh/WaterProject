@@ -45,8 +45,13 @@
   }
 
   /* The crew often writes discharge nowhere on the sheet; the value entered on
-   * the Pumping test page belongs to the project, not to the file. */
-  function applyManualDischarges(test, manual) {
+   * the Pumping test page belongs to the project, not to the file. It belongs
+   * to one test all the same: `typed` holds the values by the test they were
+   * entered for (C.testKey), or by step alone in a project from before that,
+   * where they are of the test that comes with them. */
+  function applyManualDischarges(test, typed) {
+    var key = GWT.core.testKey(test);
+    var manual = Object.prototype.hasOwnProperty.call(typed, key) ? typed[key] : typed;
     (test.steps || []).forEach(function (step) {
       var value = manual[step.step_number];
       if (value !== undefined && value !== null && value !== '') {

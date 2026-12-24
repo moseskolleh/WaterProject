@@ -2247,6 +2247,49 @@ await withPage(async (page, base, consoleErrors) => {
     perHole.key === 'Masiaka; BH-2; 62.5 m; 750123 E, 921877 N; 2018-05-14' &&
     JSON.stringify(perHole.bare) === '["borehole",""]', JSON.stringify([perHole.key, perHole.bare]));
 
+  /* A discharge is typed for one test. The next borehole's sheet has its own,
+   * and the test read again has back what was typed for it. */
+  const discharges = await page.evaluate(async () => {
+    const app = window.GWT.app, project = JSON.stringify(app.store.state);
+    const sheet = (sample) => window.GWT.data.samples[sample].files.pumping;
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), { pumping: { name: file.name, b64: file.b64 } }));
+      await app.recompute();
+      app.goto('pumping');
+    };
+    const boxes = () => Array.from(document.querySelectorAll('#page-host input[aria-label^="Discharge"]'));
+    const rates = () => app.derived.test.steps.map((step) => step.discharge_m3_per_h).join();
+    const type = async (index, value) => {
+      boxes()[index].value = value;
+      boxes()[index].dispatchEvent(new Event('change', { bubbles: true }));
+      while (app.recomputeState.running) await new Promise((r) => setTimeout(r, 20));
+    };
+    const out = {};
+    await load(sheet('kuntolo'));
+    out.blank = rates();
+    await type(0, '3.2');
+    app.goto('pumping');
+    await type(2, '5.5');
+    out.typed = rates();
+    await load(sheet('dr_timbo'));
+    out.next = [rates(), boxes().map((b) => b.value).join()];
+    await load(sheet('kuntolo'));
+    out.back = rates();
+    // a project from before a discharge was kept by its test
+    const older = app.projectPayload();
+    older.state.pumping = { manualDischarges: { 1: 3.2, 3: 5.5 } };
+    await app.loadProject(JSON.stringify(older));
+    out.older = rates();
+    await load(sheet('dr_timbo'));
+    out.after = rates();
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    return out;
+  });
+  check('pumping: a discharge typed for one borehole\'s test is not used for the next one\'s, and is not lost',
+    JSON.stringify(discharges) === JSON.stringify({ blank: ',,', typed: '3.2,,5.5', next: ['2.93', '2.93'],
+      back: '3.2,,5.5', older: '3.2,,5.5', after: '2.93' }), JSON.stringify(discharges));
+
   /* The total depth, and who placed the screens. Screens that are not in the
    * hole are left out with a sentence, a depth that no borehole has makes no
    * design and no bill, and every page and report says whose the screens are

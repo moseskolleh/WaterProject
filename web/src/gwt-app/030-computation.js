@@ -99,6 +99,7 @@
     derived.log = next.log;
     takeHole();
     derived.test = next.test;
+    takeTest();
     derived.analysis = next.analysis;
     derived.analysisNote = next.analysisNote;
     derived.sample = next.sample;
@@ -259,6 +260,28 @@
     store.set('design', Object.assign(blankState().design, own.design));
     store.set('spine.ledger', own.ledger || {});
     store.set('costing.overburden_m', S.isNum(own.overburden_m) ? own.overburden_m : null);
+  }
+
+  /* The discharges typed on the Pumping test page are kept by the test they
+   * were typed for (C.testKey), so that another borehole's sheet is analysed at
+   * its own. A project from before that has them by step alone: they are those
+   * of the test it came with. */
+  function takeTest() {
+    var typed = store.get('pumping.manualDischarges') || {}, held = {}, loose = {};
+    Object.keys(typed).forEach(function (key) {
+      (typed[key] && typeof typed[key] === 'object' ? held : loose)[key] = typed[key];
+    });
+    if (!derived.test || !Object.keys(loose).length) return;
+    held[C.testKey(derived.test)] = loose;
+    store.set('pumping.manualDischarges', held);
+  }
+
+  function typeDischarge(test, step, value) {
+    var typed = Object.assign({}, store.get('pumping.manualDischarges')), key = C.testKey(test);
+    var own = Object.assign({}, typed[key]);
+    own[step] = value;
+    typed[key] = own;
+    store.set('pumping.manualDischarges', typed);
   }
 
   /* The rate catalogue with the analyst's edits applied. Used by the Costing

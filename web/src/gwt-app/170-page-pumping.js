@@ -49,8 +49,8 @@
         ' and ' + (test.recovery_time_min ? 'a' : 'no') + ' recovery record.'),
       el('p.muted', 'Discharge is often left off the field sheet. Enter the ' +
         'bucket-and-stopwatch figures here and every pending result is computed ' +
-        'immediately — the value belongs to the project, not to the file, so it ' +
-        'survives a re-upload.'),
+        'immediately — the value is kept in the project for this test, not in the ' +
+        'file, so it survives a re-upload.'),
       S.table([
         { key: 'label', label: 'Step' },
         { key: 'n', label: 'Readings', align: 'right' },
@@ -61,7 +61,7 @@
           label: step.label, n: step.time_min.length,
           tmax: C.fmtNum(Math.max.apply(null, step.time_min)),
           q: S.numberInput(step.discharge_m3_per_h, function (value) {
-            store.set('pumping.manualDischarges.' + step.step_number, value);
+            typeDischarge(test, step.step_number, value);
             recompute().then(refresh);
           }, { step: 'any', class: 'input cell cell-narrow',
             'aria-label': 'Discharge (m³/h), ' + step.label }),
