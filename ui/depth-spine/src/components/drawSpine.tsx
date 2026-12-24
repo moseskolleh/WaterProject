@@ -432,8 +432,10 @@ export function drawSpine({ section, screens, paper, id, drag }: DrawProps) {
     const { top, base } = screens[i];
     const at = edge === 'top' ? top : base;
     const held = drag?.held?.index === i && drag.held.edge === edge;
+    /* the designer joins two screens that touch, and the next one takes the
+     * number of the second: its handle must not be taken for the one in use */
     return (
-      <g key={`${i}-${edge}`} role="slider" tabIndex={0} aria-orientation="vertical"
+      <g key={`${screens.length}-${i}-${edge}`} role="slider" tabIndex={0} aria-orientation="vertical"
         className={`spine-handle${held ? ' is-held' : ''}`}
         aria-label={`${edge === 'top' ? 'Top' : 'Base'} of screen ${i + 1}, metres below ground level`}
         aria-valuemin={edge === 'top' ? least : top + minLength}

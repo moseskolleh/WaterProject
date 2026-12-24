@@ -154,18 +154,28 @@
 
   /* The screens where the analyst left them, or null for the generated ones. */
   function commitSpineScreens(screens) {
+    var held = handleInUse();
     setDesign({ screens: screens && screens.length
       ? screens.map(function (s) { return [s.top, s.base]; }) : null });
-    keepingHandle(render);
+    render();
+    if (!held || !derived.design) return;
+    /* the designer joins two screens that touch, and the next one takes the
+     * number of the second: the keyboard goes with the depth it was at */
+    held.screen = derived.design.screens.findIndex(function (s) {
+      return tenth(s.top_m) <= held.depth && held.depth <= tenth(s.bottom_m);
+    });
+    useHandle(held);
   }
 
   /* A handle is made anew with the drawing it is on. The one the keyboard was
    * on takes the focus back, or every press of an arrow key would be the last. */
-  function keepingHandle(drawAgain) {
-    var at = document.activeElement;
-    var edge = at && at.getAttribute('data-edge'), screen = at && at.getAttribute('data-screen');
-    drawAgain();
-    var handle = edge ? $('[data-screen="' + screen + '"][data-edge="' + edge + '"]') : null;
+  function handleInUse() {
+    var at = document.activeElement, edge = at && at.getAttribute('data-edge');
+    return edge ? { edge: edge, screen: Number(at.getAttribute('data-screen')),
+      depth: tenth(Number(at.getAttribute('aria-valuenow'))) } : null;
+  }
+  function useHandle(held) {
+    var handle = held && $('[data-screen="' + held.screen + '"][data-edge="' + held.edge + '"]');
     if (handle) handle.focus({ preventScroll: true });
   }
 
@@ -212,7 +222,7 @@
    * `holder` is the box the drawing stands in, and `draw` makes the drawing in
    * it anew with the screens it is given. */
   function attachScreenDrag(holder, view, draw) {
-    var limits = view.section.screenLimits, design = derived.design;
+    var limits = view.section.screenLimits, hole = holeKey();
     var placed = view.design.screens, drawn = placed;
     var pointer = null, resting = 0;
 
@@ -222,12 +232,16 @@
       return edge ? { screen: Number(event.target.getAttribute('data-screen')), edge: edge } : null;
     }
     function show(screens) {
+      var held = handleInUse();
       drawn = screens;
-      keepingHandle(function () { draw(screens); });
+      draw(screens);
+      useHandle(held);
     }
     /* What was signed goes with the screens it was signed on, so a click, a
-     * slip of the hand and a step that was taken back change nothing. */
+     * slip of the hand and a step that was taken back change nothing. Nor
+     * does a move left once another project is open: it was of another hole. */
     function leave(screens) {
+      if (holeKey() !== hole) return;
       if (sameDepths(screens, placed)) show(placed); else commitSpineScreens(screens);
     }
 
@@ -279,8 +293,7 @@
     });
 
     /* A held key repeats, so the design is worked out once the keys rest and
-     * not at every press. By then another project may be open: a move belongs
-     * to the design it was made on. */
+     * not at every press. */
     holder.addEventListener('keydown', function (event) {
       var part = partOf(event), step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
       if (!part || !step) return;
@@ -288,7 +301,7 @@
       if (pointer !== null) return;
       show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
       clearTimeout(resting);
-      resting = setTimeout(function () { if (derived.design === design) leave(drawn); }, KEYS_REST_MS);
+      resting = setTimeout(function () { leave(drawn); }, KEYS_REST_MS);
     });
   }
 
