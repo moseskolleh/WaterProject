@@ -1943,78 +1943,6 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify(spine.reset) === JSON.stringify(spine.before.screens),
     JSON.stringify(spine.reset));
 
-  /* A decision is signed by a named person on the figures in front of them,
-   * goes into the reports that carry the figure, and says when the figures
-   * have moved since. */
-  const ledger = await page.evaluate(async () => {
-    const app = window.GWT.app, C = window.GWT.core;
-    const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
-      .find((b) => b.textContent === label).click();
-    const said = () => document.querySelector('#page-host').textContent.replace(/\s+/g, ' ');
-    const record = () => JSON.parse(JSON.stringify(app.store.get('spine.ledger') || {}));
-    const figures = () => ({ design: app.derived.design, analysis: app.derived.analysis,
-      assessment: app.derived.assessment, estimate: app.derived.estimate });
-    const lines = () => C.signOffLines('completion', record(), figures());
-    const supervisor = app.store.get('site.supervisor');
-    app.store.set('site.supervisor', '');
-    app.store.set('spine.stage', 'design');
-    app.goto('spine');
-    press('Accept the design');
-    const unnamed = record();
-    app.store.set('site.supervisor', 'A. Kamara');
-    app.goto('spine');
-    press('Accept the design');
-    const signed = record(), printed = lines(), page = said();
-    // the same decision after a new test has moved the yield under it
-    app.store.set('spine.ledger', { design: Object.assign({}, signed.design,
-      { value: '9.9 m3/h', recommended: '9.9 m3/h' }) });
-    app.goto('spine');
-    const stale = { said: said(), notes: lines().notes };
-    // the same yield from another design: a larger annual swing, on the
-    // pumping page, sets the pump deeper
-    app.store.set('spine.ledger', signed);
-    const seasonal = app.store.get('seasonal');
-    app.store.set('seasonal', Object.assign({}, seasonal, { rangeM: 9 }));
-    await app.recompute();
-    app.goto('spine');
-    const deeper = { said: said(), notes: lines().notes,
-      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation) };
-    app.store.set('seasonal', seasonal);
-    await app.recompute();
-    app.goto('spine');
-    const back = { said: said(), notes: lines().notes };
-    // moving a screen has to invalidate a signature that belonged to the old numbers
-    app.commitSpineScreens([{ top: 20, base: 28 }]);
-    const after = record();
-    app.commitSpineScreens(null);
-    app.store.set('site.supervisor', supervisor);
-    return { unnamed: Object.keys(unnamed).length, signed: signed.design, page, printed, stale, deeper, back,
-      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation), cleared: !after.design };
-  });
-  check('spine: a decision needs a name, and is recorded with it',
-    ledger.unnamed === 0 && !!ledger.signed && ledger.signed.signatory === 'A. Kamara' &&
-    ledger.signed.value === ledger.yield && ledger.signed.recommended === ledger.yield &&
-    / · \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(ledger.page) && ledger.page.includes('1 of 3 stages signed') &&
-    ledger.page.includes('Water strikes12, 30 m'),
-    JSON.stringify(ledger));
-  check('spine: the completion report prints the decision with its name and its value',
-    ledger.printed.rows.length === 1 && ledger.printed.rows[0][2] === ledger.yield &&
-    ledger.printed.rows[0][3].startsWith('A. Kamara\n'), JSON.stringify(ledger.printed));
-  check('spine: a decision on figures that have moved says so on the page and in the report',
-    ledger.stale.said.includes('The figures have changed since') &&
-    ledger.stale.said.includes('0 of 3 stages signed') &&
-    ledger.stale.notes.some((note) => note.includes('needs to be signed again')),
-    JSON.stringify(ledger.stale));
-  check('spine: a design changed under its signature says so although the yield is the same',
-    ledger.deeper.yield === ledger.yield && ledger.deeper.said.includes('0 of 3 stages signed') &&
-    ledger.deeper.said.includes('the toolkit recommended pump intake 54 m then and pump intake 55 m now.') &&
-    ledger.deeper.notes.some((note) => note.includes('recommended pump intake 54 m then') &&
-      note.includes('needs to be signed again')) &&
-    ledger.back.said.includes('1 of 3 stages signed') &&
-    !ledger.back.notes.some((note) => note.includes('needs to be signed again')),
-    JSON.stringify({ deeper: ledger.deeper, back: ledger.back }));
-  check('spine: moving a screen invalidates the signature', ledger.cleared);
-
   /* The name offered is the project's supervisor, and only offered: with the
    * box emptied there is nobody to sign. */
   const named = await page.evaluate(() => {
@@ -2111,6 +2039,78 @@ await withPage(async (page, base, consoleErrors) => {
       value: 'the design, its yield still pending',
       notes: ['Design and safe yield: signed while a check on the figures was still flagged.'],
       said: '1 of 3 stages signed' }), JSON.stringify(firstVersion));
+
+  /* A decision is signed by a named person on the figures in front of them,
+   * goes into the reports that carry the figure, and says when the figures
+   * have moved since. */
+  const ledger = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === label).click();
+    const said = () => document.querySelector('#page-host').textContent.replace(/\s+/g, ' ');
+    const record = () => JSON.parse(JSON.stringify(app.store.get('spine.ledger') || {}));
+    const figures = () => ({ design: app.derived.design, analysis: app.derived.analysis,
+      assessment: app.derived.assessment, estimate: app.derived.estimate });
+    const lines = () => C.signOffLines('completion', record(), figures());
+    const supervisor = app.store.get('site.supervisor');
+    app.store.set('site.supervisor', '');
+    app.store.set('spine.stage', 'design');
+    app.goto('spine');
+    press('Accept the design');
+    const unnamed = record();
+    app.store.set('site.supervisor', 'A. Kamara');
+    app.goto('spine');
+    press('Accept the design');
+    const signed = record(), printed = lines(), page = said();
+    // the same decision after a new test has moved the yield under it
+    app.store.set('spine.ledger', { design: Object.assign({}, signed.design,
+      { value: '9.9 m3/h', recommended: '9.9 m3/h' }) });
+    app.goto('spine');
+    const stale = { said: said(), notes: lines().notes };
+    // the same yield from another design: a larger annual swing, on the
+    // pumping page, sets the pump deeper
+    app.store.set('spine.ledger', signed);
+    const seasonal = app.store.get('seasonal');
+    app.store.set('seasonal', Object.assign({}, seasonal, { rangeM: 9 }));
+    await app.recompute();
+    app.goto('spine');
+    const deeper = { said: said(), notes: lines().notes,
+      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation) };
+    app.store.set('seasonal', seasonal);
+    await app.recompute();
+    app.goto('spine');
+    const back = { said: said(), notes: lines().notes };
+    // moving a screen has to invalidate a signature that belonged to the old numbers
+    app.commitSpineScreens([{ top: 20, base: 28 }]);
+    const after = record();
+    app.commitSpineScreens(null);
+    app.store.set('site.supervisor', supervisor);
+    return { unnamed: Object.keys(unnamed).length, signed: signed.design, page, printed, stale, deeper, back,
+      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation), cleared: !after.design };
+  });
+  check('spine: a decision needs a name, and is recorded with it',
+    ledger.unnamed === 0 && !!ledger.signed && ledger.signed.signatory === 'A. Kamara' &&
+    ledger.signed.value === ledger.yield && ledger.signed.recommended === ledger.yield &&
+    / · \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(ledger.page) && ledger.page.includes('1 of 3 stages signed') &&
+    ledger.page.includes('Water strikes12, 30 m'),
+    JSON.stringify(ledger));
+  check('spine: the completion report prints the decision with its name and its value',
+    ledger.printed.rows.length === 1 && ledger.printed.rows[0][2] === ledger.yield &&
+    ledger.printed.rows[0][3].startsWith('A. Kamara\n'), JSON.stringify(ledger.printed));
+  check('spine: a decision on figures that have moved says so on the page and in the report',
+    ledger.stale.said.includes('The figures have changed since') &&
+    ledger.stale.said.includes('0 of 3 stages signed') &&
+    ledger.stale.notes.some((note) => note.includes('needs to be signed again')),
+    JSON.stringify(ledger.stale));
+  check('spine: a design changed under its signature says so although the yield is the same',
+    ledger.deeper.yield === ledger.yield && ledger.deeper.said.includes('0 of 3 stages signed') &&
+    ledger.deeper.said.includes('the toolkit recommended pump intake 54 m then and pump intake 55 m now.') &&
+    ledger.deeper.notes.some((note) => note.includes('recommended pump intake 54 m then') &&
+      note.includes('needs to be signed again')) &&
+    ledger.back.said.includes('1 of 3 stages signed') &&
+    !ledger.back.notes.some((note) => note.includes('needs to be signed again')),
+    JSON.stringify({ deeper: ledger.deeper, back: ledger.back }));
+  check('spine: moving a screen invalidates the signature', ledger.cleared);
 
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {

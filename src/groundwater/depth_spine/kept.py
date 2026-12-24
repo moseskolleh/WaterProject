@@ -9,8 +9,8 @@ the hole they belong to, as plain values the project file carries::
 
 A record is what the workspace sends for a signed stage: its status
 (accepted or overridden), the value signed, what the toolkit recommended
-then and the design or the bill it stood for, the reason where the value is
-another, who signed, when, and whether every check was clear.
+then, the reason where they differ, who signed, when, and whether every
+check was clear.
 
 Pure and Streamlit-free: the functions take the session as a mapping.
 """
@@ -125,7 +125,8 @@ def _interval(pair) -> tuple[float, float] | None:
 
 def clean_record(stage: str, record) -> dict | None:
     """One signed stage as it is kept, or None where it is not a decision: a
-    signature needs its value, its name and its time.
+    signature needs its value, its name and its time. ``detail``, the design
+    or the bill that the recommendation stood for, is kept where there is one.
 
     The first browser app signed a decision without a name as "unsigned", and
     wrote "a pending yield" for the design whose test gives no yield yet. The
@@ -140,9 +141,9 @@ def clean_record(stage: str, record) -> dict | None:
     if any(field not in text for field in needed) or text["signatory"].strip() == "unsigned":
         return None
     if stage == "design":
-        text = {field: phrase("signoff.yield_pending") if words == "a pending yield" else words
-                for field, words in text.items()}
-    # what the figure stood for; a decision kept before this was has none
+        for field in ("value", "recommended"):
+            if text[field] == "a pending yield":
+                text[field] = phrase("signoff.yield_pending")
     detail = record.get("detail")
     if isinstance(detail, str) and detail.strip():
         text["detail"] = detail
