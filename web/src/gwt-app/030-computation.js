@@ -97,6 +97,7 @@
     if (next.skippedVesSheets) derived.skippedVesSheets = next.skippedVesSheets;
     var inverting = adoptInversions(cfg);
     derived.log = next.log;
+    takeHole();
     derived.test = next.test;
     derived.analysis = next.analysis;
     derived.analysisNote = next.analysisNote;
@@ -231,18 +232,31 @@
     rebuildDesign(); rebuildCosting();
   }
 
-  /* What one hole is told from another by: hole_key in depth_spine/kept.py. */
-  function holeKey() {
-    var log = derived.log;
-    return log ? [(log.site || {}).community, log.borehole_ref, log.total_depth_m].join('|') : '';
-  }
-
-  /* A file was put into the project or taken out of it. What was set for a
-   * hole, and signed on its design, does not pass to another hole's log. */
-  async function sourceChanged(role) {
-    var hole = holeKey();
-    await recompute();
-    if (role === 'drilling' && hole && holeKey() !== hole) setDesign(blankState().design);
+  /* Make the hole of the log just read the one in hand. What the analyst set
+   * for the last one (the depth, the intake and the screens, the signatures,
+   * the overburden typed for its price) is put away under that hole's key,
+   * and what was set for this one comes back if it was in hand before. Every
+   * way a log can come or go (the file box and its Remove, the drilling
+   * co-pilot, a project, the session restored) is read by a recompute, which
+   * calls this: one hole's screens and signatures never pass to another's
+   * log, and a wrong file destroys nothing. What was typed before there was
+   * a log is a plan's, and gives way to the log in the same way. */
+  function takeHole() {
+    var hole = C.holeKey(derived.log), last = store.get('hole', null);
+    if (hole === last) return;
+    store.set('hole', hole);
+    /* null in a session or a project file from before this was recorded:
+     * what is set there belongs to the log that came with it */
+    if (last === null) return;
+    var holes = Object.assign({}, store.get('holes'));
+    holes[last] = { design: store.get('design'), ledger: spineLedger(),
+      overburden_m: store.get('costing.overburden_m') };
+    var own = Object.prototype.hasOwnProperty.call(holes, hole) ? holes[hole] : {};
+    delete holes[hole];
+    store.set('holes', holes);
+    store.set('design', Object.assign(blankState().design, own.design));
+    store.set('spine.ledger', own.ledger || {});
+    store.set('costing.overburden_m', S.isNum(own.overburden_m) ? own.overburden_m : null);
   }
 
   /* The rate catalogue with the analyst's edits applied. Used by the Costing

@@ -518,8 +518,22 @@
     return payload;
   }
 
+  /** What one hole is told from another by: hole_key in depth_spine/kept.py.
+   * @param {DrillingLog|null} log
+   * @returns {string} '' without a log, and "borehole" for one that names nothing
+   */
+  function holeKey(log) {
+    if (!log) return '';
+    var site = log.site || {};
+    return [site.community, log.borehole_ref,
+      log.total_depth_m ? formatG(log.total_depth_m) + ' m' : '',
+      isFiniteNum(site.easting) && isFiniteNum(site.northing)
+        ? pyFixed(site.easting, 0) + ' E, ' + pyFixed(site.northing, 0) + ' N' : '',
+      log.start_date].filter(Boolean).join('; ') || 'borehole';
+  }
+
   Object.assign(C, {
-    buildSpineView: buildSpineView, bindingLimit: bindingLimit,
+    buildSpineView: buildSpineView, holeKey: holeKey, bindingLimit: bindingLimit,
     spineQuality: spineQuality,
     looksLikeAquifer: looksLikeAquifer,
   });

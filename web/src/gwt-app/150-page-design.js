@@ -12,18 +12,20 @@
         'record instead of a design.'),
     ];
 
-    var suggestedDepth = (derived.log && derived.log.total_depth_m) ||
-      (interp && interp.max_drilling_depth_m) || null;
+    var logged = derived.log && derived.log.total_depth_m;
+    var suggestedDepth = logged || (interp && interp.max_drilling_depth_m) || null;
+    var typedDepth = custom.totalDepth !== null && custom.totalDepth !== undefined;
 
     nodes.push(card('Design inputs', [
       el('div.field-row', [
         field('Total depth (m)', S.numberInput(
-          custom.totalDepth !== null && custom.totalDepth !== undefined
-            ? custom.totalDepth : suggestedDepth,
+          typedDepth ? custom.totalDepth : suggestedDepth,
           function (v) { setDesign({ totalDepth: v }); render(); }),
-          derived.log && derived.log.total_depth_m
-            ? 'from the drilling log'
-            : (interp ? 'from the VES recommendation' : 'enter the drilled depth')),
+          typedDepth && suggestedDepth && custom.totalDepth !== suggestedDepth
+            ? 'typed, ' + (logged ? 'the drilling log says ' : 'the survey recommends ') +
+              C.formatG(suggestedDepth) + ' m'
+            : (logged ? 'from the drilling log'
+              : (interp ? 'from the VES recommendation' : 'enter the drilled depth'))),
         field('Static water level (m)', S.numberInput(
           derived.test ? derived.test.static_water_level_m : null,
           function () {}, { disabled: true }),

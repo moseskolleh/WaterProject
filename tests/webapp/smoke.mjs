@@ -1994,6 +1994,92 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify(ledger.stale));
   check('spine: moving a screen invalidates the signature', ledger.cleared);
 
+  /* What is typed, placed and signed for a hole is that hole's, whichever way
+   * its log comes: the file box, the co-pilot, a project, a session restored.
+   * Another hole's log starts clean, and a wrong file destroys nothing. */
+  const perHole = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, C = window.GWT.core;
+    const project = JSON.stringify(app.store.state);
+    const log = async (start) => {
+      const rows = [['BOREHOLE DRILLING LOG'], ['Community', 'Masiaka', 'Client', ''],
+        ['Start Date', start, 'Completion Date', ''], ['Total Depth', '70 m', 'BH Status', 'Successful'], [],
+        ['Depth Interval (m)', 'From', 'To', 'Penetration rate (m/min)', 'Sample description / lithology',
+          'Bit diameter (in)', 'Water strike (m)']];
+      [[0, 20, 'highly weathered granite'], [20, 35, 'fractured granite'], [35, 70, 'fresh granite']]
+        .forEach((b) => rows.push([b[0] + '-' + b[1], '', '', '', b[2], 6.5, b[0] === 20 ? 30 : '']));
+      return S.bytesToBase64(await S.writeXlsx([{ name: 'Drilling Log', rows }]));
+    };
+    const load = async (b64) => {
+      const sources = Object.assign({}, app.store.get('sources'));
+      if (b64) sources.drilling = { name: 'log.xlsx', b64 }; else delete sources.drilling;
+      app.store.set('sources', sources);
+      await app.recompute();
+    };
+    const set = () => ({ typed: JSON.stringify(app.store.get('design')),
+      signed: Object.keys(app.store.get('spine.ledger')).join(), overburden: app.store.get('costing.overburden_m'),
+      depth: app.derived.design && app.derived.design.total_depth_m });
+    const hint = () => { app.goto('design'); return document.querySelector('#page-host .field').textContent; };
+    const signature = { design: { stage: 'design', status: 'accepted', value: '1 m3/h', recommended: '1 m3/h',
+      signatory: 'A. Bangura', at: '2026-01-15 09:30', clean: true } };
+    const first = await log('2026-01-10'), second = await log('2026-02-20');
+    app.store.replace(app.blankState());
+    await app.recompute();
+    // planned before there is a hole: 60 m, with 12 m of overburden
+    app.store.set('design', { screens: null, totalDepth: 60, pumpIntake: null });
+    app.store.set('costing.overburden_m', 12);
+    await load(first);
+    const out = { drilled: set() };
+    app.store.set('design', { screens: [[25, 31]], totalDepth: 68, pumpIntake: 40 });
+    app.store.set('spine.ledger', signature);
+    app.store.set('costing.overburden_m', 18);
+    await app.recompute();
+    out.placed = set();
+    out.hint = hint();
+    await load(second);
+    out.second = set();
+    out.plain = hint();
+    await load(S.bytesToBase64(await S.writeXlsx([{ name: 'x', rows: [['nothing here'], ['to read']] }])));
+    out.wrong = set();
+    await load(first);
+    out.back = set();
+    await load(null);
+    out.planned = set();
+    // a project saved before any of this was kept: what it has is its log's
+    await load(first);
+    const older = app.projectPayload();
+    delete older.state.hole;
+    delete older.state.holes;
+    await app.loadProject(JSON.stringify(older));
+    out.older = set();
+    out.key = C.holeKey({ site: { community: 'Masiaka', easting: 750123.4, northing: 921876.6 },
+      borehole_ref: 'BH-2', total_depth_m: 62.5, start_date: '2018-05-14' });
+    out.bare = [C.holeKey({ site: {} }), C.holeKey(null)];
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  const nothingTyped = JSON.stringify({ screens: null, totalDepth: null, pumpIntake: null });
+  const startsClean = (s) => s.typed === nothingTyped && s.signed === '' && s.overburden === null;
+  check('hole: a depth typed before there was a log gives way to the log',
+    startsClean(perHole.drilled) && perHole.drilled.depth === 70, JSON.stringify(perHole.drilled));
+  check('hole: the depth box says that a depth is typed, and what the log says',
+    perHole.placed.depth === 68 && perHole.hint.includes('typed, the drilling log says 70 m') &&
+    perHole.plain.includes('from the drilling log'), JSON.stringify([perHole.hint, perHole.plain]));
+  check('hole: a second hole of the village, with no reference and as deep, takes nothing of the first',
+    startsClean(perHole.second) && perHole.second.depth === 70, JSON.stringify(perHole.second));
+  check('hole: a wrong file destroys nothing: the log loaded again has its screens and signatures',
+    perHole.placed.signed === 'design' && startsClean(perHole.wrong) &&
+    JSON.stringify(perHole.back) === JSON.stringify(perHole.placed), JSON.stringify([perHole.wrong, perHole.back]));
+  check('hole: with the log taken out, what was planned before it is there again',
+    JSON.parse(perHole.planned.typed).totalDepth === 60 && perHole.planned.overburden === 12 &&
+    perHole.planned.signed === '', JSON.stringify(perHole.planned));
+  check('hole: an older project file opens with what it kept',
+    JSON.stringify(perHole.older) === JSON.stringify(perHole.placed), JSON.stringify(perHole.older));
+  check('hole: the key is the desktop app\'s',
+    perHole.key === 'Masiaka; BH-2; 62.5 m; 750123 E, 921877 N; 2018-05-14' &&
+    JSON.stringify(perHole.bare) === '["borehole",""]', JSON.stringify([perHole.key, perHole.bare]));
+
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
     const app = window.GWT.app, C = window.GWT.core;

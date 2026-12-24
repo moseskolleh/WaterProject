@@ -8,7 +8,7 @@
     var strandedKey = '';
     if (from) {
       /* a mirrored session may predate a field being added */
-      var merged = Object.assign(blankState(), store.state);
+      var merged = Object.assign(blankState(), { hole: null }, store.state);
       /* An earlier build wrote the key into localStorage with the rest of the
        * session. Without this sweep it would be re-hydrated forever. */
       if (merged.extraction && merged.extraction.apiKey) {
