@@ -48,7 +48,8 @@ print(json.dumps(build_view(inputs), allow_nan=False))
 
 /* The page the component stands in. It answers as Python does: an act that
  * places screens gets a design with them, two that touch joined into one, as
- * the designer joins them. */
+ * the designer joins them, and one that asks for the generated screens gets
+ * those. */
 const HOST = `<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <body style="margin:0;padding-bottom:1600px">
@@ -56,6 +57,7 @@ const HOST = `<!doctype html><meta charset="utf-8">
 <script>
   const frame = document.querySelector('iframe');
   window.args = { view: ${JSON.stringify(view).replace(/</g, '\\u003c')}, ledger: {}, signatory: 'A. Kamara' };
+  const generated = args.view.design.screens;
   window.send = () => frame.contentWindow.postMessage({ type: 'streamlit:render', args: structuredClone(args) }, '*');
   const joined = (screens) => screens.sort((a, b) => a[0] - b[0]).reduce((all, [top, base]) => {
     const last = all.at(-1);
@@ -70,7 +72,10 @@ const HOST = `<!doctype html><meta charset="utf-8">
     const act = data.value;
     args.applied = act.id;
     args.ledger = JSON.parse(JSON.stringify(act.ledger));
-    if (act.screens) args.view.design.screens = joined(act.screens);
+    if ('screens' in act) {
+      args.view.design.screens = act.screens ? joined(act.screens) : generated;
+      args.view.edited = Boolean(act.screens);
+    }
     setTimeout(send, 30);
   });
 </script>`;
@@ -138,13 +143,16 @@ const part = (frame, screen, edge) => (edge === 'body'
   ? frame.locator('[data-edge="body"], .spine-body').nth(screen - 1)
   : frame.getByRole('slider', { name: `${edge} of screen ${screen},` }));
 
-/* The middle of one, once it is in the middle of the window. */
-async function middle(frame, screen, edge) {
-  const node = part(frame, screen, edge);
-  await node.evaluate((n) => n.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+/* The middle of something in the window, and once it is in its middle. */
+async function where(node) {
   const box = await node.boundingBox();
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
+async function centred(node) {
+  await node.evaluate((n) => n.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+  return where(node);
+}
+const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 2;
 
 const depth = async (frame, screen, edge) =>
   Number(await part(frame, screen, edge).getAttribute('aria-valuenow'));
@@ -188,7 +196,8 @@ for (const app of APPS) {
   const { server, base } = await serveDocs(app.serve);
   const errors = [];
   const open = async (options) => {
-    const context = await browser.newContext({ serviceWorkers: 'block', ...options });
+    /* a page that glides to its place is still on the way when a hand comes */
+    const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', ...options });
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await app.open(page, base);
@@ -203,7 +212,7 @@ for (const app of APPS) {
     await sign(app.frame(page));
     await until(() => app.read(page), untouched);
 
-    let at = await middle(app.frame(page), 1, 'Base');
+    let at = await centred(part(app.frame(page), 1, 'Base'));
     await finger(page, at, 0);
     await finger(page, at, 60, 'touchCancel');
     await sleep(150);
@@ -212,7 +221,7 @@ for (const app of APPS) {
       same(left, untouched) && await depth(app.frame(page), 1, 'Base') === 35, JSON.stringify(left));
 
     /* how many metres a pixel of the drawing is, from two depths on it */
-    at = await middle(app.frame(page), 1, 'Base');
+    at = await centred(part(app.frame(page), 1, 'Base'));
     const from = (await part(app.frame(page), 1, 'Top').boundingBox()).y;
     const to = (await part(app.frame(page), 3, 'Base').boundingBox()).y;
     const metres = (63 - 25) / (to - from);
@@ -223,12 +232,20 @@ for (const app of APPS) {
     check(say(`a finger pulls the base of a screen all the way at ${width} px`),
       Math.abs(pulled.screens[0][1] - base35) < 0.11 && pulled.screens[0][0] === 25 && !pulled.signed.length,
       `${JSON.stringify(pulled)}, for ${base35}`);
-    const after = await part(app.frame(page), 1, 'Base').boundingBox();
-    check(say(`the drawing stays where it was slid to at ${width} px`),
-      Math.abs(after.x + after.width / 2 - at.x) < 1, `${at.x} to ${after.x + after.width / 2}`);
+
+    /* signed again and pulled back up: the signature goes once more, and on a
+     * phone a line above the drawing goes with it */
+    await sign(app.frame(page));
+    await until(() => app.read(page), { screens: pulled.screens, signed: ['design'] });
+    at = await centred(part(app.frame(page), 1, 'Base'));
+    await finger(page, at, -60);
+    const back = await until(() => app.read(page), { screens: GENERATED, signed: [] });
+    const after = await where(part(app.frame(page), 1, 'Base'));
+    check(say(`the drawing keeps its place, with the handle where the finger left it, at ${width} px`),
+      !back.signed.length && near(after, { x: at.x, y: at.y - 60 }), JSON.stringify([back, at, after]));
 
     await app.fresh(page);
-    at = await middle(app.frame(page), 1, 'body');
+    at = await centred(part(app.frame(page), 1, 'body'));
     await finger(page, at, -120);
     const top25 = Math.round((25 - 120 * metres) * 10) / 10;
     const swiped = await until(() => app.read(page),
@@ -238,14 +255,14 @@ for (const app of APPS) {
       Math.abs(swiped.screens[0][1] - swiped.screens[0][0] - 10) < 0.01, `${JSON.stringify(swiped)}, for ${top25}`);
 
     await app.fresh(page);
-    at = await middle(app.frame(page), 2, 'Base');
+    at = await centred(part(app.frame(page), 2, 'Base'));
     await finger(page, { x: Math.max(20, at.x - 100), y: at.y }, -150);
     await sleep(150);
-    const scrolled = await part(app.frame(page), 2, 'Base').boundingBox();
+    const scrolled = await where(part(app.frame(page), 2, 'Base'));
     const beside = await app.read(page);
     check(say(`a finger beside the hole scrolls the page at ${width} px`),
-      scrolled.y + scrolled.height / 2 < at.y - 100 && same(beside.screens, GENERATED),
-      `${at.y} to ${scrolled.y + scrolled.height / 2}, ${JSON.stringify(beside.screens)}`);
+      scrolled.y < at.y - 100 && same(beside.screens, GENERATED),
+      `${at.y} to ${scrolled.y}, ${JSON.stringify(beside.screens)}`);
     await page.context().close();
   }
 
@@ -253,10 +270,10 @@ for (const app of APPS) {
   const page = await open({ viewport: { width: 1300, height: 900 } });
   await sign(app.frame(page));
   await until(() => app.read(page), untouched);
-  const handle = await middle(app.frame(page), 1, 'Base');
+  const handle = await centred(part(app.frame(page), 1, 'Base'));
   await mouse(page, handle, 0, 0);
   await mouse(page, handle, 6, 0);
-  await mouse(page, await middle(app.frame(page), 1, 'body'), 0, 60, 'right');
+  await mouse(page, await centred(part(app.frame(page), 1, 'body')), 0, 60, 'right');
   await sleep(150);
   const clicked = await app.read(page);
   check(say('a click, a slip sideways and the right button move nothing, and the signature stays'),
@@ -264,7 +281,7 @@ for (const app of APPS) {
 
   for (const [words, screen, edge, dy, wanted] of PULLS) {
     await app.fresh(page);
-    await mouse(page, await middle(app.frame(page), screen, edge), 0, dy);
+    await mouse(page, await centred(part(app.frame(page), screen, edge)), 0, dy);
     const { screens } = await until(() => app.read(page), { screens: wanted, signed: [] });
     check(say(words), same(screens, wanted), JSON.stringify(screens));
   }
@@ -287,12 +304,15 @@ for (const app of APPS) {
   check(say('a key moves the drawing at once, and one taken back changes nothing'),
     same(drawn, ['Top of screen 1', '25.1']) && same(back, untouched), JSON.stringify([drawn, back]));
 
+  const stood = await where(part(app.frame(page), 3, 'Base'));
   for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Shift+ArrowDown');
   const keyed = await until(() => app.read(page), { screens: [[26.5, 35], [48, 53], [59, 63]], signed: [] });
   check(say('the keys go 0.1 m a press and 1 m with Shift, and the handle keeps the focus'),
     same(keyed, { screens: [[26.5, 35], [48, 53], [59, 63]], signed: [] }) &&
     same(await focus(), ['Top of screen 1', '26.5']), JSON.stringify([keyed, await focus()]));
+  const stands = await where(part(app.frame(page), 3, 'Base'));
+  check(say('the drawing keeps its place under the keys'), near(stands, stood), JSON.stringify([stood, stands]));
 
   /* screen 2 pulled into screen 1: the third is now the second, and a key
    * pressed again must not go to it */
@@ -307,6 +327,15 @@ for (const app of APPS) {
   check(say('the keyboard does not go over to another screen when two are joined'),
     same(one.screens, [[25, 53], [59, 63]]) && same(next.screens.at(-1), [59, 63]),
     JSON.stringify([one.screens, next.screens]));
+
+  /* asked for before the keys have rested for half a second */
+  await part(app.frame(page), 1, 'Base').focus();
+  await page.keyboard.press('ArrowDown');
+  await app.frame(page).getByRole('button', { name: 'Back to the generated design' }).evaluate((n) => n.click());
+  await sleep(800);
+  const again = await app.read(page);
+  check(say('the generated design, asked for right after a key, stays'),
+    same(again.screens, GENERATED), JSON.stringify(again.screens));
 
   // --- the levels -----------------------------------------------------------
   const deep = await app.words(page, { restLevel: 71.25, pumpingLevel: 82.4, stabilised: true, pumpIntake: 84 });
@@ -334,6 +363,7 @@ for (const app of APPS) {
       return window.GWT.app.goto('design');
     });
     const box = page.getByLabel('Bottom (m), row 2');
+    const boxStood = await centred(box);
     await box.fill('57');
     await box.press('Tab');
     const said = await page.evaluate(() => ({
@@ -343,10 +373,12 @@ for (const app of APPS) {
         .find((text) => text.includes('(slot ')),
       focus: document.activeElement.getAttribute('aria-label'),
     }));
-    check('design page: the drawing and the summary follow a typed screen, and the table keeps the focus',
+    check('design page: the drawing and the summary follow a typed screen',
       same(said.drawing, ['screen 25-35 m', 'screen 48-57 m', 'screen 59-63 m']) &&
-      said.summary.startsWith('25-35 m; 48-57 m; 59-63 m') && said.focus === 'Remove row 2',
-      JSON.stringify(said));
+      said.summary.startsWith('25-35 m; 48-57 m; 59-63 m'), JSON.stringify(said));
+    const boxStands = await where(box);
+    check('design page: the table keeps the focus and its place in the window',
+      said.focus === 'Remove row 2' && near(boxStands, boxStood), JSON.stringify([said.focus, boxStood, boxStands]));
   }
 
   check(say('no error on the page'), errors.length === 0, errors.slice(0, 5).join('\n     '));
