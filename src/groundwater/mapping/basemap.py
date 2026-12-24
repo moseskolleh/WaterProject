@@ -430,10 +430,11 @@ class NameBoard:
         count = np.maximum(np.ceil(step / spacing).astype(int), 1)
         near = ((xy[:-1, 0] > -60) & (xy[:-1, 0] < self.width + 60)
                 & (xy[:-1, 1] > -60) & (xy[:-1, 1] < self.height + 60))
-        dots = [xy[i] + (xy[i + 1] - xy[i]) * np.linspace(0, 1, count[i], endpoint=False)[:, None]
-                for i in np.flatnonzero(near)]
-        if dots:
-            self.crossed = np.concatenate([self.crossed, *dots])
+        start, run, count = xy[:-1][near], np.diff(xy, axis=0)[near], count[near]
+        nth = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
+        dots = (np.repeat(start, count, axis=0)
+                + np.repeat(run, count, axis=0) * (nth * np.repeat(1.0 / count, count))[:, None])
+        self.crossed = np.concatenate([self.crossed, dots])
 
     def fits(self, box: Box, margin: float = 1.0, among: Sequence[Box] | None = None) -> bool:
         x0, y0, x1, y1 = box
@@ -1820,8 +1821,20 @@ def save_map(fig, path, style: HouseStyle, exact: Sequence[str] = ()):
     if path.suffix.lower() != ".png":
         return save_figure(fig, path, style)
     path.parent.mkdir(parents=True, exist_ok=True)
+    # matplotlib finds the edge of what is drawn by laying the figure out once
+    # before it paints, and brings a relief picture to the dots of the page
+    # both times. No picture reaches beyond its frame, so they are left out
+    # of the first.
+    pictures = [picture for ax in fig.axes for picture in ax.images]
+    for picture in pictures:
+        picture.set_visible(False)
+    fig.set_dpi(style.figure_dpi)
+    fig.draw_without_rendering()
+    edge = fig.get_tightbbox().padded(plt.rcParams["savefig.pad_inches"])
+    for picture in pictures:
+        picture.set_visible(True)
     drawn = io.BytesIO()
-    fig.savefig(drawn, format="png", dpi=style.figure_dpi, bbox_inches="tight",
+    fig.savefig(drawn, format="png", dpi=style.figure_dpi, bbox_inches=edge,
                 metadata={"Software": None}, pil_kwargs={"compress_level": 0})
     plt.close(fig)
     with Image.open(drawn) as image:
@@ -1853,21 +1866,28 @@ def _in_few_colours(picture, exact: Sequence[str]):
         flat = sample.quantize(count, method=method, dither=Image.Dither.NONE).getpalette() or []
         tones += [packed(flat[i:i + 3]) for i in range(0, min(len(flat), count * 3), 3)]
     palette = list(dict.fromkeys([*kept, *tones]))[:256]
-    shades = np.array([(c >> 16, c >> 8 & 255, c & 255) for c in palette], dtype=np.int32)
+    shades = np.array([(c >> 16, c >> 8 & 255, c & 255) for c in palette], dtype=np.float32)
     free = np.arange(len(set(kept)), len(palette)) if len(palette) > len(set(kept)) else np.arange(len(palette))
     pixels = np.asarray(picture, dtype=np.int32)
-    codes, where = np.unique(pixels[..., 0] << 16 | pixels[..., 1] << 8 | pixels[..., 2],
-                             return_inverse=True)
-    found = np.column_stack([codes >> 16, codes >> 8 & 255, codes & 255])
+    dots = pixels[..., 0] << 16 | pixels[..., 1] << 8 | pixels[..., 2]
+    # one place for each of the 16.7 million colours: to sort two million dots
+    # for the tones among them is slow
+    table = np.zeros(1 << 24, dtype=np.uint8)
+    table[dots] = 1
+    codes = np.flatnonzero(table)
+    found = np.column_stack([codes >> 16, codes >> 8 & 255, codes & 255]).astype(np.float32)
     index = np.empty(len(codes), dtype=np.uint8)
+    # the square of the distance less that of the tone itself, which is the
+    # same for every shade; all of it whole numbers a float32 holds exactly
+    lengths = (shades[free] ** 2).sum(axis=1)
     for start in range(0, len(codes), 8192):
-        part = found[start:start + 8192]
-        apart = ((part[:, None, :] - shades[None, free, :]) ** 2).sum(axis=2)
+        apart = lengths - 2.0 * found[start:start + 8192] @ shades[free].T
         index[start:start + 8192] = free[apart.argmin(axis=1)]
     same = {code: i for i, code in enumerate(palette)}
     for i in np.flatnonzero(np.isin(codes, palette)):
         index[i] = same[int(codes[i])]
-    small = Image.fromarray(index[where].reshape(pixels.shape[:2]))
+    table[codes] = index
+    small = Image.fromarray(table[dots])
     small.putpalette(shades.astype(np.uint8).tobytes())
     return small
 

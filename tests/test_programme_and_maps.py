@@ -217,7 +217,7 @@ def test_area_maps_reach_every_report_kind(tmp_path):
     site = SiteMetadata(community="Kuntoloh", district="Port Loko")
     rb = ReportBuilder(None, title="T")
     maps = add_area_section(rb, site, tmp_path)
-    assert set(maps) == {"study_area", "admin", "geology", "hydrogeology"}
+    assert set(maps) == {"study_area", "admin"}
     out = tmp_path / "area.docx"
     rb.save(out)
     doc = Document(out)
@@ -229,7 +229,8 @@ def test_area_maps_reach_every_report_kind(tmp_path):
     assert "No GPS position" in text
 
     detailed = ReportBuilder(None, title="T")
-    add_area_section(detailed, site, tmp_path, detail=True)
+    maps = add_area_section(detailed, site, tmp_path, detail=True)
+    assert set(maps) == {"study_area", "admin", "geology", "hydrogeology"}
     detailed_out = tmp_path / "area_detail.docx"
     detailed.save(detailed_out)
     assert len(Document(detailed_out).inline_shapes) == 4
@@ -288,6 +289,59 @@ def test_context_maps_not_reused_across_sites(tmp_path):
     maps_b = context_map_figures(site_b, tmp_path)
     assert maps_a["admin"] != maps_b["admin"]
     assert maps_a["admin"].exists() and maps_b["admin"].exists()
+
+
+def test_the_reports_of_a_project_share_its_maps(tmp_path, monkeypatch):
+    """Every report drew the same maps again, at a second or more each. They
+    are drawn once, and again when anything that they are drawn from changes."""
+    from dataclasses import replace
+
+    from groundwater.config import HouseStyle
+    from groundwater.reporting import context
+
+    drawn_now = []
+
+    def counted(kind):
+        def plot(site, *, path, drawn=None, **how):
+            drawn_now.append(kind)
+            path.write_text(f"{kind} {site.district} {how}")
+            if drawn is not None:
+                drawn["inset"] = bool(how["points"])
+        return plot
+
+    for kind in ("study_area", "admin", "geological", "hydrogeology"):
+        monkeypatch.setattr(context, f"plot_{kind}_map", counted(kind))
+    site = SiteMetadata(community="Kuntoloh", district="Port Loko")
+    first = {"site": site, "style": HouseStyle(), "points": [{"lat": 8.7, "lon": -12.8, "kind": "VES point"}]}
+
+    def draw(folder, detail=False, **changed):
+        """What had to be drawn, and what is in the files."""
+        drawn_now.clear()
+        told: dict[str, bool] = {}
+        maps = context_map_figures(**{**first, **changed}, figures_dir=tmp_path / folder,
+                                   drawn=told, detail=detail)
+        assert told == {"inset": bool({**first, **changed}["points"])}
+        return list(drawn_now), {kind: path.read_text() for kind, path in maps.items()}
+
+    # by a caller that does not ask what is on them, for one that does
+    context_map_figures(**first, figures_dir=tmp_path / "one", detail=False)
+    assert drawn_now == ["study_area", "admin"]
+    drew, maps = draw("one")
+    assert drew == []
+    # a report with the geology as well has two more, and the first two as they were
+    drew, more = draw("two", detail=True)
+    assert drew == ["geological", "hydrogeology"] and maps.items() < more.items()
+    assert draw("two") == ([], maps)
+    # a file that is there already is not what is used
+    for path in (tmp_path / "one").iterdir():
+        path.write_text("an earlier run's")
+    assert draw("one") == ([], maps)
+    # another point, site or style is another map
+    assert draw("one", points=[])[0] == ["study_area"]
+    assert draw("one", site=replace(site, district="Kambia"))[0] == ["study_area", "admin"]
+    assert draw("one", style=HouseStyle(figure_dpi=99))[0] == ["study_area", "admin"]
+    # and no more are kept than a project or two has
+    assert len(context._DRAWN) <= context._MAPS_KEPT
 
 
 # ---------------------------------------------------------------------------
