@@ -135,16 +135,17 @@
   }
 
   /* Where a page prints the yield recommendation's pump intake and the
-   * borehole design has moved that depth out of a screen into plain casing,
-   * say so in the design's words: the design page, the drawing and the
+   * borehole design has another, moved out of a screen into plain casing or
+   * set by the analyst, say so: the design page, the drawing and the
    * completion and handover reports all print design.pump_intake_m. */
   function pumpIntakeMovedNote() {
     var design = derived.design;
     if (!design || !design.flags) return null;
     var moved = design.flags.filter(function (f) { return f.code === 'pump_intake_moved'; });
-    if (!moved.length) return null;
+    var typed = design.pump_intake_by === 'analyst';
+    if (!moved.length && !typed) return null;
     return el('div.callout', [
-      el('p', moved[0].message),
+      el('p', typed ? 'The analyst has set the pump intake on the Borehole design page.' : moved[0].message),
       el('p.muted', 'The borehole design and the completion and handover reports ' +
         'print the intake at ' + C.formatG(design.pump_intake_m) + ' m.'),
     ]);
@@ -490,7 +491,9 @@
             y.safetyFactor),
           S.stat('Transmissivity', y.transmissivity + ' m²/day', 'preferred method'),
           S.stat('Pump intake', intakeM + ' m', 'below the top of the casing' +
-            (intakeMoved ? ', moved to plain casing from the ' + y.pumpDepthM +
+            (intakeMoved ? ', ' + ({ analyst: 'set by the analyst and not at',
+              seasonal: 'set for the drought-year low, deeper than' }[derived.design.pump_intake_by] ||
+              'moved to plain casing from') + ' the ' + y.pumpDepthM +
               ' m the yield recommendation asked for' : '')),
           S.stat('Specific capacity', y.specificCapacity + ' m³/h per m'),
         ]),

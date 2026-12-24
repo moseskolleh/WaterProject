@@ -267,12 +267,14 @@
       : (derived.log && derived.log.total_depth_m) || (interp && interp.max_drilling_depth_m);
     if (!S.isNum(totalDepth)) return;
     var rec = derived.analysis ? derived.analysis.yield_recommendation : null;
+    var advised = recommendedIntake()[0], intake = S.isNum(custom.pumpIntake) ? custom.pumpIntake : advised;
     try {
       derived.design = C.designBorehole({
         log: derived.log, interpretation: interp,
         staticWaterLevelM: swl === undefined ? null : swl,
-        pumpIntakeM: custom.pumpIntake !== null && custom.pumpIntake !== undefined
-          ? custom.pumpIntake : recommendedIntake()[0],
+        pumpIntakeM: intake,
+        pumpIntakeBy: intake !== advised ? 'analyst'
+          : (rec && advised !== rec.pump_installation_depth_m ? 'seasonal' : ''),
         /* the shallowest intake the test supports, whoever chose the depth:
          * the design moves an intake up out of a screen only as far as that */
         pumpIntakeFloorM: rec

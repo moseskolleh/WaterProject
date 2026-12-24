@@ -223,6 +223,34 @@ def test_every_zone_a_fracture_phrase_names_is_read():
     assert "intervals logged at 50-55 m" in basis
 
 
+def test_the_design_says_what_set_its_pump_intake():
+    """The reports said of any depth but the yield recommendation's own that the
+    design had moved it out of a screen, and called one the analyst typed the
+    recommended one."""
+    log = _log([(0, 10, "laterite"), (10, 45, "granite"),
+                (45, 50, "granite, fracture zone 49-52 m"), (50, 70, "granite")], grout=20.0)
+
+    def made(intake, by=""):
+        return design_borehole(log=log, static_water_level_m=9.44, pump_intake_m=intake, pump_intake_by=by,
+                               pump_intake_floor_m=45.26, screens_m=[(48.0, 53.0)])
+
+    assert [made(44.0).pump_intake_by, made(55.0, "seasonal").pump_intake_by] == ["", "seasonal"]
+    assert ("Recommended pump intake", "55 m") in made(55.0, "seasonal").summary_rows()
+    typed = made(45.0, "analyst")
+    assert typed.pump_intake_by == "analyst"
+    assert ("Pump intake set by the analyst", "45 m") in typed.summary_rows()
+    # the depth is the analyst's, and is still held against what the test showed
+    said = [f.message for f in typed.flags if f.code == "pump_intake_too_shallow"]
+    assert len(said) == 1 and "45 m is shallower than the 45.26 m the pumping test supports" in said[0]
+    assert not any(f.code == "pump_intake_too_shallow" for f in made(46.0, "analyst").flags)
+    # out of a screen by the design, whoever asked for the depth
+    for by, asked in (("", "from the yield recommendation"), ("analyst", "set by the analyst")):
+        moved = made(50.0, by)
+        assert (moved.pump_intake_m, moved.pump_intake_by) == (54.0, "design")
+        assert any(f"The pump intake of 50 m {asked} sits inside the 48-53 m screen" in f.message
+                   for f in moved.flags)
+
+
 def test_a_pump_intake_in_a_bottom_screen_is_not_lifted_above_the_test():
     """A 40-68 m screen lifted Dr Timbo's 52 m intake to 39 m, above the
     42.3 m the test drew the water to: the intake hydraulics-4 took out of the

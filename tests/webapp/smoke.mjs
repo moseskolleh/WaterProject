@@ -2487,6 +2487,69 @@ await withPage(async (page, base, consoleErrors) => {
     !!strings.priced[3][1] && strings.priced[3][1].price_usd > 0 && !strings.priced[3][3].includes('is outside'),
     brief(strings.priced));
 
+  /* One depth for the pump, and one reason for it on every page and in every
+   * report. Whatever had set it off the yield recommendation's own depth, the
+   * completion and handover reports said the design had moved it out of a
+   * screen, and a depth the analyst typed was the "recommended" one. */
+  const intakes = await page.evaluate(async () => {
+    const app = window.GWT.app, docx = window.GWT.docx, derived = app.derived, out = {};
+    const project = JSON.stringify(app.store.state);
+    const said = async () => {
+      const context = { style: app.config().style, site: app.store.get('site'), log: derived.log,
+        design: derived.design, analysis: derived.analysis, committee: [], figures: [] };
+      const texts = [];
+      for (const kind of ['completionReport', 'handoverReport']) {
+        texts.push((await window.__docText(await (await docx[kind](context)).build())).replace(/\s+/g, ' '));
+      }
+      ['design', 'spine', 'pumping'].forEach((name) => {
+        app.goto(name);
+        texts.push(document.querySelector('#page-host').textContent.replace(/\s+/g, ' '));
+      });
+      return [derived.design.pump_intake_m].concat(texts);
+    };
+    const type = (depth) => {
+      app.goto('design');
+      const box = Array.from(document.querySelectorAll('#page-host .field'))
+        .find((f) => f.textContent.startsWith('Pump intake')).querySelector('input');
+      box.value = depth;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    out.design = await said();
+    app.store.set('seasonal', { rangeM: 9 });
+    await app.recompute();
+    out.season = await said();
+    type('45');
+    out.typed = await said();
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    app.goto('design');
+    return out;
+  });
+  const reasons = [
+    ['design', 54, 'in plain casing clear of the screens by the design',
+      'moved to plain casing from the 52 m the yield recommendation asked for'],
+    ['season', 55, 'deeper, for the drought-year low the seasonal projection gives',
+      'set for the drought-year low, deeper than the 52 m the yield recommendation asked for'],
+    ['typed', 45, 'by the analyst;', 'set by the analyst and not at the 52 m the yield recommendation asked for'],
+  ];
+  check('design: the depth of the pump has one reason, on every page and in both reports',
+    reasons.every(([name, depth, why, spine]) => intakes[name][0] === depth &&
+      [1, 2].every((i) => intakes[name][i].includes('52 m, which the transmissivity band does not move, set ' +
+        'instead ' + why)) && intakes[name][4].includes(spine)) &&
+    [1, 2, 3].every((i) => intakes.season[i].includes('Recommended pump intake') &&
+      !intakes.typed[i].includes('Recommended pump intake') &&
+      intakes.typed[i].includes('Pump intake set by the analyst')) &&
+    intakes.typed[1].includes('The recommended safe yield is 0.391 m3/h, worked out with the pump intake at ' +
+      '52 m below the top of the casing. The analyst has set the intake at 45 m.') &&
+    intakes.season[3].includes('pump intake 55 m (recommended)') &&
+    intakes.typed[3].includes("pump intake 45 m (the analyst's)") &&
+    [1, 2, 3, 4].every((i) => intakes.typed[i].includes('The pump intake the analyst set at 45 m is ' +
+      'shallower than the 45.26 m the pumping test supports')) &&
+    intakes.typed[5].includes('The analyst has set the pump intake on the Borehole design page.'),
+    JSON.stringify(reasons.map(([name]) => intakes[name].map((t) => (typeof t === 'string'
+      ? (t.match(/.{60}[Pp]ump intake.{160}/g) || []).slice(0, 4) : t)))).slice(0, 6000));
+
   /* A box of the price that was emptied counts as none of it, on the Costing
    * page and on the Depth Spine, whose price is the one signed: with a box
    * empty the two priced different bills, or none that could be signed. */

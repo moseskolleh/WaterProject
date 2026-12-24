@@ -110,6 +110,10 @@ class BoreholeDesign:
     # ones recorded as installed on it; and the screens the log records, None
     # before there is a log
     placed_by: str = "rules"
+    # What set the pump intake where that is not the yield recommendation's
+    # own depth: "seasonal", "analyst", "design" where it was moved out of a
+    # screen, and "" where nobody said
+    pump_intake_by: str = ""
     recorded_screens_m: list[tuple[float, float]] | None = field(default_factory=list)
     # What the design specifies for the rising main and how often it is
     # inspected, from the water quality sample (design/materials.py,
@@ -121,6 +125,12 @@ class BoreholeDesign:
     def as_built(self) -> bool:
         """The string is as built when the log records its screens as installed."""
         return self.placed_by == "log"
+
+    @property
+    def pump_intake_label(self) -> str:
+        """The intake's name in a table: the recommended one, or the analyst's."""
+        return (phrase("design.intake_row_analyst") if self.pump_intake_by == "analyst"
+                else "Recommended pump intake")
 
     @property
     def construction_note(self) -> str:
@@ -209,7 +219,7 @@ class BoreholeDesign:
                 ("Water strikes", ", ".join(f"{w:g} m" for w in self.water_strikes_m))
             )
         if self.pump_intake_m is not None:
-            rows.append(("Recommended pump intake", f"{self.pump_intake_m:g} m"))
+            rows.append((self.pump_intake_label, f"{self.pump_intake_m:g} m"))
         return rows
 
 
@@ -557,6 +567,7 @@ def design_borehole(
     screens_m: list[tuple[float, float]] | None = None,
     pump_intake_floor_m: float | None = None,
     quality=None,
+    pump_intake_by: str = "",
 ) -> BoreholeDesign:
     """Produce a construction design from the drilling log and/or VES model.
 
@@ -573,7 +584,9 @@ def design_borehole(
     ``pump_intake_floor_m`` is the shallowest depth the pumping test supports
     for the intake (see :func:`pump_intake_floor`). An intake that falls in a
     screen is moved up into plain casing only as far as that; without it, it
-    is moved down or not at all.
+    is moved down or not at all. ``pump_intake_by`` says what set the intake
+    where it is not the yield recommendation's own depth, for the reports:
+    "seasonal" or "analyst".
 
     ``quality`` is the project's water quality assessment (or a bare
     sample), from which the design chooses the rising main material and its
@@ -618,6 +631,7 @@ def design_borehole(
             swl=swl,
             pump_intake_m=pump_intake_m,
             pump_intake_floor_m=pump_intake_floor_m,
+            pump_intake_by=pump_intake_by,
             rules=rules,
             log=log,
             placed_by=placed_by,
@@ -716,6 +730,7 @@ def design_borehole(
         swl=swl,
         pump_intake_m=pump_intake_m,
         pump_intake_floor_m=pump_intake_floor_m,
+        pump_intake_by=pump_intake_by,
         rules=rules,
         log=log,
         placed_by="rules",
@@ -832,6 +847,7 @@ def _assemble(
     placed_by: str,
     recorded: list[tuple[float, float]] | None,
     pump_intake_floor_m: float | None = None,
+    pump_intake_by: str = "",
     quality=None,
 ) -> BoreholeDesign:
     """Build the casing string and annulus around a set of screen intervals."""
@@ -1020,6 +1036,7 @@ def _assemble(
     # otherwise, by the same clearance the pumping rules use. The yield
     # recommendation cannot know where the screens are; the design can.
     held = ""
+    typed = pump_intake_by == "analyst"
     if pump_intake_m is not None:
         hit = next(((t, b) for t, b in screens if t <= pump_intake_m <= b), None)
         if hit is not None:
@@ -1056,9 +1073,10 @@ def _assemble(
                     DataFlag(
                         "info",
                         "pump_intake_moved",
-                        f"The pump intake of {pump_intake_m:g} m from the yield "
-                        f"recommendation sits inside the {hit[0]:g}-{hit[1]:g} m "
-                        f"screen; it is set at {moved:g} m, {clearance:g} m "
+                        f"The pump intake of {pump_intake_m:g} m "
+                        + ("set by the analyst" if typed else "from the yield recommendation")
+                        + f" sits inside the {hit[0]:g}-{hit[1]:g} m screen; it is set at "
+                        f"{moved:g} m, {clearance:g} m "
                         + ("below" if moved > pump_intake_m else "above")
                         + " that screen in plain casing, so the inflow is not "
                         "drawn across the pump.",
@@ -1068,9 +1086,10 @@ def _assemble(
                     f"pump intake at {moved:g} m, in plain casing {clearance:g} m "
                     + ("below" if moved > pump_intake_m else "above")
                     + f" the {hit[0]:g}-{hit[1]:g} m screen rather than the "
-                    f"{pump_intake_m:g} m the yield recommendation asked for"
+                    f"{pump_intake_m:g} m the "
+                    + ("analyst" if typed else "yield recommendation") + " asked for"
                 )
-                pump_intake_m = moved
+                pump_intake_m, pump_intake_by = moved, "design"
     # a pump intake is written straight through from the caller; it used to
     # be accepted below the hole bottom, inside a screen or above the water
     if pump_intake_m is not None:
@@ -1115,6 +1134,9 @@ def _assemble(
                     f"water level of {swl:g} m; the pump would run dry.",
                 )
             )
+        elif typed and pump_intake_floor_m is not None and pump_intake_m < pump_intake_floor_m:
+            flags.append(DataFlag("warning", "pump_intake_too_shallow", phrase(
+                "design.intake_too_shallow", intake=pump_intake_m, floor=pump_intake_floor_m)))
 
     return BoreholeDesign(
         total_depth_m=total_depth_m,
@@ -1137,6 +1159,7 @@ def _assemble(
         annulus_mm=annulus_mm,
         drilled_sections=sections,
         placed_by=placed_by,
+        pump_intake_by=pump_intake_by,
         recorded_screens_m=recorded,
         rising_main=rising_main_choice(quality, rules),
     )

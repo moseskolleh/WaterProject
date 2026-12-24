@@ -94,6 +94,11 @@ def _pump_intake(inputs: CompletionReportInputs):
     return yr.pump_installation_depth_m if yr else None
 
 
+def _intake_by(inputs: CompletionReportInputs) -> str:
+    """What set that depth where the yield recommendation did not."""
+    return inputs.design.pump_intake_by if inputs.design is not None else ""
+
+
 def _decisions(inputs: CompletionReportInputs, config: Config) -> list:
     """The safe yield and the pump intake this report prints, each with its
     band (PLAN.md step 3.6); the intake is the design's where it has one."""
@@ -101,7 +106,7 @@ def _decisions(inputs: CompletionReportInputs, config: Config) -> list:
     if analysis is None:
         return []
     return [d for d in (yield_decision(analysis, config.pumping),
-                        pump_decision(analysis, _pump_intake(inputs), "design")) if d]
+                        pump_decision(analysis, _pump_intake(inputs), _intake_by(inputs) or "given")) if d]
 
 
 def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[str]]:
@@ -125,6 +130,9 @@ def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[
         bits.append(s + ".")
     if yr is not None and yr.safe_yield_m3_per_h:
         bits.append(
+            phrase("design.intake_summary", safe=yr.safe_yield_m3_per_h,
+                   rec=yr.pump_installation_depth_m, intake=_pump_intake(inputs))
+            if _intake_by(inputs) == "analyst" else
             f"The recommended safe yield is {fmt_num(yr.safe_yield_m3_per_h)} m3/h "
             f"with the pump intake at {fmt_num(_pump_intake(inputs))} m "
             "below the top of the casing."
@@ -493,7 +501,7 @@ def build_completion_report(
         ("Pump setting during the test",
          fmt_num(inputs.pumping.test.pump_setting_m) + " m"
          if inputs.pumping and inputs.pumping.test.pump_setting_m else "not recorded"),
-        ("Recommended pump intake",
+        (inputs.design.pump_intake_label if inputs.design is not None else "Recommended pump intake",
          fmt_num(_pump_intake(inputs)) + " m below the top of the casing"
          if _pump_intake(inputs) else "pending"),
     ]

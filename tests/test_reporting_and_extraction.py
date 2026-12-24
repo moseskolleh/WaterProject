@@ -757,3 +757,31 @@ def test_the_intake_sentences_say_what_the_design_does(sample_data, tmp_path):
     ))
     assert "in plain casing clear of the screens" not in text
     assert "pump_intake_in_screen" in text
+
+
+def test_the_completion_and_handover_reports_give_the_pump_intake_its_own_reason(sample_data, tmp_path):
+    """Both said the design had moved the intake into plain casing, where the
+    pumping report said that the drought year asked for the same depth."""
+    d = sample_data / "dr_timbo"
+    log = read_drilling_workbook(d / "dr_timbo_drilling_log.xlsx")
+    analysis = analyse_pumping_test(read_pumping_workbook(d / "dr_timbo_constant_test.xlsx"))
+
+    def reports(intake, by):
+        design = design_borehole(log=log, static_water_level_m=9.44, pump_intake_m=intake, pump_intake_by=by)
+        completion = CompletionReportInputs(log=log, design=design, pumping=analysis, figures_dir=tmp_path)
+        handover = HandoverReportInputs(site=log.site, log=log, design=design, pumping=analysis,
+                                        figures_dir=tmp_path)
+        return [_document_text(build_completion_report(completion, tmp_path / "completion.docx")),
+                _document_text(build_handover_report(handover, tmp_path / "handover.docx"))]
+
+    for intake, by, why in (
+            (52.0, "", "in plain casing clear of the screens by the design"),
+            (55.0, "seasonal", "deeper, for the drought-year low the seasonal projection gives"),
+            (45.0, "analyst", "by the analyst"),
+            (45.0, "", "at the depth the design was given")):
+        for text in reports(intake, by):
+            assert f"52 m, which the transmissivity band does not move, set instead {why}" in text
+            assert ("Pump intake set by the analyst" in text) == (by == "analyst")
+            assert ("Recommended pump intake" in text) == (by != "analyst")
+    assert ("The recommended safe yield is 0.391 m3/h, worked out with the pump intake at 52 m below the top "
+            "of the casing. The analyst has set the intake at 45 m.") in reports(45.0, "analyst")[0]

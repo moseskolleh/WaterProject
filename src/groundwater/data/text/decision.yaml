@@ -82,7 +82,8 @@ pump_basis: >-
   the transmissivity band does not move
 pump_no_spread: the spread of this test has not been worked out
 # Where the report's intake is not the recommendation's: the design has set
-# it in plain casing, or the seasonal projection deeper. The band is still
+# it in plain casing, the seasonal projection deeper, or the analyst where
+# they judge right. The band is still
 # the recommendation's, and says so where it is printed: the intake can lie
 # outside it, and a bare "54 m (... 51 to 52 m)" read as the value outside
 # its own band.
@@ -96,6 +97,9 @@ pump_basis_moved: >-
 pump_moved:
   design: in plain casing clear of the screens by the design
   seasonal: deeper, for the drought-year low the seasonal projection gives
+  analyst: by the analyst
+  # a design made with a depth nobody gave a reason for
+  given: at the depth the design was given
 
 # The chance of a working borehole at the same point, or points
 # (step 3.3).

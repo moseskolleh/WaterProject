@@ -145,6 +145,8 @@ def test_the_pump_intake_keeps_the_recommendations_band_where_the_report_moves_i
     assert moved.band == ("the recommendation's setting over a 1 to 4 m dry-season decline, "
                           "37.2 to 40.1 m")
     assert "38.4 m" in moved.basis and "by the design" in moved.basis
+    assert pump_decision(analysis(), 44.0, "analyst").basis.endswith("38.4 m, which the transmissivity "
+                                                                     "band does not move, set instead by the analyst")
     assert pump_decision(analysis(), 38.4, "design").basis == plain.basis
     assert pump_decision(analysis(pump=None)).band is None
 

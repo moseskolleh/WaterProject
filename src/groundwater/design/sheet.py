@@ -1001,9 +1001,11 @@ def _callouts(design, fills, segments, sections, narrow, fill_name, intake, pump
     if narrow is None and not any(seg.kind == "sump" for seg in segments):
         add(fy(depth) - 1.4, x + casing - 1.6, (f"bottom plug at {number(depth)} m", False))
     if intake is not None:
-        # the intake is always the recommended one: an as-built record carries
-        # the screens the crew set, but no record of a pump
-        add(fy(intake), x + 3.4, (f"pump intake {number(intake)} m (recommended)", False),
+        # the intake is the recommended one or the analyst's: an as-built record
+        # carries the screens the crew set, but no record of a pump
+        at = (phrase("design.intake_analyst", intake=number(intake)) if design.pump_intake_by == "analyst"
+              else f"pump intake {number(intake)} m (recommended)")
+        add(fy(intake), x + 3.4, (at, False),
             (named if pump == "submersible" else "", True), colour=COLOURS["pumping"])
     order = sorted(range(len(calls)), key=lambda i: (calls[i]["y"], i))
     return [calls[i] for i in order]
