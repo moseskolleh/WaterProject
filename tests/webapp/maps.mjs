@@ -353,8 +353,8 @@ await withPage(async (page, base, consoleErrors) => {
     /* a reader finds a place by the main towns, which stood under the names.
      * The star of a site at Rokel stands on Waterloo, and on a phone that of
      * Yengema on Koidu */
-    ['location map', 'location map of a site in Kono'].forEach((name, k) => {
-      const missing = ['Freetown', 'Kabala', 'Bo'].concat(k ? 'Waterloo' : [], k && width < 500 ? [] : 'Koidu')
+    ['location map', 'location map of a site in Kono', 'coverage by district'].forEach((name, k) => {
+      const missing = ['Freetown', 'Kabala', 'Bo'].concat(k ? 'Waterloo' : [], k === 1 && width < 500 ? [] : 'Koidu')
         .filter((town) => !texts[name].split(' | ').includes(town));
       check(`${where}: ${name} names the main towns`, missing.length === 0, 'missing: ' + missing.join(', '));
     });

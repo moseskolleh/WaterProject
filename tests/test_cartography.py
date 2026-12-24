@@ -30,6 +30,7 @@ from groundwater.mapping.regional import (  # noqa: E402
     load_admin,
     load_geology,
     plot_admin_map,
+    plot_coverage_choropleth,
     plot_geological_map,
 )
 from groundwater.models import SiteMetadata  # noqa: E402
@@ -387,18 +388,19 @@ def test_the_location_map_highlights_the_district_the_position_resolves_to():
     assert phrase("maps.key_no_position") in text
 
 
-def test_every_district_and_the_main_towns_are_named_on_the_location_map():
+def test_every_district_and_the_main_towns_are_named_on_a_map_of_the_country():
     """Bonthe and Pujehun had no name on it, and Bonthe's was "Republic of
     Sierra Leone". "Kono" was then written over Koidu, so the main town of the
     district was on no map, and on the peninsula the names of its two
     districts took the ground of its two towns, or found no room themselves."""
     _, districts = load_admin()
     wanted = [d.name for d in districts] + ["Freetown", "Waterloo", "Koidu", "Kabala", "Bo"]
-    for site in (ROKEL, _site(8.61, -11.04, "Yengema")):
-        fig = plot_admin_map(site)
+    for draw in (lambda: plot_admin_map(ROKEL), lambda: plot_admin_map(_site(8.61, -11.04, "Yengema")),
+                 lambda: plot_coverage_choropleth({})):
+        fig = draw()
         text = " ".join(_texts(fig).split())
         plt.close(fig)
-        assert [name for name in wanted if name not in text] == [], site.community
+        assert [name for name in wanted if name not in text] == [], text[:60]
 
 
 def test_close_soundings_are_never_read_by_one_anothers_names():

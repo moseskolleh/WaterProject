@@ -1071,6 +1071,7 @@ def plot_coverage_choropleth(
             own=_own_lines(admin_path),
         )
         sheet.scale_and_north()
+        sheet.keep_headquarters()
         sheet.district_names()
         sheet.places(rank=1, most=12)
         sheet.country_names()
