@@ -2982,11 +2982,16 @@ await withPage(async (page, base, consoleErrors) => {
         plateau: dg.plateau_transmissivity_m2_per_day,
       };
     });
+    const bandOf = (boot) => (boot ? ['method', 'replicates', 'failed', 'block_length',
+      'seed', 'n_points', 'p10', 'p50', 'p90', 'reason']
+      .reduce((o, k) => { o[k] = boot[k]; return o; }, {}) : null);
+    out.refit_beyond_the_floor = bandOf(C.analysePumpingTest(C.pumpingFromGrid(
+      JSON.parse(PS.refit_beyond_the_floor.grid), 'refit_beyond_the_floor.xlsx')).spread.bootstrap);
     Object.keys(PS.cases).forEach((name) => {
       const grid = JSON.parse(PS.cases[name].grid || edge[name]);
       const a = C.analysePumpingTest(C.pumpingFromGrid(grid, name + '.xlsx'));
       const th = a.theis, pc = a.papadopulos_cooper, sp = a.spread, dg = a.diagnostic;
-      const boot = sp ? sp.bootstrap : null, rec = a.yield_recommendation;
+      const rec = a.yield_recommendation;
       out.cases[name] = {
         source: a.transmissivity_source, T: a.transmissivity_m2_per_day,
         theis: th ? [th.transmissivity_m2_per_day, th.transmissivity_low_m2_per_day,
@@ -2994,9 +2999,7 @@ await withPage(async (page, base, consoleErrors) => {
         pc: pc ? [pc.transmissivity_m2_per_day, pc.storativity, pc.alpha, pc.rmse_m,
           pc.transmissivity_low_m2_per_day, pc.transmissivity_high_m2_per_day] : null,
         pc_invalid: a.papadopulos_cooper_invalid,
-        boot: boot ? ['method', 'replicates', 'failed', 'block_length', 'seed', 'n_points',
-          'p10', 'p50', 'p90', 'reason'].reduce((o, k) => { o[k] = boot[k]; return o; }, {})
-          : null,
+        boot: bandOf(sp ? sp.bootstrap : null),
         spread: sp ? [sp.safe_yield_low_m3_per_h, sp.safe_yield_high_m3_per_h,
           sp.long_term_low_m3_per_h, sp.holds_at_dry_season, sp.pump_depth_low_m,
           sp.pump_depth_high_m] : null,
@@ -3052,6 +3055,14 @@ await withPage(async (page, base, consoleErrors) => {
       { regimes: PS.regimes[name].regimes, plateau: PS.regimes[name].plateau }, name, 1e-9);
     check(`flow regime of a synthetic ${name} curve`, d === null, d);
   });
+  /* a refit whose search runs out of steps above the storativity floor, its
+   * minimum far below it, is refused by the straight line in both engines;
+   * left to the search it is counted, and P90 comes out 2 percent high */
+  {
+    const d = spreadWithin(spreadJs.refit_beyond_the_floor, PS.refit_beyond_the_floor.boot,
+      'refit_beyond_the_floor', 1e-6);
+    check('pumping spread: a refit beyond the storativity floor is refused', d === null, d);
+  }
   Object.keys(PS.cases).forEach((name) => {
     const js = spreadJs.cases[name], py = Object.assign({}, PS.cases[name]);
     delete py.grid;

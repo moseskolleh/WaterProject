@@ -69,6 +69,32 @@ def _wide_band_grid() -> list[list]:
     return grid
 
 
+def _refit_beyond_the_floor_grid() -> list[list]:
+    """Forty-five minutes at 1.48 m3/h with a drawdown of 20 cm that hardly
+    rises: the Theis fit is adopted, and 26 of the 400 refits its band comes
+    from have no fit: four with their storativity under the floor, 22 whose
+    level does not rise. The search for one of the four runs out of steps at
+    10^-263, above the floor, with its minimum at 10^-325, which no float
+    holds, so nothing can finish it. Asked of the search it was counted, on
+    any machine, and the band's upper end came out at 1,995 m2/day; asked of
+    the line it is refused, and the end is 1,950. This holds each engine to
+    asking the line."""
+    from groundwater.ingestion import common
+
+    grid, _ = common.load_grid(DATA / "dr_timbo" / "dr_timbo_constant_test.xlsx")
+    grid = json.loads(json.dumps(grid, default=str))
+    for row in grid[11:]:
+        for c in range(15):
+            row[c] = None
+    grid[4][4], grid[5][1], grid[5][4], grid[8][2] = 60, 33.59, 50, 1.48
+    times = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40, 45]
+    levels = [33.82, 33.8, 33.8, 33.79, 33.81, 33.8, 33.81, 33.8, 33.81, 33.79, 33.81,
+              33.85, 33.82, 33.82, 33.82, 33.82, 33.78, 33.82, 33.83, 33.83]
+    for i, (t, level) in enumerate(zip(times, levels, strict=True)):
+        grid[11 + i][0], grid[11 + i][1] = t, level
+    return grid
+
+
 def _spread_summary(analysis) -> dict:
     """What step 3.2 adds to an analysis, as parity.mjs reads it back."""
     from groundwater.hydraulics.spread import (
@@ -202,6 +228,14 @@ def pumping_spread_reference() -> dict:
         cases[name] = {"grid": json.dumps(grid) if name in own else None,
                        **_spread_summary(analyse_pumping_test(test))}
     out["cases"] = cases
+
+    # Held for its band alone: a record this flat has no casing storage in it
+    # either, and leaves the large-diameter fit's storativity part way down
+    # its valley, where the engines stop half a percent apart.
+    grid = _refit_beyond_the_floor_grid()
+    analysis = analyse_pumping_test(_assemble(grid, "refit_beyond_the_floor.xlsx"))
+    out["refit_beyond_the_floor"] = {"grid": json.dumps(grid),
+                                     "boot": _spread_summary(analysis)["boot"]}
     return out
 
 
