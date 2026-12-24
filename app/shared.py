@@ -2338,11 +2338,12 @@ def allocation_cost():
     at the estimate's and no dry hole drawn, since the range of models and
     the odds at the survey's first-ranked point belong to one site and the
     allocation gives every area its own odds. None before an estimate is
-    made (or where one was made without its distribution). Kept with the
-    estimate it belongs to and the sampling settings, so the page does not
-    sample it again on every rerun."""
+    made (or where one was made without its distribution), and once it is no
+    longer of the design and the inputs in hand, as the bill is held back
+    then. Kept with the estimate it belongs to and the sampling settings, so
+    the page does not sample it again on every rerun."""
     kept = st.session_state.get("cost_spread")
-    estimate = st.session_state.get("cost_estimate")
+    estimate = current_cost_estimate()
     if kept is None or estimate is None or kept[0] is not estimate:
         return None
     _estimate, _spread, _path, inputs, rates, pct, _survey = kept

@@ -2648,6 +2648,15 @@ def test_coverage_chooses_where_to_drill_within_a_budget(sample_data):
     path = Path(at.session_state["artifacts"][phrase("allocation.download")])
     assert path.read_text(encoding="utf-8") == want
 
+    # nor is a programme priced from a bill that is held back
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_distance").set_value(250.0)
+    at.run()
+    goto(at, "Coverage gap")
+    assert not at.exception
+    assert any("Estimate the cost again there" in i.value for i in at.info)
+    assert not [n for n in at.number_input if n.key == "cov_budget"]
+
 
 def test_coverage_says_why_when_every_row_was_discarded(sample_data):
     """An export that parsed to nothing explains itself.
