@@ -1702,8 +1702,9 @@ the country, its sixteen districts and its chiefdoms as they have been
 since 2017 (OCHA COD-AB, from Statistics Sierra Leone). It is all carried
 with the app, so a map needs no network, and its sources are named under
 it. A wide map shows the trunk roads and the main towns; a closer one
-adds the smaller roads, creeks and villages. The key names only what is on
-the map in front of you. The ground is drawn to about 40 m: it is there to
+adds the smaller roads, creeks and villages. The key names the lines and
+the tints on the map in front of you, the sea and the wide rivers among
+them, and no others. The ground is drawn to about 40 m: it is there to
 find a place by, not to measure from, and a survey less than 1.5 km across
 leaves it out rather than draw a road through the wrong peg.
 
@@ -1760,7 +1761,9 @@ it: the BGS layer separates the two where the USGS one does not.
 **Not everything is mapped.** Two and a half per cent of the country's
 land area falls in no USGS polygon at all, all of it coastal: at
 1:5,000,000 the coastal units stop short of the shore, across the Bullom
-shore and the Sherbro estuaries. That ground is drawn in its own tint and
+shore and the Sherbro estuaries. Another half per cent the layer gives as
+open water, along the wide rivers and the estuaries, and most of that is
+dry land. All of this ground is drawn in its own tint and
 the key calls it "Not mapped at this scale" - it is not sea, and it is
 not a unit whose colour you have misread. The entry appears only when
 unmapped ground is actually in the window, so its absence means there is
@@ -1924,6 +1927,8 @@ file should be taken to include them. Each figure draws its credit line
 and that caveat inside the image, so both go with a downloaded PNG or
 SVG; the captions under it say the rest. On every map the sea is pale
 blue, a missing tile taken as sea the same blue hatched, and gaps grey.
+The key under a figure of one map names those that are on it, with its
+lines and tints.
 
 - **Shaded relief and drainage lines.** The land coloured by height
   under a hillshade lit from four directions (GDAL's multidirectional

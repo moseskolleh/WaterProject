@@ -1674,7 +1674,8 @@ def test_the_precambrian_class_hides_the_rokel_river_metasediments():
 
 
 def test_the_geology_layer_leaves_the_coast_unmapped_and_the_key_says_so():
-    """2.5% of the country is in no USGS polygon, all of it coastal.
+    """2.5% of the country is in no USGS polygon, all of it coastal, and
+    another 0.5% in one of water: the shares docs/user_guide.md gives.
 
     At 1:5,000,000 the coastal units stop short of the shore. That ground
     used to be painted the same white as the ocean, so the Bullom shore and
@@ -1687,6 +1688,8 @@ def test_the_geology_layer_leaves_the_coast_unmapped_and_the_key_says_so():
     gaps = pts[geo == ""]
     share = len(gaps) / len(pts)
     assert 0.02 < share < 0.035, f"{share:.2%} of the land is in no polygon"
+    water = float((geo == "H2O").mean())
+    assert 0.004 < water < 0.006, f"{water:.2%} of the land is in a polygon of water"
 
     coastal = {
         "Bonthe", "Port Loko", "Moyamba", "Kambia", "Pujehun",
