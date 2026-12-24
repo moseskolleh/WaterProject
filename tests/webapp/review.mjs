@@ -1521,6 +1521,44 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify({ documents: printed.documents, figures: printed.corners.length,
       dark: darkFigures, onScreen: printed.onScreen, back: printed.backOnScreen }));
 
+  /* --- the borehole sheet names its hole, and shows its pump, in both reports --
+   *
+   * Both drilling reports used to be handed a drawing with no name on it, no
+   * client and no contractor, and with a handpump over the hole whatever pump
+   * was recorded at the handover. */
+  const sheets = await page.evaluate(async () => {
+    const app = window.GWT.app, charts = window.GWT.charts, docx = window.GWT.docx;
+    await app.loadSample('dr_timbo');
+    app.store.set('handover.pumpType', 'Grundfos SQFlex submersible');
+    const real = { completionReport: docx.completionReport, handoverReport: docx.handoverReport };
+    const draw = charts.boreholeDesign, drawn = {};
+    let report = '';
+    charts.boreholeDesign = (design, log, options) => {
+      const svg = draw(design, log, options);
+      drawn[report] = { title: options.title, pairs: Object.fromEntries(options.header_pairs),
+        words: svg.textContent.replace(/\s+/g, ' ') };
+      return svg;
+    };
+    Object.keys(real).forEach((name) => { docx[name] = async () => ({ save: async () => {} }); });
+    try {
+      for (report of ['completion', 'handover']) await app.buildReport(report);
+    } finally {
+      Object.assign(docx, real);
+      charts.boreholeDesign = draw;
+      app.store.set('handover.pumpType', '');
+    }
+    return drawn;
+  });
+  for (const report of ['completion', 'handover']) {
+    const sheet = sheets[report] || { pairs: {}, words: '' };
+    check(`the borehole sheet in the ${report} report names the hole, its client and its contractor, ` +
+      'and shows the pump on record',
+      sheet.title === "Borehole design - Dr. Timbo's Residence (BH-1)" &&
+      sheet.pairs.Client === 'Dr. Timbo' && /^WiNGiN/.test(sheet.pairs.Contractor) &&
+      sheet.words.includes('rising main and pump') && !sheet.words.includes('handpump'),
+      JSON.stringify(sheet));
+  }
+
   // --- a document anyone can check (PLAN.md step 8.1) ------------------------
   // The pumping report as the user gets it, through buildReport: it carries
   // its manifest, its code in every footer and the code's symbol on its
