@@ -237,6 +237,18 @@ async function faults(print) {
         ['recovery', charts.recovery(analysis, still)], ['diagnostic', analysis.diagnostic && charts.diagnostic(analysis, still)],
       ].forEach(([what, svg]) => svg && look(`${what}, the drawdown ${much}`, svg, 15));
     });
+    /* a level that nearly holds: its line meets zero drawdown at 10 to the
+     * power of -400 minutes, and was drawn from there */
+    const minutes = [1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360];
+    [[20, 0.05], [12, 0.03]].forEach(([reached, slope]) => {
+      const held = copy(timbo), name = `Cooper-Jacob, ${reached} m and ${slope} m a log cycle`;
+      held.recovery_time_min = held.recovery_level_m = null;
+      Object.assign(held.steps[0], { time_min: minutes, discharge_m3_per_h: 2,
+        water_level_m: minutes.map((t) => held.static_water_level_m + reached + slope * Math.log10(t)) });
+      const analysis = C.analysePumpingTest(held, cfg.pumping || cfg);
+      look(name, charts.cooperJacob(analysis, still), 15);
+      if (analysis.cooper_jacob.intercept_t0_min !== 0) found[name] = (found[name] || []).concat('t0 is a number here');
+    });
     const { sample: water, estimate } = app.derived;
     const varied = (id, times) => {
       const other = copy(water);

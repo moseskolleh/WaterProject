@@ -17,6 +17,7 @@ import random
 import re
 import shutil
 import subprocess
+import warnings
 from itertools import combinations
 from pathlib import Path
 
@@ -228,6 +229,28 @@ def test_a_fitted_line_does_not_leave_its_plot_or_stretch_it(kuntolo, timbo):
         if ax.get_yscale() == "linear" and len(read) > 2:
             assert np.ptp(read[np.isfinite(read)]) > 0.25 * (y1 - y0), f"{name}: the readings are squeezed"
     assert fits >= 3
+
+
+@pytest.mark.parametrize("reached, slope", [(20.0, 0.05), (12.0, 0.03)])
+def test_a_level_that_nearly_holds_has_the_line_its_key_names(timbo, reached, slope):
+    """The line was set down from where it meets zero drawdown, which is 10 to
+    the power of -400 minutes for these levels: no point of it was a number."""
+    minutes = np.array([1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360], float)
+    held = copy.deepcopy(timbo)
+    held.recovery_time_min = held.recovery_level_m = None
+    (step,) = held.steps
+    step.time_min, step.discharge_m3_per_h = minutes, 2.0
+    step.water_level_m = held.static_water_level_m + reached + slope * np.log10(minutes)
+    fit = analyse_pumping_test(held, PumpingConfig()).cooper_jacob
+    assert fit.intercept_t0_min == 0.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig = hydraulics_plots.plot_cooper_jacob(minutes, step.water_level_m - held.static_water_level_m, fit)
+    ax = fig.axes[0]
+    (line,) = [line for line in ax.get_lines() if str(line.get_label()).startswith("Fitted line")]
+    xs, ys = np.asarray(line.get_xdata(), float), np.asarray(line.get_ydata(), float)
+    assert ys == pytest.approx(reached + slope * np.log10(xs))
+    assert (xs[0], xs[-1]) == pytest.approx(ax.get_xlim())
 
 
 def test_drawdown_increases_downwards_and_time_is_logged(timbo):
