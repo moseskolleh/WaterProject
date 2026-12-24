@@ -1088,16 +1088,32 @@ design page and in the completion report. The drawing can be saved as a
 picture from the buttons under it.</p>
 <p>Three stages carry one professional opinion each - the design, the
 water quality verdict and the price to the client. Each is signed with
-a name and role, and the project's supervisor is offered. Accepting is
-one press; overriding costs a value and a written reason, because the
-override is what ends up in front of the client with a name on it.
+a name and role, and the project's supervisor is offered. An empty name
+box signs nothing. Accepting is one press; overriding costs a value and
+a written reason, because the override is what ends up in front of the
+client with a name on it.
 Changing the design (a screen moved, or another depth, level or pump
 intake typed on the Borehole design page) clears the design and costing
 signatures, since a signature has to belong to the numbers that were in
-front of the person at the time. Where a new test, sample or unit rate
-changes what the toolkit recommends, the decision stays, and the page
-and the reports both say that the figures have changed since and that
-it needs to be signed again.</p>
+front of the person at the time.</p>
+<p>Where a new test, sample, log, annual swing or unit rate changes what
+was signed, the decision stays, and the page and the reports both say
+what has changed since and that it needs to be signed again. Until then
+its stage does not count as signed. What was signed is more than the
+figure on the card:</p>
+<ul>
+<li>a design is its total depth, the diameters of the hole and the casing,
+the screens, the slot, the annular fill, the grout, the water level,
+the pump intake and the rising main. A pump intake 1 m lower is
+another design, although the safe yield is the same;</li>
+<li>a price is the lines of its bill of quantities, its overheads and its
+margin. Two rates changed so that the total is the same are another
+price.</li>
+</ul>
+<p>A decision in a project file saved by an earlier version is held to its
+figure alone. A water quality verdict whose sample has been taken out of
+the project is printed with a sentence that says that the figures it was
+signed on are no longer there.</p>
 <p>The screens and the decisions are saved with the project in both apps,
 and the reports that carry a signed figure print the decision under
 <em>Professional Sign-off</em>:</p>
@@ -1123,6 +1139,14 @@ and the reports that carry a signed figure print the decision under
 </tr>
 </tbody>
 </table></div>
+<p>A payment certificate prints the price that was signed for its contract.
+The decision is kept with the contract when it is awarded on the
+Procurement page, and is compared with the contract sum and with the
+bill of quantities it was awarded on, so a rate edited or another price
+signed afterwards does not change it. Where the price signed was of
+another sum or another bill, the certificate says so. Where no price had
+been signed when the contract was awarded, one signed later for the same
+sum and bill is printed.</p>
 <p>The price on the costing stage is the Costing &amp; BoQ page's price for
 the design on the section, in both apps: the unit rates as edited
 there, and its overheads, margin, contingency, VAT, exchange rate,
@@ -2291,6 +2315,16 @@ line, or northwards where the line is within a degree of north-south,
 whatever order the soundings were entered in, so a few tens of
 centimetres of GPS scatter on a north-south line no longer turns the
 section round.</p>
+<p>On the interpreted section each sounding is a column of ground down to its
+own depth of investigation, where a red dashed line crosses it. Below that
+line it is a pale tint, because the sounding was too short to see further.
+A contact is joined to the top of the same layer under the next sounding:
+the same rock, with a resistivity no more than ten times the other. A layer
+that only one of the two found closes half way between them, or, where the
+other has different ground in its place, its contacts are left open and end
+in a question mark. No contact crosses a gap wider than ten times the depth
+of investigation of the longer of its two soundings, and the note under the
+figure names each such gap.</p>
 <p>Every interpolated surface is blanked outside the ground the soundings
 enclose. A contour past the last peg is the interpolator continuing a
 trend, and somebody will site a borehole on it. Where the soundings

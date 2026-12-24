@@ -60,18 +60,18 @@ service. Hydrochemical facies The water is a mixed-cation-HCO₃ type (Ca 40%, M
 cation, in which calcium and magnesium together still outweigh sodium and potassium; a fresh water
 of the kind weathering of silicate rock gives, with the sodium share pointing to feldspar weathering
 or some ion exchange along the flow path. Piper diagram ← Ca²⁺ Mg²⁺ → Na⁺ + K⁺ → Cl⁻ → ← HCO₃⁻ +
-CO₃²⁻ ← SO₄²⁻ SO₄²⁻ + Cl⁻ → ← Ca²⁺ + Mg²⁺ Cations (% of meq/L) Anions (% of meq/L) Ca-Mg-HCO₃ Na-Cl
-Ca-Mg-Cl-SO₄ Na-HCO₃ WQ-BH1-01: mixed-cation-HCO₃ type Piper trilinear diagram PNG SVG Na⁺ + K⁺ Cl⁻
-Ca²⁺ HCO₃⁻ + CO₃²⁻ Mg²⁺ SO₄²⁻ ← Cations (meq/L) Anions (meq/L) → Stiff diagram - WQ-BH1-01 Stiff
-diagram PNG SVG Sampling photographs Photos stay on this machine and travel inside the project file.
-Sampling at the wellhead ＋ Drop a photo, click to choose, or paste Sample appearance ＋ Drop a photo,
-click to choose, or paste Against a white background, for colour and turbidity Field meter reading ＋
-Drop a photo, click to choose, or paste + Another photo No photos yet — the report prints without a
-photo plate Ask this device for its position when a photograph carries none Each photograph keeps
-its capture time, its position and the SHA-256 of the file as attached, with where each came from.
-Water quality report Sample details, the full comparison table, the ionic balance, corrosivity and
-materials, the facies diagrams and the recommendations. Not ready to certify - outstanding: Field
-data, Site position. Error Field data — Readings that were never measured are in this project:
+CO₃²⁻ ← SO₄²⁻ SO₄²⁻ + Cl⁻ → ← Ca²⁺ + Mg²⁺ Cations (% of meq/L) Anions (% of meq/L) WQ-BH1-01:
+mixed-cation-HCO₃ type Piper trilinear diagram PNG SVG Na⁺ + K⁺ Cl⁻ Ca²⁺ HCO₃⁻ + CO₃²⁻ Mg²⁺ SO₄²⁻ ←
+Cations (meq/L) Anions (meq/L) → Stiff diagram - WQ-BH1-01 Stiff diagram PNG SVG Sampling
+photographs Photos stay on this machine and travel inside the project file. Sampling at the wellhead
+＋ Drop a photo, click to choose, or paste Sample appearance ＋ Drop a photo, click to choose, or
+paste Against a white background, for colour and turbidity Field meter reading ＋ Drop a photo, click
+to choose, or paste + Another photo No photos yet — the report prints without a photo plate Ask this
+device for its position when a photograph carries none Each photograph keeps its capture time, its
+position and the SHA-256 of the file as attached, with where each came from. Water quality report
+Sample details, the full comparison table, the ionic balance, corrosivity and materials, the facies
+diagrams and the recommendations. Not ready to certify - outstanding: Field data, Site position.
+Error Field data — Readings that were never measured are in this project:
 dr_timbo_water_quality.xlsx. The values in that file were invented to demonstrate the toolkit, so no
 result derived from them describes anything that was sampled. Error Site position — No GPS position
 is recorded on any sheet in this project. A borehole that cannot be found again on the ground cannot

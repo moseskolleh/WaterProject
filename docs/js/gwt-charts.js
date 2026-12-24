@@ -1841,24 +1841,87 @@
         { label: 's/Q = B + C·Q', kind: 'line', colour: p.secondary },
       ],
     });
-    clippedLine(f, [f.fx(0), f.fy(st.aquifer_loss_B)], [f.fx(qEnd), f.fy(lineEnd)],
-      { stroke: p.secondary, 'stroke-width': 2 });
+    var line = [[f.fx(0), f.fy(st.aquifer_loss_B)], [f.fx(qEnd), f.fy(lineEnd)]];
+    clippedLine(f, line[0], line[1], { stroke: p.secondary, 'stroke-width': 2, 'data-model': '' });
 
-    q.forEach(function (x, i) {
-      var px = f.fx(x), py = f.fy(sq[i]);
-      /* a refit with a coefficient pinned at zero has no efficiency to name */
-      var text = 'step ' + st.steps[i].step + (st.fit_note ? ''
-        : ', ' + C.pyFixed(st.steps[i].efficiency_percent, 0) + '% efficient');
-      /* the line rises to the right, so below and to the right is clear of
-       * it, and above to the left where there is no room on that side */
-      var below = px + 9 + textWidth(text, 10.5) <= f.margin.left + f.plotW;
-      f.plot.appendChild(marker(px, py, 'circle', p.accent, p.surface, 5));
-      f.plot.appendChild(svgEl('text', {
-        x: below ? px + 8 : px - 8, y: below ? py + 15 : py - 9,
-        'text-anchor': below ? 'start' : 'end', 'font-size': 10.5, fill: p.inkSoft, text: text,
-      }));
+    var marks = q.map(function (x, i) { return [f.fx(x), f.fy(sq[i])]; });
+    marks.forEach(function (m) { f.plot.appendChild(marker(m[0], m[1], 'circle', p.accent, p.surface, 5)); });
+    var steps = st.steps.map(function (s) { return 'step ' + s.step; });
+    var forms = [steps.map(function (name) { return [name]; }),
+      st.steps.map(function (s) { return [String(s.step)]; })];
+    /* a refit with a coefficient pinned at zero has no efficiency to name */
+    if (!st.fit_note) {
+      var part = st.steps.map(function (s) { return C.pyFixed(s.efficiency_percent, 0) + '% efficient'; });
+      forms.unshift(steps.map(function (name, i) { return [name + ', ' + part[i]]; }),
+        steps.map(function (name, i) { return [name, part[i]]; }));
+    }
+    stepNames(f, marks, line, forms).forEach(function (name) {
+      name.lines.forEach(function (text, i) {
+        f.plot.appendChild(svgEl('text', { x: name.x, y: name.y + 13 * i, 'text-anchor': name.anchor,
+          'font-size': 10.5, fill: p.inkSoft, text: text }));
+      });
     });
     return f.svg;
+  }
+
+  /* Where the names of the steps stand beside their marks. A borehole that
+   * loses little has its steps on a level line, where their names ran into one
+   * another, and the line ran through the name of a step that is off it. A
+   * name goes to the first place that is inside the frame, clear of the line
+   * and of the names before it, and nearer to its own mark than to any other:
+   * at a corner of the mark, or slid along under or over it. `forms` has the
+   * names at their longest first, each as its lines, and the first form that
+   * finds every step a place is taken. In the last of them a step without a
+   * place goes unnamed: its name would read as that of another mark.
+   * _name_steps in hydraulics/plots.py. */
+  function stepNames(f, marks, line, forms) {
+    var left = f.margin.left, top = f.margin.top, names = [], placed = false;
+    var slope = (line[1][1] - line[0][1]) / (line[1][0] - line[0][0]);
+    /* how far a name is slid to the left, in eighths, and under its mark or
+     * over it. The line rises to the right, so to the right below the mark is
+     * clear of it, and to the left above. */
+    var spots = [[0, 1], [8, -1], [0, -1], [8, 1]];
+    [4, 3, 5, 2, 6, 1, 7].forEach(function (k) { spots.push([k, 1], [k, -1]); });
+    function apart(box, m) {
+      return Math.hypot(Math.max(box[0] - m[0], m[0] - box[2], 0), Math.max(box[1] - m[1], m[1] - box[3], 0));
+    }
+    function clear(box, i, taken) {
+      var ends = [box[0], box[2]].map(function (at) { return line[0][1] + (at - line[0][0]) * slope; });
+      var near = 1.1 * apart(box, marks[i]), wider = [box[0] - 8, box[1] - 1, box[2] + 8, box[3] + 1];
+      return box[0] >= left + 2 && box[1] >= top + 1 && box[2] <= left + f.plotW - 2 && box[3] <= top + f.plotH - 1 &&
+        (Math.min(ends[0], ends[1]) > box[3] + 1 || Math.max(ends[0], ends[1]) < box[1] - 1) &&
+        marks.every(function (other, j) { return j === i || apart(box, other) > near; }) &&
+        !taken.some(function (other) { return boxesMeet(other, wider); });
+    }
+    function place(lines, i, taken) {
+      var widths = lines.map(function (text) { return textWidth(text, 10.5); });
+      var wide = Math.max.apply(null, widths), m = marks[i];
+      for (var s = 0; s < spots.length; s++) {
+        var slid = spots[s][0], corner = slid % 8 === 0;
+        /* the side of a corner's name that is at the mark is even, the middle of another's */
+        var x = m[0] + 8 - slid / 8 * (wide + 16), part = corner ? slid / 8 : 0.5;
+        var y = spots[s][1] > 0 ? m[1] + (corner ? 15 : 18) : m[1] - (corner ? 9 : 11) - 13 * (lines.length - 1);
+        var boxes = widths.map(function (w, n) {
+          return [x + part * (wide - w), y + 13 * n - 8, x + part * (wide - w) + w, y + 13 * n + 2];
+        });
+        if (boxes.every(function (box) { return clear(box, i, taken); })) {
+          return { lines: lines, boxes: boxes, x: x + part * wide, y: y, anchor: corner ? (slid ? 'end' : 'start') : 'middle' };
+        }
+      }
+      return null;
+    }
+    for (var n = 0; n < forms.length && !placed; n++) {
+      var taken = [];
+      names = [];
+      for (var i = 0; i < marks.length; i++) {
+        var name = place(forms[n][i], i, taken);
+        if (!name) continue;
+        names.push(name);
+        taken = taken.concat(name.boxes);
+      }
+      placed = names.length === marks.length;
+    }
+    return names;
   }
   /* =================================================== water quality figures */
 

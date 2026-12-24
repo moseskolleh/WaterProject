@@ -31742,19 +31742,37 @@
     return out;
   }
 
+  /** The sentence beside a price that is not the one a contract was awarded
+   * at, or was signed on another bill that comes to the same sum. Null where it
+   * is the contract's; one without a bill, from an older file, is held to its
+   * sum alone.
+   * @param {Rec} record
+   * @param {Rec} contract
+   * @returns {string|null}
+   */
+  function notTheContracts(record, contract) {
+    var label = phraseTable('signoff.stages').costing, price = signedPrice(contractSum(contract));
+    if (record.value !== price) {
+      return phrase('signoff.contract_differs', { label: label, value: record.value, contract: price });
+    }
+    var changed = superseded(record, { recommended: record.recommended,
+      detail: contract.bill || record.detail });
+    return changed && phrase('signoff.contract_bill_differs',
+      { label: label, before: changed[0], now: changed[1] });
+  }
+
   /** The price decision a payment certificate prints: the one kept with the
    * contract when it was awarded. A price can also be signed after the award.
-   * So where there was no decision then, or it was of another sum, the one on
-   * the Depth Spine now is taken if it is of the contract's sum.
+   * So where there was no decision then, or it was not of this contract, the
+   * one on the Depth Spine now is taken if it is of the contract's sum and bill.
    * @param {Rec|null|undefined} awarded
    * @param {Rec|null|undefined} present
    * @param {Rec} contract
    * @returns {Rec|null}
    */
   function contractDecision(awarded, present, contract) {
-    var price = signedPrice(contractSum(contract));
     return [awarded, present].filter(function (record) {
-      return record && record.value === price;
+      return record && !notTheContracts(record, contract);
     })[0] || awarded || null;
   }
 
@@ -31762,7 +31780,7 @@
    * decision signed on other figures than the report's, or on figures that are
    * gone, is printed with a sentence saying so. The figure of a payment
    * certificate is its contract, which does not move with the estimate: the
-   * price signed is held to its sum.
+   * price signed is held to its sum and its bill.
    * @param {string} report
    * @param {Rec|null} decisions the record of each signed stage
    * @param {Rec} figures as toSign takes them, or {contract} on a certificate
@@ -31785,14 +31803,8 @@
           { label: label, recommended: record.recommended, reason: record.reason }));
       }
       if (!record.clean) notes.push(phrase('signoff.flagged', { label: label }));
-      if (figures.contract) {
-        var price = signedPrice(contractSum(figures.contract));
-        if (record.value !== price) {
-          notes.push(phrase('signoff.contract_differs', { label: label, value: record.value, contract: price }));
-        }
-        return;
-      }
-      var said = outOfDate(stage, record, toSign(stage, figures));
+      var said = figures.contract ? notTheContracts(record, figures.contract)
+        : outOfDate(stage, record, toSign(stage, figures));
       if (said) notes.push(said);
     });
     return { rows: rows, notes: notes };
@@ -37660,6 +37672,9 @@
       retention_percent: 10, retention_cap_percent: 5, advance_percent: 0
     }, terms || {}, {
       rate_basis: kind, rate_uplift: uplift,
+      /* the bill it is awarded on, in the words that a signature on the price
+       * keeps: another bill can come to the same sum */
+      bill: toSign('costing', { estimate: estimate }).detail,
       lines: (estimate.items || []).map(function (item) {
         return {
           code: item.code, item: item.item, unit: item.unit,
