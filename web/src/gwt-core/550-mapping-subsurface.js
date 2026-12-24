@@ -405,17 +405,73 @@
     };
   }
 
-  /** subsurface.py _wide_gaps: which gaps between neighbouring stations are too
-   * wide to correlate a horizon across.
-   * @param {Rec|null} profile what traverseProfile returns
+  /** subsurface.py _reach_m: the depth of investigation of one sounding, 0
+   * where it is not known.
+   * @param {Interpretation|Rec|null|undefined} interpretation
+   * @returns {number} */
+  function reachOf(interpretation) {
+    return Number((interpretation && interpretation.investigation_depth_m) || 0.0);
+  }
+
+  /** subsurface.py _gap_reach: the depth of investigation the gap between two
+   * soundings is judged by: the smaller of theirs, or the one that is known,
+   * or 0.
+   * @param {number} one
+   * @param {number} two
+   * @returns {number} */
+  function gapReach(one, two) {
+    var known = [one, two].filter(function (reach) { return reach > 0; });
+    return known.length ? arrMin(known) : 0.0;
+  }
+
+  /** subsurface.py _too_wide: whether a gap is wider than
+   * CORRELATION_REACH_MULTIPLE allows. A gap of exactly the limit is not,
+   * whatever the last digit its chainage came out with. No depth of
+   * investigation gives no limit.
+   * @param {number} gapM
    * @param {number} reachM
+   * @returns {boolean} */
+  function gapTooWide(gapM, reachM) {
+    return reachM > 0 && gapM > reachM * CORRELATION_REACH_MULTIPLE * (1.0 + 1e-9);
+  }
+
+  /** subsurface.py _shorter: which of the two soundings of the k-th gap its
+   * limit comes from, where they do not resolve the same depth; else nothing.
+   * @param {string[]} labels
+   * @param {number[]} reaches
+   * @param {number} k
+   * @returns {string} */
+  function shorterSounding(labels, reaches, k) {
+    var one = reaches[k], two = reaches[k + 1];
+    if (one === two) return '';
+    return one === gapReach(one, two) ? labels[k] : labels[k + 1];
+  }
+
+  /** subsurface.py _each_reach: the depth each station of the profile
+   * resolves, given one for all of them or one for each.
+   * @param {Rec} profile what traverseProfile returns
+   * @param {number|number[]} reachM
+   * @returns {number[]} */
+  function eachReach(profile, reachM) {
+    if (Array.isArray(reachM)) return reachM.map(Number);
+    return profile.chainage_m.map(function () { return Number(reachM); });
+  }
+
+  /** subsurface.py _wide_gaps: which gaps between neighbouring stations are too
+   * wide to correlate a horizon across. `reachM` is the depth of
+   * investigation, of every station or of each in its order. A gap is judged
+   * by the smaller of its own two. Empty where no station has one, which
+   * leaves nothing to judge by.
+   * @param {Rec|null} profile what traverseProfile returns
+   * @param {number|number[]} reachM
    * @returns {boolean[]}
    */
   function wideGaps(profile, reachM) {
     if (!profile || profile.reason) return [];
-    if (!(reachM > 0) || profile.chainage_m.length < 2) return [];
-    return profile.gaps_m.map(function (gap) {
-      return gap > reachM * CORRELATION_REACH_MULTIPLE;
+    var reaches = eachReach(profile, reachM);
+    if (reaches.length < 2 || !(arrMax(reaches) > 0)) return [];
+    return profile.gaps_m.map(function (/** @type {number} */ gap, /** @type {number} */ k) {
+      return gapTooWide(gap, gapReach(reaches[k], reaches[k + 1]));
     });
   }
 
@@ -425,24 +481,25 @@
    * across a gap many times that is drawing a line between two points and
    * calling it a horizon.
    * @param {Rec|null} profile what traverseProfile returns
-   * @param {number} reachM
+   * @param {number|number[]} reachM of every station, or of each in its order
    * @param {boolean[]|null} [wide] what wideGaps returns
    * @returns {string}
    */
   function correlationNote(profile, reachM, wide) {
     if (!profile || profile.reason) return '';
-    if (!(reachM > 0) || profile.chainage_m.length < 2) return '';
-    var flags = wide === undefined || wide === null ? wideGaps(profile, reachM) : wide;
-    var any = flags.some(function (flag) { return flag; });
-    if (!any) return '';
+    var reaches = eachReach(profile, reachM), labels = profile.labels, gaps = profile.gaps_m;
+    if (reaches.length < 2 || !(arrMax(reaches) > 0)) return '';
+    var flags = wide === undefined || wide === null ? wideGaps(profile, reaches) : wide;
+    /** @type {string[]} */
     var parts = [];
     flags.forEach(function (isWide, k) {
       if (!isWide) return;
-      parts.push(profile.labels[k] + ' to ' + profile.labels[k + 1] + ' (' +
-        commaFixed0(profile.gaps_m[k]) + ' m, about ' +
-        pyFixed(profile.gaps_m[k] / reachM, 0) + ' times the ' +
-        commaFixed0(reachM) + ' m the soundings reached)');
+      var reach = gapReach(reaches[k], reaches[k + 1]);
+      parts.push(labels[k] + ' to ' + labels[k + 1] + ' (' + commaFixed0(gaps[k]) + ' m, about ' +
+        pyFixed(gaps[k] / reach, 0) + ' times the ' + commaFixed0(reach) + ' m ' +
+        (shorterSounding(labels, reaches, k) || 'the soundings') + ' reached)');
     });
+    if (!parts.length) return '';
     return 'No boundary is correlated across the gap ' + parts.join('; ') +
       ': there is no measurement between those stations, and a dashed line ' +
       'across them would be a proposal drawn as a horizon.';
@@ -491,21 +548,6 @@
     return ticks.length > (most || 12) ? decades : ticks;
   }
 
-  /** ves/plots.py layer_symbols: the symbol of each layer, read from the
-   * words it is interpreted as. Null where there is no interpretation of this
-   * model: a resistivity on its own names no rock, so such a sounding is
-   * drawn in the colours of its resistivity, never filled with a rock nobody
-   * read into it.
-   * @param {LayeredModel|null} model
-   * @param {Interpretation|Rec|null} [interpretation]
-   * @returns {Array<{rock: string, weathered: boolean, fractured: boolean}>|null}
-   */
-  function layerSymbols(model, interpretation) {
-    var layers = (interpretation && interpretation.layers) || [];
-    if (!model || !layers.length || layers.length !== model.resistivities.length) return null;
-    return layers.map(function (/** @type {Rec} */ layer) { return lithologySymbol(layer.unit); });
-  }
-
   /** ves/plots.py column_half_width: how much ground either side of its peg a
    * column of the section covers. `halfWidthM` is the sounding's own lateral
    * reach. A column is never wider than half the ground to the nearest other
@@ -524,90 +566,6 @@
     return Math.max(Math.min(halfWidthM, limit), span * 0.004);
   }
 
-  /** ves/plots.py section_ground: what a section shows of the ground, apart
-   * from how it is drawn.
-   *
-   * `columns` are, for each sounding, its layers down to the foot of the
-   * figure: their depths, the resistivity and the number written for it, the
-   * symbol of the words the layer is interpreted as (null without an
-   * interpretation), and whether the ground `continues` below the figure.
-   * `contacts` are the boundaries joined between two neighbours, the k-th of
-   * one with the k-th of the next, only across a gap that may be correlated.
-   * `fills` are the layers the ground between two neighbours is drawn as,
-   * faintly: only across such a gap, only where both soundings read the layer
-   * as the same ground, and only where its foot is joined as well (or is
-   * below both). Anywhere else the ground is left as paper. `key` is the
-   * words of the key: each symbol drawn, from the top of the section down,
-   * then the inferred contact.
-   * @param {LayeredModel[]} models
-   * @param {number} depthMax
-   * @param {Array<Interpretation|Rec|null>|null} [interpretations]
-   * @param {boolean[]|null} [correlate] one flag for each gap, all true by default
-   */
-  function sectionGround(models, depthMax, interpretations, correlate) {
-    function same(a, b) {
-      return a.rock === b.rock && a.weathered === b.weathered && a.fractured === b.fractured;
-    }
-    var read = models.map(function (model, k) {
-      return layerSymbols(model, interpretations && interpretations[k]);
-    });
-    /** @type {Rec[]} */
-    var drawn = [];
-    var columns = models.map(function (model, a) {
-      var tops = model.depths_top.map(Number);
-      /** @type {Rec[]} */
-      var layers = [];
-      model.resistivities.forEach(function (rho, k) {
-        if (k && tops[k] >= depthMax) return;
-        var foot = k + 1 < tops.length ? tops[k + 1] : null;
-        var continues = foot === null || foot >= depthMax;
-        var symbols = read[a];
-        layers.push({
-          top_m: tops[k], bottom_m: continues ? depthMax : foot, rho_ohm_m: Number(rho),
-          text: fmtNum(rho, 4), symbol: symbols ? symbols[k] : null, continues: continues,
-        });
-        if (symbols) drawn.push({ top: tops[k], order: drawn.length, symbol: symbols[k] });
-      });
-      return layers;
-    });
-    /** @type {Rec[]} */
-    var contacts = [];
-    /** @type {Rec[]} */
-    var fills = [];
-    for (var a = 0; a + 1 < models.length; a += 1) {
-      if (correlate && !correlate[a]) continue;
-      var left = models[a].depths_top.map(Number), right = models[a + 1].depths_top.map(Number);
-      var shared = Math.min(left.length, right.length), k;
-      for (k = 1; k < shared; k += 1) {
-        if (Math.min(left[k], right[k]) < depthMax) {
-          contacts.push({ gap: a, boundary: k, left_m: left[k], right_m: right[k] });
-        }
-      }
-      var one = read[a], two = read[a + 1];
-      if (!one || !two) continue;
-      for (k = 0; k < shared; k += 1) {
-        var footed = k + 1 < shared;
-        if (!same(one[k], two[k]) || Math.min(left[k], right[k]) >= depthMax) continue;
-        /* the half-space of one is a layer of the other: its foot is known
-         * under one peg only, and nothing joins it */
-        if (!footed && left.length !== right.length) continue;
-        fills.push({
-          gap: a, layer: k, symbol: one[k],
-          left_m: [left[k], footed ? left[k + 1] : depthMax],
-          right_m: [right[k], footed ? right[k + 1] : depthMax],
-        });
-      }
-    }
-    /** @type {string[]} */
-    var key = [];
-    drawn.sort(function (p, q) { return p.top - q.top || p.order - q.order; }).forEach(function (one) {
-      var label = symbolLabel(one.symbol);
-      if (key.indexOf(label) < 0) key.push(label);
-    });
-    if (contacts.length) key.push(phrase('ves.inferred_contact'));
-    return { columns: columns, contacts: contacts, fills: fills, key: key };
-  }
-
   /** subsurface.py geoelectric_section_state: what the interpreted section
    * along the traverse shows, apart from how it is drawn.
    *
@@ -615,7 +573,8 @@
    * surveyed chainage rather than evenly spaced, the depth the figure runs
    * to, how much ground a column stands for, which gaps carry a correlated
    * boundary, the note that says which do not, the ground itself
-   * (sectionGround) and the title.
+   * (sectionGround, each column to the depth its own sounding resolves) and
+   * the title.
    *
    * options: {title, depthMaxM} - the Python's two overridable arguments.
    * @param {Interpretation[]|null} interpretations
@@ -633,9 +592,7 @@
      * largest electrode half-spacing either side of the peg - not for an equal
      * share of the profile. Two Rokel soundings 20 km apart came out as two
      * columns 8 km wide, which claims each sounding measured 8 km of ground. */
-    var reaches = ordered.map(function (item) {
-      return Number(item.investigation_depth_m || 0.0);
-    });
+    var reaches = ordered.map(reachOf);
     var reach = reaches.length ? arrMax(reaches) : 0.0;
     var title = opts.title;
     if (title === undefined || title === null) {
@@ -667,14 +624,19 @@
      * used to come out as a 60 m section with a dashed horizon joining them: a
      * line between two points in different chiefdoms, called a section. Where
      * no pair of neighbours is within reach there is no section to draw and
-     * the caller is told why. */
-    var wide = wideGaps(profile, reach);
+     * the caller is told why. Each gap is judged by its own two soundings: one
+     * long sounding at the end of a line used to join two short ones 900 m
+     * apart, which see 20 m each. */
+    var wide = wideGaps(profile, reaches);
     if (wide.length && wide.every(function (flag) { return flag; })) {
-      var widest = arrMax(profile.gaps_m);
+      var widest = arrMax(profile.gaps_m), at = profile.gaps_m.indexOf(widest);
+      var gapDepth = gapReach(reaches[at], reaches[at + 1]);
+      var shorter = shorterSounding(profile.labels, reaches, at);
       return {
         reason: 'the soundings are ' + commaFixed0(widest) + ' m apart, about ' +
-          pyFixed(widest / reach, 0) + ' times the ' + commaFixed0(reach) +
-          ' m they resolve; a section between them would join two measurements ' +
+          pyFixed(widest / gapDepth, 0) + ' times the ' + commaFixed0(gapDepth) + ' m ' +
+          (shorter ? shorter + ' resolves' : 'they resolve') +
+          '; a section between them would join two measurements ' +
           'with no measurement between, so none is drawn. A section needs ' +
           'stations within a few times the depth of investigation of each other.',
         profile: profile,
@@ -749,7 +711,7 @@
       gaps_m: profile.gaps_m,
       wide_gaps: wide,
       correlate: correlate,
-      note: correlationNote(profile, reach, wide),
+      note: correlationNote(profile, reaches, wide),
       ground: sectionGround(models, depthMax, ordered, correlate),
       title: title,
       rho_range: rhoColourRange(models),
@@ -831,6 +793,8 @@
       };
     }
     var xs = [], ys = [], vs = [];
+    /* the station each reading was taken at, by its place along the line */
+    var takenAt = [];
     ordered.forEach(function (sounding, k) {
       var ab2 = sounding.ab2 || [], rho = sounding.rho_app || [];
       var count = Math.min(ab2.length, rho.length), i;
@@ -839,6 +803,7 @@
         xs.push(stations[k]);
         ys.push(Number(ab2[i]));
         vs.push(Number(rho[i]));
+        takenAt.push(k);
       }
     });
     if (vs.length < 4) {
@@ -850,15 +815,25 @@
     /* Colour is interpolated between two stations only when they are within
      * the correlation rule of each other; between a pair further apart there
      * is no measurement, and a continuous banded fill across 20 km reads as a
-     * 20 km resistivity cross-section. */
-    var maxGap = arrMax(ys) * 0.5 * CORRELATION_REACH_MULTIPLE;
+     * 20 km resistivity cross-section. Half the longest spread of a station is
+     * taken as the depth it resolves. */
+    var reaches = stations.map(function () { return 0.0; });
+    takenAt.forEach(function (k, n) { reaches[k] = Math.max(reaches[k], ys[n] * 0.5); });
+    /* whether nothing may be interpolated from one station to another: they,
+     * or two neighbours between them, are too far apart */
+    function apart(a, b) {
+      if (gapTooWide(stations[b] - stations[a], gapReach(reaches[a], reaches[b]))) return true;
+      for (var n = a; n < b; n += 1) {
+        if (gapTooWide(stations[n + 1] - stations[n], gapReach(reaches[n], reaches[n + 1]))) return true;
+      }
+      return false;
+    }
     var uncorrelated = [];
     var k;
     for (k = 0; k < stations.length - 1; k += 1) {
-      var gap = stations[k + 1] - stations[k];
-      if (gap > maxGap) {
+      if (apart(k, k + 1)) {
         uncorrelated.push([ordered[k].sounding_id || 'VES',
-          ordered[k + 1].sounding_id || 'VES', gap]);
+          ordered[k + 1].sounding_id || 'VES', stations[k + 1] - stations[k]]);
       }
     }
     var vmin = Math.max(arrMin(vs), 1.0);
@@ -874,9 +849,8 @@
      * more ground than the correlation rule allows left out */
     var logY = ys.map(function (v) { return log10Of(v); });
     var triangles = delaunayTriangles(xs, logY).filter(function (tri) {
-      var lo = Math.min(xs[tri[0]], xs[tri[1]], xs[tri[2]]);
-      var hi = Math.max(xs[tri[0]], xs[tri[1]], xs[tri[2]]);
-      return hi - lo <= maxGap;
+      var at = tri.map(function (n) { return takenAt[n]; });
+      return !apart(arrMin(at), arrMax(at));
     });
     /* the spacings the readings reach, and no others: an 80 m spread does not
      * get a 100 m tick */
@@ -909,7 +883,6 @@
       stations_m: stations,
       readings: { x: xs, ab2: ys, log_ab2: logY, rho: vs },
       triangles: triangles,
-      max_gap_m: maxGap,
       uncorrelated: uncorrelated,
       range: [vmin, vmax],
       levels: levels,
@@ -2421,23 +2394,19 @@
       if (value === null || value === undefined || !isFinite(Number(value))) return null;
       return Number(value);
     });
-    var reaches = placed.map(function (item) {
-      return Number(item.investigation_depth_m || 0.0);
-    });
-    var reach = reaches.length ? Math.max(arrMax(reaches), 0.0) : 0.0;
-    var maxGap = reach > 0 ? reach * CORRELATION_REACH_MULTIPLE : null;
     var levelled = [];
     profile.labels.forEach(function (label, k) {
       if (elevation[k] !== null) levelled.push([label, profile.chainage_m[k], k]);
     });
+    /* each gap has the limit of its own two soundings */
+    var depths = levelled.map(function (station) { return reachOf(placed[station[2]]); });
     var gaps = [];
     for (var g = 1; g < levelled.length; g += 1) {
-      gaps.push([levelled[g - 1][0], levelled[g][0],
-        levelled[g][1] - levelled[g - 1][1], g]);
+      var own = gapReach(depths[g - 1], depths[g]), wide = levelled[g][1] - levelled[g - 1][1];
+      gaps.push({ from: levelled[g - 1][0], to: levelled[g][0], gap_m: wide, reach_m: own,
+        wide: gapTooWide(wide, own), station: levelled[g][2] });
     }
-    var openGaps = gaps.filter(function (gap) {
-      return maxGap !== null && gap[2] > maxGap;
-    });
+    var openGaps = gaps.filter(function (gap) { return gap.wide; });
     if (levelled.length < 2) {
       return {
         reason: levelled.length + ' of ' + placed.length + ' stations carry an ' +
@@ -2446,18 +2415,28 @@
       };
     }
     if (openGaps.length === gaps.length) {
-      var widest = arrMax(gaps.map(function (gap) { return gap[2]; }));
+      var widths = gaps.map(function (gap) { return gap.gap_m; });
+      var k = widths.indexOf(arrMax(widths)), widest = gaps[k];
+      var shorter = shorterSounding(levelled.map(function (station) { return station[0]; }), depths, k);
       return {
-        reason: 'the levelled stations are ' + commaFixed0(widest) + ' m apart, ' +
-          'about ' + pyFixed(widest / reach, 0) + ' times the ' + commaFixed0(reach) +
-          ' m the soundings resolve; a ground line between them would be a ' +
+        reason: 'the levelled stations are ' + commaFixed0(widest.gap_m) + ' m apart, ' +
+          'about ' + pyFixed(widest.gap_m / widest.reach_m, 0) + ' times the ' +
+          commaFixed0(widest.reach_m) + ' m ' +
+          (shorter ? shorter + ' resolves' : 'the soundings resolve') +
+          '; a ground line between them would be a ' +
           'straight slope across ground nobody levelled, so none is drawn',
       };
     }
+    /* a width no gap the line crosses is over: the limit itself where the
+     * soundings resolve one depth */
+    var limiting = (openGaps.length ? openGaps : gaps.filter(function (gap) { return gap.reach_m > 0; }))
+      .map(function (gap) { return gap.reach_m * CORRELATION_REACH_MULTIPLE; });
+    var maxGap = !limiting.length ? null : arrMax([arrMin(limiting)].concat(
+      gaps.filter(function (gap) { return !gap.wide; }).map(function (gap) { return gap.gap_m; })));
     var runs = [[levelled[0][2]]];
     gaps.forEach(function (gap) {
-      if (maxGap !== null && gap[2] > maxGap) runs.push([]);
-      runs[runs.length - 1].push(levelled[gap[3]][2]);
+      if (gap.wide) runs.push([]);
+      runs[runs.length - 1].push(gap.station);
     });
     var known = elevation.filter(function (value) { return value !== null; });
     var missing = elevation.length - known.length;
@@ -2475,8 +2454,8 @@
     }
     if (openGaps.length) {
       notes.push('The line is not drawn across ' + openGaps.map(function (gap) {
-        return (gap[0] || 'station') + ' to ' + (gap[1] || 'station') + ' (' +
-          commaFixed0(gap[2]) + ' m)';
+        return (gap.from || 'station') + ' to ' + (gap.to || 'station') + ' (' +
+          commaFixed0(gap.gap_m) + ' m)';
       }).join('; ') + ': nothing was levelled between those stations.');
     }
     var caption = GROUND_PROFILE_CAPTION;
@@ -2500,7 +2479,7 @@
       elevation_m: elevation,
       stations: stations,
       max_gap_m: maxGap,
-      open_gaps: openGaps.map(function (gap) { return [gap[0], gap[1], gap[2]]; }),
+      open_gaps: openGaps.map(function (gap) { return [gap.from, gap.to, gap.gap_m]; }),
       /* station indices, each run a line of its own */
       runs: runs,
       /* a station with no level, and a gap the line does not cross, are both
@@ -2521,8 +2500,7 @@
     singularValues2: singularValues2, principalAxis: principalAxis,
     traverseProfile: traverseProfile, bearingText: bearingText, wideGaps: wideGaps,
     correlationNote: correlationNote, rhoColourRange: rhoColourRange,
-    logTicks: logTicks, layerSymbols: layerSymbols, columnHalfWidth: columnHalfWidth,
-    sectionGround: sectionGround,
+    logTicks: logTicks, columnHalfWidth: columnHalfWidth,
     geoelectricSectionGeometry: geoelectricSectionGeometry,
     pseudosectionGeometry: pseudosectionGeometry,
     delaunayTriangles: delaunayTriangles, convexHull: convexHull,

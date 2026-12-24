@@ -69,6 +69,8 @@ vadose_layers: >-
 
 inferred_contact: Inferred contact
 
+not_resolved: Not resolved, below the depth of investigation
+
 column_heading: Read as
 
 section_caption: >-

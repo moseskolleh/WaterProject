@@ -5,8 +5,8 @@ A section is drawn as ground: each sounding is a column filled with the
 symbols of the borehole drawing (:mod:`groundwater.design.patterns`), read
 from the words its layers are interpreted as, with the resistivity they were
 read from written on it. What a section shows is worked out by
-:func:`section_ground`, apart from the drawing, and ``sectionGround`` in the
-browser works out the same.
+:func:`groundwater.ves.section.section_ground`, apart from the drawing, and
+``sectionGround`` in the browser works out the same.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import Affine2D
 
 from ..config import HouseStyle
-from ..design.lithology import LithologySymbol, lithology_symbol
+from ..design.lithology import LithologySymbol
 from ..design.patterns import draw_pattern, ground_colours, mix
 from ..design.sheet import COLOURS, INK, stack_blocks
 from ..models import LayeredModel, VESSounding
@@ -36,6 +36,7 @@ from ..plotting import figure_context, key_below, log_ticks, plain_number, rule_
 from ..text import phrase
 from ..utils import fmt_num
 from .forward import forward_schlumberger, forward_wenner
+from .section import layer_symbols, section_ground
 from .splice import splice_segments
 
 __all__ = [
@@ -86,19 +87,6 @@ def model_depth_m(model: LayeredModel, investigation_depth_m: float) -> float:
     return max(float(investigation_depth_m), deepest * 1.2 + 2.0)
 
 
-def layer_symbols(model: LayeredModel, interpretation) -> list[LithologySymbol] | None:
-    """The symbol of each layer, read from the words it is interpreted as.
-
-    None where there is no interpretation of this model. A resistivity on its
-    own names no rock, so such a sounding is drawn in the colours of its
-    resistivity, never filled with a rock nobody read into it.
-    """
-    layers = list(getattr(interpretation, "layers", None) or [])
-    if len(layers) != model.n_layers:
-        return None
-    return [lithology_symbol(layer.unit) for layer in layers]
-
-
 def section_depth_m(models: Sequence[LayeredModel]) -> float:
     """How deep a section is drawn where nobody says: past the deepest fitted
     boundary of its soundings."""
@@ -123,91 +111,6 @@ def column_half_width(positions: Sequence[float], half_width_m: float | None = N
     return max(min(float(half_width_m), limit), span * 0.004)
 
 
-def section_ground(
-    models: Sequence[LayeredModel],
-    depth_max: float,
-    interpretations: Sequence | None = None,
-    correlate: Sequence[bool] | None = None,
-) -> dict:
-    """What a section shows of the ground, apart from how it is drawn.
-
-    ``columns``
-        For each sounding, its layers down to ``depth_max``: their depths, the
-        resistivity and the number written for it, the symbol of the words the
-        layer is interpreted as (None without an interpretation), and whether
-        the ground ``continues`` below the figure, so that what is drawn last
-        is not its foot.
-    ``contacts``
-        The boundaries joined between two neighbours, the k-th of one with the
-        k-th of the next, only across a gap that ``correlate`` allows.
-    ``fills``
-        The layers the ground between two neighbours is drawn as, faintly:
-        only across such a gap, only where both soundings read the layer as
-        the same ground, and only where its foot is joined as well (or is
-        below both soundings). Anywhere else the ground is left as paper.
-    ``key``
-        The words of the key: each symbol drawn, from the top of the section
-        down, then the inferred contact.
-    """
-    interpretations = interpretations if interpretations is not None else [None] * len(models)
-    correlate = correlate if correlate is not None else [True] * max(len(models) - 1, 0)
-    columns: list[list[dict]] = []
-    for model, interpretation in zip(models, interpretations, strict=True):
-        tops = [float(z) for z in model.depths_top]
-        symbols = layer_symbols(model, interpretation)
-        layers = []
-        for k, rho in enumerate(model.resistivities):
-            if k and tops[k] >= depth_max:
-                break
-            foot = tops[k + 1] if k + 1 < len(tops) else None
-            continues = foot is None or foot >= depth_max
-            layers.append({
-                "top_m": tops[k],
-                "bottom_m": float(depth_max) if continues else foot,
-                "rho_ohm_m": float(rho),
-                "text": fmt_num(rho, 4),
-                "symbol": symbols[k] if symbols else None,
-                "continues": continues,
-            })
-        columns.append(layers)
-
-    contacts: list[dict] = []
-    fills: list[dict] = []
-    for a, joined in enumerate(correlate):
-        if not joined:
-            continue
-        one, two = models[a], models[a + 1]
-        left, right = [float(z) for z in one.depths_top], [float(z) for z in two.depths_top]
-        shared = min(one.n_layers, two.n_layers)
-        for k in range(1, shared):
-            if min(left[k], right[k]) < depth_max:
-                contacts.append({"gap": a, "boundary": k, "left_m": left[k], "right_m": right[k]})
-        read = [layer_symbols(m, interpretations[a + n]) for n, m in enumerate((one, two))]
-        if read[0] is None or read[1] is None:
-            continue
-        for k in range(shared):
-            footed = k + 1 < shared
-            if read[0][k] != read[1][k] or min(left[k], right[k]) >= depth_max:
-                continue
-            if not footed and one.n_layers != two.n_layers:
-                # the half-space of one is a layer of the other: its foot is
-                # known under one peg only, and nothing joins it
-                continue
-            fills.append({
-                "gap": a, "layer": k, "symbol": read[0][k],
-                "left_m": [left[k], left[k + 1] if footed else float(depth_max)],
-                "right_m": [right[k], right[k + 1] if footed else float(depth_max)],
-            })
-
-    drawn = sorted(
-        (layer["top_m"], a, k) for a, layers in enumerate(columns)
-        for k, layer in enumerate(layers) if layer["symbol"] is not None)
-    key = list(dict.fromkeys(columns[a][k]["symbol"].label for _top, a, k in drawn))
-    if contacts:
-        key.append(phrase("ves.inferred_contact"))
-    return {"columns": columns, "contacts": contacts, "fills": fills, "key": key}
-
-
 def _mark_investigation_depth(ax, investigation_depth_m: float | None,
                               depth_max: float, x: float | None = 0.98) -> bool:
     """A dashed line at the depth of investigation, where the figure runs past it.
@@ -217,11 +120,11 @@ def _mark_investigation_depth(ax, investigation_depth_m: float | None,
     """
     if investigation_depth_m is None or not investigation_depth_m < depth_max:
         return False
-    ax.axhline(investigation_depth_m, color="#B00020", lw=1.0, ls="--", zorder=4)
+    ax.axhline(investigation_depth_m, color=_REACH, lw=_REACH_WIDTH, ls="--", zorder=4)
     if x is not None:
         ax.text(x, investigation_depth_m, "depth of investigation",
                 transform=ax.get_yaxis_transform(), ha="right", va="bottom",
-                fontsize=7, color="#B00020", zorder=5,
+                fontsize=7, color=_REACH, zorder=5,
                 bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.85))
     return True
 
@@ -280,7 +183,7 @@ def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
         if k < len(texts):
             put(texts[k], x, y, size, "#333333")
         else:
-            put(said, x, y, 7.0, "#B00020")
+            put(said, x, y, 7.0, _REACH)
 
 
 def _model_step(model: LayeredModel, depth_max: float) -> tuple[np.ndarray, np.ndarray]:
@@ -320,8 +223,14 @@ _PEG_WOOD, _PEG_PAINT = "#D8B374", "#C23B2A"
 #: The earth under a ground line, where nothing says what the ground is.
 _EARTH = "#CDB694"
 
+#: What a sounding does not resolve: a pale tint with a thin edge and no rock.
+_UNRESOLVED, _UNRESOLVED_EDGE = COLOURS["unlogged"], "#A9A493"
+
 #: The line of a contact nobody has seen: its width and its dashes, in points.
 _INFERRED, _INFERRED_DASH = 0.95, (4.0, 2.6)
+
+#: The dashed line at the depth of investigation, on every figure of a sounding.
+_REACH, _REACH_WIDTH, _REACH_DASH = "#B00020", 1.0, (3.7, 1.6)
 
 #: The sizes of the names of the soundings and of the numbers on a section.
 NAME_SIZE = 8.5
@@ -388,22 +297,24 @@ class Paper:
         artist.set_clip_on(clip)
 
 
-def _paint_body(target, symbol: LithologySymbol, left, right, transform, zorder: float,
-                strength: float = 1.0) -> None:
+def _outline(sides, share: float = 0.0) -> list[tuple[float, float]]:
+    """The edge of a body of ground, less the topmost ``share`` of it."""
+    over = [(x, top + (foot - top) * share) for x, top, foot in sides]
+    return over + [(x, foot) for x, _top, foot in reversed(sides)]
+
+
+def _paint_body(target, symbol: LithologySymbol, sides, transform, zorder: float, strength: float = 1.0) -> None:
     """The colours of a body of ground, which may dip from one side to the other.
 
-    ``left`` and ``right`` are its sides, ``(x, top, foot)`` in points. The
-    shades reach one under the next, so no paper shows at a joint.
+    ``sides`` are ``(x, top, foot)`` in points, from left to right. The shades
+    reach one under the next, so no paper shows at a joint.
     """
-    (xa, a0, a1), (xb, b0, b1) = left, right
     top, foot = ground_colours(symbol.rock, symbol.weathered)
-    shades = 1 if top == foot else max(2, min(14, int(max(a1 - a0, b1 - b0) / 3)))
+    shades = 1 if top == foot else max(2, min(14, int(max(low - high for _x, high, low in sides) / 3)))
     for n in range(shades):
-        share = n / shades
         target.add_patch(Polygon(
-            [(xa, a0 + (a1 - a0) * share), (xb, b0 + (b1 - b0) * share), (xb, b1), (xa, a1)],
-            closed=True, linewidth=0, edgecolor="none", transform=transform, zorder=zorder,
-            facecolor=mix("#FFFFFF", mix(top, foot, n / max(shades - 1, 1)), strength)))
+            _outline(sides, n / shades), closed=True, linewidth=0, edgecolor="none", transform=transform,
+            zorder=zorder, facecolor=mix("#FFFFFF", mix(top, foot, n / max(shades - 1, 1)), strength)))
 
 
 def _paint_column(target, bands, x0: float, x1: float, transform, zorder: float = 2.0) -> None:
@@ -420,7 +331,7 @@ def _paint_column(target, bands, x0: float, x1: float, transform, zorder: float 
         else:
             bodies.append([top, foot, symbol])
     for top, foot, symbol in bodies:
-        _paint_body(target, symbol, (x0, top, foot + 0.4), (x1, top, foot + 0.4), transform, zorder)
+        _paint_body(target, symbol, [(x0, top, foot + 0.4), (x1, top, foot + 0.4)], transform, zorder)
 
     def lay(key: str, top: float, foot: float, over: float, **how) -> None:
         draw_pattern(target, key, [(x0, top), (x1, top), (x1, foot), (x0, foot)], transform=transform,
@@ -441,17 +352,17 @@ def _paint_column(target, bands, x0: float, x1: float, transform, zorder: float 
             lay(state, top, foot, 0.2, scale=_STATE_SCALE, origin=(x0 - 2.0, top))
 
 
-def _paint_between(target, symbol: LithologySymbol, left, right, transform, origin) -> None:
-    """The ground two neighbours both read, faintly, from one to the other."""
-    (xa, a0, a1), (xb, b0, b1) = left, right
-    region = [(xa, a0), (xb, b0), (xb, b1), (xa, a1)]
-    _paint_body(target, symbol, left, right, transform, 1.0, _BETWEEN)
+def _paint_between(target, symbol: LithologySymbol, sides, transform, origin) -> None:
+    """The ground between two neighbours, faintly, over whatever is laid there
+    already: its colours let nothing through, and all of it has one zorder."""
+    region = _outline(sides)
+    _paint_body(target, symbol, sides, transform, 1.0, _BETWEEN)
     draw_pattern(target, symbol.rock, region, scale=_ROCK_SCALE, transform=transform, ground=False,
-                 zorder=1.1, alpha=_BETWEEN)
+                 zorder=1.0, alpha=_BETWEEN)
     for state in ("weathered", "fractured"):
         if getattr(symbol, state):
             draw_pattern(target, state, region, scale=_STATE_SCALE, origin=origin, transform=transform,
-                         ground=False, zorder=1.2, alpha=_BETWEEN)
+                         ground=False, zorder=1.0, alpha=_BETWEEN)
 
 
 class _GroundKey:
@@ -481,6 +392,19 @@ class PegKey:
         return peg
 
 
+class _UnresolvedKey:
+    """The entry of what lies below the depth a sounding resolves."""
+
+    def lay(self, target, width: float, height: float, transform):
+        level = height * 0.3
+        target.add_artist(Polygon(
+            [(1.5, level), (width - 1.5, level), (width - 1.5, height), (1.5, height)], closed=True,
+            facecolor=_UNRESOLVED, edgecolor=_UNRESOLVED_EDGE, linewidth=0.5, transform=transform, zorder=3.0))
+        return target.add_artist(PathPatch(
+            MplPath([(0.0, level), (width, level)]), facecolor="none", edgecolor=_REACH, linewidth=_REACH_WIDTH,
+            linestyle="--", transform=transform, zorder=3.1))
+
+
 class _KeySwatch:
     """Lays the entries above in a key, in points from its box's top left."""
 
@@ -502,13 +426,15 @@ class _KeySwatch:
         return handle.lay(Target, width, height, transform)
 
 
-Legend.update_default_handler_map({_GroundKey: _KeySwatch(), PegKey: _KeySwatch()})
+Legend.update_default_handler_map({_GroundKey: _KeySwatch(), PegKey: _KeySwatch(), _UnresolvedKey: _KeySwatch()})
 
 
 def _key_handles(key: Sequence[str], symbols: Sequence[LithologySymbol]) -> list:
-    """What stands before each entry of the key: its ground, or the dashed line."""
-    named = {symbol.label: symbol for symbol in symbols}
-    return [_GroundKey(named[label]) if label in named else Line2D(
+    """What stands before each entry of the key: its ground, the dashed line of
+    a contact, or the end of what a sounding resolves."""
+    named: dict = {symbol.label: _GroundKey(symbol) for symbol in symbols}
+    named[phrase("ves.not_resolved")] = _UnresolvedKey()
+    return [named[label] if label in named else Line2D(
         [], [], color=INK, lw=_INFERRED, linestyle=(0, [d / _INFERRED for d in _INFERRED_DASH]))
         for label in key]
 
@@ -663,10 +589,10 @@ def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequen
         max(paper.text_width(layer["text"] + unit, _NUMBER_SIZE) for layer in layers) + 13.0 for layers in columns])
     rows = []
     for layers, (x0, x1), peg, (side, gap) in zip(columns, edges, pegs, sides, strict=True):
-        inner = x0 + (_strip(x0, x1) if layers[0]["symbol"] is not None else 0.0)
         sky = min([x for x in pegs if x > peg], default=paper.width + 24.0) - peg
         row = []
         for layer in layers:
+            inner = x0 + (_strip(x0, x1) if layer["symbol"] is not None else 0.0)
             text = layer["text"] + unit
             wide = paper.text_width(text, _NUMBER_SIZE)
             top, foot = paper.at(0.0, layer["top_m"])[1], paper.at(0.0, layer["bottom_m"])[1]
@@ -676,6 +602,7 @@ def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequen
                 "beside": wide + 13.0 <= gap, "over": wide + 9.0 <= sky,
                 "upright": wide + 3.0 <= foot - top and x1 - inner >= line, "upright_beside": line + 5.0 <= gap,
                 "edge": x1 if side > 0 else x0, "side": side,
+                "ink": INK if layer["resolved"] else COLOURS["leader"],
             })
         rows.append(row)
     over = all(row[0]["over"] for row in rows if not row[0]["on"])
@@ -742,35 +669,45 @@ def _fit_section(ax, columns, positions, half_width_m: float) -> str:
 
 
 def _draw_ground(paper: Paper, ground: dict, edges: Sequence[tuple[float, float]], cmap, norm) -> None:
-    """The columns of a section, the contacts inferred between them and the
-    ground two neighbours both read."""
+    """The columns of a section, each to the depth its sounding resolves, with
+    the contacts and the ground inferred between them."""
     def depth(z: float) -> float:
         return paper.at(0.0, z)[1]
 
+    def across(gap: int, share: float) -> float:
+        return edges[gap][1] + (edges[gap + 1][0] - edges[gap][1]) * share
+
     for fill in ground["fills"]:
         a = fill["gap"]
-        (x0, x1), beyond = edges[a], edges[a + 1][0]
-        left, right = [(depth(top), depth(foot)) for top, foot in (fill["left_m"], fill["right_m"])]
-        _paint_between(paper.ax, fill["symbol"], (x1, *left), (beyond, *right), paper.transform, (x0 - 2.0, left[0]))
+        _paint_between(paper.ax, fill["symbol"], [(across(a, share), depth(top), depth(foot))
+                                                  for share, top, foot in fill["sides"]],
+                       paper.transform, (edges[a][0] - 2.0, 0.0))
     for contact in ground["contacts"]:
-        a = contact["gap"]
-        paper.strokes([[(edges[a][1], depth(contact["left_m"])), (edges[a + 1][0], depth(contact["right_m"]))]],
+        paper.strokes([[(across(contact["gap"], share), depth(z)) for share, z in contact["line"]]],
                       INK, _INFERRED, 3.0, dash=_INFERRED_DASH)
-    for layers, (x0, x1) in zip(ground["columns"], edges, strict=True):
-        read = layers[0]["symbol"] is not None
+    for layers, resolved, (x0, x1) in zip(ground["columns"], ground["resolved_m"], edges, strict=True):
+        read, floor = layers[0]["symbol"] is not None, depth(resolved)
         bands = [(depth(layer["top_m"]), depth(layer["bottom_m"])) for layer in layers]
+        seen = [(band, layer) for band, layer in zip(bands, layers, strict=True) if layer["resolved"]]
         if read:
-            _paint_column(paper.ax, [(*band, layer["symbol"]) for band, layer in zip(bands, layers, strict=True)],
-                          x0, x1, paper.transform)
+            _paint_column(paper.ax, [(*band, layer["symbol"]) for band, layer in seen], x0, x1, paper.transform)
         # the resistivity itself: a strip down the edge of the ground, or the
         # whole column where nobody has read any ground into it
         edge = x0 + _strip(x0, x1) if read else x1
-        for (top, foot), layer in zip(bands, layers, strict=True):
+        for (top, foot), layer in seen:
             paper.shape([(x0, top), (edge, top), (edge, foot), (x0, foot)],
                         mcolors.to_hex(cmap(norm(max(layer["rho_ohm_m"], norm.vmin)))), zorder=2.4)
-        paper.strokes([[(x0, top), (x1, top)] for top, _foot in bands[1:]], INK if read else "#FFFFFF", 0.7, 2.6)
-        sides = [[(x, 0.0), (x, bands[-1][1])] for x in ((x0, edge, x1) if read else (x0, x1))]
-        paper.strokes(sides, INK, 0.6, 2.7)
+        paper.strokes([[(x0, top), (x1, top)] for (top, _foot), _layer in seen[1:]], INK if read else "#FFFFFF",
+                      0.7, 2.6)
+        paper.strokes([[(x, 0.0), (x, floor)] for x in ((x0, edge, x1) if read else (x0, x1))], INK, 0.6, 2.7)
+        if floor < paper.height - 0.05:
+            # what the sounding was too short to see: no rock, only where the
+            # model that was fitted has its boundaries
+            paper.shape([(x0, floor), (x1, floor), (x1, paper.height), (x0, paper.height)], _UNRESOLVED, zorder=2.0)
+            paper.strokes([[(x, floor), (x, paper.height)] for x in (x0, x1)], _UNRESOLVED_EDGE, 0.5, 2.5)
+            paper.strokes([[(x0, top), (x1, top)] for top, _foot in bands[len(seen):]], _UNRESOLVED_EDGE, 0.6, 2.5)
+            # over the fade at the foot of the figure, which would hide it
+            paper.strokes([[(x0 - 3.0, floor), (x1 + 3.0, floor)]], _REACH, _REACH_WIDTH, 3.6, dash=_REACH_DASH)
 
 
 def _fade_out(ax, top: float, foot: float, colour: str, beyond: float = 0.0) -> None:
@@ -1200,14 +1137,17 @@ def plot_geoelectric_section(
     each layer carries the symbol of the words it is interpreted as, with its
     resistivity written on it and as a coloured strip down the column's edge.
     A sounding without one is coloured by its resistivity: the figure names
-    no rock that nobody read into it.
+    no rock that nobody read into it. A column is ground down to the depth its
+    own sounding resolves, which its interpretation gives. A red dashed line
+    marks that depth and what lies below it is a pale tint, not a rock.
 
-    Layer boundaries are connected between adjacent soundings where
-    ``correlate`` (one flag per adjacent pair, all True by default) allows
-    it - a caller that knows two stations are too far apart to share a
-    horizon passes False for that gap and the columns stand alone. The ground
-    between two columns is drawn, faintly, only where they are connected and
-    read as the same ground; the rest is left as paper (:func:`section_ground`).
+    Between two neighbours the contacts are inferred where ``correlate`` (one
+    flag per adjacent pair, all True by default) allows it - a caller that
+    knows two stations are too far apart to share a horizon passes False for
+    that gap and the columns stand alone. A contact is joined only where it
+    parts the same two grounds under both soundings; ground found under one of
+    them only pinches out or ends half way. The ground between two columns is
+    drawn faintly (:func:`groundwater.ves.section.section_ground`).
 
     ``half_width_m`` is how much ground either side of the peg a column
     stands for. The default divides the profile between the soundings,
@@ -1308,6 +1248,7 @@ def plot_geoelectric_section(
         _draw_ground(paper, ground, edges, cmap, norm)
         _fade_out(ax, depth_max * (1.0 - _FADE), depth_max, style.background)
         stations, places = names(paper)
+        title_over(paper, title, places)
         surface = [(0.0, 0.0), (paper.width, 0.0)]
         paper.strokes([surface], COLOURS["soil"], 1.7, 4.1, clip=False)
         spots = [spot for spot in _number_spots(paper, columns, edges, unit) if spot is not None]
@@ -1315,8 +1256,9 @@ def plot_geoelectric_section(
             (spot["x"] - 2.0, spot["x"] + spot["wide"] + 2.0) for spot in spots if spot["y"] < 0])
         mark_stations(paper, stations, labels, places, style.accent_color)
         for spot in spots:
-            paper.strokes([spot["tie"]] if spot["tie"] else [], INK, 0.5, 5.0, clip=False)
-            paper.write(spot["x"], spot["y"], spot["text"], _NUMBER_SIZE, ha=spot["ha"], rotation=spot["up"])
+            paper.strokes([spot["tie"]] if spot["tie"] else [], spot["ink"], 0.5, 5.0, clip=False)
+            paper.write(spot["x"], spot["y"], spot["text"], _NUMBER_SIZE, colour=spot["ink"], ha=spot["ha"],
+                        rotation=spot["up"])
         if path is not None:
             return save_figure(fig, path, style)
         return fig
