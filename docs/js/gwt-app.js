@@ -10548,9 +10548,11 @@
     var svg = charts.suitabilityMap(data);
     if (!svg) return null;
     /* the caption travels with the figure because it is a claim about this
-     * figure: whether a star marks the target, and whether the colour between
-     * the pegs is interpolated ground or no ground at all */
-    return { svg: svg, caption: data.caption };
+     * figure: whether a star marks the target, whether the colour between the
+     * pegs is interpolated ground or no ground at all, and whether the pegs
+     * have more than their names beside them */
+    return { svg: svg, caption: !svg.querySelector('[data-labels="names"]') ? data.caption
+      : C.suitabilityMapCaption(Object.assign({ names_only: true }, data.state)) };
   }
 
   /* The ground surface along the traverse, from the level the crew recorded

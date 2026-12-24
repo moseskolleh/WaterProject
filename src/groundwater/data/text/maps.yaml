@@ -33,6 +33,10 @@ caption_sources: >-
 caption_sources_no_boundary: >-
   Shore, rivers, roads and places © OpenStreetMap contributors (ODbL); relief
   from SRTM (NASA/USGS).
+# Under a drill-target map with more soundings than it can label in full.
+caption_names_only: >-
+  There are too many points for the rank and the score of each to be written on
+  the map. Each is named where there is room, and the table above has the rest.
 
 # Key entries.
 key_not_mapped: Not mapped at this scale

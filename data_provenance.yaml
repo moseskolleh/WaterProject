@@ -119,13 +119,15 @@ datasets:
       degrees north, joined across tiles, simplified to about 30 m and written
       as whole numbers (web/build_basemap.py). River names spelt one way. A
       piece of road with under 5 km of road as wide as itself within 5 km of
-      it is taken for the next narrower class.
+      it is taken for the next narrower class. The stretches where the outline
+      of the land crosses the mouth of a wide river are marked, and are not
+      drawn as shore.
       This extract is a derived database: it is offered under the ODbL, and a
       map drawn from it carries the attribution.
     files:
       - path: src/groundwater/data/sl_basemap_osm.json
-        bytes: 1220333
-        sha256: d7a0c8a5a3b14d922440b291f0b14702a448064bd389919e1f056cc1e9eabd64
+        bytes: 1221090
+        sha256: 365971f84624a60a69f864d48187b217f811385171e724b29ac32a1fef79c8ea
         derived: true
     embedded_in:
       - docs/js/gwt-geo.js

@@ -1202,13 +1202,14 @@ def _suitability_block(rb: ReportBuilder, inputs, site,
     if map_points:
         ranking = [s.sounding_id for s in suit]
         smap = Path(inputs.figures_dir) / f"suitability_map_{_site_slug(site)}.png"
+        drawn: dict[str, Any] = {}
         try:
-            suitability_map(map_points, zone, path=smap, tie=bool(tie), ranking=ranking)
+            suitability_map(map_points, zone, path=smap, tie=bool(tie), ranking=ranking, drawn=drawn)
         except (ValueError, RuntimeError) as exc:
             rb.paragraph(f"The drill-target map could not be drawn: {exc}")
         else:
             state = suitability_map_state(map_points, tie=bool(tie), ranking=ranking)
-            rb.figure(smap, _suitability_caption(state))
+            rb.figure(smap, _suitability_caption({**state, **drawn}))
 
     _add_subsurface_figures(rb, inputs.soundings, inputs.interpretations,
                             inputs, site, profile_refusal=profile_refusal)
@@ -1251,12 +1252,15 @@ def _suitability_caption(state: dict) -> str:
     Each clause is a claim about the figure: that a star marks the target,
     or that none does because the two best points cannot be separated or
     the best has no position; that the colour between the pegs is
-    interpolated ground, or that there is none.
+    interpolated ground, or that there is none; that each point has its rank
+    and score beside it, or no more than its name.
     """
     caption = (
         "Drill-target suitability of the surveyed points, coloured by the "
-        "confidence-weighted score; greener is more suitable. Each point is "
-        "labelled with its rank and weighted score, and, where the map has "
+        "confidence-weighted score; greener is more suitable. "
+    )
+    caption += phrase("maps.caption_names_only") if state.get("names_only") else (
+        "Each point is labelled with its rank and weighted score, and, where the map has "
         "room, with the grade of its suitability before the confidence "
         "discount, as in the table above."
     )

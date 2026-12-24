@@ -726,6 +726,46 @@ await withPage(async (page, base, consoleErrors) => {
   check('the soundings page draws the map the report prints, framed on its pegs',
     drill.pegs === 3 && drill.labels === 3 && drill.apart > 2 && drill.caption, JSON.stringify(drill));
 
+  /* sixty pegs printed their ranks and scores through each other, and a sounding
+   * named after the place it stands at ran out of the frame on both sides */
+  const surveys = await page.evaluate(() => {
+    const { charts, core: C } = window.GWT;
+    const survey = (across, up, long) => {
+      const points = Array.from({ length: across * up }, (_, k) => {
+        const label = 'VES ' + (k + 1) + (!k ? long : ''), text = label + '\nRank ' + (k + 1) + ', weighted 50';
+        return { label, easting: 710000 + 60 * (k % across), northing: 950000 + 60 * Math.floor(k / across), value: 50,
+          rank: k + 1, recommended: !k, text: text + '\nGood suitability', compact_text: text };
+      });
+      const svg = charts.suitabilityMap({ title: 'Drill-target suitability', cmap: 'RdYlGn', grid: null, tie_note: '',
+        note: '', levels: C.linspace(0, 100, 11), cbar_label: 'Drilling suitability', legend: [], points,
+        extent: C.mapExtent(points) }, { zone: 28 });
+      document.body.append(svg);
+      const host = svg.querySelector('[data-frame]'), [wide, high] = host.getAttribute('data-frame').split(' ').map(Number);
+      const boxes = {}, rows = {};
+      host.querySelectorAll('text[data-peg]').forEach((t) => {
+        const b = t.getBBox(), name = t.getAttribute('data-peg'), was = boxes[name] || [Infinity, Infinity, 0, 0];
+        boxes[name] = [Math.min(was[0], b.x), Math.min(was[1], b.y), Math.max(was[2], b.x + b.width),
+          Math.max(was[3], b.y + b.height)];
+        rows[name] = (rows[name] || 0) + 1;
+      });
+      const all = Object.values(boxes);
+      const out = { named: all.length, more: Object.keys(rows).filter((name) => rows[name] > 1).length,
+        names: host.getAttribute('data-labels') === 'names',
+        off: all.filter((b) => b[0] < 0 || b[1] < 0 || b[2] > wide || b[3] > high).length,
+        over: all.filter((a, i) => all.some((b, j) => j > i && Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 &&
+          Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 3)).length };
+      svg.remove();
+      return out;
+    };
+    return { dense: survey(10, 6, ''), few: survey(3, 2, ''),
+      long: survey(3, 2, ' behind the Community Health Centre and Maternity Ward of Upper Kpanguma') };
+  });
+  check('a survey too dense for ranks and scores has the names of its points, none over another',
+    surveys.dense.names && surveys.dense.named >= 50 && surveys.dense.more === 1 && !surveys.dense.over &&
+    !surveys.few.names && surveys.few.more === 6, JSON.stringify(surveys));
+  check('the long name of a sounding stays on the map', !surveys.long.off && surveys.long.named === 6,
+    JSON.stringify(surveys.long));
+
   /* four dots on a map of the country say nothing without their names, and a
    * name is read off a marker by resting the pointer on it */
   await page.evaluate(() => {
@@ -792,6 +832,30 @@ await withPage(async (page, base, consoleErrors) => {
   });
   check('the boundaries are credited only where one is in the picture',
     JSON.stringify(island) === '[[false,false,false,true],[true,true,true,true]]', JSON.stringify(island));
+
+  /* the outline of the land runs from bank to bank where a wide river ends at
+   * the sea: drawn as a shore it was a dam across the Sierra Leone River */
+  const estuary = await page.evaluate(() => {
+    const at = { lon: -13.0510, lat: 8.5640, label: 'Pepel' }, host = document.createElement('div');
+    document.body.append(host);
+    host.append(window.GWT.charts.studyAreaMap({ site: at, points: [],
+      window: Object.assign({ radiusKm: 10, exact: true }, at) }));
+    const map = host.querySelector('[data-box]'), shore = host.querySelector('[data-ground="coast"]');
+    const [west, south, east, north] = map.getAttribute('data-box').split(' ').map(Number);
+    const [wide, high] = map.getAttribute('data-frame').split(' ').map(Number);
+    const on = ([lon, lat]) => {
+      const spot = host.querySelector('svg').createSVGPoint();
+      spot.x = (lon - west) / (east - west) * wide;
+      spot.y = (north - lat) / (north - south) * high;
+      return shore.isPointInStroke(spot);
+    };
+    const out = { mouth: [[-13.05355, 8.5669], [-13.04725, 8.5555], [-13.0407, 8.54375]].map(on),
+      shore: [[-13.03935, 8.5389]].map(on) };
+    host.remove();
+    return out;
+  });
+  check('no shore is drawn across the mouth of a river, and the shore beside it is',
+    !estuary.mouth.includes(true) && estuary.shore[0] === true, JSON.stringify(estuary));
 
   /* the lit district's name stood beside the star in the same red, and was read
    * as the site's */

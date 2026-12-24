@@ -210,19 +210,77 @@ def test_a_leader_through_a_label_is_no_room_for_full_labels():
     leaders drawn through them. The shorter wording is for that map too."""
     import numpy as np
 
-    from groundwater.mapping.maps import _LABEL_SLOTS, _label_places, _shared_ground
+    from groundwater.mapping.maps import _CROSSING, _LABEL_SLOTS, _label_places, _shared_ground
 
     # eight pegs on a line 14 points apart, in the middle of a frame 160 high
     pegs = np.column_stack([150.0 + 14.0 * np.arange(8), np.full(8, 80.0)])
     frame, solid = np.array([0.0, 0.0, 398.0, 160.0]), np.hstack([pegs - 5.0, pegs + 5.0])
     for size, room in (((70.0, 24.0), False), ((22.0, 8.0), True)):
         at = pegs + (11.0, 6.0)
-        slots, _, clear = _label_places(pegs, np.hstack([at, at + size]), solid, frame)
+        slots, _, dearest = _label_places(pegs, np.hstack([at, at + size]), solid, frame)
         places = _LABEL_SLOTS[slots]
         corner = pegs + places[:, :2] - places[:, 2:4] * size
         boxes = np.hstack([corner, corner + size])
         assert np.triu(_shared_ground(boxes, boxes), 1).sum() + _shared_ground(boxes, solid).sum() == 0
-        assert clear is room, size
+        assert (dearest < _CROSSING) is room, size
+
+
+def test_a_survey_too_dense_for_ranks_and_scores_has_the_names_of_its_points():
+    """Sixty pegs printed their ranks and scores through each other, and the
+    map named none of them. The names alone have room there, the target keeps
+    the whole of its label, and the caption promises no more than is drawn."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import suitability_map_state
+    from groundwater.reporting.geophysical import _suitability_caption
+    from groundwater.text import phrase
+
+    for (across, up), crowded in (((10, 6), True), ((4, 3), False)):
+        points, drawn = _grid_survey(across, up, 60.0), {}
+        # the second is far enough behind the first to be told apart from it
+        for p in points:
+            p.value = 95.0 if p.rank == 1 else 80.0 - p.rank
+        fig = suitability_map(points, zone=28, drawn=drawn)
+        try:
+            labels, pegs, frame = _label_layout(fig)
+            shown = [a.get_visible() for a in fig.axes[0].texts if a.get_text().startswith("VES")]
+        finally:
+            plt.close(fig)
+        assert bool(drawn.get("names_only")) is crowded
+        caption = _suitability_caption({**suitability_map_state(points), **drawn})
+        assert (phrase("maps.caption_names_only") in caption) is crowded
+        assert ("labelled with its rank" in caption) is not crowded
+        if not crowded:
+            continue
+        kept = [label for label, on in zip(labels, shown, strict=True) if on]
+        # the few with no room are left out, and none is laid over another
+        assert len(kept) >= 50
+        for i, (box, text) in enumerate(kept):
+            assert _shared(box, frame) == pytest.approx(box.width * box.height), text
+            assert not any(_shared(box, other) for other, _ in kept[i + 1:]), text
+            assert not any(_shared(box, peg) for peg in pegs), text
+        target = next(p for p in points if p.rank == 1)
+        assert [text.split("\n")[0] for _, text in kept if "\n" in text] == [target.label]
+
+
+def test_the_long_name_of_a_sounding_stays_on_the_map():
+    """A sounding named after the place it stands at ran out of the frame on
+    both sides, on the map of the scores and on the plain one."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping.maps import site_location_map
+
+    points = _grid_survey(3, 2, 80.0)
+    points[0].label += " behind the Community Health Centre and Maternity Ward of Upper Kpanguma"
+    for draw in (suitability_map, site_location_map):
+        fig = draw(points, zone=28)
+        try:
+            labels, _, frame = _label_layout(fig)
+        finally:
+            plt.close(fig)
+        assert len(labels) == 6
+        for box, text in labels:
+            assert _shared(box, frame) == pytest.approx(box.width * box.height), text
 
 
 def test_a_label_with_room_stays_where_it_was_written_and_none_leaves_the_map():

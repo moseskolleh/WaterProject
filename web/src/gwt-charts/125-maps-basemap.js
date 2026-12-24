@@ -124,6 +124,9 @@
     groundHeld = {
       window: raw.window,
       land: lines(raw.land), abroad: lines(raw.abroad), water: lines(raw.water),
+      /* where the outline of the land runs over the mouth of a wide river: the
+       * place in `land`, the first and the last point, the place in `water` */
+      mouths: raw.mouths,
       rivers: raw.rivers.map(function (row) {
         var parts = lines(row.lines);
         return { name: row.name, lines: parts,
@@ -269,10 +272,31 @@
 
   /* The rivers and lakes a map of this detail draws as wide as they are. */
   function wideWater(detail) {
-    var smallest = detail.smallest_water_km / KM_PER_DEGREE;
-    return theGround().water.filter(function (line) {
-      return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= smallest;
+    return theGround().water.filter(function (line) { return isWide(line, detail); });
+  }
+
+  function isWide(line, detail) {
+    return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= detail.smallest_water_km / KM_PER_DEGREE;
+  }
+
+  /* The shore a map of this detail draws: the outlines of the land, open at the
+   * mouth of each river it draws as wide as it is. A line from one bank to the
+   * other was a dam across the estuary. */
+  function shoreLines(detail) {
+    var held = theGround(), shore = [];
+    held.land.forEach(function (line, place) {
+      var at = 0;
+      function shoreTo(last) {
+        if (last > at) shore.push(groundLine(line.at.slice(2 * at, 2 * last + 2)));
+      }
+      held.mouths.forEach(function (mouth) {
+        if (mouth[0] !== place || !isWide(held.water[mouth[3]], detail)) return;
+        shoreTo(mouth[1]);
+        at = mouth[2];
+      });
+      shoreTo(line.at.length / 2 - 1);
     });
+    return shore;
   }
 
   /* Whether the outlines hold a position, clear of the holes in them. */
@@ -1239,8 +1263,8 @@
       }
       /* the sea again, cut round the land, so that no fill and no shading
        * runs over the shore */
-      var shore = areaPath(ground.land);
-      top.appendChild(svgEl('path', { d: 'M-90-90H' + tenth(wide + 90) + 'V' + tenth(high + 90) + 'H-90Z' + shore,
+      top.appendChild(svgEl('path', {
+        d: 'M-90-90H' + tenth(wide + 90) + 'V' + tenth(high + 90) + 'H-90Z' + areaPath(ground.land),
         'fill-rule': 'evenodd', fill: MAP_SEA, 'data-ground': 'sea' }));
       fill(top, wideWater(detail), { fill: colours.water, stroke: colours.river, 'stroke-width': 0.25,
         'data-ground': 'water' });
@@ -1264,10 +1288,7 @@
       });
       stroke(top, ground.borders.border, colours.border_band, table.lines.border_band, { 'stroke-opacity': 0.35 });
       drawBorder(top, 'border');
-      if (shore) {
-        top.appendChild(svgEl('path', { d: shore, fill: 'none', stroke: colours.coast,
-          'stroke-width': table.lines.coast, 'stroke-linejoin': 'round', 'data-ground': 'coast' }));
-      }
+      stroke(top, shoreLines(detail), colours.coast, table.lines.coast, { 'data-ground': 'coast' });
       keepNamesOff(['border'].concat(o.borders));
       ground.land.forEach(avoid);
     }
