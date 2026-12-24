@@ -11,7 +11,7 @@ read from written on it. What a section shows is worked out by
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -24,6 +24,7 @@ from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch, Polygon
 from matplotlib.path import Path as MplPath
+from matplotlib.text import Text
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import Affine2D
 
@@ -229,12 +230,19 @@ _UNRESOLVED, _UNRESOLVED_EDGE = COLOURS["unlogged"], "#A9A493"
 #: The line of a contact nobody has seen: its width and its dashes, in points.
 _INFERRED, _INFERRED_DASH = 0.95, (4.0, 2.6)
 
+#: A contact that is left open is drawn this far out from its column, two
+#: dashes, and ends in a question mark of this size. The numbers beside that
+#: column stand further out by the room the two take, and clear of both.
+_OPEN, _MARK_SIZE, _OPEN_ROOM = 2 * _INFERRED_DASH[0] + _INFERRED_DASH[1], 8.0, 12.0
+
 #: The dashed line at the depth of investigation, on every figure of a sounding.
 _REACH, _REACH_WIDTH, _REACH_DASH = "#B00020", 1.0, (3.7, 1.6)
 
-#: The sizes of the names of the soundings and of the numbers on a section.
+#: The sizes of the names of the soundings and of the numbers on a section,
+#: and the room a number takes that runs up beside its column.
 NAME_SIZE = 8.5
 _NUMBER_SIZE = 7.2
+_TURNED_ROOM = _NUMBER_SIZE * 1.3 + 5.0
 
 
 class Paper:
@@ -353,16 +361,15 @@ def _paint_column(target, bands, x0: float, x1: float, transform, zorder: float 
 
 
 def _paint_between(target, symbol: LithologySymbol, sides, transform, origin) -> None:
-    """The ground between two neighbours, faintly, over whatever is laid there
-    already: its colours let nothing through, and all of it has one zorder."""
+    """The ground between two neighbours, faintly."""
     region = _outline(sides)
     _paint_body(target, symbol, sides, transform, 1.0, _BETWEEN)
     draw_pattern(target, symbol.rock, region, scale=_ROCK_SCALE, transform=transform, ground=False,
-                 zorder=1.0, alpha=_BETWEEN)
+                 zorder=1.1, alpha=_BETWEEN)
     for state in ("weathered", "fractured"):
         if getattr(symbol, state):
             draw_pattern(target, state, region, scale=_STATE_SCALE, origin=origin, transform=transform,
-                         ground=False, zorder=1.0, alpha=_BETWEEN)
+                         ground=False, zorder=1.2, alpha=_BETWEEN)
 
 
 class _GroundKey:
@@ -390,6 +397,20 @@ class PegKey:
                 points, closed=True, facecolor=fill, edgecolor=INK, linewidth=0.5, joinstyle="round",
                 transform=upright, zorder=3.0))
         return peg
+
+
+class _OpenContactKey:
+    """The entry of a contact that ends in a question mark."""
+
+    def lay(self, target, width: float, height: float, transform):
+        level, start = height * 0.5, (width - _OPEN - _MARK_SIZE * 0.8) / 2
+        target.add_artist(PathPatch(
+            MplPath([(start, level), (start + _OPEN, level)]), facecolor="none", edgecolor=INK,
+            linewidth=_INFERRED, linestyle=(0, [d / _INFERRED for d in _INFERRED_DASH]), transform=transform,
+            zorder=3.0))
+        return target.add_artist(Text(
+            start + _OPEN + _MARK_SIZE * 0.45, level, "?", fontsize=_MARK_SIZE, fontweight="bold", color=INK,
+            ha="center", va="center", transform=transform, zorder=3.1))
 
 
 class _UnresolvedKey:
@@ -426,13 +447,14 @@ class _KeySwatch:
         return handle.lay(Target, width, height, transform)
 
 
-Legend.update_default_handler_map({_GroundKey: _KeySwatch(), PegKey: _KeySwatch(), _UnresolvedKey: _KeySwatch()})
+Legend.update_default_handler_map(dict.fromkeys((_GroundKey, PegKey, _OpenContactKey, _UnresolvedKey), _KeySwatch()))
 
 
 def _key_handles(key: Sequence[str], symbols: Sequence[LithologySymbol]) -> list:
     """What stands before each entry of the key: its ground, the dashed line of
-    a contact, or the end of what a sounding resolves."""
+    a contact, one left open, or the end of what a sounding resolves."""
     named: dict = {symbol.label: _GroundKey(symbol) for symbol in symbols}
+    named[phrase("ves.open_contact")] = _OpenContactKey()
     named[phrase("ves.not_resolved")] = _UnresolvedKey()
     return [named[label] if label in named else Line2D(
         [], [], color=INK, lw=_INFERRED, linestyle=(0, [d / _INFERRED for d in _INFERRED_DASH]))
@@ -569,30 +591,47 @@ def _strip(x0: float, x1: float) -> float:
     return min(4.2, (x1 - x0) * 0.3)
 
 
-def _number_sides(width: float, edges: Sequence[tuple[float, float]],
-                  needs: Sequence[float]) -> list[tuple[int, float]]:
+def _open_contacts(ground: dict) -> dict[tuple[int, int], list[dict]]:
+    """The contacts left open beside each column, from the top down, by the
+    column and its side: 1 is right of it and -1 left of it."""
+    beside: dict[tuple[int, int], list[dict]] = {}
+    for contact in ground["contacts"]:
+        if contact["open"]:
+            right = contact["line"][0][0] == 0
+            beside.setdefault((contact["gap"], 1) if right else (contact["gap"] + 1, -1), []).append(contact)
+    return beside
+
+
+def _number_sides(width: float, edges: Sequence[tuple[float, float]], needs: Sequence[float],
+                  marked: Collection[tuple[int, int]]) -> list[tuple[int, float]]:
     """The side of each column its numbers may stand on, and the room there.
 
     1 is right of it, before the next column. -1 is left of it: for the first
     column where the open end of the section has more room, and for one with
     another peg close on its right, where the ground before it has room for
-    its numbers and those of the column over there. ``needs`` is the room the
-    numbers of each column take. ``numberSides`` in the browser.
+    its numbers and those of the column over there, or at least for numbers
+    that run up it where the right has not even that. ``needs`` is the room
+    the numbers of each column take, and ``marked`` the sides where open
+    contacts take some of it. ``numberSides`` in the browser.
     """
+    def taken(k: int, side: int) -> float:
+        return _OPEN_ROOM if (k, side) in marked else 0.0
+
     order = sorted(range(len(edges)), key=lambda k: edges[k])
     sides: dict[int, tuple[int, float]] = {}
     for n, k in enumerate(order):
         before, after = order[n - 1] if n else None, order[n + 1] if n + 1 < len(order) else None
-        right = (width if after is None else edges[after][0]) - edges[k][1]
-        left = edges[k][0]
+        right = (width if after is None else edges[after][0] - taken(after, -1)) - edges[k][1] - taken(k, 1)
+        left = edges[k][0] - taken(k, -1)
         if before is not None:
-            left -= edges[before][1] + (needs[before] if sides[before][0] > 0 else 0.0)
-        turn = left > right if before is None else after is not None and right < needs[k] <= left
+            left -= edges[before][1] + taken(before, 1) + (needs[before] if sides[before][0] > 0 else 0.0)
+        turn = left > right if before is None else after is not None and (
+            right < needs[k] <= left or right < _TURNED_ROOM <= left)
         sides[k] = (-1, left) if turn else (1, right)
     return [sides[k] for k in range(len(edges))]
 
 
-def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequence[tuple[float, float]],
+def _number_spots(paper: Paper, ground: dict, edges: Sequence[tuple[float, float]],
                   unit: str) -> list[dict | None]:
     """Where the resistivity of each layer of each column is written.
 
@@ -605,12 +644,15 @@ def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequen
     resistivity. ``numberSpots`` in the browser.
     """
     line = _NUMBER_SIZE * 1.3
+    columns, marked = ground["columns"], _open_contacts(ground)
     pegs = [(x0 + x1) / 2 for x0, x1 in edges]
     sides = _number_sides(paper.width, edges, [
-        max(paper.text_width(layer["text"] + unit, _NUMBER_SIZE) for layer in layers) + 13.0 for layers in columns])
+        max(paper.text_width(layer["text"] + unit, _NUMBER_SIZE) for layer in layers) + 13.0
+        for layers in columns], marked)
     rows = []
-    for layers, (x0, x1), peg, (side, gap) in zip(columns, edges, pegs, sides, strict=True):
+    for k, (layers, (x0, x1), peg, (side, gap)) in enumerate(zip(columns, edges, pegs, sides, strict=True)):
         sky = min([x for x in pegs if x > peg], default=paper.width + 24.0) - peg
+        out = _OPEN_ROOM if (k, side) in marked else 0.0
         row = []
         for layer in layers:
             inner = x0 + (_strip(x0, x1) if layer["symbol"] is not None else 0.0)
@@ -621,8 +663,8 @@ def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequen
                 "text": text, "x": (inner + x1) / 2, "y": (top + foot) / 2, "ha": "center", "up": 0.0, "tie": [],
                 "wide": wide, "on": wide + 3.0 <= x1 - inner and foot - top >= line,
                 "beside": wide + 13.0 <= gap, "over": wide + 9.0 <= sky,
-                "upright": wide + 3.0 <= foot - top and x1 - inner >= line, "upright_beside": line + 5.0 <= gap,
-                "edge": x1 if side > 0 else x0, "side": side,
+                "upright": wide + 3.0 <= foot - top and x1 - inner >= line, "upright_beside": gap >= _TURNED_ROOM,
+                "edge": x1 if side > 0 else x0, "side": side, "out": out,
                 "ink": INK if layer["resolved"] else COLOURS["leader"],
             })
         rows.append(row)
@@ -636,15 +678,16 @@ def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequen
             elif over and k == 0:
                 spot.update(x=peg + 5.0, y=-7.0, ha="left", tie=[(peg + 8.0, -3.0), (peg + 8.0, spot["y"])])
             elif spot["beside"]:
-                beside.append(spot | {"tall": line, "reach": 7.0})
+                beside.append(spot | {"tall": line, "reach": spot["out"] + 7.0})
                 spot = beside[-1]
-                spot.update(x=spot["edge"] + 8.0 * spot["side"], ha="left" if spot["side"] > 0 else "right")
+                spot.update(x=spot["edge"] + (spot["out"] + 8.0) * spot["side"],
+                            ha="left" if spot["side"] > 0 else "right")
             elif spot["upright"]:
                 spot.update(up=90.0)
             elif spot["upright_beside"]:
-                beside.append(spot | {"tall": spot["wide"] + 2.0, "reach": 3.4})
+                beside.append(spot | {"tall": spot["wide"] + 2.0, "reach": spot["out"] + 3.4})
                 spot = beside[-1]
-                spot.update(x=spot["edge"] + (4.0 + line / 2) * spot["side"], up=90.0)
+                spot.update(x=spot["edge"] + (spot["out"] + 4.0 + line / 2) * spot["side"], up=90.0)
             else:
                 spots.append(None)
                 continue
@@ -652,11 +695,14 @@ def _number_spots(paper: Paper, columns: Sequence[Sequence[dict]], edges: Sequen
         middles = [spot["y"] for spot in beside]
         for spot, middle, y in zip(beside, middles, stack_blocks(
                 middles, [spot["tall"] for spot in beside], 0.0, 0.6, paper.height - 1.0), strict=True):
-            spot.update(y=y, tie=[(spot["edge"], middle), (spot["edge"] + spot["reach"] * spot["side"], y)])
+            # one that runs up is met level with its layer, as far as it reaches
+            tall = spot["wide"] / 2 if spot["up"] else 0.0
+            spot.update(y=y, tie=[(spot["edge"], middle), (
+                spot["edge"] + spot["reach"] * spot["side"], min(max(middle, y - tall), y + tall))])
     return spots
 
 
-def _fit_section(ax, columns, positions, half_width_m: float) -> str:
+def _fit_section(ax, ground: dict, positions, half_width_m: float) -> str:
     """Set the ground a section covers, and say how its numbers are written.
 
     The ground runs on a little past the end columns, and further where the
@@ -667,7 +713,7 @@ def _fit_section(ax, columns, positions, half_width_m: float) -> str:
     """
     first, last = min(positions) - half_width_m, max(positions) + half_width_m
     paper = Paper(ax)
-    longest = max(paper.text_width(layer["text"], _NUMBER_SIZE) for layers in columns for layer in layers)
+    longest = max(paper.text_width(layer["text"], _NUMBER_SIZE) for layers in ground["columns"] for layer in layers)
     unit_width = paper.text_width(" ohm-m", _NUMBER_SIZE)
 
     def cover(left: float, right: float) -> Paper:
@@ -681,7 +727,7 @@ def _fit_section(ax, columns, positions, half_width_m: float) -> str:
             if tried and left + right > 0.4 * paper.width:
                 continue
             covered = cover(left, right)
-            spots = _number_spots(covered, columns, _column_edges(covered, positions, half_width_m), unit)
+            spots = _number_spots(covered, ground, _column_edges(covered, positions, half_width_m), unit)
             tried.append((sum(spot is None for spot in spots), sum(bool(spot and spot["up"]) for spot in spots),
                           len(tried), unit, left, right))
     _missing, _turned, _order, unit, left, right = min(tried)
@@ -704,8 +750,20 @@ def _draw_ground(paper: Paper, ground: dict, edges: Sequence[tuple[float, float]
                                                   for share, top, foot in fill["sides"]],
                        paper.transform, (edges[a][0] - 2.0, 0.0))
     for contact in ground["contacts"]:
-        paper.strokes([[(across(contact["gap"], share), depth(z)) for share, z in contact["line"]]],
-                      INK, _INFERRED, 3.0, dash=_INFERRED_DASH)
+        if not contact["open"]:
+            paper.strokes([[(across(contact["gap"], share), depth(z)) for share, z in contact["line"]]],
+                          INK, _INFERRED, 3.0, dash=_INFERRED_DASH)
+    for (k, side), left_open in _open_contacts(ground).items():
+        x, half = edges[k][side > 0], (across(k if side > 0 else k - 1, 0.5) - edges[k][side > 0]) * side
+        # as far as the mark clears one that may stand opposite
+        out = max(0.0, min(_OPEN, half - _MARK_SIZE * 0.8))
+        ends = []
+        for contact in left_open:
+            here, there = (depth(z) for _share, z in contact["line"][::side])
+            ends.append(here + (there - here) * (out / half if out else 0.0))
+            paper.strokes([[(x, here), (x + out * side, ends[-1])]], INK, _INFERRED, 3.0, dash=_INFERRED_DASH)
+        for level in stack_blocks(ends, [_MARK_SIZE * 0.9] * len(ends), 0.0, 1.2, paper.height):
+            paper.write(x + (out + _MARK_SIZE * 0.45) * side, level, "?", _MARK_SIZE, bold=True, zorder=3.1)
     for layers, resolved, (x0, x1) in zip(ground["columns"], ground["resolved_m"], edges, strict=True):
         read, floor = layers[0]["symbol"] is not None, depth(resolved)
         bands = [(depth(layer["top_m"]), depth(layer["bottom_m"])) for layer in layers]
@@ -1165,10 +1223,11 @@ def plot_geoelectric_section(
     Between two neighbours the contacts are inferred where ``correlate`` (one
     flag per adjacent pair, all True by default) allows it - a caller that
     knows two stations are too far apart to share a horizon passes False for
-    that gap and the columns stand alone. A contact is joined only where it
-    parts the same two grounds under both soundings; ground found under one of
-    them only pinches out or ends half way. The ground between two columns is
-    drawn faintly (:func:`groundwater.ves.section.section_ground`).
+    that gap and the columns stand alone. A contact is joined to the top of
+    the same layer under the next sounding. Ground found under one of the two
+    only pinches out, or its contacts are left open and end in a question
+    mark; :mod:`groundwater.ves.section` holds the rule. The ground between
+    two columns is drawn faintly, where both read the same.
 
     ``half_width_m`` is how much ground either side of the peg a column
     stands for. The default divides the profile between the soundings,
@@ -1252,7 +1311,7 @@ def plot_geoelectric_section(
         # The axes have their size now, and that settles what fits on them:
         # how the numbers are written, how many lines the title takes and the
         # room the names take over the ground, which the title is lifted by.
-        unit = _fit_section(ax, columns, positions, half_w)
+        unit = _fit_section(ax, ground, positions, half_w)
         paper = Paper(ax)
         wide = [paper.text_width(label, NAME_SIZE, bold=True) for label in labels]
 
@@ -1268,7 +1327,7 @@ def plot_geoelectric_section(
         title_over(paper, title, places)
         surface = [(0.0, 0.0), (paper.width, 0.0)]
         paper.strokes([surface], COLOURS["soil"], 1.7, 4.1, clip=False)
-        spots = [spot for spot in _number_spots(paper, columns, edges, unit) if spot is not None]
+        spots = [spot for spot in _number_spots(paper, ground, edges, unit) if spot is not None]
         draw_grass(paper, surface, [(x - 4.5, x + 4.5) for x, _y in stations] + [
             (spot["x"] - 2.0, spot["x"] + spot["wide"] + 2.0) for spot in spots if spot["y"] < 0])
         mark_stations(paper, stations, labels, places, style.accent_color)

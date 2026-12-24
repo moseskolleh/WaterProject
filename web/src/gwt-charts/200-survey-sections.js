@@ -33,6 +33,8 @@
    * function is given its own. */
   var PT = 1.46;
   var NAME_SIZE = 12, NUMBER_SIZE = 10.5, NOTE_SIZE = 10.5;
+  /* the room a number takes that runs up beside its column */
+  var TURNED_ROOM = NUMBER_SIZE * 1.3 + 5 * PT;
   /* the ink and the ground colours of the borehole drawing */
   var GROUND_INK = '#1D2629', SOIL = '#7A5B3A', GRASS = '#5F8040', LEADER = '#5B676D';
   /* the earth under a ground line, where nothing says what the ground is */
@@ -45,6 +47,12 @@
    * the paper: the sounding ends there and the ground does not */
   var FADE = 0.1;
   var INFERRED = { stroke: GROUND_INK, 'stroke-width': 1.4, 'stroke-dasharray': '5.8 3.8', 'stroke-linecap': 'butt' };
+  /* a contact that is left open is drawn this far out from its column, two
+   * dashes, and ends in a question mark of this size; the numbers beside that
+   * column stand further out by the room the two take, and clear of both */
+  var OPEN = 15.4, MARK_SIZE = 8 * PT, OPEN_ROOM = 12 * PT;
+  /* what a sounding does not resolve: a pale tint with a thin edge and no rock */
+  var UNRESOLVED = '#E9E4D8', UNRESOLVED_EDGE = '#A9A493';
 
   /* Draw a figure on paper: light in both themes, as the borehole drawing
    * is, because it shows the rocks in the colours of a printed section. The
@@ -206,12 +214,32 @@
       height: f.plotH * FADE + 0.5, fill: 'url(#' + id + ')', 'data-fade': '' });
   }
 
+  /* The dashed line at the depth of investigation, on every figure of a
+   * sounding. */
+  function reachLine(f, x0, x1, y) {
+    return svgEl('line', { x1: x0, y1: y, x2: x1, y2: y, stroke: f.palette.critical, 'stroke-width': 1.2,
+      'stroke-dasharray': '5 3' });
+  }
+
+  /* The question mark a contact ends in, on a small plate of paper. */
+  function openMark(f, x, y) {
+    var wide = MARK_SIZE * 0.72;
+    return svgEl('g', { 'data-open': '' }, [
+      svgEl('rect', { x: x - wide / 2, y: y - MARK_SIZE * 0.5, width: wide, height: MARK_SIZE, rx: 2,
+        fill: f.palette.surface, 'fill-opacity': 0.88 }),
+      svgEl('text', { x: x, y: y + MARK_SIZE * 0.36, 'text-anchor': 'middle', 'font-size': MARK_SIZE,
+        'font-weight': 700, fill: GROUND_INK, text: '?' }),
+    ]);
+  }
+
   /* The marks of a key of the ground, for the entries of `key` (the words of
    * C.sectionGround's): the ground each names, as it is drawn on the figure,
-   * or the dashed line of an inferred contact. */
+   * the dashed line of an inferred contact, one left open, or the end of what
+   * a sounding resolves. */
   function groundEntries(key, symbols) {
     return key.map(function (label) {
-      return { label: label, symbol: symbols.filter(function (symbol) { return C.symbolLabel(symbol) === label; })[0] };
+      return { label: label, symbol: symbols.filter(function (symbol) { return C.symbolLabel(symbol) === label; })[0],
+        open: label === C.phrase('ves.open_contact'), unresolved: label === C.phrase('ves.not_resolved') };
     });
   }
 
@@ -227,6 +255,13 @@
           stroke: GROUND_INK, 'stroke-width': 0.7 }));
       } else if (entry.peg) {
         g.appendChild(stationPeg(x + KEY.mark / 2, middle + 3.4, 0.72 * PT));
+      } else if (entry.unresolved) {
+        g.appendChild(svgEl('rect', { x: x + 2, y: middle - 3, width: KEY.mark - 4, height: 10, fill: UNRESOLVED,
+          stroke: UNRESOLVED_EDGE, 'stroke-width': 0.7 }));
+        g.appendChild(reachLine(f, x, x + KEY.mark, middle - 3));
+      } else if (entry.open) {
+        g.appendChild(svgEl('line', Object.assign({ x1: x, y1: middle, x2: x + OPEN, y2: middle }, INFERRED)));
+        g.appendChild(openMark(f, x + OPEN + MARK_SIZE * 0.45, middle));
       } else {
         g.appendChild(svgEl('line', Object.assign({ x1: x, y1: middle, x2: x + KEY.mark, y2: middle }, INFERRED)));
       }

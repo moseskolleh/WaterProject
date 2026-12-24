@@ -7,13 +7,22 @@ set the depth of every column, and a 40 m spread was drawn as 50 m of
 weathered rock.
 
 Between two soundings nothing was measured, so what is drawn there is an
-interpretation, and it follows one rule. A contact runs from one column to
-the next only where it parts the same two grounds under both. The boundaries
+interpretation. A contact is the top of a layer, and it is joined to the top
+of the same layer under the next peg: the same rock, with a resistivity of the
+same order, in the same order down the column. Where nobody read a rock into
+one of the two, the resistivity alone says which layer is which. The contacts
 were joined by their number, the first with the first and the second with the
 second, so one thin layer more under one peg joined its laterite to the
-bedrock of the next. The bodies of ground under the two pegs are now matched,
-from the surface down and from the bedrock up, and a body found under one of
-them only pinches out or ends half way.
+bedrock of the next. A contact does one of three things:
+
+* the top of ground that both soundings found is joined;
+* ground that only one found, between two that both found, pinches out: its
+  contacts close half way across;
+* any other contact is left open. It runs out a little way from its column
+  and ends in a question mark, because nothing says where it goes.
+
+The ground between two columns is filled only where both soundings read the
+same rock, and no deeper than both of them see it.
 
 :mod:`groundwater.ves.plots` draws it, and ``sectionGround`` in the browser
 (``web/src/gwt-core/545-ves-section.js``) works out the same, number for
@@ -23,7 +32,7 @@ number.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 
 from ..design.lithology import LithologySymbol, lithology_symbol
 from ..design.patterns import pattern_table
@@ -32,6 +41,15 @@ from ..text import phrase
 from ..utils import fmt_num
 
 __all__ = ["layer_symbols", "resolved_depth_m", "section_ground"]
+
+#: Ground of one rock is one layer from peg to peg only where neither has more
+#: than this many times the resistivity of the other: a dry weathered rock and
+#: a clay are both drawn as saprolite, a hundred times apart.
+SAME_GROUND_RATIO = 10.0
+
+#: Places in the gap between two columns, ``[share, depth]``: the share is 0
+#: at the side of the one column and 1 at the side of the next.
+Line = list[list[float]]
 
 
 def layer_symbols(model: LayeredModel, interpretation) -> list[LithologySymbol] | None:
@@ -78,17 +96,17 @@ def section_ground(
     ``contacts``
         The contacts between two neighbours, each a ``line`` of ``[share,
         depth]``: 0 is the side of the one column, 1 the side of the next and
-        a half is half way. One that runs from 0 to 1 parts the same two
-        grounds under both soundings; every other one stops half way.
+        a half is half way. One that is ``open`` is given as far as half way,
+        clear of all the others, and only the first of it is drawn.
     ``fills``
-        The ground between two neighbours, faintly, in the order it is laid:
-        its symbol and its ``sides``, ``[share, top, foot]``. One that lies
-        ``over`` the one before it is a lens in it. Both are given only across
-        a gap that ``correlate`` allows, and the ground only where both
+        The ground between two neighbours, faintly: its symbol and its
+        ``sides``, ``[share, top, foot]``. Both contacts and fills are given
+        only across a gap that ``correlate`` allows, and fills only where both
         soundings are interpreted. Anywhere else the paper is left as it is.
     ``key``
         The words of the key: each symbol drawn, from the top of the section
-        down, then the inferred contact, then the ground not resolved.
+        down, then the inferred contact, the open one and the ground that is
+        not resolved, where the section has them.
     """
     read = interpretations if interpretations is not None else [None] * len(models)
     joined = correlate if correlate is not None else [True] * max(len(models) - 1, 0)
@@ -97,18 +115,21 @@ def section_ground(
                for model, interpretation, floor in zip(models, read, resolved, strict=True)]
     contacts: list[dict] = []
     fills: list[dict] = []
-    for a, allowed in enumerate(joined):
+    for gap, allowed in enumerate(joined):
         if allowed:
-            lines, grounds = _between(columns[a], columns[a + 1], resolved[a], resolved[a + 1])
-            contacts += [{"gap": a, "line": line} for line in lines]
-            fills += [{"gap": a, **ground} for ground in grounds]
+            closed, left_open, grounds = _between(columns[gap], columns[gap + 1])
+            contacts += [{"gap": gap, "line": line, "open": False} for line in closed]
+            contacts += [{"gap": gap, "line": line, "open": True} for line in left_open]
+            fills += [{"gap": gap, **ground} for ground in grounds]
 
     drawn = sorted(
         (layer["top_m"], a, k) for a, layers in enumerate(columns)
         for k, layer in enumerate(layers) if layer["symbol"] is not None)
     key = list(dict.fromkeys(columns[a][k]["symbol"].label for _top, a, k in drawn))
-    if contacts:
+    if not all(contact["open"] for contact in contacts):
         key.append(phrase("ves.inferred_contact"))
+    if any(contact["open"] for contact in contacts):
+        key.append(phrase("ves.open_contact"))
     if any(floor < depth_max for floor in resolved):
         key.append(phrase("ves.not_resolved"))
     return {"columns": columns, "resolved_m": resolved, "contacts": contacts, "fills": fills, "key": key}
@@ -141,269 +162,203 @@ def _column(model: LayeredModel, interpretation, depth_max: float, resolved: flo
 
 
 @dataclass
-class _Body:
-    """Ground of one symbol under one sounding, however many layers it is."""
+class _Contact:
+    """A contact under one sounding, and what it is known by from peg to peg."""
 
-    symbol: LithologySymbol
     top: float
+    #: The rock under it. Inside a rock, whether the resistivity rises there.
+    kind: str
+    #: The lowest and the highest resistivity of each ground it is known by.
+    rho: list[tuple[float, float]]
+
+
+@dataclass
+class _Body(_Contact):
+    """Ground of one kind, however many layers it is, and the contact over it."""
+
+    symbol: LithologySymbol | None
     #: Where it ends, or where the sounding stops resolving it.
     foot: float
-    #: False for bedrock that lies deeper than this sounding resolves.
-    found: bool = True
-    #: The boundaries inside it: how deep, and whether the resistivity rises.
-    changes: list[tuple[float, bool]] = field(default_factory=list)
+    layers: list[dict]
 
 
-def _changes(layers: Sequence[dict]) -> list[tuple[float, bool]]:
-    """The boundaries a sounding resolves: how deep, and whether the
-    resistivity rises across them."""
-    return [(layer["top_m"], layer["rho_ohm_m"] > above["rho_ohm_m"])
-            for above, layer in zip(layers, layers[1:], strict=False) if layer["resolved"]]
+def _between(left: Sequence[dict], right: Sequence[dict]) -> tuple[list[Line], list[Line], list[dict]]:
+    """The contacts between two neighbouring columns, those that are joined or
+    close and those left open, and the ground between them."""
+    read = left[0]["symbol"] is not None and right[0]["symbol"] is not None
+    sides = [_bodies(layers, read) for layers in (left, right)]
+    # as deep as the deeper of the two sees, whatever the figure is drawn to: a
+    # sounding elsewhere on the line changes nothing between them
+    deep = max(bodies[-1].foot for bodies in sides)
+    pairs = _matched(sides[0], sides[1], deep)
+    closed: list[Line] = []
+    fills: list[dict] = []
+    # the top of each body that both have, and the foot of the body over it,
+    # which is not known where both have other ground between the two
+    tops: list[Line] = []
+    feet: list[Line | None] = []
+    for before, pair in zip([(-1, -1), *pairs], pairs, strict=False):
+        lower = [bodies[k] for bodies, k in zip(sides, pair, strict=True)]
+        only = [bodies[last + 1:k] for bodies, last, k in zip(sides, before, pair, strict=True)]
+        under = [(more or [body])[0].top for more, body in zip(only, lower, strict=True)]
+        top: Line = [[0.0, lower[0].top], [1.0, lower[1].top]]
+        foot: Line = [[0.0, under[0]], [1.0, under[1]]]
+        if bool(only[0]) != bool(only[1]):
+            # What one of them only found closes on the ground under it, whose
+            # top then runs straight from peg to peg; or on the ground over
+            # it, where that is thin and would swell to meet it.
+            side = 0 if only[0] else 1
+            roof = _depth_at(tops[-1], 0.5) if tops else 0.0
+            high, low = [(body.top + lower[1 - side].top) / 2 for body in (only[side][0], lower[side])]
+            tip = [0.5, high if low - roof > 2 * (high - roof) else low]
+            top.insert(1, tip)
+            foot.insert(1, tip)
+            for body in only[side]:
+                closed += [_to_tip(side, layer["top_m"], tip) for layer in body.layers]
+                fills.append({"symbol": body.symbol,
+                              "sides": _filled(_to_tip(side, body.top, tip), _to_tip(side, body.foot, tip))})
+        closed.append(top)
+        tops.append(top)
+        feet.append(None if only[0] and only[1] else foot)
+    for (i, j), top, joined in zip(pairs, tops, [*feet, None][1:], strict=True):
+        one, two = sides[0][i], sides[1][j]
+        inside = [_inside(body) for body in (one, two)]
+        closed += [[[0.0, inside[0][a].top], [1.0, inside[1][b].top]]
+                   for a, b in _matched(inside[0], inside[1], deep)]
+        # ground whose foot is not joined goes no deeper than both have it
+        level = min(one.foot, two.foot)
+        fills.append({"symbol": _of_both(one.symbol, two.symbol),
+                      "sides": _filled(top, joined or [[0.0, level], [1.0, level]])})
+    known = [[[0.0, 0.0], [1.0, 0.0]], *closed, [[0.0, deep], [1.0, deep]]]
+    met = [at for line in known for at in line]
+    left_open = [_open(side, layer["top_m"], known) for side, layers in enumerate((left, right))
+                 for layer in layers if layer["resolved"] and [side, layer["top_m"]] not in met]
+    return ([line for line in map(_under_ground, closed) if line], left_open,
+            [fill for fill in fills if read and fill["sides"]])
 
 
-def _bodies(layers: Sequence[dict]) -> list[_Body]:
-    """The ground a sounding resolves, neighbouring layers of one ground as one."""
+def _bodies(layers: Sequence[dict], read: bool) -> list[_Body]:
+    """The ground a sounding resolves, neighbouring layers of one kind as one.
+    Where nobody ``read`` a rock into it each layer is ground of its own, known
+    by its resistivity: nothing says that two of them are one rock."""
     bodies: list[_Body] = []
-    changes = [(0.0, False), *_changes(layers)]
-    for layer, change in zip((layer for layer in layers if layer["resolved"]), changes, strict=True):
-        if bodies and bodies[-1].symbol == layer["symbol"]:
-            bodies[-1].foot = layer["bottom_m"]
-            bodies[-1].changes.append(change)
+    for layer in layers:
+        if not layer["resolved"]:
+            continue
+        symbol, rho = layer["symbol"] if read else None, layer["rho_ohm_m"]
+        kind = "" if symbol is None else f"weathered {symbol.rock}" if symbol.weathered else symbol.rock
+        # a sounding hardly resolves how resistive bedrock is
+        known_by = [] if _is_bedrock(symbol) else [(rho, rho)]
+        body = _Body(layer["top_m"], kind, known_by, symbol, layer["bottom_m"], [layer])
+        over = bodies[-1] if bodies else None
+        if over and read and _apart(over, body) is not None:
+            over.rho = [(min(low, rho), max(high, rho)) for low, high in over.rho]
+            over.symbol, over.foot = _of_both(over.symbol, symbol), body.foot
+            over.layers.append(layer)
         else:
-            bodies.append(_Body(layer["symbol"], layer["top_m"], layer["bottom_m"]))
+            bodies.append(body)
     return bodies
 
 
-def _is_bedrock(symbol: LithologySymbol) -> bool:
+def _inside(body: _Body) -> list[_Contact]:
+    """The contacts inside a body, where its resistivity changes."""
+    contacts = []
+    for over, under in zip(body.layers, body.layers[1:], strict=False):
+        above, below = over["rho_ohm_m"], under["rho_ohm_m"]
+        contacts.append(_Contact(under["top_m"], "rise" if below > above else "fall", [(above, above), (below, below)]))
+    return contacts
+
+
+def _is_bedrock(symbol: LithologySymbol | None) -> bool:
     """Whether a symbol is rock that is not weathered."""
-    return not symbol.weathered and any(symbol.rock == rock for rock, _words in pattern_table()["classes"]["basement"])
+    return symbol is not None and not symbol.weathered and any(
+        symbol.rock == rock for rock, _words in pattern_table()["classes"]["basement"])
 
 
-def _alike(one: _Body, two: _Body) -> bool:
-    """Whether two bodies are one kind of ground: fractures do not make another."""
-    return one.symbol.rock == two.symbol.rock and one.symbol.weathered == two.symbol.weathered
+def _of_both(one: LithologySymbol | None, two: LithologySymbol | None) -> LithologySymbol | None:
+    """The symbol of two grounds of one kind: fractured where both are."""
+    return replace(one, fractured=one.fractured and two.fractured) if one and two else None
 
 
-def _between(left: Sequence[dict], right: Sequence[dict], left_floor: float,
-             right_floor: float) -> tuple[list[list[list[float]]], list[dict]]:
-    """The contacts and the ground between two neighbouring columns.
+def _apart(one: _Contact, two: _Contact) -> float | None:
+    """How far two contacts are from being the same by their resistivities: 0
+    where these meet, 1 for each that is as many times the other as one ground
+    may be. None where the two are not the same."""
+    if one.kind != two.kind:
+        return None
+    apart = 0.0
+    for (low, high), (lowest, highest) in zip(one.rho, two.rho, strict=True):
+        times = max(low / highest, lowest / high, 1.0)
+        if times > SAME_GROUND_RATIO:
+            return None
+        apart += (times - 1.0) / (SAME_GROUND_RATIO - 1.0)
+    return apart
 
-    ``left_floor`` and ``right_floor`` are how deep the two soundings resolve.
+
+def _matched(one: Sequence[_Contact], two: Sequence[_Contact], deep: float) -> list[tuple[int, int]]:
+    """Which contacts of two soundings are the same, as pairs of their places.
+
+    Both lists run from the surface down, and so do the pairs: no two contacts
+    cross. Of all the ways to pair them the one taken pairs the most, and of
+    those the one whose pairs lie nearest in resistivity and in depth, which
+    is measured against ``deep``.
     """
-    if left[0]["symbol"] is None or right[0]["symbol"] is None:
-        # nobody read any ground here: the boundaries are known by the way the
-        # resistivity changes across them, and what lies between them is not
-        return _matched_changes(_changes(left), _changes(right)), []
-    one, two = _bodies(left), _bodies(right)
-    if _is_bedrock(one[-1].symbol) != _is_bedrock(two[-1].symbol):
-        # the bedrock one sounding found lies deeper than the other resolves
-        near, far, floor = (one, two, right_floor) if _is_bedrock(one[-1].symbol) else (two, one, left_floor)
-        deep = max(near[-1].top, floor)
-        far.append(_Body(near[-1].symbol, deep, deep, found=False))
-    ends = (len(one), len(two))
-    tops = ([body.top for body in one] + [left_floor], [body.top for body in two] + [right_floor])
-    pairs = _joined_bodies(one, two, tops)
-    if not any(one[i].found and two[j].found for i, j in pairs):
-        return [], []
-
-    lines: list[list[list[float]]] = []
-    fills: list[dict] = []
-    # where every contact stands half way across; the last of each side is
-    # the foot of what is drawn
-    middle = ([0.0] * len(tops[0]), [0.0] * len(tops[1]))
-
-    def half(side: int, k: int) -> dict:
-        """One body of one side, from its column to half way."""
-        body = (one, two)[side][k]
-        sides = [[float(side), body.top, body.foot], [0.5, middle[side][k], middle[side][k + 1]]]
-        return {"symbol": body.symbol, "sides": sides[::-1] if side else sides, "over": False}
-
-    steps = list(zip([(-1, -1), *pairs], [*pairs, ends], strict=True))
-    for before, after in steps:
-        spans = [range(before[side] + 1, after[side] + 1) for side in (0, 1)]
-        halves = _half_way(one, two, tops, before, after)
-        for side in (0, 1):
-            for k, depth in zip(spans[side], halves[side], strict=True):
-                middle[side][k] = depth
-    for before, after in steps:
-        spans = [range(before[side] + 1, after[side] + 1) for side in (0, 1)]
-        # the ground surface, the depth a sounding resolves and bedrock it did
-        # not find are no contacts
-        drawn = [[k for k in spans[side] if 0 < k < ends[side] and (one, two)[side][k].found] for side in (0, 1)]
-        if len(spans[0]) == len(spans[1]) == 1 and drawn[0] and drawn[1]:
-            lines.append([[0.0, tops[0][drawn[0][0]]], [1.0, tops[1][drawn[1][0]]]])
-        else:
-            lines += [[[0.0, tops[0][k]], [0.5, middle[0][k]]] for k in drawn[0]]
-            lines += [[[0.5, middle[1][k]], [1.0, tops[1][k]]] for k in drawn[1]]
-        if min(len(span) for span in spans) > 1:
-            # different ground under each peg, which meets half way
-            lines.append([[0.5, middle[0][spans[0][0]]], [0.5, middle[0][spans[0][-1]]]])
-        if spans[0] and spans[1]:
-            # the ground of one peg only. The last of a column has no known
-            # foot, and is drawn only where other ground meets it half way
-            for side in (0, 1):
-                shut = after != ends or len(spans[1 - side]) > 1
-                fills += [half(side, k) for k in spans[side][:-1 if shut else -2]]
-        if after != ends and (one[after[0]].found and two[after[1]].found):
-            i, j = after
-            if sum(pair[0] == i or pair[1] == j for pair in pairs) == 1:
-                lines += _matched_changes(one[i].changes, two[j].changes)
-    for first, last in _runs(pairs):
-        fills += _joined_ground(one, two, first, last, half)
-    return lines, fills
-
-
-def _joined_bodies(one: Sequence[_Body], two: Sequence[_Body], tops) -> list[tuple[int, int]]:
-    """Which bodies of two neighbouring soundings are one body, from the
-    surface down: pairs of their places in the two columns.
-
-    The order of the ground is kept, so no two contacts cross. A body may be
-    paired with two of the other side: what lies between those two is a lens
-    in it. Of all the ways to pair them the one taken joins the most bodies,
-    then the most that are wholly alike, then does so in the fewest pairs,
-    then with the least change of depth.
-    """
-    ends = (len(one), len(two))
-    best: dict[tuple[int, int], tuple[tuple[int, int, int, float], list[tuple[int, int]]]] = {}
-
-    def reached(pair: tuple[int, int], joined: int, same: int):
-        """The best way down to a pair, or past the last one."""
-        ways = [((0, 0, 0, 0.0), [])] if pair != ends else []
-        ways += [best[p, q] for p in range(min(pair[0] + 1, ends[0])) for q in range(min(pair[1] + 1, ends[1]))
-                 if (p, q) != pair and (p, q) in best]
-        found = None
-        for score, way in ways:
-            before = way[-1] if way else (-1, -1)
-            more = (before[0] < pair[0]) + (before[1] < pair[1]) if joined else 0
-            total = (score[0] + more, score[1] + same, score[2] - joined,
-                     score[3] - _change_of_depth(one, two, tops, before, pair))
-            if found is None or total > found[0]:
-                found = (total, [*way, pair] if joined else way)
-        return found
-
+    best: list[list[tuple[int, float, list[tuple[int, int]]]]] = [
+        [(0, 0.0, [])] * (len(two) + 1) for _ in range(len(one) + 1)]
     for i, upper in enumerate(one):
         for j, lower in enumerate(two):
-            if _alike(upper, lower):
-                best[i, j] = reached((i, j), 1, int(upper.symbol == lower.symbol))
-    found = reached(ends, 0, 0)
-    return found[1] if found else []
-
-
-def _half_way(one: Sequence[_Body], two: Sequence[_Body], tops, before: tuple[int, int],
-              after: tuple[int, int]) -> tuple[list[float], list[float]]:
-    """How deep the contacts between two joined pairs stand half way across.
-
-    ``before`` and ``after`` are the pairs, (-1, -1) for the ground surface
-    and the two numbers of bodies for the foot of what the soundings resolve.
-    The contacts are the tops of the bodies below ``before``, down to that of
-    ``after``.
-    """
-    ends = (len(one), len(two))
-    left, right = (tops[side][before[side] + 1:after[side] + 1] for side in (0, 1))
-    if not left or not right:
-        # one body on the one side, two parts of it on the other: what is
-        # between them is a lens, which ends inside the body
-        several, body = (right, one[before[0]]) if not left else (left, two[before[1]])
-        level = (several[0] + several[-1]) / 2
-        level = (min(max(level, body.top), body.foot) + level) / 2
-        return [level] * len(left), [level] * len(right)
-    first, last = (left[0] + right[0]) / 2, (left[-1] + right[-1]) / 2
-    if len(left) > 1 and len(right) > 1:
-        # other ground under each: it meets half way, between the contact over
-        # it and the one under it
-        def shared(depths: Sequence[float]) -> list[float]:
-            thick = depths[-1] - depths[0]
-            return [first + (last - first) * ((z - depths[0]) / thick if thick > 0 else 0.0) for z in depths]
-
-        return shared(left), shared(right)
-    if len(left) == 1 and len(right) == 1:
-        return [first], [first]
-    side = 0 if len(left) == 1 else 1
-    several = right if side == 0 else left
-    if after[side] == ends[side] or not (one, two)[side][after[side]].found:
-        # the other sounding found nothing under the body they share, as deep
-        # as it resolves. What this one found there lies deeper under the
-        # other, or where the other could not see it
-        floor = tops[side][-1]
-        levels = [(z + max(z, floor)) / 2 for z in several]
-        return ([levels[0]], levels) if side == 0 else (levels, [levels[0]])
-    # ground under one peg only pinches out: against the surface, on the
-    # bedrock, or between the two bodies it lies between
-    if before == (-1, -1):
-        level = first
-    elif _is_bedrock(one[after[0]].symbol):
-        level = last
-    else:
-        level = ((left, right)[side][0] + (several[0] + several[-1]) / 2) / 2
-    return [level] * len(left), [level] * len(right)
-
-
-def _change_of_depth(one: Sequence[_Body], two: Sequence[_Body], tops, before: tuple[int, int],
-                     after: tuple[int, int]) -> float:
-    """How far the contacts between two joined pairs rise and fall, in all."""
-    halves = _half_way(one, two, tops, before, after)
-    change = 0.0
-    for side in (0, 1):
-        for z, level in zip(tops[side][before[side] + 1:after[side] + 1], halves[side], strict=True):
-            change += abs(z - level)
-    if min(len(levels) for levels in halves) > 1:
-        change += halves[0][-1] - halves[0][0]
-    return change
-
-
-def _runs(pairs: Sequence[tuple[int, int]]) -> list[tuple[tuple[int, int], tuple[int, int]]]:
-    """The first and the last pair of each body that is joined in several pairs."""
-    runs: list[tuple[tuple[int, int], tuple[int, int]]] = []
-    for pair in pairs:
-        if runs and (pair[0] == runs[-1][1][0] or pair[1] == runs[-1][1][1]):
-            runs[-1] = (runs[-1][0], pair)
-        else:
-            runs.append((pair, pair))
-    return runs
-
-
-def _joined_ground(one: Sequence[_Body], two: Sequence[_Body], first: tuple[int, int], last: tuple[int, int],
-                   half) -> list[dict]:
-    """The ground of one joined body, from the one column to the next.
-
-    Laid as one where both sides have it alike, with the lenses in it over it;
-    else, as where it is fractured under one peg only, each side to half way.
-    Bedrock under one peg only is not laid: it does not end half way.
-    """
-    parts = [(side, k) for side in (0, 1) for k in range(first[side], last[side] + 1)]
-    if not all((one, two)[side][k].found for side, k in parts):
-        return []
-    symbols = [[body.symbol for body in bodies[first[side]:last[side] + 1]] for side, bodies in ((0, one), (1, two))]
-    whole = next((symbol for symbol in symbols[0] if symbol in symbols[1]), None)
-    laid = []
-    if whole is not None:
-        top, foot = half(0, first[0])["sides"], half(0, last[0])["sides"]
-        over, under = half(1, first[1])["sides"], half(1, last[1])["sides"]
-        sides = [[0.0, top[0][1], foot[0][2]], [0.5, top[1][1], foot[1][2]], [1.0, over[1][1], under[1][2]]]
-        if all(abs(sides[1][n] - (sides[0][n] + sides[2][n]) / 2) <= 1e-9 * max(1.0, sides[1][n]) for n in (1, 2)):
-            del sides[1]
-        laid.append({"symbol": whole, "sides": sides, "over": False})
-    for side, k in parts:
-        if (one, two)[side][k].symbol != whole:
-            laid.append({**half(side, k), "over": whole is not None})
-    return laid
-
-
-def _matched_changes(left: Sequence[tuple[float, bool]],
-                     right: Sequence[tuple[float, bool]]) -> list[list[list[float]]]:
-    """The boundaries inside one ground, or in ground nobody has read, that
-    are joined: in their order, a rise of the resistivity with a rise and a
-    fall with a fall, as many as there are and then the nearest in depth."""
-    best: list[list[tuple[int, float, list]]] = [[(0, 0.0, [])] * (len(right) + 1) for _ in range(len(left) + 1)]
-    for i, (z, rises) in enumerate(left):
-        for j, (deep, too) in enumerate(right):
-            found = best[i][j + 1]
-            ways = [best[i + 1][j]]
-            if rises == too:
-                count, change, lines = best[i][j]
-                ways.append((count + 1, change + abs(z - deep), [*lines, [[0.0, z], [1.0, deep]]]))
-            for way in ways:
-                if way[0] > found[0] or (way[0] == found[0] and way[1] < found[1]):
-                    found = way
-            best[i + 1][j + 1] = found
+            ways = [best[i][j + 1], best[i + 1][j]]
+            apart = _apart(upper, lower)
+            if apart is not None:
+                count, near, pairs = best[i][j]
+                ways.append((count + 1, near - (apart + abs(upper.top - lower.top) / deep), [*pairs, (i, j)]))
+            best[i + 1][j + 1] = max(ways, key=lambda way: way[:2])
     return best[-1][-1][2]
+
+
+def _to_tip(side: int, depth: float, tip: list[float]) -> Line:
+    """The line from the side of a column, at a depth, to where it closes."""
+    return [tip, [1.0, depth]] if side else [[0.0, depth], tip]
+
+
+def _depth_at(line: Line, share: float) -> float:
+    """How deep a line stands at a share of the gap."""
+    for (start, depth), (end, deep) in zip(line, line[1:], strict=False):
+        if start <= share < end:
+            return depth + (deep - depth) * (share - start) / (end - start)
+    return line[-1][1]
+
+
+def _filled(top: Line, foot: Line) -> Line:
+    """The sides of the ground between two lines, ``[share, top, foot]``, less
+    what lies where the foot has come up to the top."""
+    sides = [[share, _depth_at(top, share), _depth_at(foot, share)]
+             for share in sorted({at[0] for at in [*top, *foot]})]
+    filled = []
+    for n, (share, over, under) in enumerate(sides):
+        if n and (under > over) != (sides[n - 1][2] > sides[n - 1][1]):
+            start, above, below = sides[n - 1]
+            part = (below - above) / ((below - above) - (under - over))
+            depth = above + (over - above) * part
+            filled.append([start + (share - start) * part, depth, depth])
+        if under > over:
+            filled.append([share, over, under])
+    return filled
+
+
+def _open(side: int, depth: float, known: Sequence[Line]) -> Line:
+    """A contact that nothing joins, from its column to half way.
+
+    It keeps its place between the lines over and under it, so it crosses
+    neither, and says nothing else of where the contact goes.
+    """
+    here = sorted((_depth_at(line, side), _depth_at(line, 0.5)) for line in known
+                  if side in (line[0][0], line[-1][0]))
+    over = [at for at in here if at[0] < depth][-1]
+    under = [at for at in here if at[0] > depth][0]
+    return _to_tip(side, depth, [0.5, over[1] + (under[1] - over[1]) * (depth - over[0]) / (under[0] - over[0])])
+
+
+def _under_ground(line: Line) -> Line:
+    """A contact less any stretch along the ground surface, which is none."""
+    return [at for n, at in enumerate(line) if max(depth for _share, depth in line[max(n - 1, 0):n + 2]) > 0]

@@ -370,10 +370,7 @@
   function markInvestigationDepth(f, depth, depthMax, words) {
     if (depth === null || depth === undefined || !(Number(depth) < depthMax)) return;
     var y = f.fy(Number(depth));
-    f.plot.appendChild(svgEl('line', {
-      x1: f.margin.left, y1: y, x2: f.margin.left + f.plotW, y2: y,
-      stroke: f.palette.critical, 'stroke-width': 1.2, 'stroke-dasharray': '5 3',
-    }));
+    f.plot.appendChild(reachLine(f, f.margin.left, f.margin.left + f.plotW, y));
     if (words === false) return;
     f.plot.appendChild(svgEl('text', {
       x: f.margin.left + f.plotW - 4, y: y - 3, 'text-anchor': 'end',

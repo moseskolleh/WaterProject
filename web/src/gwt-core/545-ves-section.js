@@ -1,5 +1,3 @@
-
-
   /* ============================================================= ves section
    * groundwater/ves/section.py: what a section through several soundings
    * shows of the ground, apart from how it is drawn.
@@ -10,26 +8,42 @@
    * of weathered rock.
    *
    * Between two soundings nothing was measured, so what is drawn there is an
-   * interpretation, and it follows one rule. A contact runs from one column to
-   * the next only where it parts the same two grounds under both. The
-   * boundaries were joined by their number, the first with the first and the
+   * interpretation. A contact is the top of a layer, and it is joined to the
+   * top of the same layer under the next peg: the same rock, with a
+   * resistivity of the same order, in the same order down the column. The
+   * contacts were joined by their number, the first with the first and the
    * second with the second, so one thin layer more under one peg joined its
-   * laterite to the bedrock of the next. The bodies of ground under the two
-   * pegs are now matched, from the surface down and from the bedrock up, and a
-   * body found under one of them only pinches out or ends half way.
+   * laterite to the bedrock of the next. A contact does one of three things:
+   *
+   * - the top of ground that both soundings found is joined;
+   * - ground that only one found, between two that both found, pinches out: its
+   *   contacts close half way across;
+   * - any other contact is left open. It runs out a little way from its column
+   *   and ends in a question mark, because nothing says where it goes.
+   *
+   * The ground between two columns is filled only where both soundings read
+   * the same rock, and no deeper than both of them see it.
    *
    * Every sum is taken in the order the Python takes it, so the two give the
    * same digits. */
 
+  /** Ground of one rock is one layer from peg to peg only where neither has
+   * more than this many times the resistivity of the other: a dry weathered
+   * rock and a clay are both drawn as saprolite, a hundred times apart. */
+  var SAME_GROUND_RATIO = 10.0;
+
   /** @typedef {{rock: string, weathered: boolean, fractured: boolean}} GroundSymbol */
-  /** @typedef {[number, boolean]} GroundChange  a boundary: how deep, and whether the resistivity rises */
-  /** Ground of one symbol under one sounding, however many layers it is.
-   * `foot` is where it ends, or where the sounding stops resolving it, `found`
-   * is false for bedrock that lies deeper than this sounding resolves, and
-   * `changes` are the boundaries inside it.
-   * @typedef {{symbol: GroundSymbol, top: number, foot: number, found: boolean,
-   *   changes: GroundChange[]}} GroundBody */
-  /** @typedef {[number, number]} BodyPair  the places of two bodies in the two columns */
+  /** A place in the gap between two columns, [share, depth]: the share is 0 at
+   * the side of the one column and 1 at the side of the next.
+   * @typedef {[number, number]} GroundPlace */
+  /** _Contact: a contact under one sounding, and what it is known by from peg
+   * to peg. `kind` is the rock under it or, inside a rock, whether the
+   * resistivity rises there; `rho` is the lowest and the highest resistivity
+   * of each ground it is known by.
+   * @typedef {{top: number, kind: string, rho: Array<[number, number]>}} GroundContact */
+  /** _Body: ground of one kind, however many layers it is, and the contact
+   * over it. `foot` is where it ends, or where the sounding stops resolving it.
+   * @typedef {GroundContact & {symbol: GroundSymbol|null, foot: number, layers: Rec[]}} GroundBody */
 
   /** layer_symbols: the symbol of each layer, read from the words it is
    * interpreted as. Null where there is no interpretation of this model: a
@@ -71,15 +85,15 @@
    *
    * `contacts` are the contacts between two neighbours, each a `line` of
    * [share, depth]: 0 is the side of the one column, 1 the side of the next
-   * and a half is half way. One that runs from 0 to 1 parts the same two
-   * grounds under both soundings; every other one stops half way. `fills` are
-   * the ground between two neighbours, faintly, in the order it is laid: its
-   * symbol and its `sides`, [share, top, foot]. One that lies `over` the one
-   * before it is a lens in it. Both are given only across a gap that may be
-   * correlated, and the ground only where both soundings are interpreted.
+   * and a half is half way. One that is `open` is given as far as half way,
+   * clear of all the others, and only the first of it is drawn. `fills` are
+   * the ground between two neighbours, faintly: its symbol and its `sides`,
+   * [share, top, foot]. Both are given only across a gap that may be
+   * correlated, and fills only where both soundings are interpreted.
    *
    * `key` is the words of the key: each symbol drawn, from the top of the
-   * section down, then the inferred contact, then the ground not resolved.
+   * section down, then the inferred contact, the open one and the ground that
+   * is not resolved, where the section has them.
    * @param {LayeredModel[]} models
    * @param {number} depthMax
    * @param {Array<Interpretation|Rec|null>|null} [interpretations]
@@ -91,16 +105,17 @@
     var columns = models.map(function (model, k) {
       return sectionColumn(model, read[k], depthMax, resolved[k]);
     });
-    /** @type {Rec[]} */
+    /** @type {Array<{gap: number, line: GroundPlace[], open: boolean}>} */
     var contacts = [];
     /** @type {Rec[]} */
     var fills = [];
-    for (var a = 0; a + 1 < models.length; a += 1) {
-      if (correlate && !correlate[a]) continue;
-      var gap = a, found = betweenColumns(columns[a], columns[a + 1], [resolved[a], resolved[a + 1]]);
-      found.lines.forEach(function (line) { contacts.push({ gap: gap, line: line }); });
+    columns.slice(1).forEach(function (next, gap) {
+      if (correlate && !correlate[gap]) return;
+      var found = betweenColumns(columns[gap], next);
+      found.closed.forEach(function (line) { contacts.push({ gap: gap, line: line, open: false }); });
+      found.leftOpen.forEach(function (line) { contacts.push({ gap: gap, line: line, open: true }); });
       found.fills.forEach(function (fill) { fills.push(Object.assign({ gap: gap }, fill)); });
-    }
+    });
     /** @type {Rec[]} */
     var drawn = [];
     columns.forEach(function (layers) {
@@ -114,7 +129,8 @@
       var label = symbolLabel(one.symbol);
       if (key.indexOf(label) < 0) key.push(label);
     });
-    if (contacts.length) key.push(phrase('ves.inferred_contact'));
+    if (contacts.some(function (contact) { return !contact.open; })) key.push(phrase('ves.inferred_contact'));
+    if (contacts.some(function (contact) { return contact.open; })) key.push(phrase('ves.open_contact'));
     if (resolved.some(function (floor) { return floor < depthMax; })) key.push(phrase('ves.not_resolved'));
     return { columns: columns, resolved_m: resolved, contacts: contacts, fills: fills, key: key };
   }
@@ -142,391 +158,279 @@
     return layers;
   }
 
-  /** @param {GroundSymbol} a
-   * @param {GroundSymbol} b */
-  function sameSymbol(a, b) {
-    return a.rock === b.rock && a.weathered === b.weathered && a.fractured === b.fractured;
-  }
-
-  /** _alike: whether two bodies are one kind of ground. Fractures do not make
-   * another.
-   * @param {GroundBody} one
-   * @param {GroundBody} two */
-  function alikeBodies(one, two) {
-    return one.symbol.rock === two.symbol.rock && one.symbol.weathered === two.symbol.weathered;
-  }
-
-  /** _is_bedrock: whether a symbol is rock that is not weathered.
-   * @param {GroundSymbol} symbol
-   * @returns {boolean} */
-  function isBedrockSymbol(symbol) {
-    return !symbol.weathered && patternTable().classes.basement.some(function (/** @type {string[]} */ row) {
-      return row[0] === symbol.rock;
+  /** _between: the contacts between two neighbouring columns, those that are
+   * joined or close and those left open, and the ground between them.
+   * @param {Rec[]} left
+   * @param {Rec[]} right
+   * @returns {{closed: GroundPlace[][], leftOpen: GroundPlace[][], fills: Rec[]}}
+   */
+  function betweenColumns(left, right) {
+    var read = !!left[0].symbol && !!right[0].symbol;
+    var sides = [sectionBodies(left, read), sectionBodies(right, read)];
+    /* as deep as the deeper of the two sees, whatever the figure is drawn to:
+     * a sounding elsewhere on the line changes nothing between them */
+    var deep = Math.max(sides[0][sides[0].length - 1].foot, sides[1][sides[1].length - 1].foot);
+    var pairs = matchedContacts(sides[0], sides[1], deep);
+    /** @type {GroundPlace[][]} */
+    var closed = [];
+    /** @type {Rec[]} */
+    var fills = [];
+    /* the top of each body that both have, and the foot of the body over it,
+     * which is not known where both have other ground between the two */
+    /** @type {GroundPlace[][]} */
+    var tops = [];
+    /** @type {Array<GroundPlace[]|null>} */
+    var feet = [];
+    pairs.forEach(function (pair, n) {
+      var before = n ? pairs[n - 1] : [-1, -1];
+      var lower = sides.map(function (bodies, side) { return bodies[pair[side]]; });
+      var only = sides.map(function (bodies, side) { return bodies.slice(before[side] + 1, pair[side]); });
+      /** @type {GroundPlace[]} */
+      var top = [[0, lower[0].top], [1, lower[1].top]];
+      /** @type {GroundPlace[]} */
+      var foot = [[0, (only[0][0] || lower[0]).top], [1, (only[1][0] || lower[1]).top]];
+      if (!only[0].length !== !only[1].length) {
+        /* What one of them only found closes on the ground under it, whose top
+         * then runs straight from peg to peg; or on the ground over it, where
+         * that is thin and would swell to meet it. */
+        var side = only[0].length ? 0 : 1, other = lower[1 - side].top;
+        var roof = n ? depthAlong(tops[n - 1], 0.5) : 0.0;
+        var high = (only[side][0].top + other) / 2, low = (lower[side].top + other) / 2;
+        /** @type {GroundPlace} */
+        var tip = [0.5, low - roof > 2 * (high - roof) ? high : low];
+        top.splice(1, 0, tip);
+        foot.splice(1, 0, tip);
+        only[side].forEach(function (body) {
+          body.layers.forEach(function (layer) { closed.push(lineToTip(side, layer.top_m, tip)); });
+          fills.push({ symbol: body.symbol,
+            sides: filledSides(lineToTip(side, body.top, tip), lineToTip(side, body.foot, tip)) });
+        });
+      }
+      closed.push(top);
+      tops.push(top);
+      feet.push(only[0].length && only[1].length ? null : foot);
     });
-  }
-
-  /** _changes: the boundaries a sounding resolves: how deep, and whether the
-   * resistivity rises across them.
-   * @param {Rec[]} layers
-   * @returns {GroundChange[]} */
-  function sectionChanges(layers) {
-    /** @type {GroundChange[]} */
-    var changes = [];
-    layers.forEach(function (layer, k) {
-      if (k && layer.resolved) changes.push([layer.top_m, layer.rho_ohm_m > layers[k - 1].rho_ohm_m]);
+    pairs.forEach(function (pair, n) {
+      var one = sides[0][pair[0]], two = sides[1][pair[1]];
+      var inside = [contactsInside(one), contactsInside(two)];
+      matchedContacts(inside[0], inside[1], deep).forEach(function (at) {
+        closed.push([[0, inside[0][at[0]].top], [1, inside[1][at[1]].top]]);
+      });
+      /* ground whose foot is not joined goes no deeper than both have it */
+      var level = Math.min(one.foot, two.foot);
+      fills.push({ symbol: symbolOfBoth(one.symbol, two.symbol),
+        sides: filledSides(tops[n], feet[n + 1] || [[0, level], [1, level]]) });
     });
-    return changes;
+    /** @type {GroundPlace[][]} */
+    var known = [[[0, 0.0], [1, 0.0]]];
+    known = known.concat(closed, [[[0, deep], [1, deep]]]);
+    /** @type {GroundPlace[][]} */
+    var leftOpen = [];
+    [left, right].forEach(function (layers, side) {
+      layers.forEach(function (layer) {
+        var met = known.some(function (line) {
+          return line.some(function (at) { return at[0] === side && at[1] === layer.top_m; });
+        });
+        if (layer.resolved && !met) leftOpen.push(openContact(side, layer.top_m, known));
+      });
+    });
+    return {
+      closed: closed.map(underGround).filter(function (line) { return line.length; }), leftOpen: leftOpen,
+      fills: fills.filter(function (fill) { return read && fill.sides.length; }),
+    };
   }
 
-  /** _bodies: the ground a sounding resolves, neighbouring layers of one
-   * ground as one.
+  /** _bodies: the ground a sounding resolves, neighbouring layers of one kind
+   * as one. Where nobody `read` a rock into it each layer is ground of its own,
+   * known by its resistivity: nothing says that two of them are one rock.
    * @param {Rec[]} layers
-   * @returns {GroundBody[]} */
-  function sectionBodies(layers) {
+   * @param {boolean} read
+   * @returns {GroundBody[]}
+   */
+  function sectionBodies(layers, read) {
     /** @type {GroundBody[]} */
     var bodies = [];
-    var changes = sectionChanges(layers);
-    layers.forEach(function (layer, k) {
+    layers.forEach(function (layer) {
       if (!layer.resolved) return;
-      var last = bodies[bodies.length - 1];
-      if (last && sameSymbol(last.symbol, layer.symbol)) {
-        last.foot = layer.bottom_m;
-        last.changes.push(changes[k - 1]);
+      var symbol = read ? layer.symbol : null, rho = layer.rho_ohm_m;
+      /** @type {GroundBody} */
+      var body = {
+        top: layer.top_m, kind: symbol ? (symbol.weathered ? 'weathered ' : '') + symbol.rock : '',
+        /* a sounding hardly resolves how resistive bedrock is */
+        rho: isBedrockSymbol(symbol) ? [] : [[rho, rho]],
+        symbol: symbol, foot: layer.bottom_m, layers: [layer],
+      };
+      var over = bodies[bodies.length - 1];
+      if (over && read && contactsApart(over, body) !== null) {
+        over.rho = over.rho.map(function (range) { return [Math.min(range[0], rho), Math.max(range[1], rho)]; });
+        over.symbol = symbolOfBoth(over.symbol, symbol);
+        over.foot = body.foot;
+        over.layers.push(layer);
       } else {
-        bodies.push({ symbol: layer.symbol, top: layer.top_m, foot: layer.bottom_m, found: true, changes: [] });
+        bodies.push(body);
       }
     });
     return bodies;
   }
 
-  /** _between: the contacts and the ground between two neighbouring columns.
-   * @param {Rec[]} left
-   * @param {Rec[]} right
-   * @param {number[]} floors how deep the two soundings resolve
-   * @returns {{lines: number[][][], fills: Rec[]}}
+  /** _inside: the contacts inside a body, where its resistivity changes.
+   * @param {GroundBody} body
+   * @returns {GroundContact[]}
    */
-  function betweenColumns(left, right, floors) {
-    if (!left[0].symbol || !right[0].symbol) {
-      /* nobody read any ground here: the boundaries are known by the way the
-       * resistivity changes across them, and what lies between them is not */
-      return { lines: matchedChanges(sectionChanges(left), sectionChanges(right)), fills: [] };
-    }
-    var sides = [sectionBodies(left), sectionBodies(right)];
-    var rock = sides.map(function (bodies) { return isBedrockSymbol(bodies[bodies.length - 1].symbol); });
-    if (rock[0] !== rock[1]) {
-      /* the bedrock one sounding found lies deeper than the other resolves */
-      var near = sides[rock[0] ? 0 : 1], bedrock = near[near.length - 1];
-      var deep = Math.max(bedrock.top, floors[rock[0] ? 1 : 0]);
-      sides[rock[0] ? 1 : 0].push({ symbol: bedrock.symbol, top: deep, foot: deep, found: false, changes: [] });
-    }
-    /** @type {BodyPair} */
-    var ends = [sides[0].length, sides[1].length];
-    var tops = sides.map(function (bodies, side) {
-      return bodies.map(function (body) { return body.top; }).concat([floors[side]]);
+  function contactsInside(body) {
+    return body.layers.slice(1).map(function (under, k) {
+      var above = body.layers[k].rho_ohm_m, below = under.rho_ohm_m;
+      return { top: under.top_m, kind: below > above ? 'rise' : 'fall', rho: [[above, above], [below, below]] };
     });
-    var pairs = joinedBodies(sides, tops, ends);
-    /** @type {number[][][]} */
-    var lines = [];
-    /** @type {Rec[]} */
-    var fills = [];
-    if (!pairs.some(function (pair) { return sides[0][pair[0]].found && sides[1][pair[1]].found; })) {
-      return { lines: lines, fills: fills };
-    }
-    /* where every contact stands half way across; the last of each side is the
-     * foot of what is drawn */
-    /** @type {number[][]} */
-    var middle = [[], []];
-
-    /** One body of one side, from its column to half way.
-     * @param {number} side
-     * @param {number} k
-     * @returns {Rec} */
-    function half(side, k) {
-      var body = sides[side][k];
-      var at = [[side, body.top, body.foot], [0.5, middle[side][k], middle[side][k + 1]]];
-      return { symbol: body.symbol, sides: side ? at.reverse() : at, over: false };
-    }
-
-    /** @type {BodyPair} */
-    var surface = [-1, -1];
-    var steps = [surface].concat(pairs).map(function (before, k) {
-      return { before: before, after: k < pairs.length ? pairs[k] : ends };
-    });
-    steps.forEach(function (step) {
-      halfWayDepths(sides, tops, ends, step.before, step.after).forEach(function (levels, side) {
-        levels.forEach(function (level, k) { middle[side][step.before[side] + 1 + k] = level; });
-      });
-    });
-    steps.forEach(function (step) {
-      var last = step.after === ends;
-      var spans = [0, 1].map(function (side) {
-        var span = [];
-        for (var k = step.before[side] + 1; k <= step.after[side]; k += 1) span.push(k);
-        return span;
-      });
-      /* the ground surface, the depth a sounding resolves and bedrock it did
-       * not find are no contacts */
-      var drawn = spans.map(function (span, side) {
-        return span.filter(function (k) { return k > 0 && k < ends[side] && sides[side][k].found; });
-      });
-      if (spans[0].length === 1 && spans[1].length === 1 && drawn[0].length && drawn[1].length) {
-        lines.push([[0, tops[0][drawn[0][0]]], [1, tops[1][drawn[1][0]]]]);
-      } else {
-        drawn[0].forEach(function (k) { lines.push([[0, tops[0][k]], [0.5, middle[0][k]]]); });
-        drawn[1].forEach(function (k) { lines.push([[0.5, middle[1][k]], [1, tops[1][k]]]); });
-      }
-      if (Math.min(spans[0].length, spans[1].length) > 1) {
-        /* different ground under each peg, which meets half way */
-        lines.push([[0.5, middle[0][spans[0][0]]], [0.5, middle[0][spans[0][spans[0].length - 1]]]]);
-      }
-      if (spans[0].length && spans[1].length) {
-        /* the ground of one peg only. The last of a column has no known foot,
-         * and is drawn only where other ground meets it half way */
-        spans.forEach(function (span, side) {
-          var shut = !last || spans[1 - side].length > 1;
-          span.slice(0, shut ? -1 : -2).forEach(function (k) { fills.push(half(side, k)); });
-        });
-      }
-      if (last) return;
-      var one = sides[0][step.after[0]], two = sides[1][step.after[1]];
-      if (one.found && two.found && pairs.filter(function (pair) {
-        return pair[0] === step.after[0] || pair[1] === step.after[1];
-      }).length === 1) {
-        lines = lines.concat(matchedChanges(one.changes, two.changes));
-      }
-    });
-    bodyRuns(pairs).forEach(function (run) { fills = fills.concat(joinedGround(sides, run[0], run[1], half)); });
-    return { lines: lines, fills: fills };
   }
 
-  /** _joined_bodies: which bodies of two neighbouring soundings are one body,
-   * from the surface down: pairs of their places in the two columns.
-   *
-   * The order of the ground is kept, so no two contacts cross. A body may be
-   * paired with two of the other side: what lies between those two is a lens
-   * in it. Of all the ways to pair them the one taken joins the most bodies,
-   * then the most that are wholly alike, then does so in the fewest pairs,
-   * then with the least change of depth.
-   * @param {GroundBody[][]} sides
-   * @param {number[][]} tops
-   * @param {BodyPair} ends
-   * @returns {BodyPair[]}
+  /** _is_bedrock: whether a symbol is rock that is not weathered.
+   * @param {GroundSymbol|null} symbol
+   * @returns {boolean}
    */
-  function joinedBodies(sides, tops, ends) {
-    /** @typedef {{score: number[], way: BodyPair[]}} BestWay */
-    /** @type {Record<string, BestWay>} */
-    var best = {};
-
-    /** The best way down to a pair, or past the last one.
-     * @param {BodyPair} pair
-     * @param {boolean} same
-     * @returns {BestWay|null} */
-    function reached(pair, same) {
-      var joins = pair !== ends;
-      /** @type {BestWay[]} */
-      var ways = joins ? [{ score: [0, 0, 0, 0.0], way: [] }] : [];
-      for (var p = 0; p < Math.min(pair[0] + 1, ends[0]); p += 1) {
-        for (var q = 0; q < Math.min(pair[1] + 1, ends[1]); q += 1) {
-          if ((p !== pair[0] || q !== pair[1]) && best[p + ',' + q]) ways.push(best[p + ',' + q]);
-        }
-      }
-      /** @type {BestWay|null} */
-      var found = null;
-      ways.forEach(function (one) {
-        /** @type {BodyPair} */
-        var before = one.way.length ? one.way[one.way.length - 1] : [-1, -1];
-        var more = joins ? (before[0] < pair[0] ? 1 : 0) + (before[1] < pair[1] ? 1 : 0) : 0;
-        var total = [one.score[0] + more, one.score[1] + (same ? 1 : 0), one.score[2] - (joins ? 1 : 0),
-          one.score[3] - changeOfDepth(sides, tops, ends, before, pair)];
-        if (!found || betterScore(total, found.score)) {
-          found = { score: total, way: joins ? one.way.concat([pair]) : one.way };
-        }
-      });
-      return found;
-    }
-
-    sides[0].forEach(function (upper, i) {
-      sides[1].forEach(function (lower, j) {
-        if (!alikeBodies(upper, lower)) return;
-        var way = reached([i, j], sameSymbol(upper.symbol, lower.symbol));
-        if (way) best[i + ',' + j] = way;
-      });
-    });
-    var whole = reached(ends, false);
-    return whole ? whole.way : [];
+  function isBedrockSymbol(symbol) {
+    if (!symbol || symbol.weathered) return false;
+    var rock = symbol.rock;
+    return patternTable().classes.basement.some(function (/** @type {string[]} */ row) { return row[0] === rock; });
   }
 
-  /** Whether one score is over another, the first number that differs deciding.
-   * @param {number[]} one
-   * @param {number[]} two
-   * @returns {boolean} */
-  function betterScore(one, two) {
-    for (var n = 0; n < one.length; n += 1) {
-      if (one[n] !== two[n]) return one[n] > two[n];
-    }
-    return false;
+  /** _of_both: the symbol of two grounds of one kind, fractured where both are.
+   * @param {GroundSymbol|null} one
+   * @param {GroundSymbol|null} two
+   * @returns {GroundSymbol|null}
+   */
+  function symbolOfBoth(one, two) {
+    return one && two ? Object.assign({}, one, { fractured: one.fractured && two.fractured }) : null;
   }
 
-  /** _half_way: how deep the contacts between two joined pairs stand half way
-   * across, for each side.
-   *
-   * `before` and `after` are the pairs, [-1, -1] for the ground surface and
-   * `ends` for the foot of what the soundings resolve. The contacts are the
-   * tops of the bodies below `before`, down to that of `after`.
-   * @param {GroundBody[][]} sides
-   * @param {number[][]} tops
-   * @param {BodyPair} ends
-   * @param {BodyPair} before
-   * @param {BodyPair} after
-   * @returns {number[][]}
+  /** _apart: how far two contacts are from being the same by their
+   * resistivities: 0 where these meet, 1 for each that is as many times the
+   * other as one ground may be. Null where the two are not the same.
+   * @param {GroundContact} one
+   * @param {GroundContact} two
+   * @returns {number|null}
    */
-  function halfWayDepths(sides, tops, ends, before, after) {
-    var spans = tops.map(function (depths, side) { return depths.slice(before[side] + 1, after[side] + 1); });
-    var left = spans[0], right = spans[1];
-    /** @param {number} level */
-    function all(level) {
-      return spans.map(function (span) { return span.map(function () { return level; }); });
+  function contactsApart(one, two) {
+    if (one.kind !== two.kind) return null;
+    var apart = 0.0;
+    for (var k = 0; k < one.rho.length; k += 1) {
+      var times = Math.max(one.rho[k][0] / two.rho[k][1], two.rho[k][0] / one.rho[k][1], 1.0);
+      if (times > SAME_GROUND_RATIO) return null;
+      apart += (times - 1.0) / (SAME_GROUND_RATIO - 1.0);
     }
-    if (!left.length || !right.length) {
-      /* one body on the one side, two parts of it on the other: what is
-       * between them is a lens, which ends inside the body */
-      var lens = left.length ? left : right, body = left.length ? sides[1][before[1]] : sides[0][before[0]];
-      var centre = (lens[0] + lens[lens.length - 1]) / 2;
-      return all((Math.min(Math.max(centre, body.top), body.foot) + centre) / 2);
-    }
-    var first = (left[0] + right[0]) / 2, last = (left[left.length - 1] + right[right.length - 1]) / 2;
-    if (left.length > 1 && right.length > 1) {
-      /* other ground under each: it meets half way, between the contact over
-       * it and the one under it */
-      return spans.map(function (span) {
-        var thick = span[span.length - 1] - span[0];
-        return span.map(function (z) { return first + (last - first) * (thick > 0 ? (z - span[0]) / thick : 0.0); });
-      });
-    }
-    if (left.length === 1 && right.length === 1) return [[first], [first]];
-    var side = left.length === 1 ? 0 : 1, several = spans[1 - side];
-    if (after[side] === ends[side] || !sides[side][after[side]].found) {
-      /* the other sounding found nothing under the body they share, as deep as
-       * it resolves. What this one found there lies deeper under the other, or
-       * where the other could not see it */
-      var floor = tops[side][tops[side].length - 1];
-      var levels = several.map(function (z) { return (z + Math.max(z, floor)) / 2; });
-      return side === 0 ? [[levels[0]], levels] : [levels, [levels[0]]];
-    }
-    /* ground under one peg only pinches out: against the surface, on the
-     * bedrock, or between the two bodies it lies between */
-    if (before[0] < 0) return all(first);
-    if (isBedrockSymbol(sides[0][after[0]].symbol)) return all(last);
-    return all((spans[side][0] + (several[0] + several[several.length - 1]) / 2) / 2);
+    return apart;
   }
 
-  /** _change_of_depth: how far the contacts between two joined pairs rise and
-   * fall, in all.
-   * @param {GroundBody[][]} sides
-   * @param {number[][]} tops
-   * @param {BodyPair} ends
-   * @param {BodyPair} before
-   * @param {BodyPair} after
-   * @returns {number}
+  /** _matched: which contacts of two soundings are the same, as pairs of their
+   * places. Both lists run from the surface down, and so do the pairs: no two
+   * contacts cross. Of all the ways to pair them the one taken pairs the most,
+   * and of those the one whose pairs lie nearest in resistivity and in depth,
+   * which is measured against `deep`.
+   * @param {GroundContact[]} one
+   * @param {GroundContact[]} two
+   * @param {number} deep
+   * @returns {Array<[number, number]>}
    */
-  function changeOfDepth(sides, tops, ends, before, after) {
-    var halves = halfWayDepths(sides, tops, ends, before, after), change = 0.0;
-    halves.forEach(function (levels, side) {
-      levels.forEach(function (level, k) { change += Math.abs(tops[side][before[side] + 1 + k] - level); });
-    });
-    if (Math.min(halves[0].length, halves[1].length) > 1) change += halves[0][halves[0].length - 1] - halves[0][0];
-    return change;
-  }
-
-  /** _runs: the first and the last pair of each body that is joined in several
-   * pairs.
-   * @param {BodyPair[]} pairs
-   * @returns {BodyPair[][]}
-   */
-  function bodyRuns(pairs) {
-    /** @type {BodyPair[][]} */
-    var runs = [];
-    pairs.forEach(function (pair) {
-      var run = runs[runs.length - 1];
-      if (run && (pair[0] === run[1][0] || pair[1] === run[1][1])) run[1] = pair;
-      else runs.push([pair, pair]);
-    });
-    return runs;
-  }
-
-  /** _joined_ground: the ground of one joined body, from the one column to the
-   * next. Laid as one where both sides have it alike, with the lenses in it
-   * over it; else, as where it is fractured under one peg only, each side to
-   * half way. Bedrock under one peg only is not laid: it does not end half
-   * way.
-   * @param {GroundBody[][]} sides
-   * @param {BodyPair} first
-   * @param {BodyPair} last
-   * @param {function(number, number): Rec} half
-   * @returns {Rec[]}
-   */
-  function joinedGround(sides, first, last, half) {
-    var parts = sides.map(function (bodies, side) { return bodies.slice(first[side], last[side] + 1); });
-    if (parts.some(function (bodies) { return bodies.some(function (body) { return !body.found; }); })) return [];
-    /** @type {GroundSymbol|null} */
-    var whole = null;
-    parts[0].forEach(function (body) {
-      if (!whole && parts[1].some(function (other) { return sameSymbol(body.symbol, other.symbol); })) {
-        whole = body.symbol;
-      }
-    });
-    /** @type {Rec[]} */
-    var laid = [];
-    if (whole) {
-      var top = half(0, first[0]).sides, foot = half(0, last[0]).sides;
-      var over = half(1, first[1]).sides, under = half(1, last[1]).sides;
-      var across = [[0, top[0][1], foot[0][2]], [0.5, top[1][1], foot[1][2]], [1, over[1][1], under[1][2]]];
-      if ([1, 2].every(function (n) {
-        return Math.abs(across[1][n] - (across[0][n] + across[2][n]) / 2) <= 1e-9 * Math.max(1.0, across[1][n]);
-      })) across.splice(1, 1);
-      laid.push({ symbol: whole, sides: across, over: false });
-    }
-    parts.forEach(function (bodies, side) {
-      bodies.forEach(function (body, k) {
-        if (whole && sameSymbol(body.symbol, whole)) return;
-        laid.push(Object.assign(half(side, first[side] + k), { over: !!whole }));
-      });
-    });
-    return laid;
-  }
-
-  /** _matched_changes: the boundaries inside one ground, or in ground nobody
-   * has read, that are joined: in their order, a rise of the resistivity with
-   * a rise and a fall with a fall, as many as there are and then the nearest
-   * in depth.
-   * @param {GroundChange[]} left
-   * @param {GroundChange[]} right
-   * @returns {number[][][]}
-   */
-  function matchedChanges(left, right) {
-    /** @typedef {{count: number, change: number, lines: number[][][]}} Matched */
-    /** @type {Matched[][]} */
-    var best = [];
-    for (var n = 0; n <= left.length; n += 1) {
-      best.push([{ count: 0, change: 0.0, lines: [] }]);
-      for (var m = 0; m < right.length; m += 1) best[n].push(best[n][0]);
-    }
-    left.forEach(function (one, i) {
-      right.forEach(function (two, j) {
-        var found = best[i][j + 1], ways = [best[i + 1][j]];
-        if (one[1] === two[1]) {
+  function matchedContacts(one, two, deep) {
+    /** @typedef {{count: number, near: number, pairs: Array<[number, number]>}} Matched */
+    /** @type {Matched} */
+    var none = { count: 0, near: 0.0, pairs: [] };
+    var best = [two.map(function () { return none; }).concat(none)];
+    one.forEach(function (upper, i) {
+      best.push([none]);
+      two.forEach(function (lower, j) {
+        var found = best[i][j + 1], ways = [best[i + 1][j]], apart = contactsApart(upper, lower);
+        if (apart !== null) {
           var way = best[i][j];
-          ways.push({ count: way.count + 1, change: way.change + Math.abs(one[0] - two[0]),
-            lines: way.lines.concat([[[0, one[0]], [1, two[0]]]]) });
+          ways.push({ count: way.count + 1,
+            near: way.near - (apart + Math.abs(upper.top - lower.top) / deep),
+            pairs: way.pairs.concat([[i, j]]) });
         }
         ways.forEach(function (other) {
-          if (other.count > found.count || (other.count === found.count && other.change < found.change)) found = other;
+          if (other.count > found.count || (other.count === found.count && other.near > found.near)) found = other;
         });
-        best[i + 1][j + 1] = found;
+        best[i + 1].push(found);
       });
     });
-    return best[left.length][right.length].lines;
+    return best[one.length][two.length].pairs;
+  }
+
+  /** _to_tip: the line from the side of a column, at a depth, to where it closes.
+   * @param {number} side
+   * @param {number} depth
+   * @param {GroundPlace} tip
+   * @returns {GroundPlace[]}
+   */
+  function lineToTip(side, depth, tip) {
+    return side ? [tip, [1, depth]] : [[0, depth], tip];
+  }
+
+  /** _depth_at: how deep a line stands at a share of the gap.
+   * @param {GroundPlace[]} line
+   * @param {number} share
+   * @returns {number}
+   */
+  function depthAlong(line, share) {
+    for (var k = 0; k + 1 < line.length; k += 1) {
+      var a = line[k], b = line[k + 1];
+      if (a[0] <= share && share < b[0]) return a[1] + (b[1] - a[1]) * (share - a[0]) / (b[0] - a[0]);
+    }
+    return line[line.length - 1][1];
+  }
+
+  /** _filled: the sides of the ground between two lines, [share, top, foot],
+   * less what lies where the foot has come up to the top.
+   * @param {GroundPlace[]} top
+   * @param {GroundPlace[]} foot
+   * @returns {Array<[number, number, number]>}
+   */
+  function filledSides(top, foot) {
+    var shares = top.concat(foot).map(function (at) { return at[0]; }).sort(function (a, b) { return a - b; });
+    /** @type {Array<[number, number, number]>} */
+    var filled = [];
+    /** @type {[number, number, number]|null} */
+    var last = null;
+    shares.forEach(function (share, k) {
+      if (k && share === shares[k - 1]) return;
+      var over = depthAlong(top, share), under = depthAlong(foot, share);
+      if (last && (under > over) !== (last[2] > last[1])) {
+        var part = (last[2] - last[1]) / ((last[2] - last[1]) - (under - over));
+        var depth = last[1] + (over - last[1]) * part;
+        filled.push([last[0] + (share - last[0]) * part, depth, depth]);
+      }
+      last = [share, over, under];
+      if (under > over) filled.push(last);
+    });
+    return filled;
+  }
+
+  /** _open: a contact that nothing joins, from its column to half way. It
+   * keeps its place between the lines over and under it, so it crosses
+   * neither, and says nothing else of where the contact goes.
+   * @param {number} side
+   * @param {number} depth
+   * @param {GroundPlace[][]} known
+   * @returns {GroundPlace[]}
+   */
+  function openContact(side, depth, known) {
+    var here = known.filter(function (line) { return line[0][0] === side || line[line.length - 1][0] === side; })
+      .map(function (line) { return [depthAlong(line, side), depthAlong(line, 0.5)]; })
+      .sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+    var over = here.filter(function (at) { return at[0] < depth; }).pop() || [0, 0];
+    var under = here.filter(function (at) { return at[0] > depth; })[0];
+    return lineToTip(side, depth,
+      [0.5, over[1] + (under[1] - over[1]) * (depth - over[0]) / (under[0] - over[0])]);
+  }
+
+  /** _under_ground: a contact less any stretch along the ground surface, which
+   * is none.
+   * @param {GroundPlace[]} line
+   * @returns {GroundPlace[]}
+   */
+  function underGround(line) {
+    return line.filter(function (at, k) {
+      return line.slice(Math.max(k - 1, 0), k + 2).some(function (near) { return near[1] > 0; });
+    });
   }
 
   Object.assign(C, { layerSymbols: layerSymbols, sectionGround: sectionGround });
-

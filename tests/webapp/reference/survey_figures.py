@@ -291,18 +291,19 @@ def survey_figures_reference(rokel_interps) -> dict:
         except ValueError as exc:
             return {"reason": str(exc)}
         # the ground itself: every layer of every column with the symbol it
-        # is drawn in, what is joined between them, and the key
+        # is drawn in, how deep each sounding sees, what is joined or left
+        # open between them, and the key
         ground = {part: [
             {**item, "symbol": asdict(item["symbol"])} if item.get("symbol") else item
             for item in state["ground"][part]] for part in ("contacts", "fills")}
         ground["columns"] = [
-            [{**layer, "symbol": asdict(layer["symbol"])} for layer in layers]
+            [{**layer, "symbol": layer["symbol"] and asdict(layer["symbol"])} for layer in layers]
             for layers in state["ground"]["columns"]]
         return clean({
             "reason": None,
             **{name: state[name] for name in ("title", "labels", "positions_m", "depth_max_m",
                                               "half_width_m", "correlate", "note")},
-            "ground": {**ground, "key": state["ground"]["key"]},
+            "ground": {**ground, "resolved_m": state["ground"]["resolved_m"], "key": state["ground"]["key"]},
         })
 
     cases = dict(SURVEY_CASES, zones=_zone_straddle())
