@@ -3387,6 +3387,73 @@ def test_a_project_keeps_the_sheets_that_went_with_another_hole(sample_data, mon
     assert load(at, "Borehole design", "log", log) == (0.391, True)
 
 
+def test_what_is_typed_at_a_hole_goes_with_it(sample_data, monkeypatch):
+    """The next hole's supervision record had the last one's answers and
+    photographs, and its handover report named another village's committee."""
+    import sys
+
+    from docx import Document
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    build, saved = shared.serialize_project, []
+    monkeypatch.setattr(shared, "serialize_project", lambda *args: saved.append(build(*args)) or saved[-1])
+    log = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    away = "What was typed and photographed for the last borehole"
+
+    def load(at, blob: bytes) -> tuple:
+        goto(at, "Borehole design")
+        at.file_uploader(key="upload_log").set_value(("log.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        said = any(i.value.startswith(away) for i in at.info)
+        goto(at, "Handover")
+        assert not at.exception, at.exception
+        state = at.session_state
+        names = [row["Name"] for row in state["ho_committee_data"] if row["Name"]]
+        return (answer in state and state[answer], "sup_evidence" in state, names,
+                at.text_input(key="ho_pump_type").value or None, said)
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Supervision")
+    radio = next(r for r in at.radio if str(r.key).startswith("chkw_"))
+    answer = radio.key.replace("chkw_", "chk_")
+    load(at, log)
+    goto(at, "Supervision")
+    at.radio(key=radio.key).set_value("Yes")
+    at.run()
+    at.session_state["sup_evidence"] = {answer[4:]: {"name": "seal.jpg", "mime": "image/jpeg", "b64": "AAAA"}}
+    at.session_state["ho_committee_data"] = [{"Role": "Chair", "Name": "M. Sesay", "Phone": ""}]
+    goto(at, "Handover")
+    at.text_input(key="ho_pump_type").set_value("India Mark II")
+    at.run()
+
+    assert load(at, _another_villages(log)) == (False, False, [], None, True)
+    at.button(key="build_handover").click()
+    at.run()
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join([p.text for p in Document(report).paragraphs]
+                     + [cell.text for table in Document(report).tables for row in table.rows for cell in row.cells])
+    assert "Masiaka" in said and "M. Sesay" not in said and "India Mark II" not in said
+
+    # it is in the project saved under the next hole's log, and comes back
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("masiaka.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert load(at, log) == ("Yes", True, ["M. Sesay"], "India Mark II", False)
+    # a committee is its village's
+    second = _another_villages(log, "Dr. Timbo's Residence", [("Borehole Ref. No.", "BH-2")])
+    assert load(at, second) == (False, False, ["M. Sesay"], None, True)
+    assert load(at, log) == ("Yes", True, ["M. Sesay"], "India Mark II", False)
+
+
 def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
     """The details typed in the sidebar win over what the sheets say, and
     stayed when another borehole's log was loaded: its handover report handed
