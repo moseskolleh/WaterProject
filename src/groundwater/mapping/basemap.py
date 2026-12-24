@@ -595,9 +595,9 @@ class NameBoard:
         def on(x: np.ndarray, y: np.ndarray) -> np.ndarray:
             return np.logical_or.reduce([points_in_ring(x, y, part) for part in parts])
 
-        spots = [(fx, fy) for fx in (-0.48, -0.24, 0.0, 0.24, 0.48) for fy in (-0.4, 0.4)]
-        held = sum(on(cx + fx * w, cy + fy * h).astype(float) for fx, fy in spots) / len(spots)
-        held[~on(cx, cy)] = 0.0
+        held = np.mean([on(cx + fx * w, cy + fy * h)
+                        for fx in (-0.48, -0.24, 0.0, 0.24, 0.48) for fy in (-0.4, 0.4)], axis=0)
+        held = np.where(on(cx, cy), held, 0.0)
         # and how far its middle is from the edge
         every = xy[:: max(1, len(xy) // 400)]
         edge = np.sqrt(((cx[:, None] - every[None, :, 0]) ** 2
