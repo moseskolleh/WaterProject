@@ -290,7 +290,12 @@ self.addEventListener('install', function (event) {
   })());
 });
 
+/* When this worker took over, by its own clock. Nothing once the browser has put
+ * it to sleep and woken it again. */
+var tookOver = 0;
+
 self.addEventListener('activate', function (event) {
+  tookOver = Date.now();
   event.waitUntil((async function () {
     var names = await caches.keys();
     await Promise.all(names.map(function (name) {
@@ -300,6 +305,16 @@ self.addEventListener('activate', function (event) {
     }));
     await self.clients.claim();
   })());
+});
+
+/* A page that was on its way while the worker took over belongs to no worker: it
+ * was asked for before there was one, and was not there yet when the pages were
+ * claimed. Nothing kept on the device reached it for as long as it stayed open.
+ * It asks once it is there, and the pages are claimed again, though only in the
+ * minute after the worker took over: a page that went round the worker later, by
+ * Shift and Reload, can be of a newer release. */
+self.addEventListener('message', function (event) {
+  if (event.data === 'claim' && Date.now() - tookOver < 60000) event.waitUntil(self.clients.claim());
 });
 
 /* Whether a request is part of the app itself, as opposed to something the
