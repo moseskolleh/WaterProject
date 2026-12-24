@@ -2453,9 +2453,15 @@ await withPage(async (page, base, consoleErrors) => {
     app.store.set('handover', Object.assign({}, get('handover'), { pumpType: 'India Mark II',
       committee: [{ name: 'M. Sesay', role: 'Chair', contact: '' }] }));
     app.store.set('seasonal', { month: 5, rangeM: 9, touched: true });
+    const said = () => Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent)
+      .filter((words) => words.startsWith('What was typed')).length;
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
     const out = { first: [await load(own), await report()] };
     out.next = [await load(await window.__holeLog({})), await report()];
+    out.said = said();
     out.village = await load(await window.__holeLog({ community: "Dr. Timbo's Residence" }));
+    // nothing was typed for the second hole, so nothing is said of it
+    out.quiet = said() === out.said;
     // the first hole's log, put right in the meantime
     const right = await window.__holeLog({ community: "Dr. Timbo's Residence", ref: 'BH-1', depth: 71 });
     out.back = [await load(right), await report()];
@@ -2466,7 +2472,7 @@ await withPage(async (page, base, consoleErrors) => {
   });
   check('hole: the supervision answers, the photographs and the handover details go with the hole',
     JSON.stringify(typedAt) === JSON.stringify({ first: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true],
-      next: ['0|0|geophysical|||0', false], village: '0|0|geophysical|||0',
+      next: ['0|0|geophysical|||0', false], said: 1, village: '0|0|geophysical|||0', quiet: true,
       back: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true] }), JSON.stringify(typedAt));
 
   /* A contract is of the works it was awarded for, whichever hole's log is

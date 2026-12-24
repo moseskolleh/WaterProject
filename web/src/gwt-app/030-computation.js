@@ -302,11 +302,25 @@
         waived = Object.assign({}, waived);
         C.BOREHOLE_KINDS.forEach(function (kind) { if (kind !== 'geophysical') delete waived[kind]; });
         store.set('overrides', Object.assign({}, own.overrides, waived));
-        takeTyped(own, last, village);
+        var away = Object.keys(site).some(function (key) {
+          return filled(site[key]) && site[key] !== next[key] && site[key] !== blank[key] &&
+            (given[key] || []).indexOf(site[key]) < 0;
+        });
+        /* out of sight, and not lost */
+        if (takeTyped(own, last, village) || away) {
+          S.toast('What was typed and photographed for the last borehole (' + held.hole.split('; ').join(', ') +
+            ') is put away, and will be back with its drilling log.', 'warn');
+        }
       }
     }
     store.set('siteOf', { hole: hole, others: others, given: held.given || {}, sheets: held.sheets || {},
       log: { borehole_ref: log.borehole_ref, site: { community: (log.site || {}).community } } });
+  }
+
+  /* Whether anything is typed, ticked or photographed in what is kept so. */
+  function anyTyped(value) {
+    if (!value || typeof value !== 'object') return filled(value) && value !== false;
+    return Object.keys(value).some(function (key) { return anyTyped(value[key]); });
   }
 
   /* What was typed or photographed at the hole now in hand, or nothing yet.
@@ -314,21 +328,24 @@
    * supervision record had the last one's answers and photographs. A committee
    * is its village's, and stays for another hole there. The photographs of the
    * survey are of no one hole, and the identifier on the plate goes with the
-   * asset record (takeRecords). */
+   * asset record (takeRecords). True where something of the last hole went. */
   function takeTyped(own, last, village) {
-    var blank = blankState();
-    AT_THE_HOLE.forEach(function (key) {
+    var blank = blankState(), handover = last.handover || {};
+    return AT_THE_HOLE.filter(function (key) {
       var next = Object.assign({}, own[key] || blank[key]);
       if (key === 'handover') {
         if (!own.handover && village) {
-          next.committee = last.handover.committee;
-          next.language = last.handover.language;
+          next.committee = handover.committee || [];
+          next.language = handover.language || '';
         }
-        next.assetId = last.handover.assetId;
+        next.assetId = handover.assetId || '';
       }
       if (key === 'photos' && (last.photos || {}).geophysical) next.geophysical = last.photos.geophysical;
       store.set(key, next);
-    });
+      return Object.keys(last[key] || {}).some(function (part) {
+        return last[key][part] !== next[part] && anyTyped(last[key][part]);
+      });
+    }).length > 0;
   }
 
   /* The key the things of the log's hole are kept under: its own, or that of
