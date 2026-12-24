@@ -17,6 +17,7 @@ from shared import (
     _clamp,
     compute_cost_estimate,
     cost_differs,
+    current_cost_estimate,
     _manual_costing_rules,
     parse_source,
     run_ves_inversion,
@@ -239,7 +240,12 @@ def render() -> None:
                 f"**Siting**: drill at {top_interp.sounding_id} to "
                 f"{drilling_depth_text(top_interp)}"
             )
-        if est is not None:
+        if est is not None and current_cost_estimate() is None:
+            summary.append(
+                "**Budget**: the cost estimate is not of the design and the inputs the "
+                "Costing & BoQ page has now. Estimate the cost again there."
+            )
+        elif est is not None:
             summary.append(
                 f"**Budget**: planning budget ${est.budget_usd:,.0f} "
                 f"(price ${est.price_usd:,.0f})"

@@ -1723,6 +1723,20 @@ def test_the_costing_page_opens_with_what_the_guided_start_priced():
     assert not [w for w in at.warning if "not of the design" in str(w.value)]
     assert "build_cost_report" in {b.key for b in at.button}
 
+    # the last step gives the budget while the estimate holds, and not after
+    def last_step() -> str:
+        at.session_state["wiz_step"] = 3
+        goto(at, "Guided start")
+        assert not at.exception, at.exception
+        return next(str(s.value) for s in at.success if "**Site**" in str(s.value))
+
+    assert "planning budget $" in last_step()
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_distance").set_value(300.0)
+    at.run()
+    said = last_step()
+    assert "Estimate the cost again there" in said and "$" not in said
+
 
 def test_wizard_unlocks_after_first_ves_run(sample_data):
     """Regression: the first siting run must enable Next immediately.
