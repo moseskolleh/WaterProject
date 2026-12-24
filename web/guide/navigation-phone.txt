@@ -13,8 +13,8 @@ Geophysics done 2 soundings interpreted Design done 24 m of screen Pumping test 
 Water quality to do No analysis loaded Cost done US$ 6,071 total cost Start from a sample project
 Each sample is a real dataset transcribed from a field report, and loads as the original template
 workbook, so it exercises exactly the same reader an uploaded file does. Rokel - geophysical survey
-Six Schlumberger VES points from a Living Water International siting survey; drives the VES, maps
-and geophysical report pages. Load Rokel Kuntoloh - step drawdown test A four-step test whose
+Two Schlumberger soundings from a Living Water International siting survey; drives the VES, maps and
+geophysical report pages. Load Rokel Kuntoloh - step drawdown test A three-step test whose
 discharges were never written on the sheet; shows the pending-yield path and the manual entry that
 resolves it. Load Kuntoloh Dr Timbo - drilling to handover A complete borehole: drilling log,
 constant discharge test and water quality analysis, enough for the completion, pumping test, quality

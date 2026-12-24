@@ -10,9 +10,9 @@ district water office keep: what was built, what it yields, whether the water is
 look after it. Handover details Handover date Pump installed e.g. India Mark II, submersible, solar
 Tariff arrangement how the committee collects and holds the user fees Water and sanitation committee
 Name Role Contact Remove + Add member What the handover report will carry Input State Go to its page
-Borehole design ready – Pumping test ready – Water quality ready – A missing input does not block
-the report; the section simply says what still has to be done. Handover photographs Photos stay on
-this machine and travel inside the project file. Handover to the community ＋ Drop a photo, click to
+Borehole design ready Pumping test ready Water quality ready A missing input does not block the
+report; the section simply says what still has to be done. Handover photographs Photos stay on this
+machine and travel inside the project file. Handover to the community ＋ Drop a photo, click to
 choose, or paste Water committee ＋ Drop a photo, click to choose, or paste Borehole plaque or marker
 ＋ Drop a photo, click to choose, or paste Source in use ＋ Drop a photo, click to choose, or paste +
 Another photo No photos yet — the report prints without a photo plate Ask this device for its
