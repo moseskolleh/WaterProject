@@ -267,6 +267,53 @@
     });
   }
 
+  /* The rivers and lakes a map of this detail draws as wide as they are. */
+  function wideWater(detail) {
+    var smallest = detail.smallest_water_km / KM_PER_DEGREE;
+    return theGround().water.filter(function (line) {
+      return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= smallest;
+    });
+  }
+
+  /* Whether the outlines hold a position, clear of the holes in them. */
+  function filledAt(lines, lon, lat) {
+    return lines.reduce(function (on, line) { return insideLine(lon, lat, line) ? !on : on; }, false);
+  }
+
+  /* Whether a window has any of the ground these outlines hold, or with
+   * `outside` any that they do not. It has both where an outline crosses it. */
+  function areaIn(lines, box, outside) {
+    return drawnIn(lines, box) ||
+      filledAt(lines, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2) !== Boolean(outside);
+  }
+
+  /* Whether a part of a river is on a map of this detail as a line. The lines
+   * are drawn under the sea and the wide water, so where the map has a wide
+   * river from one side to the other it shows the water and no line. Asked
+   * every hundredth of the window along each line. */
+  function riverLineShown(detail, box) {
+    var land = theGround().land, water = wideWater(detail);
+    var step = Math.max(box[2] - box[0], box[3] - box[1]) / 100;
+    return riversShown(detail).some(function (river) {
+      return river.lines.some(function (line) {
+        var at = line.at;
+        if (!boxesMeet(line.box, box)) return false;
+        for (var i = 2; i < at.length; i += 2) {
+          var ax = at[i - 2], ay = at[i - 1], dx = at[i] - ax, dy = at[i + 1] - ay;
+          if (Math.min(ax, at[i]) >= box[2] || Math.max(ax, at[i]) <= box[0] ||
+              Math.min(ay, at[i + 1]) >= box[3] || Math.max(ay, at[i + 1]) <= box[1]) continue;
+          var pieces = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / step));
+          for (var k = 0; k < pieces; k++) {
+            var lon = ax + dx * (k + 0.5) / pieces, lat = ay + dy * (k + 0.5) / pieces;
+            if (lon > box[0] && lon < box[2] && lat > box[1] && lat < box[3] &&
+                filledAt(land, lon, lat) && !filledAt(water, lon, lat)) return true;
+          }
+        }
+        return false;
+      });
+    });
+  }
+
   /* How much of its strength the shading keeps on a map this wide. The
    * picture's cells are over 100 m on the ground: on a narrow map they are
    * blots, not hills, so the shading goes as the map closes in. */
@@ -1183,10 +1230,8 @@
       var shore = areaPath(ground.land);
       top.appendChild(svgEl('path', { d: 'M-90-90H' + tenth(wide + 90) + 'V' + tenth(high + 90) + 'H-90Z' + shore,
         'fill-rule': 'evenodd', fill: MAP_SEA, 'data-ground': 'sea' }));
-      var smallest = detail.smallest_water_km / KM_PER_DEGREE;
-      fill(top, ground.water.filter(function (line) {
-        return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= smallest;
-      }), { fill: colours.water, stroke: colours.river, 'stroke-width': 0.25, 'data-ground': 'water' });
+      fill(top, wideWater(detail), { fill: colours.water, stroke: colours.river, 'stroke-width': 0.25,
+        'data-ground': 'water' });
       if (o.surface) top.appendChild(o.surface);
       if (o.roads) {
         ['tertiary', 'secondary', 'primary', 'trunk'].forEach(function (kind) {
@@ -1932,16 +1977,27 @@
 
   /* --------------------------------------------------------------- the key */
 
-  /* The lines a map of this window draws of the ground, for its key:
-   * key_for_ground in the Python engine. Asked with what the map gives
-   * reference(), {roads, rivers}, or with `plain` for outline(), whose roads
-   * are all of one grey and which draws no river. A line is keyed where a part
-   * of it is drawn in the window, and nowhere else. The shore is not: it is
-   * the edge of the sea. */
+  /* What a map of this window draws of the ground, for its key, the areas and
+   * then the lines: key_for_ground in the Python engine. Asked with what the
+   * map gives reference(), {thematic, roads, rivers}, or with `plain` for
+   * outline(), whose roads are all of one grey and which draws no water. An
+   * area or a line is keyed where a part of it is drawn in the window, and
+   * nowhere else. The shore is the edge of the sea, and the key draws it
+   * there. */
   function keyForGround(box, borders, options) {
     if (!groundCovers(box)) return [];
-    var o = Object.assign({ roads: true, rivers: true, plain: false }, options);
+    var o = Object.assign({ thematic: false, roads: true, rivers: true, plain: false }, options);
     var ground = theGround(), table = mapTable(), detail = detailFor(boxWidthKm(box)), keys = [];
+    if (o.thematic && areaIn(ground.abroad, box)) {
+      keys.push({ label: C.phrase('maps.key_abroad'), kind: 'area', colour: MAP_FOREIGN_LAND });
+    }
+    if (!o.plain && areaIn(ground.land, box, true)) {
+      keys.push({ label: C.phrase('maps.key_sea'), kind: 'area', colour: MAP_SEA, edge: table.colours.coast });
+    }
+    if (!o.plain && areaIn(wideWater(detail), box)) {
+      keys.push({ label: C.phrase('maps.key_water'), kind: 'area', colour: table.colours.water,
+        edge: table.colours.river });
+    }
     if (o.plain && roadsShown(box)) {
       keys.push({ label: C.phrase('maps.key_road'), kind: 'line', colour: table.colours.road_plain, width: 1.3 });
     } else if (o.roads && !o.plain) {
@@ -1954,7 +2010,7 @@
           }
         });
     }
-    if (o.rivers && !o.plain && riversShown(detail).some(function (river) { return drawnIn(river.lines, box); })) {
+    if (o.rivers && !o.plain && riverLineShown(detail, box)) {
       keys.push({ label: C.phrase('maps.key_river'), kind: 'line', colour: table.colours.river,
         width: detail.river_width + 0.4 });
     }

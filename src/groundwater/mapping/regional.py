@@ -887,7 +887,7 @@ def _plot_units_map(
         sheet = MapSheet(
             box, style, title=title, notes=notes, key_title=legend_title if keys else "",
             credits=[*credits, *credits_for_ground(box, ("district",), named=True, thematic=True, own=own)],
-            key=[*keys, *key_for_ground(box, ("district",), own=own)],
+            key=[*keys, *key_for_ground(box, ("district",), thematic=True, own=own)],
         )
         sheet.ground(land=carto.NOT_MAPPED)
         for unit in in_view:
@@ -1173,7 +1173,7 @@ def plot_coverage_choropleth(
             credits=list(dict.fromkeys([
                 *data_credits, credit, *credits_for_ground(box, borders, named=True, relief=False, own=own)])),
             key=[*(Key(c.label, "area", c.colour) for c in classes),
-                 *key_for_ground(box, borders, roads=False, rivers=False, own=own)],
+                 *key_for_ground(box, borders, thematic=True, roads=False, rivers=False, own=own)],
         )
         sheet.ground()
         for area in areas:
@@ -1312,7 +1312,7 @@ def plot_study_area_map(
         keys.append(Key(kind, "point", colour, edge="#FFFFFF", marker=marker,
                         size={"*": 9.0, ".": 9.0}.get(marker, 6.5)))
     own = _own_lines(admin_path)
-    keys += key_for_ground(box, own=own)
+    keys += key_for_ground(box, thematic=show_geology, own=own)
     notes: list[str] = []
     credits: list[str] = []
     units: list[GeologyUnit] = []

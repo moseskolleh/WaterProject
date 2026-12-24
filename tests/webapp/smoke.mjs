@@ -5817,7 +5817,7 @@ await withPage(async (page, base, consoleErrors) => {
         panelTitles: name !== 'hillshadeDirections' ||
           settings.hillshade_panel_azimuths_deg.every((a, t) => texts.includes(captions['panel_' + t])),
         /* no road, town or border runs through this window, so the elevation
-         * model is all there is to name; the card below has the others */
+         * model is all there is to name; maps.mjs has a window with the others */
         credit: note('credit') === credit,
         caveat: note('caveat') === flat(captions.figure_caveat),
         stars: svg.querySelectorAll('[data-marker="site"]').length,
@@ -6850,11 +6850,8 @@ await withPage(async (page, base, consoleErrors) => {
         layers: Array.from(svg.querySelectorAll('image'))
           .map((image) => image.getAttribute('data-layer')).join() === (layers[name] || []).join(),
         title: flat(texts.join(' ')).includes(flat(captions['title_' + name])),
-        /* the roads, the towns and the border of two districts are on the
-         * figures of one map, but for the plan, which is too narrow for them */
-        credit: note('credit') === flat(s.read.figureCredit) + (['relief', 'wetness', 'lineaments'].includes(name)
-          ? ['boundaries', 'roads'].map((source) => ' ' + window.GWT.core.phrase('maps.credit_' + source) + '.').join('')
-          : ''),
+        /* the 6 km round this site have no road, town or border either */
+        credit: note('credit') === flat(s.read.figureCredit),
         caveat: note('caveat') === flat(lineament(name) ? captions.figure_note + ' ' + captions.figure_caveat
           : name === 'plan' ? captions.plan_note + ' ' + captions.figure_caveat : captions.figure_caveat),
         stars: svg.querySelectorAll('[data-marker="site"]').length === (layers[name] || []).length &&

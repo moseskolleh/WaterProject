@@ -298,6 +298,38 @@ def test_a_key_has_every_line_on_the_map_and_no_other():
     assert not any(text.startswith("Igneous intrusive aquifer") for text in aquifers)
 
 
+def test_a_key_has_every_area_of_the_ground_on_the_map_and_no_other():
+    """The sea, the wide rivers and the ground across the border are tints of
+    their own, and no key said what they stood for. A river as wide as it is
+    drawn, from one side of a map to the other, hides its own line, and the
+    key had the line."""
+    from groundwater.mapping.basemap import key_for_ground, window_box
+    from groundwater.mapping.regional import plot_coverage_choropleth
+
+    abroad, sea, water = (phrase(f"maps.key_{name}") for name in ("abroad", "sea", "water"))
+
+    def keyed(lat: float, lon: float, radius_km: float, **asked) -> set[str]:
+        return {entry.label for entry in key_for_ground(window_box(lon, lat, radius_km), ("district",), **asked)}
+
+    # Mendetown: a wide river and a stream; Benduma: the wide Sewa alone
+    assert {water, "River"} <= keyed(8.0509, -12.8034, 5.0) and sea not in keyed(8.0509, -12.8034, 5.0)
+    assert water in keyed(8.0007, -12.1413, 5.0) and "River" not in keyed(8.0007, -12.1413, 5.0)
+    # Falaba has neither, and a window out at sea has no more than the sea
+    assert not {abroad, sea, water, "River"} & keyed(9.8528, -11.3203, 10.0, thematic=True)
+    assert keyed(8.2, -13.6, 5.0, thematic=True) == {sea}
+    # the ground across the border is painted out on a map of data alone
+    assert {abroad, sea, water} <= keyed(8.857, -13.0922, 40.0, thematic=True)
+    assert abroad not in keyed(8.857, -13.0922, 40.0)
+    # over a surface of its own a figure draws the roads and the borders alone
+    assert not {abroad, sea, water, "River"} & keyed(8.857, -13.0922, 40.0, plain=True)
+
+    assert {abroad, sea, water} <= _written(plot_coverage_choropleth({"Kakua": 400.0}))
+    balie = _site(8.857, -13.0922, "Balie", "Port Loko")
+    assert {abroad, sea, water} <= _written(plot_geological_map(balie, radius_km=40.0))
+    assert {abroad, sea, water} <= _written(plot_study_area_map(balie, radius_km=40.0, show_geology=True))
+    assert abroad not in _written(plot_study_area_map(balie, radius_km=40.0))
+
+
 def test_water_of_the_ground_layers_is_not_a_rock_on_the_maps():
     """Mattru Jong stands on a wide valley that both layers draw as water:
     its map had a lake there, over the river Jong and dry land alike."""
@@ -332,6 +364,10 @@ def test_a_credit_names_the_data_in_the_picture_and_no_other():
     survey = _written(site_location_map(
         [MapPoint(f"VES {i}", p.easting, p.northing) for i, p in enumerate(points, 1)], zone=28))
     assert any(ADMIN_CREDIT in t and RELIEF_CREDIT in t for t in survey) and "National border" in survey
+
+    # the caption a report has under its location and study area maps, which
+    # all have the three
+    assert all(source in phrase("maps.caption_sources") for source in ("OCHA COD-AB", "OpenStreetMap", "SRTM"))
 
 
 def test_the_tinted_study_area_explains_its_tints_and_says_where_their_names_come_from():

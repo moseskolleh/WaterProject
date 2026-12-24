@@ -19,7 +19,7 @@
       box: box, width: spec.width, title: spec.title, keyTitle: spec.legendTitle,
       key: spec.classes.map(function (band) {
         return { label: band.label, kind: 'area', colour: band.colour };
-      }).concat(keyForGround(box, borders, { roads: false, rivers: false })),
+      }).concat(keyForGround(box, borders, { thematic: true, roads: false, rivers: false })),
       credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true, relief: false })),
     });
     var map = sheet.frame;
