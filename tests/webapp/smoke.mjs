@@ -2054,7 +2054,7 @@ await withPage(async (page, base, consoleErrors) => {
 
   /* A verdict on the water stays with the project when its sample is taken
    * out. The handover report then has no analysis to hold it to, and says so. */
-  const gone = await page.evaluate(async () => {
+  const sampleOut = await page.evaluate(async () => {
     const app = window.GWT.app, C = window.GWT.core;
     const kept = { spine: app.store.get('spine'), sample: app.store.get('sources.quality') };
     app.store.set('spine', { stage: 'quality', ledger: {}, signatory: 'A. Kamara' });
@@ -2066,7 +2066,7 @@ await withPage(async (page, base, consoleErrors) => {
     await app.recompute();
     app.goto('spine');
     const out = { verdict: signed.rows[0] && signed.rows[0][2], signed: signed.notes.join(' '),
-      gone: app.signOffFor('handover'),
+      after: app.signOffFor('handover'),
       said: (document.querySelector('#page-host').textContent.match(/\d of \d stages signed/) || [])[0],
       sentence: C.phrase('signoff.figures_gone', { label: 'Water quality verdict' }) };
     app.store.set('sources.quality', kept.sample);
@@ -2075,14 +2075,15 @@ await withPage(async (page, base, consoleErrors) => {
     return out;
   });
   check('spine: a verdict whose sample was taken out is printed with a sentence that says so',
-    !!gone.verdict && !gone.signed.includes(gone.sentence) && gone.gone.rows.length === 1 &&
-    gone.gone.rows[0][2] === gone.verdict && gone.gone.notes.includes(gone.sentence) &&
-    !gone.gone.notes.some((note) => note.includes('signed again')) && gone.said === '0 of 2 stages signed',
-    JSON.stringify(gone));
+    !!sampleOut.verdict && !sampleOut.signed.includes(sampleOut.sentence) &&
+    sampleOut.after.rows.length === 1 && sampleOut.after.rows[0][2] === sampleOut.verdict &&
+    sampleOut.after.notes.includes(sampleOut.sentence) &&
+    !sampleOut.after.notes.some((note) => note.includes('signed again')) &&
+    sampleOut.said === '0 of 2 stages signed', JSON.stringify(sampleOut));
 
   /* A project of the first version: it signed a decision without a name as
    * "unsigned", and had other words for a design whose yield is still to come. */
-  const older = await page.evaluate(async () => {
+  const firstVersion = await page.evaluate(async () => {
     const app = window.GWT.app, C = window.GWT.core;
     const open = JSON.stringify(app.projectPayload());
     const file = JSON.parse(open);
@@ -2106,10 +2107,10 @@ await withPage(async (page, base, consoleErrors) => {
     return out;
   });
   check('spine: a first-version project opens with its decisions read in the words of today, and none of nobody\'s',
-    JSON.stringify(older) === JSON.stringify({ stages: ['design'], signatory: null, contract: null,
+    JSON.stringify(firstVersion) === JSON.stringify({ stages: ['design'], signatory: null, contract: null,
       value: 'the design, its yield still pending',
       notes: ['Design and safe yield: signed while a check on the figures was still flagged.'],
-      said: '1 of 3 stages signed' }), JSON.stringify(older));
+      said: '1 of 3 stages signed' }), JSON.stringify(firstVersion));
 
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
