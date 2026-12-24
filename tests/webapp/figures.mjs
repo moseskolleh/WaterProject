@@ -33,6 +33,9 @@ async function faults(print) {
       [box.x + box.width - s, box.y + box.height - s], [box.x + s, box.y + box.height - s]]
       .map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
   };
+  /* the line box of a text is taller than its letters, by this share of its
+   * size at the top and at the foot */
+  const SPARE = 0.16;
   const meet = (one, two) => [one, two].every((box) => [0, 1].every((k) => {
     const dx = box[k + 1][0] - box[k][0], dy = box[k + 1][1] - box[k][1];
     const size = Math.hypot(dx, dy) || 1;
@@ -70,8 +73,7 @@ async function faults(print) {
     svg.setAttribute('height', height);
     host.appendChild(svg);
     const texts = Array.from(svg.querySelectorAll('text')).filter((t) => t.textContent.trim());
-    /* the line box of a text is taller than its letters */
-    const boxes = texts.map((t) => corners(t, Number(t.getAttribute('font-size')) * 0.16));
+    const boxes = texts.map((t) => corners(t, Number(t.getAttribute('font-size')) * SPARE));
     texts.forEach((t, i) => {
       const outside = boxes[i].some(([x, y]) => x < -1 || y < -1 || x > width + 1 || y > height + 1);
       if (outside) said.push(`"${t.textContent}" runs off the figure`);
@@ -87,6 +89,18 @@ async function faults(print) {
       said.push('no plot or no key found');
     }
     if (ground) grounded(svg, ground, said);
+    /* the name of a sounding stands clear of the ground, walked a pixel at a
+     * time, and of every peg, wherever on the line it is written */
+    const pegs = Array.from(svg.querySelectorAll('[data-peg]')).filter((peg) => !peg.closest('[data-key]'));
+    const surface = Array.from(svg.querySelectorAll('[data-ground]')).flatMap((line) =>
+      Array.from({ length: Math.ceil(line.getTotalLength()) }, (_, d) => line.getPointAtLength(d)));
+    svg.querySelectorAll('[data-station]').forEach((label) => {
+      const box = corners(label, SPARE * Number(label.getAttribute('font-size')));
+      if (surface.some((at) => at.x > box[0][0] && at.x < box[1][0] && at.y > box[0][1] && at.y < box[2][1])) {
+        said.push(`"${label.textContent}" is written on the ground`);
+      }
+      if (pegs.some((peg) => meet(box, corners(peg)))) said.push(`"${label.textContent}" is written on a peg`);
+    });
     if (plot) {
       const [left, top, w, h] = plot.getAttribute('data-plot').split(' ').map(Number);
       plot.querySelectorAll('path,line').forEach((node) => {
@@ -229,7 +243,8 @@ async function faults(print) {
 
     /* the figures along the survey line: a walked line, one with a gap too
      * wide to join, one with pegs almost together and stations nobody
-     * levelled, and one with more pegs than there is room for */
+     * levelled, one over a hill with names far wider than the ground between
+     * the pegs, and one with more pegs than there is room for */
     const E = 178000, N = 1000000;
     [['a walked line', [['VES 1', 0, 0, 84, [1450, 310, 95, 4200], [0.9, 3.4, 13]],
       ['VES 2', 70, 24, 81.5, [1200, 280, 60, 3900], [1.2, 4.1, 21]],
@@ -240,6 +255,8 @@ async function faults(print) {
     ['close pegs', [['VES 1', 0, 0, 70, [320, 60, 4200], [2.5, 16]], ['VES 2', 12, 0, null, [320, 60, 4200], [2.5, 14]],
       ['Kuntolo school', 200, 0, 64, [320, 60, 4200], [2.5, 12]],
       ['Kuntolo market', 215, 4, 66, [3200, 60, 4200], [0.5, 12]]]],
+    ['wide names', [0, 57, 105, 142, 197, 249, 295].map((e, k) => [`Rokel primary school VES ${k + 1}`, e, 0,
+      [64, 65, 80, 79, 78, 66, 64][k], [320, 60, 4200], [2.5, 12 + k]])],
     ['twelve pegs', Array.from({ length: 12 }, (_, k) => [`VES ${k + 1}`, 60 * k, 0, 70 + 3 * Math.sin(k),
       [900 + 100 * k, 200 + 10 * k, 40 + 6 * k, 4200], [0.7 + 0.1 * k, 3 + 0.4 * k, 9 + k]])],
     ].forEach(([name, stations]) => {

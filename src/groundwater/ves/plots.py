@@ -522,7 +522,28 @@ def title_over(paper: Paper, title: str, places: Sequence[tuple[float, float]], 
             lines.append(word)
         else:
             lines[-1] = longer
-    ax.set_title("\n".join(lines), pad=max(size * 1.2 - min(up for _x, up in places), 6.0))
+    ax.set_title("\n".join(lines), pad=_name_room(min(up for _x, up in places), size))
+
+
+def _name_room(up: float, size: float = NAME_SIZE) -> float:
+    """How far over the frame the title clears a name written at ``up``."""
+    return max(size * 1.2 - up, 6.0)
+
+
+def settle(paper: Paper, title: str, places: Sequence[tuple[float, float]]) -> Paper:
+    """Give the axes their place, with the title over the names of the stations.
+
+    Names lifted over each other take more height than one line of them. The
+    figure is made taller by that, and what is drawn under them keeps its
+    size: on a ground profile that lost it the pegs came closer together, and
+    lifted the names onto the title.
+    """
+    figure, ups = paper.ax.figure, [up for _x, up in places]
+    title_over(paper, title, places)
+    figure.set_figheight(figure.get_figheight() + (_name_room(min(ups)) - _name_room(max(ups))) / 72.0)
+    figure.draw_without_rendering()
+    figure.set_layout_engine("none")
+    return Paper(paper.ax)
 
 
 def plain_colour_bar(bar) -> None:
@@ -1239,11 +1260,7 @@ def plot_geoelectric_section(
             stations = [paper.at(x, 0.0) for x in positions]
             return stations, place_names(stations, wide, -30.0, paper.width + 20.0)
 
-        title_over(paper, title, names(paper)[1])
-        fig.draw_without_rendering()
-        fig.set_layout_engine("none")
-
-        paper = Paper(ax)
+        paper = settle(paper, title, names(paper)[1])
         edges = _column_edges(paper, positions, half_w)
         _draw_ground(paper, ground, edges, cmap, norm)
         _fade_out(ax, depth_max * (1.0 - _FADE), depth_max, style.background)

@@ -2043,6 +2043,45 @@ def test_the_names_on_a_ground_profile_stand_clear_of_the_ground():
     plt.close(fig)
 
 
+@pytest.mark.parametrize("levels", [
+    (72.5, 75.0, 75.3, 73.5, 70.6, 68.3, 64.5),
+    # a hill, whose foot is under the names at the ends of the line
+    (64.0, 65.0, 80.0, 79.0, 78.0, 66.0, 64.0),
+])
+@pytest.mark.parametrize("name", ["VES {}", "Rokel VES {}", "Rokel primary school VES {}"])
+def test_names_over_a_ground_profile_stand_clear_of_the_title_the_pegs_and_each_other(name, levels):
+    """Seven soundings on 295 m of ground. Their names are lifted over each
+    other, and the title was given its place before the last of them had
+    theirs: it was printed over one. Those at the ends of the line are kept on
+    the figure, over ground that is not that of their pegs."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import ground_profile_along_traverse
+
+    walk = zip((0, 57.2, 105.2, 142.3, 197.1, 249.3, 295.3), levels, strict=True)
+    _s, interps = _stations([(name.format(k + 1), _E + x, _N, level, *_H) for k, (x, level) in enumerate(walk)])
+    fig = ground_profile_along_traverse(interps)
+    fig.draw_without_rendering()
+    ax, renderer = fig.axes[0], fig.canvas.get_renderer()
+    names = [t.get_window_extent(renderer) for t in ax.texts]
+    assert [t.get_text() for t in ax.texts] == [name.format(k + 1) for k in range(7)]
+    for k, a in enumerate(names):
+        for b in names[k + 1:]:
+            assert min(a.x1, b.x1) <= max(a.x0, b.x0) or min(a.y1, b.y1) <= max(a.y0, b.y0)
+    title = ax.title.get_window_extent(renderer)
+    assert max(box.y1 for box in names) < title.y0 and title.y1 <= fig.bbox.y1
+    points = np.vstack([ax.transData.transform(np.column_stack(line.get_data())) for line in ax.get_lines()])
+    pegs = [ax.transData.transform((x, z)) for x, z in zip(*ax.get_lines()[0].get_data(), strict=True)]
+    for box in names:
+        across = np.linspace(max(box.x0, points[0, 0]), min(box.x1, points[-1, 0]), 50)
+        assert (np.interp(across, points[:, 0], points[:, 1]) < box.y0).all()
+        # the peg stands 10.5 points out of the ground
+        assert not [x for x, y in pegs if box.x0 < x < box.x1 and y + 10.5 * fig.dpi / 72 > box.y0]
+    # however far the names are lifted, the ground under them keeps its size
+    assert ax.get_position().height * fig.get_figheight() > 1.9
+    plt.close(fig)
+
+
 def test_the_pseudosection_cuts_no_reading_in_half():
     """The frame ran through the end stations and the widest spacing, and the
     colour bar was numbered 2 x 10^2."""

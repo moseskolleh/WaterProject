@@ -921,6 +921,7 @@ def ground_profile_along_traverse(
         draw_grass,
         mark_stations,
         place_names,
+        settle,
         title_over,
     )
 
@@ -966,31 +967,25 @@ def ground_profile_along_traverse(
                 # the peg stands on a little of its own ground at either end
                 grounds.append([(points[0][0] - 7.0, points[0][1]), *points, (points[-1][0] + 7.0, points[-1][1])])
             pegs = [paper.at(chainage[k], elevation[k]) for k in known]
-            # a name clears the highest ground under the whole of it
-            tops = []
+            # a name clears the highest ground under the whole of it, where it
+            # is written: at an end of the line that is not over its own peg
+            left, right, tops = 3.0, paper.width + 6.0, []
             for (x, y), wide in zip(pegs, widths, strict=True):
-                under = [y]
+                x, under = min(max(x, left + wide / 2), right - wide / 2), [y]
                 for ground in grounds:
                     xs, ys = [u for u, _v in ground], [v for _u, v in ground]
                     under += [v for u, v in ground if abs(u - x) < wide / 2 + 3.0]
                     under += [float(np.interp(u, xs, ys)) for u in (x - wide / 2 - 3.0, x + wide / 2 + 3.0)
                               if xs[0] <= u <= xs[-1]]
                 tops.append((x, min(under)))
-            return paper, grounds, pegs, place_names(tops, widths, 3.0, paper.width + 6.0)
+            return paper, grounds, pegs, place_names(tops, widths, left, right)
 
+        # once for the elevations beside the axis, which take some of its width
         lay(30.0)
+        fig.draw_without_rendering()
+        paper, _grounds, _pegs, places = lay(30.0)
+        settle(paper, title, places)
         paper, grounds, pegs, places = lay(30.0)
-        for _pass in range(4):
-            # Names lifted clear of each other may rise out of the frame, where
-            # the title makes room for them. That takes height from the ground,
-            # the pegs come closer together, and another name may have to rise.
-            highest = min(up for _x, up in places)
-            title_over(paper, title, places)
-            fig.draw_without_rendering()
-            paper, grounds, pegs, places = lay(30.0)
-            if min(up for _x, up in places) >= highest - 0.5:
-                break
-        fig.set_layout_engine("none")
         title_over(paper, title, places)
         for run, ground in zip(state["runs"], grounds, strict=True):
             draw_earth(paper, ground)
@@ -1164,7 +1159,7 @@ def apparent_resistivity_pseudosection(
     uncorrelated = [
         (ordered[k].sounding_id or "VES", ordered[k + 1].sounding_id or "VES", stations[k + 1] - stations[k])
         for k in range(len(stations) - 1) if apart(k, k + 1)]
-    from ..ves.plots import NAME_SIZE, Paper, place_names, plain_colour_bar, title_over
+    from ..ves.plots import NAME_SIZE, Paper, place_names, plain_colour_bar, settle, title_over
 
     with figure_context(style):
         fig, ax = plt.subplots(figsize=(style.figure_width_in, 3.2), layout="constrained")
@@ -1246,10 +1241,7 @@ def apparent_resistivity_pseudosection(
                                -30.0, paper.width + 20.0, over=3.0)
 
         station_names = [sounding.sounding_id or "VES" for sounding in ordered]
-        title_over(paper, title, named(paper))
-        fig.draw_without_rendering()
-        fig.set_layout_engine("none")
-        paper = Paper(ax)
+        paper = settle(paper, title, named(paper))
         title_over(paper, title, named(paper))
         for at, name, (x_name, y_name) in zip(stations, station_names, named(paper), strict=True):
             if y_name < -NAME_SIZE * 1.2:
