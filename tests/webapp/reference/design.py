@@ -30,6 +30,8 @@ _TIMBO_ROWS = [
     [20, 45, "Light colour granite"], [45, 50, "Light colour granite, fracture zone 49-52 m"],
     [50, 70, "Light colour granite"],
 ]
+# What an interval holds: its top, its bottom, the driller's words and, where
+# the hole was drilled at more than one diameter, the bit in inches.
 DESIGN_CASES = [
     # every range a fracture phrase names, in the wordings drillers use
     {"total": 60, "swl": 5, "intervals": [
@@ -108,6 +110,18 @@ DESIGN_CASES = [
      "rules": {"borehole_diameter_in": 10.0, "casing_diameter_in": 4.0,
                "gravel_pack_above_top_screen_m": 1.0},
      "intervals": [[0, 60, "Granite"]]},
+    # a hole drilled at three diameters, and one too narrow for its casing
+    # from 24 m: the annulus, the gravel and the cement of what was drilled
+    {"total": 70, "grout": 20, "swl": 8.2, "pump": 52, "strikes": [31], "intervals": [
+        [0, 14, "Laterite, red, gravelly", 10], [14, 24, "Weathered granite, brown", 8.5],
+        [24, 40, "Granite, fractured, water at 31 m", 6.5], [40, 70, "Fresh granite, no fractures"]]},
+    {"total": 60, "grout": 12, "swl": 8.2, "strikes": [31], "intervals": [
+        [0, 24, "Laterite, red, gravelly", 8], [24, 40, "Granite, fractured", 4.5],
+        [40, 60, "Fresh granite", 4.5]]},
+    # words that deny a fracture, and rock that only mentions clay or sand
+    {"total": 60, "swl": 5, "intervals": [
+        [0, 3, "Topsoil"], [3, 12, "Sandy laterite"], [12, 30, "Fresh granite with clay filled joints"],
+        [30, 34, "Gneiss, no fractures seen"], [34, 40, "Sandstone, fractured"], [40, 60, "Dolerite, massive"]]},
 ]
 
 
@@ -117,7 +131,8 @@ def _case_log(spec):
     return DrillingLog(
         site=SiteMetadata(community="Case"), total_depth_m=spec["total"],
         drilling_method="DTH",
-        intervals=[LithologyInterval(t, b, d) for t, b, d in spec["intervals"]],
+        intervals=[LithologyInterval(t, b, d, bit_diameter_in=bit[0] if bit else None)
+                   for t, b, d, *bit in spec["intervals"]],
         water_strikes_m=list(spec.get("strikes", [])),
         grouting_depth_m=spec.get("grout"),
         installed_screens_m=[tuple(s) for s in spec.get("installed", [])],
@@ -140,6 +155,7 @@ def design_case(spec) -> dict:
         "basis": list(design.design_basis),
         "flags": flags(design.flags),
         "pump": clean(design.pump_intake_m),
+        "cement": clean(inputs_from_design(design).cement_bags),
         "works": default_works(HandoverReportInputs(site=log.site, log=log, design=design)),
     }
 

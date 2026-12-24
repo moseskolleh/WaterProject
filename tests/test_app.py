@@ -219,8 +219,8 @@ def test_two_points_with_one_id_each_show_their_own_odds(app):
         app.session_state["ves_results"] = ([soundings[1], soundings[0]], results2, points)
         app.session_state["ves_ranges"] = (results2, ranges2)
         goto(app, "Geophysics (VES)")
-        table = next(d.value for d in app.dataframe
-                     if phrase("odds.col_short") in d.value.columns)
+        table = next(t.value for t in app.table
+                     if phrase("odds.col_short") in t.value.columns)
         assert table[phrase("odds.col_short")].tolist() == [
             odds_short(expected[lead]), odds_short(expected[1 - lead])]
         written = " ".join(str(m.value) for m in app.markdown)
@@ -2767,16 +2767,16 @@ def test_the_depth_spine_prices_as_the_costing_page_does(sample_data):
     at.run()
     assert not at.exception, at.exception
     estimate = at.session_state["cost_estimate"]
-    # the log enters granite at 25 m: the bill is split there and says so,
-    # where it used the rule of thumb (30 m) whatever the log said
-    assert (estimate.inputs.overburden_m, estimate.inputs.bedrock_m) == (25.0, 45.0)
-    assert any("reaches rock at 25 m" in str(c.value) for c in at.caption)
+    # the log goes through weathered granite into slightly weathered granite
+    # at 30 m: the bill is split there and says that it is by the log
+    assert (estimate.inputs.overburden_m, estimate.inputs.bedrock_m) == (30.0, 40.0)
+    assert any("reaches rock at 30 m" in str(c.value) for c in at.caption)
 
     goto(at, "Depth Spine")
     assert not at.exception, at.exception
     [workspace] = at.get("component_instance")
     costing = json.loads(workspace.proto.json_args)["view"]["costing"]
-    assert costing["quantityBasis"]["overburdenM"] == 25.0
+    assert costing["quantityBasis"]["overburdenM"] == 30.0
     assert costing["price"] == pytest.approx(estimate.price_usd, abs=0.005)
     assert costing["vat"] == pytest.approx(estimate.vat_usd, abs=0.005) and costing["vat"] > 0
     assert costing["directCost"] == pytest.approx(estimate.direct_cost_usd, abs=0.005)

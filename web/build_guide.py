@@ -26,7 +26,7 @@ as CommonMark with tables and no raw HTML, so that the page is a function of
 the guide and of nothing else: no date, no version, no machine.
 
 ``--shrink`` is called by ``web/guide_shots.mjs`` on each picture it takes.
-A screenshot of this app is a few dozen flat colours, and a palette of 128
+A screenshot of this app is a few dozen flat colours, and a palette of 160
 of them is a third the size of the true-colour file; the pictures go on the
 device with the app (``web/build_offline.py``), where the size is paid for
 in somebody's mobile data.
@@ -50,9 +50,9 @@ PICTURES = DOCS / "guide"
 RECORD = REPO / "web" / "guide"
 
 # How many colours a repacked screenshot keeps. The app's pages are flat
-# greys and one green; the maps and charts are the most colourful thing in
-# them and show no banding at this many.
-PALETTE = 128
+# greys and one green; the maps and the drawings are the most colourful thing
+# in them and show no banding at this many.
+PALETTE = 160
 
 
 class GuideError(Exception):
@@ -281,8 +281,14 @@ def shrink(paths: list[str]) -> None:
         path = Path(name)
         before = path.stat().st_size
         with Image.open(path) as picture:
-            packed = picture.convert("RGB").quantize(
-                colors=PALETTE, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE
+            # Where there are too many colours the palette covers all of them
+            # rather than the commonest: beside a borehole drawing the few
+            # green pixels of the app's mark came out brown.
+            colours = picture.convert("RGB")
+            few = colours.getcolors(maxcolors=PALETTE) is not None
+            packed = colours.quantize(
+                colors=PALETTE, method=Image.Quantize.MEDIANCUT if few else Image.Quantize.MAXCOVERAGE,
+                kmeans=0 if few else 1, dither=Image.Dither.NONE
             )
         packed.save(path, "PNG", optimize=True)
         print(f"{path.name}: {before:,} -> {path.stat().st_size:,} bytes")

@@ -499,10 +499,9 @@ def build_geophysical_report(
     rb.paragraph(
         f"{plural(len(soundings), 'vertical electrical sounding')} "
         f"({labels}) {'was' if len(soundings) == 1 else 'were'} recorded with "
-        f"the {' and '.join(arrays)} electrode configuration, to determine the "
-        "formation resistivities and the depth to bedrock, and whether water "
-        "bearing fractures or a saturated weathered zone are present at depth "
-        "and how thick they are. No resistivity profiling record was supplied"
+        f"the {' and '.join(arrays)} electrode configuration, "
+        + phrase("ground.purpose_sediment" if _on_sediment(site) else "ground.purpose_rock")
+        + ". No resistivity profiling record was supplied"
         + ("." if not inputs.profiling_note else
            "; the profiling note above describes what was run."),
         align="justify",
@@ -555,7 +554,7 @@ def build_geophysical_report(
                                _on_sediment(site), tied)
     rb.bullets(conclusions)
     rb.paragraph("Recommendations:", bold=True)
-    rb.bullets(_recommendations(inputs.interpretations, tied))
+    rb.bullets(_recommendations(inputs.interpretations, tied, _on_sediment(site)))
 
     # ---- 6 limitations and uncertainty -----------------------------------------
     rb.heading("6. Limitations and Uncertainty", 1)
@@ -1616,6 +1615,7 @@ def _conclusions(
 def _recommendations(
     interpretations: list[SiteInterpretation],
     tied: list[SiteInterpretation] | tuple = (),
+    on_sediment: bool = False,
 ) -> list[str]:
     best = _preferred(interpretations)
     if tied:
@@ -1661,9 +1661,8 @@ def _recommendations(
     items.append(
         f"The drilling depth should be {depths}, to cut across the probable "
         "water zones."
-        + (f" Where the depth is a minimum, {reason}: drill on while the "
-           "formation is water bearing, guided by the strikes and the "
-           "penetration rate, and stop in fresh rock."
+        + (f" Where the depth is a minimum, {reason}: "
+           + phrase("ground.drill_on_sediment" if on_sediment else "ground.drill_on_rock")
            if reason else "")
     )
     items.append(

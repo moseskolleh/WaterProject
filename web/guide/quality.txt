@@ -16,14 +16,14 @@ Corrosivity Strongly corrosive Ryznar 11.37 Check Water is chemically aggressive
 stainless rising main and pump components. Results against guideline values Parameter Result Unit
 WHO health National Status Remark pH 5.9 pH units – 6.5-8.5 Exceeds acceptability exceeds the
 national acceptability limit (6.5-8.5), which is provisional; the WHO acceptability value is 6.5-8.5
-Electrical conductivity 185 uS/cm – 2500 Within limits – TDS 120 mg/L – 1000 Within limits –
-Turbidity 3.2 NTU – 5 Within limits – Temperature 27.4 deg C – – No guideline No guideline value
-Total hardness 58 mg/L as CaCO3 – 500 Within limits – Alkalinity 46 mg/L as CaCO3 – – No guideline
-No guideline value Calcium 14.2 mg/L – – No guideline No guideline value Magnesium 5.5 mg/L – – No
+Electrical conductivity 185 µS/cm – 2500 Within limits – TDS 120 mg/L – 1000 Within limits –
+Turbidity 3.2 NTU – 5 Within limits – Temperature 27.4 °C – – No guideline No guideline value Total
+hardness 58 mg/L as CaCO₃ – 500 Within limits – Alkalinity 46 mg/L as CaCO₃ – – No guideline No
+guideline value Calcium 14.2 mg/L – – No guideline No guideline value Magnesium 5.5 mg/L – – No
 guideline No guideline value Sodium 12.6 mg/L – 200 Within limits – Potassium 2.1 mg/L – – No
 guideline No guideline value; occurs at low levels in natural water Bicarbonate 56 mg/L – – No
 guideline No guideline value Chloride 18.4 mg/L – 250 Within limits – Sulfate 6.8 mg/L – 250 Within
-limits – Nitrate (as NO3) 8.2 mg/L 50 50 Within limits – Nitrite (as NO2) < DL mg/L 3 3 Below
+limits – Nitrate (as NO₃) 8.2 mg/L 50 50 Within limits – Nitrite (as NO₂) < DL mg/L 3 3 Below
 detection below detection limit (0.01 mg/L), which is at or under the limit of 3 mg/L Ammonia (as N)
 0.12 mg/L – 1.5 Within limits – Fluoride 0.22 mg/L 1.5 1.5 Within limits – Iron 0.85 mg/L – 0.3
 Exceeds acceptability exceeds the national acceptability limit (0.3), which is provisional; the WHO
@@ -55,13 +55,14 @@ Stability Index (RSI) 11.37 Aggressive Index (AI) 9.11 Larson-Skold ratio 0.72 S
 stainless steel (grade 304 or 316) for the rising main and pump components, and avoid galvanised
 iron and mild steel, which corrode rapidly in this water and are a leading cause of premature pump
 failure. Inspect the rising main and the wetted metal parts of the pump for corrosion at each
-service. Hydrochemical facies The water is a mixed-cation-HCO3 type (Ca 40%, Mg 26%, Na+K 34%; HCO3
-58%, Cl 33%, SO4 9%, in milliequivalent percent): a bicarbonate water with no single dominant
+service. Hydrochemical facies The water is a mixed-cation-HCO₃ type (Ca 40%, Mg 26%, Na+K 34%; HCO₃
+58%, Cl 33%, SO₄ 9%, in milliequivalent percent): a bicarbonate water with no single dominant
 cation, in which calcium and magnesium together still outweigh sodium and potassium; a fresh water
 of the kind weathering of silicate rock gives, with the sodium share pointing to feldspar weathering
-or some ion exchange along the flow path. Piper diagram Ca Na+K Mg HCO₃ Cl SO₄ SO₄ + Cl increases
-upward; Na + K increases to the right WQ-BH1-01 — mixed-HCO3 water type Piper trilinear diagram PNG
-SVG Na+K Cl Ca HCO3 Mg SO4 meq/L — cations left, anions right Stiff diagram — WQ-BH1-01 Stiff
+or some ion exchange along the flow path. Piper diagram ← Ca²⁺ Mg²⁺ → Na⁺ + K⁺ → Cl⁻ → ← HCO₃⁻ +
+CO₃²⁻ ← SO₄²⁻ SO₄²⁻ + Cl⁻ → ← Ca²⁺ + Mg²⁺ Cations (% of meq/L) Anions (% of meq/L) Ca-Mg-HCO₃ Na-Cl
+Ca-Mg-Cl-SO₄ Na-HCO₃ WQ-BH1-01: mixed-cation-HCO₃ type Piper trilinear diagram PNG SVG Na⁺ + K⁺ Cl⁻
+Ca²⁺ HCO₃⁻ + CO₃²⁻ Mg²⁺ SO₄²⁻ ← Cations (meq/L) Anions (meq/L) → Stiff diagram - WQ-BH1-01 Stiff
 diagram PNG SVG Sampling photographs Photos stay on this machine and travel inside the project file.
 Sampling at the wellhead ＋ Drop a photo, click to choose, or paste Sample appearance ＋ Drop a photo,
 click to choose, or paste Against a white background, for colour and turbidity Field meter reading ＋

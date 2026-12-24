@@ -127,7 +127,7 @@ results shared with the community critical — Yes No N/A Field acceptance check
 (mm) Screen and pack Design yield (L/s) Screen open area (m²) Casing outer diameter (mm) Filter pack
 Pack D50 (mm) Aquifer D50 (mm) Drilled metres Logged (m) Invoiced (m) Disinfection Water column (m)
 Enter the water column and the casing inner diameter for the dose. Check Measured Acceptance limit
-Result Note Specific capacity 0.09 m3/h per m >= 1 m3/h per m for a handpump fail Below the handpump
+Result Note Specific capacity 0.09 m³/h per m >= 1 m³/h per m for a handpump fail Below the handpump
 rule of thumb; review the test data and the pump setting before acceptance. Handpump corrosion risk
 pH 5.9 >= 6.5 for galvanised iron components fail Corrosive water: specify stainless steel (grade
 304/316) or uPVC riser pipes and rods; galvanised iron can fail within months and taint the water

@@ -1160,7 +1160,8 @@ await withPage(async (page, base, consoleErrors) => {
     const design = specs.design.map((spec) => {
       const log = {
         site: { community: 'Case' }, total_depth_m: spec.total, drilling_method: 'DTH',
-        intervals: spec.intervals.map((r) => ({ top_m: r[0], bottom_m: r[1], description: r[2] })),
+        intervals: spec.intervals.map((r) => ({ top_m: r[0], bottom_m: r[1], description: r[2],
+          bit_diameter_in: r.length > 3 ? r[3] : null })),
         water_strikes_m: spec.strikes || [],
         grouting_depth_m: spec.grout === undefined ? null : spec.grout,
         installed_screens_m: spec.installed || [],
@@ -1177,6 +1178,7 @@ await withPage(async (page, base, consoleErrors) => {
         basis: d.design_basis.slice(),
         flags: d.flags.map((f) => [f.level, f.code, f.message]),
         pump: d.pump_intake_m,
+        cement: C.inputsFromDesign(d, {}).cement_bags,
         works: GWT.docx.handoverWorks({ log, design: d }),
       };
     });
@@ -1201,7 +1203,7 @@ await withPage(async (page, base, consoleErrors) => {
 
   const R = reference;
   R.design_cases.forEach((ref, i) => {
-    for (const key of ['rows', 'basis', 'flags', 'pump', 'works']) {
+    for (const key of ['rows', 'basis', 'flags', 'pump', 'cement', 'works']) {
       check(`design case ${i + 1}: ${key}`,
         JSON.stringify(cases.design[i][key]) === JSON.stringify(ref[key]),
         `js ${JSON.stringify(cases.design[i][key])}\n     py ${JSON.stringify(ref[key])}`);

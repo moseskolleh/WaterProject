@@ -386,29 +386,30 @@ def build_handover_report(
     recs.extend(inputs.extra_recommendations)
     rb.bullets(recs)
 
-    rb.sign_off("handover", inputs.decisions, analysis=inputs.pumping, assessment=inputs.quality)
-
-    # ---- references and glossary -----------------------------------------------
-    rb.references(references_for("handover"))
-    rb.glossary(GLOSSARY)
-
     # ---- signatures ----------------------------------------------------------------------
     rb.heading("8. Handover Signatures", 1)
-    rb.paragraph(
+    signed = [rb.paragraph(
         "The works described above are handed over to the client and the "
         "community in working condition."
-    )
+    )]
     for role, name in (
         ("For the contractor", inputs.contractor_rep or site.contractor),
         ("For the client", inputs.client_rep or site.client),
         ("For the community / WASH committee", inputs.community_rep),
     ):
-        rb.keep_together([
+        signed += [
             rb.paragraph(""),
             rb.paragraph("." * 30),
             rb.paragraph(f"{role}: {name}", bold=True),
             rb.paragraph("Date: ........................"),
-        ])
+        ]
+    # one page to sign, with what is signed for at the head of it
+    rb.keep_together(signed)
+    rb.sign_off("handover", inputs.decisions, analysis=inputs.pumping, assessment=inputs.quality)
+
+    # ---- references and glossary -----------------------------------------------
+    rb.references(references_for("handover"))
+    rb.glossary(GLOSSARY)
 
     return rb.save(out_path)
 

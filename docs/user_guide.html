@@ -467,12 +467,12 @@ length, the end of the shift or a breakdown. The list is the toolkit's
 own lithology classes, the ones the design and the Depth Spine read a log
 by, so the formation is never a word the design reads as something else.
 The note goes after the class, and a note that would make the row read as
-another class is refused: &quot;Weathered rock, sandy&quot; would read as sand and
-gravel, and saprolite logged as &quot;Clay, soft saprolite&quot; would read as
-saprolite. A fracture zone is logged as an interval of its own: a depth
-range in the note (&quot;Fracture zone, 27-28 m&quot;) is read as a zone inside the
-row, with the rest of the row as other material, and is refused. A water
-strike is never written in the note: it has its own box.</p>
+another class is refused: &quot;Weathered rock, fractured&quot; would read as a
+fracture zone, and &quot;Clay, soft saprolite&quot; would read as saprolite. A
+fracture zone is logged as an interval of its own: a depth range in the
+note (&quot;Fracture zone, 27-28 m&quot;) is read as a zone inside the row, with the
+rest of the row as other material, and is refused. A water strike is never
+written in the note: it has its own box.</p>
 <p><strong>The penetration rate</strong> is the time from <em>Start drilling</em> to the log of
 the interval, on the device clock, over its length, in minutes per metre.
 Rod changes inside an interval count in it; press <em>Log it and stop</em> and
@@ -914,7 +914,7 @@ for step discharges).</li>
 <figure class="shot wide"><img src="guide/ves-sounding.png" alt="Further down the same page: tiles for the fit error, aquifer thickness and maximum drilling depth of sounding A, then its sounding curve and layered model." width="1120" height="760" loading="lazy" decoding="async"><figcaption>Further down, each sounding has its headline numbers, the measured curve against the model, and the layered model. Every figure downloads as PNG or SVG, and where there is a Table link it shows the figure&#x27;s numbers.</figcaption></figure>
 <figure class="shot wide"><img src="guide/pumping.png" alt="The Pumping test page with the Kuntoloh step test loaded: the file row and a table of the three steps with an empty discharge column." width="1120" height="760" loading="lazy" decoding="async"><figcaption>The Pumping test page asking for what the sheet left out: the discharge of each step.</figcaption></figure>
 <figure class="shot wide"><img src="guide/pumping-analysis.png" alt="The analysis card of the Pumping test page: a diagnostic plot, a Cooper-Jacob straight line fit and a Theis recovery plot." width="1120" height="760" loading="lazy" decoding="async"><figcaption>The analysis of a test whose discharge is known (Dr. Timbo&#x27;s Residence): the diagnostic plot, the Cooper-Jacob line and the recovery. The table under them gives each method&#x27;s transmissivity and whether it is adopted.</figcaption></figure>
-<figure class="shot wide"><img src="guide/design.png" alt="The Borehole design page: tiles for total depth, screen, casing, annular fill and pump intake, two messages, and the construction drawing beside its table." width="1120" height="760" loading="lazy" decoding="async"><figcaption>Borehole design from the drilling log: the headline numbers, what the checks found, and the construction drawing to scale.</figcaption></figure>
+<figure class="shot tall"><img src="guide/design.png" alt="The construction drawing on the Borehole design page: the formation in the driller&#x27;s words, and the hole cut through it with its casing, screens, grout, water level and handpump, each named with its depths, over a key." width="1120" height="1290" loading="lazy" decoding="async"><figcaption>Borehole design from the drilling log: the construction drawing, to scale in depth.</figcaption></figure>
 <figure class="shot wide"><img src="guide/quality.png" alt="The Water quality page: a red verdict, Treat before use, naming manganese, above tiles for the water quality index, hazard index, ionic balance and corrosivity." width="1120" height="760" loading="lazy" decoding="async"><figcaption>Water quality: the verdict first, in words, then the numbers behind it.</figcaption></figure>
 <h2 id="7-costing-boq">7. Costing &amp; BoQ</h2>
 <p>In the browser app: <a href="index.html#/costing"><code>#/costing</code></a>.</p>
@@ -1084,14 +1084,45 @@ arrow keys, 0.1 m a press and 1 m with Shift - and the toolkit re-runs
 the design around it: the casing string, the annulus, the acceptance
 checks and the bill of quantities all come back recomputed. A screen
 moved here is a screen moved everywhere, including on the Borehole
-design page and in the completion report.</p>
+design page and in the completion report. The drawing can be saved as a
+picture from the buttons under it.</p>
 <p>Three stages carry one professional opinion each - the design, the
-water quality verdict and the price to the client. Accepting is one
-press; overriding costs a value and a written reason, because the
+water quality verdict and the price to the client. Each is signed with
+a name and role, and the project's supervisor is offered. Accepting is
+one press; overriding costs a value and a written reason, because the
 override is what ends up in front of the client with a name on it.
-Moving a screen clears the design and costing signatures, since a
-signature has to belong to the numbers that were in front of the
-person at the time.</p>
+Changing the design (a screen moved, or another depth, level or pump
+intake typed on the Borehole design page) clears the design and costing
+signatures, since a signature has to belong to the numbers that were in
+front of the person at the time. Where a new test, sample or unit rate
+changes what the toolkit recommends, the decision stays, and the page
+and the reports both say that the figures have changed since and that
+it needs to be signed again.</p>
+<p>The screens and the decisions are saved with the project in both apps,
+and the reports that carry a signed figure print the decision under
+<em>Professional Sign-off</em>:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Printed in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Design and safe yield</td>
+<td>completion, pumping test and handover reports</td>
+</tr>
+<tr>
+<td>Water quality verdict</td>
+<td>water quality and handover reports</td>
+</tr>
+<tr>
+<td>Price to client</td>
+<td>cost estimate and payment certificate</td>
+</tr>
+</tbody>
+</table></div>
 <p>The price on the costing stage is the Costing &amp; BoQ page's price for
 the design on the section, in both apps: the unit rates as edited
 there, and its overheads, margin, contingency, VAT, exchange rate,
@@ -1648,7 +1679,18 @@ carries its data attribution, and the study area, geological and
 aquifer maps embed automatically into the geophysical survey and
 handover reports.</p>
 <figure class="shot wide"><img src="guide/site.png" alt="The top of the Site and maps page: the project and location fields, filled in for Rokel." width="1120" height="760" loading="lazy" decoding="async"><figcaption>Site &amp; maps starts with the site details every report carries.</figcaption></figure>
-<figure class="shot wide"><img src="guide/site-map.png" alt="A map of Sierra Leone with its districts and a marker at Rokel, with a scale bar, a north arrow and a latitude and longitude grid." width="1120" height="760" loading="lazy" decoding="async"><figcaption>Where the site sits. The maps are drawn from layers carried with the app, so they need no network.</figcaption></figure>
+<figure class="shot wide"><img src="guide/site-map.png" alt="A map of Sierra Leone with its hills, rivers, main roads, towns and districts and a star at Rokel, with a scale bar, a north arrow, a latitude and longitude grid and a key." width="1120" height="1110" loading="lazy" decoding="async"><figcaption>Where the site sits. The maps are drawn from layers carried with the app, so they need no network.</figcaption></figure>
+<p><strong>What the maps are drawn on.</strong> Every map stands on the real ground: the
+shore, the rivers and creeks, the roads and the towns of OpenStreetMap,
+the shape of the land from the SRTM elevation survey, and the borders of
+the country, its sixteen districts and its chiefdoms as they have been
+since 2017 (OCHA COD-AB, from Statistics Sierra Leone). It is all carried
+with the app, so a map needs no network, and its sources are named under
+it. A wide map shows the trunk roads and the main towns; a closer one
+adds the smaller roads, creeks and villages. The key names only what is on
+the map in front of you. The ground is drawn to about 40 m: it is there to
+find a place by, not to measure from, and a survey less than 1.5 km across
+leaves it out rather than draw a road through the wrong peg.</p>
 <p><strong>Study area &amp; setting</strong> - the study area at a scale where the
 distances can be read off the scale bar, with the chiefdom boundaries
 around the site, the survey points, any water points already looked
@@ -1703,7 +1745,9 @@ unmapped ground is actually in the window, so its absence means there is
 none, not that nobody checked.</p>
 <p><strong>Topography</strong> - no elevation model is bundled with this toolkit and
 none is downloaded, so the terrain is worked out from files you supply,
-and every figure names their source. Both apps read GeoTIFF and <code>.hgt</code>
+and every figure names their source. (The hills behind the other maps are
+a shaded picture. It holds no height that can be read off or worked
+with, and nothing is calculated from it.) Both apps read GeoTIFF and <code>.hgt</code>
 tiles and analyse the ground around the site: the Python app on its
 Topography tab, the browser app on the <em>Topography and terrain</em> card
 (<a href="index.html#/site/terrain"><code>#/site/terrain</code></a>).
