@@ -1030,7 +1030,9 @@
   function mapFrame(spec) {
     var box = spec.box, wide = spec.wide, high = spec.high, zone = spec.zone || null;
     var extent = spec.extent || box;
-    var table = mapTable(), colours = table.colours, sizes = table.type;
+    var table = mapTable(), colours = table.colours, sizes = Object.assign({}, table.type);
+    Object.keys(sizes).forEach(function (kind) { sizes[kind] = nameSize(spec.page, sizes[kind]); });
+    var dots = TOWN_DOTS.map(function (dot) { return tenth(dot * spec.page.names, 100); });
     var widthKm = zone ? (extent[2] - extent[0]) / 1000 : boxWidthKm(box);
     var detail = detailFor(widthKm);
     var ground = !spec.plain && groundCovers(box) ? theGround() : null;
@@ -1040,6 +1042,9 @@
     var townsKept = [], townsNamed = [];
     /* whether names are only being tried on the board: see onTrial */
     var trying = false;
+    /* whether anything on the map is the boundaries': a border, the name of a
+     * district or a chiefdom, or the thumbnail of the country */
+    var bounded = false;
 
     /* longitude and latitude to points from the frame's lower left */
     function toPoints(lon, lat) {
@@ -1247,6 +1252,9 @@
       ['chiefdom', 'district'].forEach(function (kind) {
         if (o.borders.indexOf(kind) >= 0) drawBorder(top, kind);
       });
+      bounded = bounded || ['border'].concat(o.borders).some(function (kind) {
+        return drawnIn(ground.borders[kind], box);
+      });
       stroke(top, ground.borders.border, colours.border_band, table.lines.border_band, { 'stroke-opacity': 0.35 });
       drawBorder(top, 'border');
       if (shore) {
@@ -1329,15 +1337,15 @@
     /* A marker, and the ground under it kept clear of names. One with a title
      * answers the pointer, so that it says its name under it. */
     function marker_(lon, lat, shape, size, colour, options) {
-      var at = toPoints(lon, lat), o = options || {};
-      var node = mapMarker(at[0], high - at[1], shape, size, colour, o.edge || '#FFFFFF', 1);
+      var at = toPoints(lon, lat), o = options || {}, across = tenth(size * spec.page.names, 100);
+      var node = mapMarker(at[0], high - at[1], shape, across, colour, o.edge || '#FFFFFF', 1);
       if (o.title) {
         node.appendChild(svgEl('title', { text: o.title }));
         node.setAttribute('pointer-events', 'all');
       }
       if (o.kind) node.setAttribute('data-marker', o.kind);
       layer.marks.appendChild(node);
-      keepClear(lon, lat, size / 2);
+      keepClear(lon, lat, across / 2);
     }
 
     /* No name within `radius` points of a marker drawn here, and none that
@@ -1404,6 +1412,7 @@
         var w = widestOf(rows, size, o.weight, o.slant) + 2, h = size * 1.12 * rows.length;
         var at = board.inside(shown, w, h, o.need || 0.6);
         if (at) write(at[0], at[1], rows, size, colour, o);
+        bounded = bounded || !!at;
         return !!at;
       });
     }
@@ -1424,7 +1433,7 @@
     function keepHeadquarters() {
       if (!ground) return;
       townsHere(1).forEach(function (town) {
-        var radius = TOWN_DOTS[town.place.rank] / 2;
+        var radius = dots[town.place.rank] / 2;
         if (!town.place.home || !board.dotFits(town.at[0], town.at[1], radius, 0.6)) return;
         board.mark(town.at[0], town.at[1], radius);
         townsKept.push(town.place);
@@ -1442,7 +1451,7 @@
 
     /* One town, its dot and its name, if there is room for both. */
     function nameTown(town) {
-      var place = town.place, at = town.at, dot = TOWN_DOTS[place.rank], kept = townsKept.indexOf(place) >= 0;
+      var place = town.place, at = town.at, dot = dots[place.rank], kept = townsKept.indexOf(place) >= 0;
       if (townsNamed.indexOf(place) >= 0) return true;
       if (!kept && !board.dotFits(at[0], at[1], dot / 2)) return false;
       var tone = !place.home ? colours.country_name : place.rank < 3 ? colours.town : colours.village;
@@ -1610,6 +1619,7 @@
             if (trying) return true;
             leader(line, colour, text);
             write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
+            bounded = true;
             return true;
           });
         });
@@ -1694,7 +1704,7 @@
       ground.peaks.forEach(function (peak) {
         var lon = peak[1], lat = peak[2];
         if (!(lon > box[0] && lon < box[2] && lat > box[1] && lat < box[3])) return;
-        if (markerName(lon, lat, peak[0] + ' ' + S.thousands(Math.round(peak[3])) + ' m', 5.8, colours.peak,
+        if (markerName(lon, lat, peak[0] + ' ' + S.thousands(Math.round(peak[3])) + ' m', LEAST_TYPE, colours.peak,
           { kind: 'peak' })) {
           var at = toPoints(lon, lat);
           layer.marks.appendChild(mapMarker(at[0], high - at[1], '^', 3.8, colours.peak));
@@ -1785,12 +1795,15 @@
           width: tenth(bar / 4, 100), height: tenth(thick, 100), fill: i % 2 ? '#FFFFFF' : MAP_INK,
           stroke: MAP_INK, 'stroke-width': 0.5 }));
       }
-      var inMetres = km < 1, unit = inMetres ? 1000 : 1;
-      [[0, '0'], [0.5, C.formatG(km * unit / 2)], [1, C.formatG(km * unit) + (inMetres ? ' m' : ' km')]]
-        .forEach(function (mark) {
-          group.appendChild(svgEl('text', { x: tenth(left + bar * mark[0]), y: tenth(foot - thick * 1.7),
-            'text-anchor': 'middle', 'font-size': 6.2, fill: MAP_INK, text: mark[1] }));
-        });
+      var inMetres = km < 1, unit = inMetres ? 1000 : 1, half = C.formatG(km * unit / 2), whole = C.formatG(km * unit);
+      var last = whole + (inMetres ? ' m' : ' km'), wideLast = typeWidth(last, 6.2);
+      /* on a bar this short "25" and "50 km" would read as 2550 km: the number
+       * alone stands over the end of the bar there, and its unit after it */
+      var on = bar / 2 < (typeWidth(half, 6.2) + wideLast) / 2 + 4 ? (wideLast - typeWidth(whole, 6.2)) / 2 : 0;
+      [[0, '0'], [bar / 2, half], [bar + on, last]].forEach(function (mark) {
+        group.appendChild(svgEl('text', { x: tenth(left + mark[0]), y: tenth(foot - thick * 1.7),
+          'text-anchor': 'middle', 'font-size': 6.2, fill: MAP_INK, text: mark[1] }));
+      });
 
       var arrow = plate(placed(two[1]), 22, 34, 'north');
       var base = 34 * 0.88, tip = 34 * 0.32, notch = base - (base - tip) * 0.22;
@@ -1819,10 +1832,14 @@
 
     /* A thumbnail of the country with this map's ground marked on it. It is
      * left out where it would cover a marker or push the scale bar or the arrow
-     * onto one: a covered point is gone, and nothing on the map would say so. */
+     * onto one: a covered point is gone, and nothing on the map would say so.
+     * So it is on a map of most of the country, which shows where it is. */
     function inset(spots) {
       if (!ground) return;
       var land = boxOfLines(ground.country);
+      var shown = [Math.max(box[0], land[0]), Math.max(box[1], land[1]), Math.min(box[2], land[2]),
+        Math.min(box[3], land[3])];
+      if ((shown[2] - shown[0]) * (shown[3] - shown[1]) > 0.5 * (land[2] - land[0]) * (land[3] - land[1])) return;
       /* more room above, for the name of the country over its straight
        * northern border, and over this map's own ground where that reaches
        * past it; none past the ground that is known, which ends in Guinea and
@@ -1833,6 +1850,7 @@
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = insetCorner(w + 10, h + 10, spots);
       if (!at) return;
+      bounded = true;
       reserve(at, w + 10, h + 10);
       var group = svgEl('g', { 'data-furniture': 'inset',
         transform: 'translate(' + tenth(at.x + 5) + ' ' + tenth(high - at.y - 5 - h) + ')' });
@@ -1941,6 +1959,7 @@
 
     return {
       box: box, ground: ground, detail: detail, layer: layer, board: board, waits: waits, widthKm: widthKm,
+      page: spec.page, bounded: function () { return bounded; },
       toPoints: toPoints, drawGround: drawGround, reference: reference, outline: outline, area: area, lines: lines,
       marker: marker_, markerName: markerName, write: write, places: places, riverNames: riverNames,
       keepHeadquarters: keepHeadquarters,
@@ -2027,12 +2046,13 @@
 
   /* Whose data a map of this window shows of the ground, a line to a source:
    * credits_for_ground in the Python engine. The boundaries where a border is
-   * drawn in the window, and always on a map that names the districts or has
-   * the thumbnail of the country (`named`). The relief unless the map has none
-   * of it (`relief: false`): the wash of colour, or on a `thematic` map the
-   * shading alone, which a narrow map is without. `plain` is for outline()
-   * with the places over it, which show the roads and the places and nothing
-   * else of the ground. */
+   * drawn in the window, and on a map that names the districts or has the
+   * thumbnail of the country (`named`), whose sheet takes the line off again
+   * where neither found room. The relief unless the map has none of it
+   * (`relief: false`): the wash of colour, or on a `thematic` map the shading
+   * alone, which a narrow map is without. `plain` is for outline() with the
+   * places over it, which show the roads and the places and nothing else of
+   * the ground. */
   function creditsForGround(box, borders, options) {
     if (!groundCovers(box)) return [];
     var o = Object.assign({ named: false, thematic: false, relief: true, plain: false }, options);
@@ -2040,7 +2060,9 @@
     var credits = o.named || bordered ? [C.phrase('maps.credit_boundaries')] : [];
     if (!o.plain) credits.push(C.phrase('maps.credit_basemap'));
     else if (roadsShown(box) || placesIn(box)) credits.push(C.phrase('maps.credit_roads'));
-    if (o.relief && !o.plain && (!o.thematic || reliefFades(boxWidthKm(box)))) credits.push(C.phrase('maps.credit_relief'));
+    if (o.relief && !o.plain && (!o.thematic || reliefFades(boxWidthKm(box)))) {
+      credits.push(C.phrase('maps.credit_relief'));
+    }
     return credits;
   }
 
@@ -2132,19 +2154,29 @@
 
   /* -------------------------------------------------------------- the page */
 
+  /* The credits: the smallest type there is on a map. */
+  var LEAST_TYPE = 5.8;
+
   /* The page a map is laid out on: its width in points and in the units of
-   * its SVG. In a report it is the 6.3 inches the figure is printed at. On a
-   * phone a page that wide is shown at half its size and its names at a third
-   * of a letter's height, so there it is a narrower page, with fewer names. */
+   * its SVG, and the size of the names and markers on it against those in a
+   * report. There it is the 6.3 inches the figure is printed at. On a phone a
+   * page that wide is shown at half its size and its names at a third of a
+   * letter's height, so there it is a narrower page, with fewer names: so narrow
+   * that the credits show 8 px high. The names and markers are smaller beside
+   * the rest of it, though no name is under 8 px: at full size a map of the
+   * country had no room there for the names of its districts. */
   function mapPage(width) {
     var page = reportPage(width);
     if (printDepth > 0 || typeof window === 'undefined' || (window.innerWidth || 1000) >= 700) return page;
     var narrow = figureWidth(640);
-    return { units: narrow, points: narrow / 1.5 };
+    return { units: narrow, points: narrow / 1.8, names: 1.5 / 1.8 };
   }
 
   /* The page of a report: 6.3 inches between its margins. */
-  function reportPage(width) { return { units: width || 640, points: 6.3 * 72 }; }
+  function reportPage(width) { return { units: width || 640, points: 6.3 * 72, names: 1 }; }
+
+  /* The size of a name on a map of this page. */
+  function nameSize(page, size) { return Math.max(LEAST_TYPE, size * page.names); }
 
   /* The sheet of paper a map is drawn on: light in the dark theme too, because
    * its colours are the data's. Draw on `.sheet`, whose units are points, and
@@ -2197,7 +2229,6 @@
     /* a frame as wide as the page allows, shaped like the ground it shows */
     var wide = Math.min(page.points - LEFT - RIGHT, 460.8 / shape), high = wide * shape;
     var room = page.points - 2 * EDGE, title = titleRows(spec.title, room), TOP = 24.5 + title.more;
-    var credit = typeLines(creditLine(spec.credits || []), room, 5.8);
     var notes = typeLines((spec.notes || []).filter(Boolean).join('  '), room, 6.4);
     var key = mapKeyRows(spec.key || [], room), keyTitle = key.rows.length ? spec.keyTitle : '';
     var keyTop = TOP + high + BOTTOM, noteTop = keyTop + key.high + (keyTitle ? 11.5 : 0);
@@ -2208,7 +2239,7 @@
     var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high), 'data-box': box.join(' '),
       transform: 'translate(' + tenth(LEFT + slack) + ' ' + tenth(TOP) + ')' });
     sheet.appendChild(host);
-    var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high, right: RIGHT + slack });
+    var frame_ = mapFrame({ page: page, host: host, box: box, wide: wide, high: high, right: RIGHT + slack });
 
     return {
       frame: frame_, svg: paper.svg,
@@ -2218,7 +2249,12 @@
         if (keyTitle) paper.small([keyTitle], EDGE, keyTop - 1.1, 7.2, 0, MAP_INK, { 'font-weight': 700 });
         drawMapKey(sheet, key, EDGE, keyTop + 1.4 + (keyTitle ? 11.5 : 0), room);
         paper.small(notes, EDGE, noteTop, 6.4, 8.8, MAP_INK_MUTED);
-        paper.small(credit, EDGE, creditTop, 5.8, 8.1, MAP_INK_FAINT);
+        /* a source is credited for what came to be on the map: the names and the
+         * thumbnail find room, or do not, while it is drawn */
+        var credit = typeLines(creditLine((spec.credits || []).filter(function (line) {
+          return frame_.bounded() || line !== C.phrase('maps.credit_boundaries');
+        })), room, LEAST_TYPE);
+        paper.small(credit, EDGE, creditTop, LEAST_TYPE, 8.1, MAP_INK_FAINT);
         return paper.finish(creditTop + (credit.length ? credit.length * 8.1 + 3.6 : 0) + 2, frame_.waits);
       },
     };

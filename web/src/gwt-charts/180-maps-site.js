@@ -38,8 +38,12 @@
       key.push({ label: C.phrase('maps.key_no_position'), kind: 'point', marker: '*', size: 8,
         colour: '#FFFFFF', edge: '#8A8A8A' });
     }
-    if (home.districts.length) {
-      key.push({ label: home.name + (home.districts.length === 1 ? ' District' : ''), kind: 'area',
+    /* a district the map does not have lights no ground, and is not keyed */
+    var lit = ((theGround() || {}).districts || []).filter(function (district) {
+      return home.districts.indexOf(district.name.toLowerCase()) >= 0;
+    });
+    if (lit.length) {
+      key.push({ label: home.name + (lit.length === 1 ? ' District' : ''), kind: 'area',
         colour: mapTable().colours.home, edge: mapTable().colours.district });
     }
     var sheet = mapSheet({
@@ -49,8 +53,7 @@
     });
     var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
     map.drawGround({ reliefColour: true });
-    ((map.ground || {}).districts || []).forEach(function (district) {
-      if (home.districts.indexOf(district.name.toLowerCase()) < 0) return;
+    lit.forEach(function (district) {
       map.lines(district.rings, { fill: mapTable().colours.home, 'fill-opacity': 0.62, 'data-home': district.name });
     });
     map.reference({ borders: ['district'] });
@@ -116,8 +119,8 @@
       return Number(a.kind !== 'recommended point') - Number(b.kind !== 'recommended point');
     }).forEach(function (point) {
       if (!point.label) return;
-      map.markerName(point.lon, point.lat, String(point.label), 7.2, '#222222',
-        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5),
+      map.markerName(point.lon, point.lat, String(point.label), nameSize(map.page, 7.2), '#222222',
+        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5) * map.page.names,
           must: point.kind === 'recommended point', kind: 'point' });
     });
   }

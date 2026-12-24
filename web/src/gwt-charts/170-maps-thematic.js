@@ -149,8 +149,8 @@
 
   function nameSite(map, site) {
     if (!site) return;
-    map.markerName(site.lon, site.lat, site.label || 'Site', 8.6, MAP_SITE,
-      { weight: 'bold', gap: 8, must: true, kind: 'site' });
+    map.markerName(site.lon, site.lat, site.label || 'Site', nameSize(map.page, 8.6), MAP_SITE,
+      { weight: 'bold', gap: 8 * map.page.names, must: true, kind: 'site' });
   }
 
   /* Does an outline reach into the window?
