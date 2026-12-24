@@ -70,6 +70,13 @@
         S.toast('Enter who is signing first.', 'warn');
         return;
       }
+      /* the figures on the page are of the design before a screen that the
+       * keys have only just moved, and the signature would go with them */
+      if (leaveKeys()) {
+        S.toast('A screen was moved just now. The figures are those of the design with it: ' +
+          'look at them, then sign.', 'warn');
+        return;
+      }
       store.set('spine.overriding', null);
       spineDecide(spec.stage, Object.assign({
         stage: spec.stage, recommended: said.recommended, signatory: name,
@@ -159,7 +166,7 @@
   function commitSpineScreens(screens) {
     var held = handleInUse();
     /* a move that still waits for the keys to rest does not come after this one */
-    clearTimeout(keysResting);
+    restKeys(null);
     setDesign({ screens: screens && screens.length
       ? screens.map(function (s) { return [s.top, s.base]; }) : null });
     keepInPlace(function () {
@@ -219,7 +226,22 @@
 
   /* How long after the last key press the screens count as left where they
    * are, and the move that waits for it. */
-  var KEYS_REST_MS = 500, keysResting = 0;
+  var KEYS_REST_MS = 500, keysResting = 0, keysMove = null;
+
+  function restKeys(move) {
+    clearTimeout(keysResting);
+    keysMove = move;
+    if (move) keysResting = setTimeout(leaveKeys, KEYS_REST_MS);
+  }
+
+  /* Leave the screens where the keys have them, without waiting any longer.
+   * True where the design is another one by it. */
+  function leaveKeys() {
+    var move = keysMove, design = derived.design;
+    restKeys(null);
+    if (move) move();
+    return derived.design !== design;
+  }
 
   /* Direct manipulation of the screened intervals. Moving a screen moves the
    * drawing alone, because a pointer has to feel attached to what it is
@@ -281,7 +303,7 @@
        * with it: the pointer is held by the box, which stays */
       holder.setPointerCapture(event.pointerId);
       pointer = event.pointerId;
-      clearTimeout(keysResting);
+      restKeys(null);
       if (part.edge !== 'body') event.target.focus({ preventScroll: true });
 
       function move(e) {
@@ -310,8 +332,7 @@
       event.preventDefault();
       if (pointer !== null) return;
       show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
-      clearTimeout(keysResting);
-      keysResting = setTimeout(function () { leave(drawn); }, KEYS_REST_MS);
+      restKeys(function () { leave(drawn); });
     });
   }
 
