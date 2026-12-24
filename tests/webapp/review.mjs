@@ -1400,7 +1400,7 @@ await withPage(async (page, base, consoleErrors) => {
           utm_zone: utm ? utm.zone : null }));
         let svg = null;
         charts.siteMap = function (spec) { svg = realMap(spec); return svg; };
-        docx.supervisionReport = async () => ({ save: async () => {} });
+        docx.supervisionReport = async () => ({ build: async () => new Uint8Array() });
         await app.buildReport('supervision');
         const read = (attr) => svg ? [...svg.querySelectorAll('[' + attr + ']')]
           .map((n) => n.getAttribute(attr)) : [];
@@ -1497,7 +1497,7 @@ await withPage(async (page, base, consoleErrors) => {
     const real = { geophysicalReport: docx.geophysicalReport,
       supervisionReport: docx.supervisionReport };
     Object.keys(real).forEach((name) => {
-      docx[name] = async (ctx) => { captured.push(ctx); return { save: async () => {} }; };
+      docx[name] = async (ctx) => { captured.push(ctx); return { build: async () => new Uint8Array() }; };
     });
     try {
       await Promise.all([app.buildReport('geophysical'), app.buildReport('supervision')]);
@@ -1558,7 +1558,7 @@ await withPage(async (page, base, consoleErrors) => {
         words: svg.textContent.replace(/\s+/g, ' ') };
       return svg;
     };
-    Object.keys(real).forEach((name) => { docx[name] = async () => ({ save: async () => {} }); });
+    Object.keys(real).forEach((name) => { docx[name] = async () => ({ build: async () => new Uint8Array() }); });
     try {
       for (report of ['completion', 'handover']) await app.buildReport(report);
     } finally {
