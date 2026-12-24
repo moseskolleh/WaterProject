@@ -21,9 +21,11 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
   const { section, design, site } = view;
   const id = `spine${useId().replace(/[^\w-]/g, '')}`;
   const [preview, setPreview] = useState<Interval[] | null>(null);
-  const screens = preview ?? moved ?? design.screens;
+  const placed = moved ?? design.screens;
+  const screens = preview ?? placed;
   const drag = useScreenDrag({
     screens,
+    placed,
     limits: section.screenLimits,
     onPreview: setPreview,
     onCommit: (next) => {
@@ -31,6 +33,13 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
       onPlace(next);
     },
   });
+
+  /* A move that still waits for the keys to rest does not come after this. */
+  const back = () => {
+    drag.forget();
+    setPreview(null);
+    onPlace(null);
+  };
 
   /* The section as it is printed: the same drawing on white paper. */
   const save = () => {
@@ -70,7 +79,7 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
         <div className="actions">
           <span role="status">{signOff.busy ? 'working the design out again…' : ''}</span>
           {view.edited && !readOnly && (
-            <button type="button" onClick={() => onPlace(null)}>Back to the generated design</button>
+            <button type="button" onClick={back}>Back to the generated design</button>
           )}
           <button type="button" onClick={save}>Save the drawing (SVG)</button>
         </div>

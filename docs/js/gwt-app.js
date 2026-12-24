@@ -3837,6 +3837,76 @@
     }
 
     var design = derived.design;
+    /* What the design is drawn and described in follows the table of screens.
+     * The table itself stays: a new one would take the box away from under
+     * the hand that is typing in it. */
+    var drawn = el('div'), report = el('div');
+    function drawDesign() {
+      S.append(S.clear(drawn), constructionCards());
+      S.append(S.clear(report), completionCard());
+    }
+    drawDesign();
+    nodes.push(drawn);
+
+    var placement = card('Screen placement', [
+      el('p.muted', 'Screens are placed automatically against the water strikes ' +
+        'in the drilling log, the aquifer intervals in the lithology, or the ' +
+        'low resistivity zones of the VES interpretation. Override them here ' +
+        'when the driller\'s judgement on site differs; an analyst-placed ' +
+        'screen is validated by exactly the same checks.'),
+      S.editableTable([
+        { key: 'top', label: 'Top (m)', type: 'number' },
+        { key: 'bottom', label: 'Bottom (m)', type: 'number' },
+      ], (custom.screens
+        /* the store holds [top, bottom] pairs, which is what the engine and
+         * the Depth Spine both write; the table reads named columns, and
+         * feeding it the raw pairs rendered every edited screen blank and
+         * then wiped it on the next keystroke */
+        ? custom.screens.map(function (pair) {
+          return { top: pair[0], bottom: pair[1] };
+        })
+        : design.screens.map(function (s) {
+          return { top: s.top_m, bottom: s.bottom_m };
+        })), function (rows) {
+        var screens = rows.filter(function (r) {
+          return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
+        }).map(function (r) { return [r.top, r.bottom]; });
+        setDesign({ screens: screens.length ? screens : null });
+        if (derived.design) keepInPlace(function () { return placement; }, drawDesign);
+        else render();
+      }, { addLabel: '+ Add screen interval' }),
+      button('Reset to automatic placement', function () {
+        setDesign({ screens: null }); render();
+      }, { variant: 'ghost' }),
+    ]);
+    nodes.push(placement);
+
+    nodes.push(report);
+    nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
+      'Pumping test', 'pumping'));
+    return nodes;
+  };
+
+  /* Draw the page again, or some of it, and leave the part the hand is on
+   * where it stands in the window: what is above it comes back longer or
+   * shorter, and a browser may lose its place on the way. `find` finds the
+   * part, before and after. */
+  function keepInPlace(find, redraw) {
+    var part = find(), stood = part && part.getBoundingClientRect().top;
+    redraw();
+    part = part && find();
+    if (!part) return;
+    var shift = part.getBoundingClientRect().top - stood;
+    /* the main pane is the scroll container on a wide screen and the page is
+     * on a narrow one: only one of them can move */
+    $('#main').scrollBy({ top: shift, behavior: 'instant' });
+    global.scrollBy({ top: shift, behavior: 'instant' });
+  }
+
+  /* The design as it is now: what it holds, drawn and in words. */
+  function constructionCards() {
+    var nodes = [];
+    var design = derived.design;
     /* The drawing is an as-built record only when the log records the
      * screens the crew set (design.as_built); otherwise the rules generated
      * it from the log and the page says so instead of calling it as-built.
@@ -3886,45 +3956,15 @@
 
     var risingMain = risingMainCard(design);
     if (risingMain) nodes.push(risingMain);
-
-    nodes.push(card('Screen placement', [
-      el('p.muted', 'Screens are placed automatically against the water strikes ' +
-        'in the drilling log, the aquifer intervals in the lithology, or the ' +
-        'low resistivity zones of the VES interpretation. Override them here ' +
-        'when the driller\'s judgement on site differs; an analyst-placed ' +
-        'screen is validated by exactly the same checks.'),
-      S.editableTable([
-        { key: 'top', label: 'Top (m)', type: 'number' },
-        { key: 'bottom', label: 'Bottom (m)', type: 'number' },
-      ], (custom.screens
-        /* the store holds [top, bottom] pairs, which is what the engine and
-         * the Depth Spine both write; the table reads named columns, and
-         * feeding it the raw pairs rendered every edited screen blank and
-         * then wiped it on the next keystroke */
-        ? custom.screens.map(function (pair) {
-          return { top: pair[0], bottom: pair[1] };
-        })
-        : design.screens.map(function (s) {
-          return { top: s.top_m, bottom: s.bottom_m };
-        })), function (rows) {
-        var screens = rows.filter(function (r) {
-          return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
-        }).map(function (r) { return [r.top, r.bottom]; });
-        setDesign({ screens: screens.length ? screens : null });
-      }, { addLabel: '+ Add screen interval' }),
-      button('Reset to automatic placement', function () {
-        setDesign({ screens: null }); render();
-      }, { variant: 'ghost' }),
-    ]));
-
-    nodes.push(reportCard('Borehole completion report', 'completion',
-      'Introduction, methodology, drilling record, the borehole log table and ' +
-      (design.as_built ? 'the as-built construction.'
-        : 'the borehole construction design generated from the drilling log.')));
-    nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
-      'Pumping test', 'pumping'));
     return nodes;
-  };
+  }
+
+  function completionCard() {
+    return reportCard('Borehole completion report', 'completion',
+      'Introduction, methodology, drilling record, the borehole log table and ' +
+      (derived.design.as_built ? 'the as-built construction.'
+        : 'the borehole construction design generated from the drilling log.'));
+  }
 
   /* The drawing, across the whole card: it is a sheet of a drilling report,
    * and in half a card its words could not be read. A phone shows it at a
@@ -4129,87 +4169,167 @@
 
   /* The screens where the analyst left them, or null for the generated ones. */
   function commitSpineScreens(screens) {
+    var held = handleInUse();
+    /* a move that still waits for the keys to rest does not come after this one */
+    clearTimeout(keysResting);
     setDesign({ screens: screens && screens.length
       ? screens.map(function (s) { return [s.top, s.base]; }) : null });
-    render();
+    keepInPlace(function () {
+      var part = $('[data-edge]');
+      return part && part.ownerSVGElement;
+    }, render);
+    if (!held || !derived.design) return;
+    /* the designer joins two screens that touch, and the next one takes the
+     * number of the second: the keyboard goes with the depth it was at */
+    held.screen = derived.design.screens.findIndex(function (s) {
+      return tenth(s.top_m) <= held.depth && held.depth <= tenth(s.bottom_m);
+    });
+    useHandle(held);
   }
 
-  /* Direct manipulation of the screened intervals. Dragging moves the drawing
-   * locally, because a pointer has to feel attached to what it is dragging;
-   * releasing hands the intervals back to the engine, which re-runs
-   * designBorehole and everything downstream. No hydrogeological rule is
-   * applied here - the clamping is only enough to keep the drawing sane while
-   * the pointer is down; the real validation is the designer's. */
-  function attachScreenDrag(svg, view, redraw) {
-    var limits = view.section.screenLimits;
-    var base = (view.design.screens || []).map(function (s) {
-      return { top: s.top, base: s.base };
+  /* A handle is made anew with the drawing it is on. The one the keyboard was
+   * on takes the focus back, or every press of an arrow key would be the last. */
+  function handleInUse() {
+    var at = document.activeElement, edge = at && at.getAttribute('data-edge');
+    return edge ? { edge: edge, screen: Number(at.getAttribute('data-screen')),
+      depth: tenth(Number(at.getAttribute('aria-valuenow'))) } : null;
+  }
+  function useHandle(held) {
+    var handle = held && $('[data-screen="' + held.screen + '"][data-edge="' + held.edge + '"]');
+    if (handle) handle.focus({ preventScroll: true });
+  }
+
+  /* A screen is placed to the tenth of a metre. */
+  function tenth(depth) { return Math.round(depth * 10) / 10; }
+
+  function sameDepths(a, b) {
+    return a.length === b.length && a.every(function (s, i) {
+      return tenth(s.top) === tenth(b[i].top) && tenth(s.base) === tenth(b[i].base);
     });
+  }
 
-    function round(n) { return Math.round(n * 10) / 10; }
-    function clamp(list) {
-      return list.map(function (s) {
-        var top = Math.max(limits.top, Math.min(s.top, limits.base - limits.minLength));
-        var bottom = Math.max(top + limits.minLength, Math.min(s.base, limits.base));
-        return { top: round(top), base: round(bottom) };
-      });
+  /* One screen moved by so many metres, by one edge or whole. A screen pushed
+   * against the end of the hole keeps its length and stops there, and an edge
+   * stops short of the other one. They are the rules of the desktop app's
+   * section, in ui/depth-spine/src/components/useScreenDrag.ts: the same pull
+   * leaves the same screens in both. */
+  function moveScreen(screens, index, edge, by, limits) {
+    return screens.map(function (s, i) {
+      if (i !== index) return s;
+      if (edge === 'top') {
+        return { base: s.base,
+          top: tenth(Math.min(Math.max(s.top + by, limits.top), s.base - limits.minLength)) };
+      }
+      if (edge === 'base') {
+        return { top: s.top,
+          base: tenth(Math.max(Math.min(s.base + by, limits.base), s.top + limits.minLength)) };
+      }
+      var slide = Math.min(Math.max(by, limits.top - s.top), limits.base - s.base);
+      return { top: tenth(s.top + slide), base: tenth(s.base + slide) };
+    });
+  }
+
+  /* How long after the last key press the screens count as left where they
+   * are, and the move that waits for it. */
+  var KEYS_REST_MS = 500, keysResting = 0;
+
+  /* Direct manipulation of the screened intervals. Moving a screen moves the
+   * drawing alone, because a pointer has to feel attached to what it is
+   * dragging; leaving it hands the intervals back to the engine, which re-runs
+   * designBorehole and everything downstream. No hydrogeological rule is
+   * applied here: the limits of moveScreen only keep the drawing sane while a
+   * screen is in hand, and the real validation is the designer's.
+   *
+   * `holder` is the box the drawing stands in, and `draw` makes the drawing in
+   * it anew with the screens it is given. */
+  function attachScreenDrag(holder, view, draw) {
+    var limits = view.section.screenLimits, hole = holeKey();
+    var placed = view.design.screens, drawn = placed;
+    var pointer = null;
+
+    /* the screen under an event, and whether it is held by an edge or whole */
+    function partOf(event) {
+      var edge = event.target.getAttribute('data-edge');
+      return edge ? { screen: Number(event.target.getAttribute('data-screen')), edge: edge } : null;
     }
-    function moved(origin, index, edge, dm) {
-      return clamp(origin.map(function (s, i) {
-        if (i !== index) return { top: s.top, base: s.base };
-        if (edge === 'top') return { top: round(s.top + dm), base: s.base };
-        if (edge === 'base') return { top: s.top, base: round(s.base + dm) };
-        return { top: round(s.top + dm), base: round(s.base + dm) };
-      }));
+    function show(screens) {
+      var held = handleInUse();
+      drawn = screens;
+      draw(screens);
+      useHandle(held);
+    }
+    /* What was signed goes with the screens it was signed on, so a click, a
+     * slip of the hand and a step that was taken back change nothing. Nor
+     * does a move left once another project is open: it was of another hole. */
+    function leave(screens) {
+      if (holeKey() !== hole) return;
+      if (sameDepths(screens, placed)) show(placed); else commitSpineScreens(screens);
     }
 
-    svg.addEventListener('pointerdown', function (event) {
-      var target = event.target;
-      var index = target.getAttribute && target.getAttribute('data-screen');
-      if (index === null || index === undefined) return;
-      event.preventDefault();
-      var edge = target.getAttribute('data-edge');
-      var startY = event.clientY;
-      var origin = base.map(function (s) { return { top: s.top, base: s.base }; });
-      var latest = origin;
-      var scale = svg.spineScale;
+    /* A finger that lands on a screen moves it, and one that lands beside it
+     * scrolls the page. A browser does not heed touch-action on the parts of
+     * a drawing and would take the drag for a scroll after a few pixels, so
+     * the touch is claimed as it starts, by a listener that may do so. Two
+     * fingers zoom, and are left to the browser. */
+    holder.addEventListener('touchstart', function (event) {
+      if (event.cancelable && event.touches.length === 1 && partOf(event)) event.preventDefault();
+    }, { passive: false });
+
+    holder.addEventListener('pointerdown', function (event) {
+      var part = partOf(event);
+      /* the main button and the first finger, and one screen at a time */
+      if (!part || pointer !== null || event.button !== 0 || !event.isPrimary) return;
       /* the SVG is scaled to its box, so client pixels become user units
        * through the rendered height before they become metres. A zero-height
        * box (hidden tab, mid-layout) would make that ratio infinite and send
        * the screen to the bottom of the hole on the first move. */
+      var svg = event.target.ownerSVGElement;
       var rendered = svg.getBoundingClientRect().height;
       if (!(rendered > 0)) return;
-      var factor = svg.viewBox.baseVal.height / rendered;
+      var metres = svg.spineScale.depthAt(svg.viewBox.baseVal.height / rendered);
+      var from = drawn, startY = event.clientY;
+      event.preventDefault();
+      /* the drawing is made anew at every move, and what was taken hold of
+       * with it: the pointer is held by the box, which stays */
+      holder.setPointerCapture(event.pointerId);
+      pointer = event.pointerId;
+      clearTimeout(keysResting);
+      if (part.edge !== 'body') event.target.focus({ preventScroll: true });
 
       function move(e) {
-        var dm = round(scale.depthAt((e.clientY - startY) * factor));
-        latest = moved(origin, Number(index), edge, dm);
-        redraw(latest);
+        if (e.pointerId !== pointer) return;
+        show(moveScreen(from, part.screen, part.edge, (e.clientY - startY) * metres, limits));
       }
-      function end() {
+      /* a drag the browser breaks off was not left anywhere */
+      function end(e) {
+        if (e.pointerId !== pointer) return;
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);
-        commitSpineScreens(latest);
+        pointer = null;
+        leave(e.type === 'pointerup' ? drawn : from);
       }
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', end);
       window.addEventListener('pointercancel', end);
     });
 
-    svg.addEventListener('keydown', function (event) {
-      var target = event.target;
-      var index = target.getAttribute && target.getAttribute('data-screen');
-      if (index === null || index === undefined) return;
-      var edge = target.getAttribute('data-edge');
-      if (edge === 'body') return;
-      var step = event.shiftKey ? 1 : 0.1;
-      var dm = event.key === 'ArrowUp' ? -step : (event.key === 'ArrowDown' ? step : 0);
-      if (!dm) return;
+    /* A held key repeats, so the design is worked out once the keys rest and
+     * not at every press. */
+    holder.addEventListener('keydown', function (event) {
+      var part = partOf(event), step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!part || !step) return;
       event.preventDefault();
-      commitSpineScreens(moved(base, Number(index), edge, dm));
+      if (pointer !== null) return;
+      show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
+      clearTimeout(keysResting);
+      keysResting = setTimeout(function () { leave(drawn); }, KEYS_REST_MS);
     });
   }
+
+  /* How far the section was slid sideways, where the page is narrower than
+   * the drawing: the page is drawn again after every move. */
+  var spineSlid = 0;
 
   PAGES.spine = function () {
     var head = pageHead('Depth Spine', 'The whole borehole on one depth axis: ' +
@@ -4301,16 +4421,21 @@
 
     /* one holder redrawn in place, so a drag does not re-render the page. It
      * scrolls sideways where the page is narrower than the words need. */
-    var holder = el('div', { style: { overflowX: 'auto', maxWidth: '1080px', margin: '0 auto' } });
+    var holder = el('div', { style: { overflowX: 'auto', maxWidth: '1080px', margin: '0 auto' },
+      onscroll: function () { spineSlid = holder.scrollLeft; } });
     function draw(screens) {
-      S.clear(holder);
       var svg = charts.depthSpine(view, { screens: screens });
       svg.style.display = 'block';
       svg.style.minWidth = '880px';
-      attachScreenDrag(svg, view, draw);
-      holder.appendChild(charts.figure(svg, 'The borehole on one depth axis.', { filename: 'depth_spine' }));
+      var figure = charts.figure(svg, 'The borehole on one depth axis.', { filename: 'depth_spine' });
+      S.clear(holder);
+      holder.appendChild(figure);
     }
-    draw(null);
+    draw(design.screens);
+    attachScreenDrag(holder, view, draw);
+    /* it can be slid only once it is on the page, which is when this one has
+     * been put together */
+    Promise.resolve().then(function () { holder.scrollLeft = spineSlid; });
 
     return [
       card('The hole', [

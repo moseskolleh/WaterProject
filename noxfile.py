@@ -81,6 +81,7 @@ BROWSER_SUITES = [
     "tests/webapp/offline.mjs",
     "tests/webapp/review.mjs",
     "tests/webapp/smoke.mjs",
+    "tests/webapp/section.mjs",
     "tests/webapp/copilot.mjs",
     "tests/webapp/fieldkit.mjs",
     "tests/webapp/community_sheet.mjs",

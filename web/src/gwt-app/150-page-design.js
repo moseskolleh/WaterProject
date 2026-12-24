@@ -45,6 +45,76 @@
     }
 
     var design = derived.design;
+    /* What the design is drawn and described in follows the table of screens.
+     * The table itself stays: a new one would take the box away from under
+     * the hand that is typing in it. */
+    var drawn = el('div'), report = el('div');
+    function drawDesign() {
+      S.append(S.clear(drawn), constructionCards());
+      S.append(S.clear(report), completionCard());
+    }
+    drawDesign();
+    nodes.push(drawn);
+
+    var placement = card('Screen placement', [
+      el('p.muted', 'Screens are placed automatically against the water strikes ' +
+        'in the drilling log, the aquifer intervals in the lithology, or the ' +
+        'low resistivity zones of the VES interpretation. Override them here ' +
+        'when the driller\'s judgement on site differs; an analyst-placed ' +
+        'screen is validated by exactly the same checks.'),
+      S.editableTable([
+        { key: 'top', label: 'Top (m)', type: 'number' },
+        { key: 'bottom', label: 'Bottom (m)', type: 'number' },
+      ], (custom.screens
+        /* the store holds [top, bottom] pairs, which is what the engine and
+         * the Depth Spine both write; the table reads named columns, and
+         * feeding it the raw pairs rendered every edited screen blank and
+         * then wiped it on the next keystroke */
+        ? custom.screens.map(function (pair) {
+          return { top: pair[0], bottom: pair[1] };
+        })
+        : design.screens.map(function (s) {
+          return { top: s.top_m, bottom: s.bottom_m };
+        })), function (rows) {
+        var screens = rows.filter(function (r) {
+          return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
+        }).map(function (r) { return [r.top, r.bottom]; });
+        setDesign({ screens: screens.length ? screens : null });
+        if (derived.design) keepInPlace(function () { return placement; }, drawDesign);
+        else render();
+      }, { addLabel: '+ Add screen interval' }),
+      button('Reset to automatic placement', function () {
+        setDesign({ screens: null }); render();
+      }, { variant: 'ghost' }),
+    ]);
+    nodes.push(placement);
+
+    nodes.push(report);
+    nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
+      'Pumping test', 'pumping'));
+    return nodes;
+  };
+
+  /* Draw the page again, or some of it, and leave the part the hand is on
+   * where it stands in the window: what is above it comes back longer or
+   * shorter, and a browser may lose its place on the way. `find` finds the
+   * part, before and after. */
+  function keepInPlace(find, redraw) {
+    var part = find(), stood = part && part.getBoundingClientRect().top;
+    redraw();
+    part = part && find();
+    if (!part) return;
+    var shift = part.getBoundingClientRect().top - stood;
+    /* the main pane is the scroll container on a wide screen and the page is
+     * on a narrow one: only one of them can move */
+    $('#main').scrollBy({ top: shift, behavior: 'instant' });
+    global.scrollBy({ top: shift, behavior: 'instant' });
+  }
+
+  /* The design as it is now: what it holds, drawn and in words. */
+  function constructionCards() {
+    var nodes = [];
+    var design = derived.design;
     /* The drawing is an as-built record only when the log records the
      * screens the crew set (design.as_built); otherwise the rules generated
      * it from the log and the page says so instead of calling it as-built.
@@ -94,45 +164,15 @@
 
     var risingMain = risingMainCard(design);
     if (risingMain) nodes.push(risingMain);
-
-    nodes.push(card('Screen placement', [
-      el('p.muted', 'Screens are placed automatically against the water strikes ' +
-        'in the drilling log, the aquifer intervals in the lithology, or the ' +
-        'low resistivity zones of the VES interpretation. Override them here ' +
-        'when the driller\'s judgement on site differs; an analyst-placed ' +
-        'screen is validated by exactly the same checks.'),
-      S.editableTable([
-        { key: 'top', label: 'Top (m)', type: 'number' },
-        { key: 'bottom', label: 'Bottom (m)', type: 'number' },
-      ], (custom.screens
-        /* the store holds [top, bottom] pairs, which is what the engine and
-         * the Depth Spine both write; the table reads named columns, and
-         * feeding it the raw pairs rendered every edited screen blank and
-         * then wiped it on the next keystroke */
-        ? custom.screens.map(function (pair) {
-          return { top: pair[0], bottom: pair[1] };
-        })
-        : design.screens.map(function (s) {
-          return { top: s.top_m, bottom: s.bottom_m };
-        })), function (rows) {
-        var screens = rows.filter(function (r) {
-          return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
-        }).map(function (r) { return [r.top, r.bottom]; });
-        setDesign({ screens: screens.length ? screens : null });
-      }, { addLabel: '+ Add screen interval' }),
-      button('Reset to automatic placement', function () {
-        setDesign({ screens: null }); render();
-      }, { variant: 'ghost' }),
-    ]));
-
-    nodes.push(reportCard('Borehole completion report', 'completion',
-      'Introduction, methodology, drilling record, the borehole log table and ' +
-      (design.as_built ? 'the as-built construction.'
-        : 'the borehole construction design generated from the drilling log.')));
-    nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
-      'Pumping test', 'pumping'));
     return nodes;
-  };
+  }
+
+  function completionCard() {
+    return reportCard('Borehole completion report', 'completion',
+      'Introduction, methodology, drilling record, the borehole log table and ' +
+      (derived.design.as_built ? 'the as-built construction.'
+        : 'the borehole construction design generated from the drilling log.'));
+  }
 
   /* The drawing, across the whole card: it is a sheet of a drilling report,
    * and in half a card its words could not be read. A phone shows it at a

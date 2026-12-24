@@ -29,15 +29,26 @@
     }).filter(function (b) { return b.bottom_m > b.top_m; });
     var key = symbolsUsed(bands);
     var keyRows = Math.ceil(key.length / 6);
-    var top = 78, bottom = height - 40 - keyRows * 20;
+    /* A level or an intake below the bottom of the hole has no place in the
+     * column. It is written under it, and the key moves down to make room:
+     * left out, it was a column that said "none recorded". */
+    var levels = section.levels || {};
+    var pumpedName = levels.stabilised ? 'pumping level ' : 'deepest level ';
+    var deeper = [
+      { at: levels.restLevel, says: 'at rest (SWL) ', places: 2, colour: p.accent },
+      { at: levels.pumpingLevel, says: pumpedName, places: 2, colour: p.secondary },
+      { at: levels.pumpIntake, says: 'pump intake ', colour: p.ink },
+    ].filter(function (level) { return level.at > total; })
+      .sort(function (a, b) { return a.at - b.at; });
+    var deeperRoom = deeper.length * 14;
+    var top = 78, bottom = height - 40 - keyRows * 20 - deeperRoom;
     var perMetre = (bottom - top) / total;
     function fy(d) { return top + Math.min(Math.max(d, 0), total) * perMetre; }
 
     /* An image's contents are hidden from assistive technology, and the
      * screen handles below are sliders the keyboard moves: the editable
-     * spine is a group, so that they can be found. Only the screens and their
-     * handles hold on to a finger: anywhere else it scrolls the page, or
-     * slides the figure where it is wider than the page. */
+     * spine is a group, so that they can be found. What data-edge names, a
+     * screen or a handle of one, is what the page takes hold of. */
     var svg = svgEl('svg', {
       viewBox: '0 0 ' + width + ' ' + height, width: '100%', xmlns: NS,
       'font-family': FONT, role: opts.readOnly ? 'img' : 'group',
@@ -178,8 +189,7 @@
       stroke: '#26343B', 'stroke-width': 1.6, 'stroke-linejoin': 'round' });
 
     /* --- the inside of the casing, with the water standing in it --------- */
-    var levels = section.levels || {};
-    var rest = levels.restLevel !== undefined && levels.restLevel < total ? levels.restLevel : null;
+    var rest = levels.restLevel !== undefined && levels.restLevel <= total ? levels.restLevel : null;
     var stick = 26;
     add('rect', { x: cx - inner, y: top - stick, width: inner * 2, height: bottom - top + stick, fill: '#FFFFFF' });
     if (rest !== null) {
@@ -227,7 +237,7 @@
       }
       add('rect', { x: cx - casing, y: y0, width: casing * 2, height: y1 - y0, fill: 'transparent',
         'pointer-events': 'all', 'data-screen': index, 'data-edge': 'body',
-        style: opts.readOnly ? '' : 'cursor:grab;touch-action:none' });
+        style: opts.readOnly ? '' : 'cursor:grab' });
       calls.push({ y: (y0 + y1) / 2, x: cx + casing - 2, colour: p.ink, lines: [
         ['screen ' + (index + 1) + ': ' + depths(screen.top, screen.base), false],
         [pyFixedText(screen.base - screen.top) + ' m of ' + C.formatG(section.slotMm) + ' mm slots', true]] });
@@ -240,8 +250,12 @@
     add('path', { d: 'M' + (cx - casing) + ' ' + (bottom - 5) + 'h' + casing * 2 + 'v4l-4 3h' + (8 - casing * 2) + 'l-4 -3Z',
       fill: '#3B484E', stroke: INK, 'stroke-width': 0.7 });
     if (!opts.readOnly) {
+      var limits = section.screenLimits;
       screens.forEach(function (screen, index) {
-        [['top', screen.top], ['base', screen.base]].forEach(function (edge) {
+        /* each edge with how far it can go: to the end of the hole, or to
+         * just short of the other one */
+        [['top', screen.top, limits.top, screen.base - limits.minLength],
+          ['base', screen.base, screen.top + limits.minLength, limits.base]].forEach(function (edge) {
           var y = fy(edge[1]);
           add('rect', {
             x: cx - casing - 9, y: y - 4.5, width: casing * 2 + 18, height: 9, rx: 4.5,
@@ -249,9 +263,9 @@
             'data-screen': index, 'data-edge': edge[0], tabindex: 0, role: 'slider',
             'aria-label': (edge[0] === 'top' ? 'Top of screen ' : 'Base of screen ') + (index + 1) +
               ', metres below ground level',
-            'aria-valuenow': edge[1], 'aria-valuemin': section.screenLimits.top,
-            'aria-valuemax': section.screenLimits.base, 'aria-valuetext': edge[1].toFixed(1) + ' metres',
-            style: 'cursor:ns-resize;touch-action:none',
+            'aria-orientation': 'vertical', 'aria-valuenow': edge[1], 'aria-valuemin': edge[2],
+            'aria-valuemax': edge[3], 'aria-valuetext': edge[1].toFixed(1) + ' metres',
+            style: 'cursor:ns-resize',
           });
           add('path', { d: 'M' + (cx - 7) + ' ' + (y - 1.4) + 'h14M' + (cx - 7) + ' ' + (y + 1.4) + 'h14',
             stroke: p.surface, 'stroke-width': 1, 'pointer-events': 'none' });
@@ -294,7 +308,7 @@
     }
 
     /* --- the levels: at rest, the level the test reached, the intake ------ */
-    var pumping = levels.pumpingLevel !== undefined && levels.pumpingLevel < total ? levels.pumpingLevel : null;
+    var pumping = levels.pumpingLevel !== undefined && levels.pumpingLevel <= total ? levels.pumpingLevel : null;
     var mid = (tankX0 + tankX1) / 2;
     var levelCalls = [];
     add('rect', { x: tankX0, y: top, width: tankX1 - tankX0, height: bottom - top, fill: '#FFFFFF' });
@@ -326,7 +340,7 @@
         'stroke-dasharray': levels.stabilised ? null : '6 3' });
       levelMark(tankX0 + 12, fy(pumping), '#B4531D', '#FFFFFF');
       levelCalls.push({ y: fy(pumping), x: tankX1, colour: p.secondary, lines: [
-        [(levels.stabilised ? 'pumping level ' : 'deepest level ') + pyFixedText(pumping, 2) + ' m', false],
+        [pumpedName + pyFixedText(pumping, 2) + ' m', false],
         [levels.stabilised === false ? 'not stabilised when the test ended' : '', true]] });
       if (rest !== null && fy(pumping) - fy(rest) > 14) {
         var drawn = levels.maxDrawdown !== null && levels.maxDrawdown !== undefined
@@ -340,14 +354,19 @@
     levelCalls.forEach(function (call) { call.lines = call.lines.filter(function (l) { return l[0]; }); });
     levelCalls.sort(function (a, b) { return a.y - b.y; });
     writeCalls(levelCalls, levelX, levelW, null);
-    if (!levelCalls.length) {
+    if (!levelCalls.length && !deeper.length) {
       words(levelX, top + 14, 'none recorded', p.muted);
     }
+    if (deeper.length) words(tankX0, bottom + 18, 'deeper than the hole:', p.inkSoft);
+    deeper.forEach(function (level, i) {
+      words(tankX0, bottom + 32 + i * 14, level.says +
+        (level.places ? pyFixedText(level.at, level.places) : C.formatG(level.at)) + ' m', level.colour);
+    });
 
     /* --- the depth drilled, and the key ----------------------------------- */
     words(cx, bottom + 18, 'drilled to ' + pyFixedText(total) + ' m', p.ink, { 'text-anchor': 'middle' });
     key.forEach(function (entry, i) {
-      var x = rockX0 + (i % 6) * 154, y = bottom + 30 + Math.floor(i / 6) * 20;
+      var x = rockX0 + (i % 6) * 154, y = bottom + 30 + deeperRoom + Math.floor(i / 6) * 20;
       svg.appendChild(rockSwatch(defs, fills, entry[0], x, y, 26, 13, 1.2));
       words(x + 33, y + 10.6, entry[1], p.inkSoft, { 'font-size': 11 });
     });
