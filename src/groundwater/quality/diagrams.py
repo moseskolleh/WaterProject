@@ -7,10 +7,12 @@ samples can be plotted on one Piper diagram for comparison.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.patheffects import withStroke
 
 from ..config import HouseStyle
 from ..models import WaterQualitySample
@@ -92,6 +94,11 @@ _PIPER_FIELDS = (
 )
 
 
+#: How the letters of the Piper diagram stand on its lines: these stop short of
+#: them, and the three frames, drawn over both, are whole.
+_OVER_LINES = {"zorder": 1.8, "path_effects": [withStroke(linewidth=2.4, foreground="white")]}
+
+
 def _piper_frame(ax) -> None:
     """The two triangles and the diamond, ruled and numbered every 20 percent."""
     o = 1.0 + _PIPER_GAP
@@ -116,7 +123,7 @@ def _piper_frame(ax) -> None:
         for f in (0.2, 0.4, 0.6, 0.8):
             ax.text(zero[0] + f * dx + 0.045 * out[0], zero[1] + f * dy + 0.045 * out[1],
                     f"{f * 100:.0f}", fontsize=7.5, color="#555555", va="center",
-                    ha="center" if abs(out[0]) < 1 else ("right" if out[0] < 0 else "left"))
+                    ha="center" if abs(out[0]) < 1 else ("right" if out[0] < 0 else "left"), **_OVER_LINES)
         # the name runs along the side, outside its numbers
         nx, ny = dy, -dx
         if nx * out[0] + ny * out[1] < 0:
@@ -124,39 +131,52 @@ def _piper_frame(ax) -> None:
         angle = np.degrees(np.arctan2(dy, dx))
         ax.text(zero[0] + 0.5 * dx + 0.15 * nx, zero[1] + 0.5 * dy + 0.15 * ny, name,
                 rotation=(angle + 90) % 180 - 90, rotation_mode="anchor",
-                ha="center", va="center", fontsize=9, color="#222222")
+                ha="center", va="center", fontsize=9, color="#222222", **_OVER_LINES)
     ax.text(0.5, -0.25, "Cations (% of meq/L)", ha="center", va="center", fontsize=8.5,
             fontweight="bold", color="#333333")
     ax.text(o + 0.5, -0.25, "Anions (% of meq/L)", ha="center", va="center", fontsize=8.5,
             fontweight="bold", color="#333333")
 
 
-def _field_name(name: str, x: float, y: float, points: list) -> tuple[float, float, str]:
+def _passes_box(a, b, x: float, y: float, half_width: float, half_height: float) -> bool:
+    """Whether the line from ``a`` to ``b`` passes through the box about (x, y)."""
+    enter, leave = 0.0, 1.0
+    for start, end, middle, half in ((a[0], b[0], x, half_width), (a[1], b[1], y, half_height)):
+        along, near, far = end - start, middle - half - start, middle + half - start
+        if abs(along) < 1e-9:
+            if not near < 0.0 < far:
+                return False
+            continue
+        enter, leave = max(enter, min(near / along, far / along)), min(leave, max(near / along, far / along))
+    return enter < leave
+
+
+def _field_name(name: str, x: float, y: float, points: list, lines: list) -> tuple[float, float, str]:
     """Where the name of a field is written about (``x``, ``y``), the middle of
     its quarter, and whether on one line or two.
 
-    The nearest place to the middle that is clear of every sample, where there
-    is one, and never over a side of the diamond, where the numbers stand: a
-    name moved up or down off a sample used to cut the side beside it.
+    The nearest place to the middle that is clear of every sample, then in the
+    inner half of its quarter, so that nobody reads it as the name of the next
+    one, then clear of the ``lines`` drawn over the diamond, or of as many as
+    can be. It is never on a side of the diamond, where the numbers stand.
     ``fieldName`` in the browser's charts.
     """
     middle = _piper_diamond(0.5, 0.5)
     places = []
-    for words in (name, name.replace("Mg-", "Mg-\n")):
-        lines = words.split("\n")
-        half_width, half_height = 0.017 * max(map(len, lines)) + 0.01, 0.035 * len(lines)
-        for shift in (0.0, -0.12, 0.12, -0.2, 0.2):
-            # the diamond is 1 wide and the root of 3 high. A name that would
-            # cross a side slides along towards the middle, within its quarter.
-            over = (abs(x - middle[0]) + half_width) / 0.5 + (
-                abs(y + shift - middle[1]) + half_height) / (_SQ3 / 2.0) - 1.0
-            slide = max(0.0, over / 2.0)
-            if slide > abs(x - middle[0]) / 2.0:
+    for broken, words in enumerate((name, name.replace("Mg-", "Mg-\n"))):
+        rows = words.split("\n")
+        half_width, half_height = 0.017 * max(map(len, rows)) + 0.01, 0.035 * len(rows)
+        for across, rise in ((a / 50.0, r / 50.0) for a in range(-10, 11) for r in range(-16, 17)):
+            at = (x + across, y + rise)
+            # the diamond is 1 wide and the root of 3 high, a quarter half that
+            out = abs(across) / 0.25 + abs(rise) / (_SQ3 / 4.0)
+            if out > 1.0 or (abs(at[0] - middle[0]) + half_width) / 0.5 + (
+                    abs(at[1] - middle[1]) + half_height) / (_SQ3 / 2.0) > 1.0:
                 continue
-            at = (x + np.sign(middle[0] - x) * slide, y + shift)
-            covers = any(abs(px - at[0]) < half_width + 0.04 and abs(py - at[1]) < half_height + 0.04
-                         for px, py in points)
-            places.append(((covers, abs(shift) + slide, len(lines)), *at, words))
+            covered = sum(_passes_box(p, p, *at, half_width + 0.04, half_height + 0.04) for p in points)
+            struck = sum(_passes_box(a, b, *at, half_width, half_height) for a, b in lines)
+            cost = 10 * covered + 5 * (out > 0.5) + struck + math.hypot(across, rise) + broken / 50.0
+            places.append((round(cost, 9), *at, words))
     return min(places, key=lambda place: place[0])[1:]
 
 
@@ -185,7 +205,7 @@ def plot_piper(
         _piper_frame(ax)
 
         markers = ["o", "s", "^", "D", "v", "P", "X"]
-        inside = []
+        inside, ways = [], []
         for i, sample in enumerate(samples):
             ionic = ionic_balance(sample)
             if ionic is None:
@@ -214,16 +234,21 @@ def plot_piper(
             if facies is not None:
                 label += f": {water_type_text(facies['facies'])} type"
             color = style.accent_color if i % 2 == 0 else style.secondary_color
-            # how the point in the diamond comes from the two under it
-            if len(samples) <= 3:
-                ax.plot([xc, xd, xa], [yc, yd, ya], color=color, lw=0.8, ls=(0, (2, 3)),
-                        alpha=0.8, zorder=3)
+            ways += [((xc, yc), (xd, yd), color), ((xd, yd), (xa, ya), color)]
             ax.plot([xc, xa, xd], [yc, ya, yd], markers[i % len(markers)], ls="none", ms=7,
                     mfc=color, mec="white", mew=0.8, label=label, zorder=4)
+        # how the point in the diamond comes from the two under it, while there
+        # are few enough of them to follow
+        if len(inside) > 3:
+            ways = []
+        for start, end, color in ways:
+            ax.plot(*zip(start, end, strict=True), color=color, lw=0.8, ls=(0, (2, 3)), alpha=0.8, zorder=1.5)
+        lines = [way[:2] for way in ways] + [(_piper_diamond(0.5, 0), _piper_diamond(0.5, 1)),
+                                             (_piper_diamond(0, 0.5), _piper_diamond(1, 0.5))]
         for so4_cl, ca_mg, name in _PIPER_FIELDS:
-            x, y, words = _field_name(name, *_piper_diamond(so4_cl, ca_mg), inside)
+            x, y, words = _field_name(name, *_piper_diamond(so4_cl, ca_mg), inside, lines)
             ax.text(x, y, words, ha="center", va="center", fontsize=8, color="#8C8C8C", linespacing=1.1,
-                    zorder=2, bbox=dict(boxstyle="square,pad=0.12", fc="white", ec="none", alpha=0.8))
+                    **_OVER_LINES)
         ax.set_title(title)
         key_below(fig, *ax.get_legend_handles_labels(), most=2)
         if path is not None:

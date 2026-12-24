@@ -87,6 +87,40 @@ async function faults(print) {
       said.push('no plot or no key found');
     }
     if (ground) grounded(svg, ground, said);
+    /* the letters of a Piper diagram are clear of its three frames and of the
+     * samples, and stand on the lines they cannot be clear of. The names of the
+     * water types are clear of those lines too, where the figure has the room. */
+    const across = (node) => {
+      const [a, b] = [0, node.getTotalLength()].map((d) => node.getPointAtLength(d));
+      const n = [(a.y - b.y) / node.getTotalLength(), (b.x - a.x) / node.getTotalLength()].map((v) => v * 0.6);
+      return [[a.x - n[0], a.y - n[1]], [b.x - n[0], b.y - n[1]], [b.x + n[0], b.y + n[1]], [a.x + n[0], a.y + n[1]]];
+    };
+    const samples = Array.from(svg.querySelectorAll('[data-sample]')).map((mark) => corners(mark));
+    const ways = Array.from(svg.querySelectorAll('[data-way]'));
+    const sides = Array.from(svg.querySelectorAll('[data-outline]')).flatMap((frame) => {
+      const turns = frame.getAttribute('d').split(/[ML]/).filter(Boolean).map((pt) => pt.trim());
+      return turns.slice(1).map((pt, k) => {
+        const side = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        side.setAttribute('d', `M${turns[k]}L${pt}`);
+        return across(side);
+      });
+    });
+    if (/^Piper/.test(name)) {
+      if (sides.length !== 10 || !samples.length) said.push(`${sides.length} sides and ${samples.length} samples`);
+      texts.filter((t) => !t.closest('[data-key]')).forEach((t) => {
+        /* the charge of an ion in the name of a side reaches the top of its line */
+        const box = t.hasAttribute('transform') ? corners(t) : boxes[texts.indexOf(t)];
+        if (sides.some((side) => meet(box, side))) said.push(`"${t.textContent}" stands on a side of a frame`);
+        if (samples.some((mark) => meet(box, mark))) said.push(`"${t.textContent}" stands under a sample`);
+        const struck = ways.filter((way) => meet(box, across(way)));
+        if (struck.some((way) => !(way.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+          said.push(`a line runs over "${t.textContent}"`);
+        }
+        if (struck.length && t.hasAttribute('data-field') && width > 500 && samples.length === 3) {
+          said.push(`"${t.textContent}" stands on a line`);
+        }
+      });
+    }
     /* an axis, or a scale of colour, has at least two numbers that can be
      * read, and each is written once and rightly. A layer section is of one
      * peg and has nothing across it, and the spacings of a pseudo-section
@@ -272,6 +306,7 @@ async function faults(print) {
     const saline = varied('Saline', { sodium: 9, chloride: 30 }), hard = varied('Hard', { calcium: 6 });
     look('Piper', charts.piper([water]), 13);
     look('Piper, three waters', charts.piper([water, saline, hard]), 13);
+    look('Piper, on the narrowest phone', charts.piper([water, saline], { width: 380 }), 13);
     look('Stiff', charts.stiff(water), 11);
     look('Stiff, saline', charts.stiff(saline), 11);
     /* a name out of a register can be any length, and hold no space */
