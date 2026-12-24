@@ -123,6 +123,11 @@
     return f.svg;
   }
 
+  /* How the line of a group is broken once the colours have been used, one
+   * pattern for each turn of them: a ninth contractor was drawn exactly as the
+   * first. _DASHES in survival_plots.py, which counts in widths of the line. */
+  var SURVIVAL_DASHES = [undefined, '6 3', '2 2.4', '8 2.4 2 2.4'];
+
   /* How long boreholes keep working (PLAN.md step 7.4): for each group
    * judged, the share still working as a step from 100 percent at
    * commissioning, its 95 percent band shaded behind it from the first
@@ -137,9 +142,10 @@
     shown.forEach(function (g) { right = Math.max(right, g.last_days / perYear); });
     var p = palette();
     var colours = [p.accent, p.secondary].concat(p.cat.slice(2));
-    /** @type {Array<{kind: string, colour: string, label: string}>} */
+    function dashOf(i) { return SURVIVAL_DASHES[Math.floor(i / colours.length) % SURVIVAL_DASHES.length]; }
+    /** @type {Array<{kind: string, colour: string, label: string, dash?: string}>} */
     var entries = shown.map(function (g, i) {
-      return { kind: 'line', colour: colours[i % colours.length],
+      return { kind: 'line', colour: colours[i % colours.length], dash: dashOf(i),
         label: C.phrase('survival.legend', { label: g.label, n: g.n }) };
     });
     if (shown.length) {
@@ -171,7 +177,7 @@
         d += 'H' + f.fx(s.days / perYear).toFixed(2) + 'V' + f.fy(100 * s.survival).toFixed(2);
       });
       f.plot.appendChild(svgEl('path', { d: d, fill: 'none', stroke: colour, 'stroke-width': 2,
-        'stroke-linejoin': 'round' }));
+        'stroke-dasharray': dashOf(i), 'stroke-linejoin': 'round' }));
       steps.forEach(function (s) {
         var px = f.fx(s.days / perYear), py = f.fy(100 * s.survival);
         if (!s.censored) return;

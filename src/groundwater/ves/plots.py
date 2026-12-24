@@ -24,7 +24,6 @@ from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch, Polygon
 from matplotlib.path import Path as MplPath
-from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import Affine2D
 
 from ..config import HouseStyle
@@ -32,7 +31,7 @@ from ..design.lithology import LithologySymbol, lithology_symbol
 from ..design.patterns import draw_pattern, ground_colours, mix
 from ..design.sheet import COLOURS, INK, stack_blocks
 from ..models import LayeredModel, VESSounding
-from ..plotting import figure_context, key_below, log_ticks, plain_number, rule_log_axis, save_figure
+from ..plotting import figure_context, key_below, log_ticks, plain_number, round_ticks, rule_log_axis, save_figure
 from ..text import phrase
 from ..utils import fmt_num
 from .forward import forward_schlumberger, forward_wenner
@@ -255,21 +254,23 @@ def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
     # a layer that ends at the axis
     texts = [fmt_num(model.resistivities[k], 4) + (" (half-space)" if k == model.n_layers - 1 else "")
              for k in shown]
-    size, said = 7.5, "depth of investigation"
+    # the figure is saved 16.5 cm wide and placed at 15 cm in the report: this
+    # is 7.1 point on paper
+    size, said = 7.8, "depth of investigation"
     notes = []
     if investigation_depth_m is not None and investigation_depth_m < depth_max:
         level = investigation_depth_m / depth_max * room[1]
-        notes.append((paper.text_width(said, 7.0), [level - 5.5, level + 5.5]))
+        notes.append((paper.text_width(said, size), [level - 6.0, level + 6.0]))
     left, right, places = _panel_places(
         steps, [paper.text_width(t, size) for t in texts], size * 1.2, room, notes)
     inner = (room[0] - left - right) / (high - low)
     axm.set_xlim(10 ** (low - left / inner), 10 ** (high + right / inner))
     # the decades alone, unless that leaves the axis with one number
-    rule_log_axis(axm, "x", most=4 if len(log_ticks(*axm.get_xlim(), most=4)) > 1 else 7)
+    rule_log_axis(axm, "x", most=4 if len(log_ticks(*axm.get_xlim(), most=4)) > 1 else 7, least=2)
 
-    def put(text: str, x: float, y: float, fontsize: float, colour: str) -> None:
+    def put(text: str, x: float, y: float, colour: str) -> None:
         axm.annotate(text, xy=(x / room[0], 1.0 - y / room[1]), xycoords="axes fraction", va="center",
-                     fontsize=fontsize, color=colour, zorder=6,
+                     fontsize=size, color=colour, zorder=6,
                      bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.85))
 
     for k, (x, y, tie) in enumerate(places):
@@ -278,9 +279,9 @@ def _write_layer_figures(fig, axm, model: LayeredModel, depth_max: float,
                 MplPath([(a / room[0], 1.0 - b / room[1]) for a, b in tie]), facecolor="none",
                 edgecolor="#777777", linewidth=0.5, transform=axm.transAxes, zorder=5))
         if k < len(texts):
-            put(texts[k], x, y, size, "#333333")
+            put(texts[k], x, y, "#333333")
         else:
-            put(said, x, y, 7.0, "#B00020")
+            put(said, x, y, "#B00020")
 
 
 def _model_step(model: LayeredModel, depth_max: float) -> tuple[np.ndarray, np.ndarray]:
@@ -605,7 +606,7 @@ def plain_colour_bar(bar) -> None:
     ticks = log_ticks(low, high, most=9)
     if len(ticks) < 3:
         # readings within one half of a decade: 1, 2 and 5 leave the bar bare
-        ticks = [t for t in MaxNLocator(5, steps=[1, 2, 2.5, 5, 10]).tick_values(low, high) if low <= t <= high]
+        ticks = round_ticks(low, high)
     bar.set_ticks(ticks, labels=[plain_number(tick) for tick in ticks])
     bar.minorticks_off()
 
@@ -1031,6 +1032,9 @@ def plot_sounding_curve(
         )
         ax.set_ylabel("Apparent resistivity (Ω·m, log scale)")
         ax.set_title(f"{sounding.label} sounding curve")
+        # the room vesCurve leaves around the curve in the browser, so that a
+        # number at the edge of the axis is on both figures or on neither
+        ax.margins(x=0.05, y=0.06)
         rule_log_axis(ax, "x")
         rule_log_axis(ax, "y")
 
@@ -1073,7 +1077,7 @@ def plot_sounding_curve(
             axm.set_ylabel("Depth (m)")
             axm.set_title("Layered model")
             axm.grid(True, which="both")
-            rule_log_axis(axm, "x", most=4)
+            rule_log_axis(axm, "x", most=4, least=2)
         # one key for the two panels: the fitted model and the reference are
         # drawn alike on both
         handles, labels = ax.get_legend_handles_labels()

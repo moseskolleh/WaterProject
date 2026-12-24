@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import textwrap
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -123,16 +123,42 @@ def log_ticks(low: float, high: float, most: int = 12) -> list[float]:
     return ticks
 
 
-def rule_log_axis(ax, which: str, most: int = 12) -> None:
+def round_ticks(low: float, high: float) -> list[float]:
+    """Round numbers from ``low`` to ``high``, one even step apart.
+
+    The step is the smallest of 1, 2, 2.5 and 5 in any decade that crosses the
+    range in five steps or fewer, or the next below it until three numbers
+    fall inside. ``roundTicks`` in the browser's charts, so both engines
+    number an axis alike.
+    """
+    if not high > low:
+        return [low]
+    rough = (high - low) / 5 * (1 - 1e-9)
+    power = math.floor(math.log10(rough))
+    steps = [m * 10.0**e for e in (power - 1, power, power + 1) for m in (1.0, 2.0, 2.5, 5.0)]
+    ticks: list[float] = []
+    for step in reversed(steps[:sum(step < rough for step in steps) + 1]):
+        ticks = [k * step for k in range(math.ceil(low / step - 1e-9), math.floor(high / step + 1e-9) + 1)]
+        if len(ticks) >= 3:
+            break
+    return ticks
+
+
+def rule_log_axis(ax, which: str, most: int = 12, least: int = 3) -> None:
     """Rule the ``"x"`` or ``"y"`` axis as log paper is ruled.
 
     Plain numbers at :func:`log_ticks`, a line at each, and a lighter line at
-    every other whole step of the decade. Call it once the limits are set.
+    every other whole step of the decade. Readings within a factor of two or
+    three of one another can lie between two of those numbers, and an axis
+    with one number or none has no scale to read: where fewer than ``least``
+    fall inside, the numbers are :func:`round_ticks`. Call it once the limits
+    are set.
     """
     axis = ax.xaxis if which == "x" else ax.yaxis
     low, high = sorted(ax.get_xlim() if which == "x" else ax.get_ylim())
     first, last = math.floor(math.log10(low)), math.ceil(math.log10(high))
-    axis.set_major_locator(FixedLocator(log_ticks(low, high, most)))
+    short = len(log_ticks(low, high)) < least
+    axis.set_major_locator(FixedLocator(round_ticks(low, high) if short else log_ticks(low, high, most)))
     axis.set_major_formatter(FuncFormatter(plain_number))
     axis.set_minor_locator(FixedLocator([
         m * 10.0**e for e in range(first, last + 1) for m in range(1, 10)
@@ -142,15 +168,71 @@ def rule_log_axis(ax, which: str, most: int = 12) -> None:
     ax.grid(True, which="minor", axis=which, color="#ECECEC", linewidth=0.45)
 
 
+def _break_lines(words: str, room: float, width_of: Callable[[str], float]) -> str:
+    """``words`` on lines no wider than ``room``, a word longer than a line
+    broken with a hyphen. ``wrapText`` in the browser's charts."""
+    lines: list[str] = []
+    line = ""
+    for word in words.split():
+        longer = f"{line} {word}".strip()
+        if width_of(longer) <= room:
+            line = longer
+            continue
+        if line:
+            lines.append(line)
+        while width_of(word) > room and len(word) > 1:
+            cut = len(word)
+            while cut > 1 and width_of(word[:cut] + "-") > room:
+                cut -= 1
+            lines.append(word[:cut] + "-")
+            word = word[cut:]
+        line = word
+    return "\n".join([*lines, line] if line else lines)
+
+
+def _break_text(text, room: float) -> None:
+    """Break a text on its figure into lines, if it is wider than ``room`` pixels."""
+    def width_of(words: str) -> float:
+        text.set_text(words)
+        return text.get_window_extent().width
+
+    words = text.get_text()
+    text.set_text(words if width_of(words) <= room else _break_lines(words, room, width_of))
+
+
+def fit_title(title) -> None:
+    """Put a title that is wider than its figure on as many lines as it needs.
+
+    ``title`` is what ``set_title`` or ``suptitle`` returned. A name out of
+    the survey can be any length, and :func:`save_figure` widens the picture
+    to hold a title that runs past it: placed at its usual width in a report,
+    all its lettering was then too small to read. The figure is made taller
+    by the lines added, so the plot keeps its size. Call it last, once the
+    axes have what decides their place.
+    """
+    fig = title.get_figure()
+    before, inch = title.get_window_extent(), fig.dpi
+    # the numbers and the label of an axis push the middle of the axes, and the
+    # title over it, off the middle of the figure, though never this far
+    if before.width <= fig.bbox.width - 1.4 * inch:
+        return
+    fig.draw_without_rendering()
+    box = title.get_window_extent()
+    middle = (box.x0 + box.x1) / 2
+    _break_text(title, 2 * min(middle, fig.bbox.width - middle) - 0.1 * inch)
+    fig.set_figheight(fig.get_figheight() + (title.get_window_extent().height - before.height) / inch)
+
+
 def key_below(fig, handles: Sequence, labels: Sequence[str], notes: Sequence[str] = (),
               fontsize: float = 8.0, most: int = 4):
     """The key under the axes, where it cannot sit on the data.
 
     In as many columns as the figure's width takes, up to ``most``, with any
-    ``notes`` (what the reader has to be warned of) above it in red. The
-    figure is made taller by what the key needs, so the plot keeps its size.
-    The figure has to use constrained layout, which is what finds the key
-    its place under the axis labels.
+    ``notes`` (what the reader has to be warned of) above it in red. A name
+    wider than the figure goes on to a second line. The figure is made taller
+    by what the key needs, so the plot keeps its size. The figure has to use
+    constrained layout, which is what finds the key its place under the axis
+    labels.
     """
     if not handles and not notes:
         return None
@@ -167,6 +249,10 @@ def key_below(fig, handles: Sequence, labels: Sequence[str], notes: Sequence[str
         if columns == 1 or legend.get_window_extent().width <= width:
             break
         legend.remove()
+    # what a name leaves for its mark, the gap after it and the border
+    beside = (2.2 + plt.rcParams["legend.handletextpad"] + 0.3) * fontsize * fig.dpi / 72.0
+    for text in legend.get_texts():
+        _break_text(text, width - beside)
     if notes:
         legend.get_title().set_color(WARNING_COLOUR)
     fig.set_figheight(fig.get_figheight() + legend.get_window_extent().height / fig.dpi)

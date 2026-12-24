@@ -55,6 +55,34 @@
     [0.75, 0.75, 'Ca-Mg-Cl-SO₄'], [0.25, 0.25, 'Na-HCO₃'],
   ];
 
+  /* Where the name of a field is written about `c`, the middle of its
+   * quarter, and whether on one line or two, `size` px being the side of a
+   * triangle: the nearest place to the middle that is clear of every sample,
+   * where there is one, and never over a side of the diamond, where the
+   * numbers stand. On a phone "Ca-Mg-Cl-SO₄" ran from the 40 of one side to
+   * the 40 of the other. _field_name in quality/diagrams.py. */
+  function fieldName(name, c, size, samples) {
+    var middle = piperDiamond(0.5, 0.5), off = c[0] - middle[0], places = [];
+    [name, name.replace('Mg-', 'Mg-\n')].forEach(function (words) {
+      var lines = words.split('\n');
+      var halfWidth = (Math.max.apply(null, lines.map(function (line) { return textWidth(line, 11); })) / 2 + 2) / size;
+      var halfHeight = 6 * lines.length / size;
+      [0, -0.12, 0.12, -0.2, 0.2].forEach(function (shift) {
+        /* the diamond is 1 wide and the root of 3 high. A name that would
+         * cross a side slides along towards the middle, within its quarter. */
+        var y = c[1] + shift, slide = Math.max(0, ((Math.abs(off) + halfWidth) / 0.5 +
+          (Math.abs(y - middle[1]) + halfHeight) / (SQ3 / 2) - 1) / 2);
+        if (slide > Math.abs(off) / 2) return;
+        var x = c[0] - (off < 0 ? -slide : slide);
+        var covers = samples.some(function (pt) {
+          return Math.abs(pt[0] - x) < halfWidth + 7 / size && Math.abs(pt[1] - y) < halfHeight + 7 / size;
+        });
+        places.push({ lines: lines, x: x, y: y, cost: (covers ? 10 : 0) + Math.abs(shift) + slide + lines.length / 1000 });
+      });
+    });
+    return places.sort(function (a, b) { return a.cost - b.cost; })[0] || { lines: [], x: c[0], y: c[1] };
+  }
+
   function piper(samples, options) {
     var opts = options || {};
     var p = palette();
@@ -109,9 +137,9 @@
     function rule(a, b, attrs) {
       grid.appendChild(polyline([at(a), at(b)], attrs || { stroke: p.grid, 'stroke-width': 0.9 }));
     }
-    function outline(corners) {
+    function outline(corners, name) {
       svg.appendChild(polyline(corners.concat([corners[0]]).map(at),
-        { stroke: p.neutral, 'stroke-width': 1.3 }));
+        { stroke: p.neutral, 'stroke-width': 1.3, 'data-outline': name }));
     }
     [0, o].forEach(function (x0) {
       [0.2, 0.4, 0.6, 0.8].forEach(function (f) {
@@ -127,7 +155,7 @@
       rule(piperDiamond(f, 0), piperDiamond(f, 1), attrs);
       rule(piperDiamond(0, f), piperDiamond(1, f), attrs);
     });
-    outline([piperDiamond(0, 0), piperDiamond(1, 0), piperDiamond(1, 1), piperDiamond(0, 1)]);
+    outline([piperDiamond(0, 0), piperDiamond(1, 0), piperDiamond(1, 1), piperDiamond(0, 1)], 'diamond');
 
     piperSides().forEach(function (side) {
       var dx = side.full[0] - side.zero[0], dy = side.full[1] - side.zero[1];
@@ -154,15 +182,11 @@
     /* ---- the water types, lightly named where no sample stands on them */
     var inside = plotted.map(function (s) { return [s.points.diamond.x, s.points.diamond.y]; });
     PIPER_FIELDS.forEach(function (field) {
-      var c = piperDiamond(field[0], field[1]);
-      var half = textWidth(field[2], 11) / 2 / size;
-      var shift = [0, 0.12, -0.12, 0.2, -0.2].find(function (dy) {
-        return inside.every(function (pt) {
-          return Math.abs(pt[0] - c[0]) > half + 0.05 || Math.abs(pt[1] - c[1] - dy) > 0.075;
-        });
-      }) || 0;
-      text([c[0], c[1] + shift], field[2], { 'font-size': 11, fill: p.muted, stroke: p.surface,
-        'stroke-width': 3, 'paint-order': 'stroke' });
+      var c = piperDiamond(field[0], field[1]), name = fieldName(field[2], c, size, inside);
+      name.lines.forEach(function (line, i) {
+        text([name.x, name.y + ((name.lines.length - 1) / 2 - i) * 12 / size], line, { 'font-size': 11,
+          fill: p.muted, stroke: p.surface, 'stroke-width': 3, 'paint-order': 'stroke' });
+      });
     });
 
     /* ---- the samples, with how the point in the diamond comes from the two
@@ -201,7 +225,12 @@
     var opts = options || {};
     var rows = C.stiffRows(sample);
     if (!rows) return null;
-    var width = opts.width || figureWidth(480), height = opts.height || 262;
+    var width = opts.width || figureWidth(480);
+    /* a sample's name can be any length: the diagram stands lower by the
+     * lines its title needs */
+    var title = wrapText(opts.title || ('Stiff diagram - ' + (sample.sample_id ||
+      (sample.site && sample.site.community) || 'sample')), width - 32, TITLE_SIZE * TITLE_BOLD_WIDTH);
+    var titleH = (title.length - 1) * 16, height = (opts.height || 262) + titleH;
     var p = palette();
     var svg = svgEl('svg', {
       viewBox: '0 0 ' + width + ' ' + height, width: '100%', xmlns: NS,
@@ -213,7 +242,7 @@
       Math.max.apply(null, rows.map(function (r) { return r.left; })),
       Math.max.apply(null, rows.map(function (r) { return r.right; })), 0.5) * 1.12;
     var x0 = 82, x1 = width - 116;
-    var cx = (x0 + x1) / 2, top = 40, base = height - 50;
+    var cx = (x0 + x1) / 2, top = 40 + titleH, base = height - 50;
     var rowH = (base - top) / 2.9;
     function fx(meq) { return cx + meq / span * (x1 - x0) / 2; }
     function fy(i) { return top + rowH * (0.45 + i); }
@@ -262,10 +291,9 @@
       'font-size': 11.5, fill: p.inkSoft, text: '← Cations (meq/L)' }));
     svg.appendChild(svgEl('text', { x: cx + 14, y: height - 12,
       'font-size': 11.5, fill: p.inkSoft, text: 'Anions (meq/L) →' }));
-    svg.appendChild(svgEl('text', {
-      x: 16, y: 22, 'font-size': 13, 'font-weight': 600, fill: p.ink,
-      text: opts.title || ('Stiff diagram - ' + (sample.sample_id ||
-        (sample.site && sample.site.community) || 'sample')),
-    }));
+    title.forEach(function (line, i) {
+      svg.appendChild(svgEl('text', { x: 16, y: 22 + i * 16, 'font-size': TITLE_SIZE, 'font-weight': 600,
+        fill: p.ink, text: line }));
+    });
     return svg;
   }

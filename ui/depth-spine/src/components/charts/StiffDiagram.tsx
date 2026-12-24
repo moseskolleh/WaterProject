@@ -16,7 +16,9 @@ export function StiffDiagram({ data }: { data: PiperData }) {
     { left: ['Mg', m.mg], right: ['SO₄', m.so4] },
   ];
   const peak = Math.max(...rows.flatMap((r) => [r.left[1], r.right[1]]), 0.1);
-  const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50].find((s) => peak <= s * 2) ?? 100;
+  /* up to a saturated brine, about 6,000 meq/L; sea water has 550 of chloride */
+  const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000]
+    .find((s) => peak <= s * 2) ?? 5000;
   const x = (meq: number) => MIDDLE + (meq / (step * 2)) * HALF;
   const y = (i: number) => TOP + i * ROW;
   const foot = y(rows.length - 1) + 16;
@@ -43,7 +45,9 @@ export function StiffDiagram({ data }: { data: PiperData }) {
           </g>
         ))}
         {[-2, -1, 0, 1, 2].map((n) => (
-          <text key={n} x={x(n * step)} y={foot + 14} textAnchor="middle">{Math.abs(n * step)}</text>
+          <text key={n} x={x(n * step)} y={foot + 14} textAnchor="middle">
+            {Math.abs(n * step).toLocaleString('en-GB')}
+          </text>
         ))}
         <text x={MIDDLE - HALF / 2} y={foot + 31} textAnchor="middle">cations</text>
         <text x={MIDDLE} y={foot + 31} textAnchor="middle">meq/L</text>

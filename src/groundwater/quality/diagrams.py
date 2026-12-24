@@ -14,7 +14,7 @@ import numpy as np
 
 from ..config import HouseStyle
 from ..models import WaterQualitySample
-from ..plotting import figure_context, key_below, save_figure
+from ..plotting import figure_context, fit_title, key_below, save_figure
 from .ionic import ionic_balance
 
 _SQ3 = np.sqrt(3.0)
@@ -131,12 +131,33 @@ def _piper_frame(ax) -> None:
             fontweight="bold", color="#333333")
 
 
-def _field_spot(x: float, y: float, half_width: float, points: list) -> tuple[float, float]:
-    """Where in its quarter a field's name is clear of every sample."""
-    for shift in (0.0, 0.12, -0.12, 0.2, -0.2):
-        if all(abs(px - x) > half_width + 0.05 or abs(py - y - shift) > 0.075 for px, py in points):
-            return x, y + shift
-    return x, y
+def _field_name(name: str, x: float, y: float, points: list) -> tuple[float, float, str]:
+    """Where the name of a field is written about (``x``, ``y``), the middle of
+    its quarter, and whether on one line or two.
+
+    The nearest place to the middle that is clear of every sample, where there
+    is one, and never over a side of the diamond, where the numbers stand: a
+    name moved up or down off a sample used to cut the side beside it.
+    ``fieldName`` in the browser's charts.
+    """
+    middle = _piper_diamond(0.5, 0.5)
+    places = []
+    for words in (name, name.replace("Mg-", "Mg-\n")):
+        lines = words.split("\n")
+        half_width, half_height = 0.017 * max(map(len, lines)) + 0.01, 0.035 * len(lines)
+        for shift in (0.0, -0.12, 0.12, -0.2, 0.2):
+            # the diamond is 1 wide and the root of 3 high. A name that would
+            # cross a side slides along towards the middle, within its quarter.
+            over = (abs(x - middle[0]) + half_width) / 0.5 + (
+                abs(y + shift - middle[1]) + half_height) / (_SQ3 / 2.0) - 1.0
+            slide = max(0.0, over / 2.0)
+            if slide > abs(x - middle[0]) / 2.0:
+                continue
+            at = (x + np.sign(middle[0] - x) * slide, y + shift)
+            covers = any(abs(px - at[0]) < half_width + 0.04 and abs(py - at[1]) < half_height + 0.04
+                         for px, py in points)
+            places.append(((covers, abs(shift) + slide, len(lines)), *at, words))
+    return min(places, key=lambda place: place[0])[1:]
 
 
 def plot_piper(
@@ -199,8 +220,8 @@ def plot_piper(
             ax.plot([xc, xa, xd], [yc, ya, yd], markers[i % len(markers)], ls="none", ms=7,
                     mfc=color, mec="white", mew=0.8, label=label, zorder=4)
         for so4_cl, ca_mg, name in _PIPER_FIELDS:
-            x, y = _field_spot(*_piper_diamond(so4_cl, ca_mg), 0.017 * len(name), inside)
-            ax.text(x, y, name, ha="center", va="center", fontsize=8, color="#8C8C8C",
+            x, y, words = _field_name(name, *_piper_diamond(so4_cl, ca_mg), inside)
+            ax.text(x, y, words, ha="center", va="center", fontsize=8, color="#8C8C8C", linespacing=1.1,
                     zorder=2, bbox=dict(boxstyle="square,pad=0.12", fc="white", ec="none", alpha=0.8))
         ax.set_title(title)
         key_below(fig, *ax.get_legend_handles_labels(), most=2)
@@ -256,7 +277,7 @@ def plot_stiff(
         # both sides count up from the middle: there is no negative meq/L
         ax.xaxis.set_major_formatter(lambda value, _position: f"{abs(value):g}")
         ax.set_xlabel("← Cations (meq/L)      Anions (meq/L) →")
-        ax.set_title(title or f"Stiff diagram - {sample.sample_id or sample.site.community}")
+        fit_title(ax.set_title(title or f"Stiff diagram - {sample.sample_id or sample.site.community}"))
         if path is not None:
             return save_figure(fig, path, style)
         return fig
