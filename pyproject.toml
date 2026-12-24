@@ -203,7 +203,6 @@ exclude = [
     "src/groundwater/coverage.py",
     "src/groundwater/depth_spine/view.py",
     "src/groundwater/design/designer.py",
-    "src/groundwater/design/drawing.py",
     "src/groundwater/extraction/claude.py",
     "src/groundwater/extraction/pdf_text.py",
     "src/groundwater/extraction/review.py",
