@@ -665,6 +665,85 @@ def test_a_data_check_is_said_in_words():
     assert flag_text(DataFlag("info", "x", "$5 of $9.")) == "\\$5 of \\$9."
 
 
+def test_the_discharges_typed_stay_with_their_pumping_test(sample_data):
+    """With another borehole's sheet loaded the boxes went on showing what was
+    typed for the last one. They sent it back with the next discharge typed,
+    and the second borehole was analysed at the discharges of the first. And a
+    wrong sheet cost everything typed."""
+    import io
+
+    import openpyxl
+
+    first = (sample_data / "kuntolo" / "kuntolo_step_test.xlsx").read_bytes()
+    book = openpyxl.load_workbook(io.BytesIO(first))
+    book.active["B2"], book.active["B5"] = "Rokel", "RKL-02"
+    out = io.BytesIO()
+    book.save(out)
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, "Pumping test")
+
+    def load(blob: bytes) -> list:
+        at.file_uploader(key="upload_pump").set_value(("test.xlsx", blob, "application/octet-stream"))
+        at.run()
+        assert not at.exception, at.exception
+        return [at.session_state[f"q_{step}"] for step in (1, 2, 3)]
+
+    def pumped() -> list:
+        return [step.discharge_m3_per_h for step in at.session_state["pump_analysis"].test.steps]
+
+    assert load(first) == [0.0, 0.0, 0.0]
+    for step, value in ((1, 1.5), (2, 2.5), (3, 3.5)):
+        at.number_input(key=f"q_{step}").set_value(value)
+    at.run()
+    assert pumped() == [1.5, 2.5, 3.5]
+    # given 0, and not only forgotten: a box shows what it was last given
+    assert load(out.getvalue()) == [0.0, 0.0, 0.0]
+    at.number_input(key="q_1").set_value(0.7)
+    at.run()
+    assert pumped() == [0.7, None, None]
+    assert load(first) == [1.5, 2.5, 3.5] and pumped() == [1.5, 2.5, 3.5]
+
+
+def test_what_somebody_typed_is_shown_as_they_typed_it():
+    """A name with stars around it was set in slanted letters without them on
+    the Overview, above the maps, in the contract's table and beside the
+    signatures, and one with brackets in it became a link."""
+    import shared
+    from groundwater.depth_spine.kept import hole_key
+
+    typed = "Kënema *New* [x](y) <b>Tik</b> _to_ & $5"
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    for key in ("meta_community", "meta_client", "meta_contractor"):
+        at.session_state[key] = typed
+    at.session_state["meta_easting"], at.session_state["meta_northing"] = 708958.0, 923456.0
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    at.session_state["spine_kept"] = {hole_key(at.session_state["drilling_log"]): {"decisions": {"costing": {
+        "stage": "costing", "status": "overridden", "value": "US$ 9,000", "recommended": "US$ 9,500",
+        "reason": typed, "signatory": typed, "at": "2026-01-15 09:30", "clean": True}}}}
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    for page, times in (("Overview", 1), ("Site maps", 1), ("Water points", 1), ("Procurement", 2),
+                        ("Depth Spine", 2)):
+        goto(at, page)
+        assert not at.exception, at.exception
+        said = [str(e.value) for e in (*at.markdown, *at.caption, *at.info, *at.warning, *at.success)
+                if not getattr(e, "allow_html", False)]
+        said += [str(cell) for table in at.table for cell in table.value.to_numpy().ravel()]
+        named = [text for text in said if "nema" in text]
+        assert len(named) == times, (page, named)
+        assert all(shared.as_typed(typed) in text for text in named), (page, named)
+    assert shared.as_typed(typed) == r"Kënema \*New\* \[x\](y) \<b\>Tik\</b\> \_to\_ & \$5"
+    assert shared.as_typed("dr_timbo_log.xlsx") == "dr_timbo_log.xlsx"
+
+
 def test_the_certificate_says_what_is_due():
     """"$0 due on work valued at $0" was shown as mathematics, without its
     dollar signs, and the amount due was the last of fourteen rows in a

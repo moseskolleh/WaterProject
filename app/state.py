@@ -91,9 +91,11 @@ Project inputs (saved in the project file)
     out again at every save and not kept in the session.
 
 Invalidation markers
-    ``pump_source_sig``, ``cost_design_sig``, ``wiz_prefill_sig`` and
+    ``cost_design_sig``, ``wiz_prefill_sig`` and
     ``design_swl_prefilled`` remember what an input was last set from, so a
-    new source clears inputs typed for the old one. ``project_just_loaded``
+    new source clears inputs typed for the old one; ``pump_test_in_hand``
+    names the pumping test the discharges typed are of, and
+    ``pump_discharges`` holds those typed for others. ``project_just_loaded``
     marks the run a project file was applied in (the loaded inputs are not
     cleared on it) and ``_wiz_load_grace`` does the same for the guided
     start's costing step, which may be reached many runs later.

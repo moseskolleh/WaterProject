@@ -51,6 +51,7 @@ from groundwater.hydraulics.analysis import pump_intake_depth
 from groundwater.depth_spine.kept import (
     DRAFTED,
     SITE_OF,
+    TEST_IN_HAND,
     hole_key,
     place_screens,
     placed_screens,
@@ -262,6 +263,15 @@ def plain(text: str) -> str:
     signs as LaTeX, so "US$ 9,463 ... US$ 4,289" was shown with both signs
     gone."""
     return text.replace("$", "\\$")
+
+
+def as_typed(text) -> str:
+    """What somebody typed, a name or a reason or the name of a file, for the
+    same places, with none of its characters read as Markdown. A name with
+    stars around it was set in slanted letters without them, and one with
+    brackets in it could become a link."""
+    # an underscore inside a word, as file names have them, is one anyway
+    return _re.sub(r"[\\`*\[\]<>#|~$]|(?<!\w)_|_(?!\w)", lambda found: "\\" + found[0], str(text))
 
 
 def table_height(rows) -> int:
@@ -495,7 +505,7 @@ def kept_upload(label: str, key: str, *, on_disk: bool = False, **kwargs):
     session[store] = {**kept, "restored": True}
     note, remove = st.columns([5, 1])
     note.caption(
-        f"Using {', '.join(f.name for f in restored)}, uploaded earlier in this "
+        f"Using {as_typed(', '.join(f.name for f in restored))}, uploaded earlier in this "
         "session. Upload another file to replace it."
     )
     if remove.button("Remove", key=f"{key}_forget"):
@@ -630,7 +640,7 @@ def _file_in_use(key: str) -> Path | None:
         return None
     note, remove = st.columns([5, 1])
     came = "from the project loaded" if loaded else "uploaded earlier in this session"
-    note.caption(f"Using {path.name}, {came}. Upload another file to replace it.")
+    note.caption(f"Using {as_typed(path.name)}, {came}. Upload another file to replace it.")
     if remove.button("Remove", key=f"project_file_{key}_forget"):
         _remove_file(key)
         st.rerun()
@@ -822,7 +832,7 @@ def parse_source(kind: str, path: Path):
         return _parsed(kind, path.name, path.read_bytes(), str(path))
     except Exception as exc:  # noqa: BLE001 - a bad workbook is an error, not a crash
         st.error(
-            f"Could not read {path.name}: {exc}. Check that the file "
+            f"Could not read {as_typed(path.name)}: {as_typed(exc)}. Check that the file "
             "follows the standard template (Templates page)."
         )
         return None, []
@@ -1176,10 +1186,10 @@ def report_gate(report: str, scope: str = "", decided: dict | None = None):
             for req in readiness.unmet:
                 st.markdown(f"**{req.title}** — {req.detail}")
             for req in readiness.overridden:
-                who = f" ({req.override_by})" if req.override_by else ""
+                who = f" ({as_typed(req.override_by)})" if req.override_by else ""
                 st.markdown(
                     f"**{req.title}** — {req.detail}  \n"
-                    f"_Overridden{who}: {req.override_reason or 'no reason recorded'}_"
+                    f"_Overridden{who}: {as_typed(req.override_reason or 'no reason recorded')}_"
                 )
             if readiness.unmet:
                 st.caption(
@@ -1545,7 +1555,8 @@ def _load_project() -> None:
         # the pages that read these files open with them, and the discharges
         # restored beside a pumping test are its own, not an earlier sheet's
         st.session_state["_project_files"] = sorted(sources)
-        st.session_state["pump_source_sig"] = repr(_source_signature(sources.get("pump")))
+        if "pump" in sources:
+            st.session_state[TEST_IN_HAND] = None
     # restore the WASH committee: set the data_editor base and clear its
     # stale edit delta so the saved rows show cleanly after loading
     if isinstance(committee, list) and committee:
@@ -2367,20 +2378,6 @@ def cost_spread_for(estimate):
 
 def _clamp(value: float, low: float, high: float) -> float:
     return min(max(float(value), low), high)
-
-
-def _source_signature(source) -> tuple:
-    """A cheap identity for an uploaded file or bundled sample.
-
-    Used to notice that a page is now looking at a different borehole's
-    sheet, so inputs typed for the previous one are not carried over.
-    """
-    if not isinstance(source, dict):
-        return ()
-    if source.get("sample"):
-        return ("sample", str(source["sample"]))
-    blob = source.get("bytes") or b""
-    return ("upload", str(source.get("name") or ""), len(blob))
 
 
 def _rows_html(rows: list[tuple[str, str]]) -> str:

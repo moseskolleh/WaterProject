@@ -25,6 +25,7 @@ from groundwater.text import phrase
 
 from shared import (
     app_config,
+    as_typed,
     cost_differs,
     issue_for,
     offer_document,
@@ -217,9 +218,9 @@ def render() -> None:
             previously_certified_usd=float(_previous))
 
         for _problem in _certificate.problems:
-            st.warning(plain(_problem))
+            st.warning(as_typed(_problem))
         st.success(plain(_certificate.summary))
-        st.table([{"Item": label, "Value": plain(value)}
+        st.table([{"Item": label, "Value": as_typed(value)}
                   for label, value in contract_summary(_contract, _certificate)])
         if _certificate.overmeasure_usd:
             st.error(

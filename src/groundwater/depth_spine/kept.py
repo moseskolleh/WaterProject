@@ -68,6 +68,11 @@ RECORDS_OF = "asset_hole"
 #: anything on it.
 DRAFTED = "asset_draft"
 
+#: The pumping test the discharges typed are of, None for the one that a
+#: project file brought with them, and those typed for others.
+TEST_IN_HAND = "pump_test_in_hand"
+DISCHARGES = "pump_discharges"
+
 #: The stages that are signed, as the workspace names them.
 STAGES = {"design": "Design", "quality": "Water quality", "costing": "Costing & BoQ"}
 
@@ -205,6 +210,40 @@ def take_records(session: MutableMapping, hole: str, asset_id: str) -> bool:
     session["issued_documents"] = own.pop("issued", None) or []
     session[KEPT] = clean_kept(kept)
     return True
+
+
+def pump_test_key(test) -> str:
+    """What one pumping test is told from another by, for the discharges
+    typed for it. A sheet that is corrected and read again is the same test,
+    so the level the water stood at counts only where nothing else is
+    recorded. The browser app's C.testKey gives the same text."""
+    site, level = test.site, test.static_water_level_m
+    placed = site.easting is not None and site.northing is not None
+    named = [test.borehole_ref, f"{site.easting:.0f} E, {site.northing:.0f} N" if placed else "", site.date]
+    if not any(named) and level is not None:
+        named.append(f"{level:g} m")
+    return "; ".join(part for part in (site.community, *named, test.test_type) if part) or "test"
+
+
+def take_test(session: MutableMapping, test) -> None:
+    """Make ``test`` the one the discharge boxes are of (``q_1`` and so on,
+    by step). What was typed for the last test is put away with it, and what
+    was typed for this one comes back.
+
+    A box is given 0 and not taken out of the session: one that is on screen
+    goes on showing what was typed in it, and sends it back with the next
+    thing typed, so that a second borehole was analysed at the discharges of
+    the first."""
+    key = pump_test_key(test)
+    last, session[TEST_IN_HAND] = session.get(TEST_IN_HAND, ""), key
+    if last in (None, key):
+        return
+    others = dict(session.get(DISCHARGES) or {})
+    typed = {box: session[box] for box in list(session) if str(box).startswith("q_")}
+    if last:
+        others[last] = typed
+    session.update({**dict.fromkeys(typed, 0.0), **others.pop(key, {})})
+    session[DISCHARGES] = others
 
 
 def placed_screens(session, hole: str) -> list[tuple[float, float]] | None:

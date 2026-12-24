@@ -70,6 +70,7 @@ from groundwater.waterpoints import DEFAULT_SEARCH_RADIUS_M
 
 from shared import (
     app_config,
+    as_typed,
     discard_terrain_result,
     _file_stem,
     kept_portfolio,
@@ -375,7 +376,7 @@ def render() -> None:
     else:
         lat, lon = site.latlon
         st.caption(f"Site at {lat:.5f} N, {abs(lon):.5f} W "
-                   f"({site.community or 'unnamed site'}).")
+                   f"({as_typed(site.community or 'unnamed site')}).")
     radius = st.slider(
         "Local map window (km around the site)", 5, 150, 40, 5,
         key="map_radius",

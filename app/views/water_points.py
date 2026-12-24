@@ -15,6 +15,7 @@ from groundwater.waterpoints import (
 )
 
 from shared import (
+    as_typed,
     show_flags,
     site_from_state,
 )
@@ -38,7 +39,7 @@ def render() -> None:
     else:
         lat, lon = site.latlon
         st.caption(f"Site at {lat:.5f} N, {abs(lon):.5f} W "
-                   f"({site.community or 'unnamed site'}).")
+                   f"({as_typed(site.community or 'unnamed site')}).")
         radius = st.slider(
             "Search radius (m around the site)", 250, 5000,
             int(DEFAULT_SEARCH_RADIUS_M), 250, key="wp_radius",
