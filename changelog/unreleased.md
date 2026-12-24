@@ -115,7 +115,7 @@ The maps drew a coarse outline of the country from boundaries that predate 2017,
 
 - `web/build_basemap.py` refuses boundaries with a gap or an overlap, or with more than 0.5% of the length of their borders over 50 m from the release, and it measures the file it writes. 99.98% of the length of the bundled borders is within 50 m of the release, and the worst place, on the shore of Sittia in Bonthe, is 128 m off.
 - New tests hold what a reader needs: that no name, key or line covers another, that a map has one scale both ways, that a district is named on its own ground, that a drawing's symbols are the ones in its key, and that no table, caption or signature is broken by a page.
-- A new browser suite, `tests/webapp/maps.mjs`, draws 18 maps on the page, on a phone and as a report prints them. It fails when a name covers another or leaves the map, when a district or a neighbouring country is named off its own ground, when the key or a source is missing, or when type is too small to read.
+- A new browser suite, `tests/webapp/maps.mjs`, draws 30 maps on the page, on a phone and as a report prints them. It fails when a name covers another or leaves the map, when a district or a neighbouring country is named off its own ground, when the key or a source is missing, or when type is too small to read.
 - Both engines draw from the same lists of shapes, sentences and rock symbols, and parity compares them, with the decisions signed and what each report prints of them (`src/groundwater/signoff.py`, `web/src/gwt-core/435-signoff.js`).
 
 ### Signed statements: the part both apps share (PLAN.md step 8.2, first of three)
