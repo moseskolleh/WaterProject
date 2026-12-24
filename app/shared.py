@@ -50,6 +50,7 @@ from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
 from groundwater.depth_spine.kept import (
     DRAFTED,
+    KEPT,
     SITE_OF,
     TEST_IN_HAND,
     hole_key,
@@ -77,6 +78,7 @@ from groundwater.readiness import assess_readiness
 from groundwater.recompute import recompute_results, source_file
 from groundwater.registry import asset_from_dict, asset_from_project, asset_with_rising_main
 from groundwater.seasonal import month_of, seasonal_yield
+from groundwater.signoff import contract_decision
 from groundwater.supervision import load_checklists, load_separation_distances
 from groundwater.text import phrase, phrase_table
 from groundwater.bundle import PROGRAMME_KINDS, build_evidence_bundle, document_figures
@@ -1900,6 +1902,17 @@ def spine_decisions() -> dict:
     return signed_decisions(st.session_state, hole_key(log)) if log is not None else {}
 
 
+def price_signed_for(contract) -> dict | None:
+    """The price signed for a contract, which its certificates print: the one
+    it was awarded on, or one signed since, on the Depth Spine of the hole in
+    hand or of the hole the contract is for, whose log is out of hand by now."""
+    kept = st.session_state.get(KEPT) or {}
+    found = st.session_state.get("proc_contract_decision")
+    for decisions in (spine_decisions(), *((held.get("decisions") or {}) for held in kept.values())):
+        found = contract_decision(found, decisions.get("costing"), contract)
+    return found
+
+
 def cost_design_sig(design, use_design: bool) -> str:
     """What the costing depth was last set from.
 
@@ -2045,6 +2058,11 @@ def _take_borehole(log) -> None:
         kept[last] = {name: session.pop(name) for name in names if name in session}
         session.update(kept.pop(key_among(kept, log), {}))
         session["_override_kept"] = kept
+        # nor is what stands in the form that records one, not yet recorded,
+        # said of this hole
+        for name in [str(key) for key in session if str(key).startswith("ovr_")]:
+            if "_geophysical" not in name:
+                session[name] = [] if name.startswith("ovr_keys_") else ""
         # the handover report built was the last hole's
         session.pop("handover_built", None)
     draft = asset_from_project(_project_state())

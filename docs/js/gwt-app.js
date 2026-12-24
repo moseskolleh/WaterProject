@@ -5627,8 +5627,13 @@
         try {
           await S.withBusy(host, 'Building the certificate…', async function () {
             /* the price signed for this contract, not the one on today's
-             * estimate, which goes on moving after the award */
-            var signed = C.contractDecision(state.decision, spineLedger().costing, contract);
+             * estimate, which goes on moving after the award. One signed since
+             * is with its hole, whose log may be out of hand by now. */
+            var holes = store.get('holes') || {};
+            var signed = Object.keys(holes).map(function (hole) { return holes[hole].ledger; })
+              .reduce(function (found, ledger) {
+                return C.contractDecision(found, (ledger || {}).costing, contract);
+              }, C.contractDecision(state.decision, spineLedger().costing, contract));
             var builder = await withSite(state.site || {}, async function () {
               return GWT.docx.paymentCertificate({
                 style: config().style, contract: contract, certificate: certificate,

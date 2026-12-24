@@ -30,6 +30,7 @@ from shared import (
     issue_for,
     offer_document,
     plain,
+    price_signed_for,
     procurement_variations,
     report_gate,
     spine_decisions,
@@ -253,7 +254,7 @@ def render() -> None:
                         contract=_contract, certificate=_certificate,
                         prepared_by=st.session_state.get("meta_supervisor", ""),
                         readiness=report_gate("procurement"),
-                        awarded=st.session_state.get("proc_contract_decision"),
+                        awarded=price_signed_for(_contract),
                         decisions=spine_decisions()),
                     workdir() / f"IPC_{int(_number)}.docx", app_config(),
                     issue=issue_for("procurement"))

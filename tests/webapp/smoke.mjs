@@ -3393,6 +3393,7 @@ await withPage(async (page, base, consoleErrors) => {
   const priceSigned = await page.evaluate(async () => {
     const app = window.GWT.app, C = window.GWT.core, support = window.GWT.support;
     const kept = { spine: app.store.get('spine.ledger'), procurement: app.store.get('procurement') };
+    const holes = app.store.get('holes');
     const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
       .find((b) => b.textContent === label).click();
     const download = support.download, got = [];
@@ -3431,6 +3432,11 @@ await withPage(async (page, base, consoleErrors) => {
       out.unsigned = await printed();
       sign(price, 'B. Sesay');
       out.after = await printed();
+      // and the next hole's log in hand since, with the signature put away
+      app.store.set('holes', Object.assign({}, holes, { 'the contract\'s': { ledger: app.store.get('spine.ledger') } }));
+      app.store.set('spine.ledger', {});
+      out.away = await printed();
+      app.store.set('holes', holes);
       // awarded at the price signed, on another bill than the one signed
       app.goto('procurement');
       press('Start again from the estimate');
@@ -3442,6 +3448,7 @@ await withPage(async (page, base, consoleErrors) => {
       support.download = download;
       app.store.set('spine.ledger', kept.spine);
       app.store.set('procurement', kept.procurement);
+      app.store.set('holes', holes);
       app.goto('procurement');
     }
     return out;
@@ -3449,7 +3456,7 @@ await withPage(async (page, base, consoleErrors) => {
   check('procurement: the certificate prints the price signed for its contract, not the one signed since',
     JSON.stringify(priceSigned) === JSON.stringify({ awarded: [true, true, false, false], taken: true,
       moved: [true, true, false, false], another: [true, true, false, false], forgotten: null,
-      unsigned: [false, false, false, false], after: [true, false, true, false],
+      unsigned: [false, false, false, false], after: [true, false, true, false], away: [true, false, true, false],
       bill: [true, true, false, true] }),
     JSON.stringify(priceSigned));
   check('procurement: an estimate is not a contract until it is awarded',

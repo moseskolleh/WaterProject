@@ -3272,6 +3272,18 @@ def test_the_certificate_prints_the_price_signed_for_its_contract(sample_data, m
     assert printed(fresh, [phrase("signoff.contract_bill_differs", label="Price to client",
                                   before="Transport, 1 trip", now=line)]) == [row]
 
+    # awarded with nothing signed, signed after it, and the next hole's log loaded since
+    fresh.session_state["proc_contract_decision"] = None
+    fresh.session_state["spine_kept"] = {
+        hole_key(fresh.session_state["drilling_log"]): {"decisions": {"costing": signed}}}
+    goto(fresh, "Borehole design")
+    timbo = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    fresh.file_uploader(key="upload_log").set_value(("log.xlsx", _another_villages(timbo), XLSX))
+    fresh.run()
+    assert not fresh.exception, fresh.exception
+    assert hole_key(fresh.session_state["drilling_log"]) not in fresh.session_state["spine_kept"]
+    assert printed(fresh) == [row]
+
 
 def test_the_scanned_sheets_page_says_what_it_could_not_read(sample_data):
     """An image-only PDF came back as an "unknown" sheet whose review said
@@ -3516,12 +3528,20 @@ def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
     at.run()
     override = {"yield_established": {"reason": "Interim issue", "by": "A. Kamara"}}
     at.session_state["_override_completion"] = override
+    form = {"ovr_by_completion": "A. Kamara", "ovr_why_completion": "The test is next week",
+            "ovr_keys_completion": ["yield_established"]}
+    at.text_input(key="ovr_by_completion").set_value(form["ovr_by_completion"])
+    at.text_area(key="ovr_why_completion").set_value(form["ovr_why_completion"])
+    at.multiselect(key="ovr_keys_completion").set_value(form["ovr_keys_completion"])
     # the same borehole's log, corrected, leaves them where they are
     assert log(_another_villages(timbo, cells=[(east, 708950), (north, 923456)])) == typed
     # another's takes away what is of the borehole and what its own log says
     # (its client); who supervises the project is said nowhere else
     assert log(two) == {**typed, "meta_community": "", "meta_easting": 0.0, "meta_northing": 0.0, "meta_client": ""}
     assert "_override_completion" not in at.session_state
+    # nor does what stood in the form, half filled in, wait for a signature there
+    assert [at.text_input(key="ovr_by_completion").value, at.text_area(key="ovr_why_completion").value,
+            at.multiselect(key="ovr_keys_completion").value] == ["", "", []]
     goto(at, "Handover")
     at.button(key="build_handover").click()
     at.run()
