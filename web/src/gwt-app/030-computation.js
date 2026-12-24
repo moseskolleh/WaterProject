@@ -260,14 +260,19 @@
    * village. The others say whose project it is. */
   var OF_THE_HOLE = ['easting', 'northing', 'utm_zone', 'elevation_m', 'date'];
   var OF_THE_VILLAGE = ['community', 'chiefdom', 'district'];
+  /* What else is typed or photographed at one hole: the supervisor's answers
+   * with their evidence, the photographs in its reports, the details of its
+   * handover and the swing of its water table. */
+  var AT_THE_HOLE = ['supervision', 'photos', 'handover', 'seasonal'];
 
   /* The site details go with the hole, as its design does (takeHole): under
    * another hole's log the reports went on naming the last one's village and
    * mapping its position. What the last hole's sheets gave goes, and what was
    * typed of where it is; what was typed of the project stays where the new
    * log says nothing of it. So do the names of those who had its reports
-   * issued with something outstanding: they stand for that hole. The last hole
-   * gets its own back with its log. A log that is taken out, or a file with
+   * issued with something outstanding: they stand for that hole. And so does
+   * what was typed and photographed at it (takeTyped). The last hole gets its
+   * own back with its log. A log that is taken out, or a file with
    * nothing of a hole in it, changes nothing here, and the same hole's log
    * corrected leaves what was typed. */
   function takeSite() {
@@ -276,10 +281,12 @@
     var held = store.get('siteOf') || {}, others = Object.assign({}, held.others);
     if (held.hole && held.hole !== hole) {
       var site = store.get('site'), given = held.given || {}, blank = blankState().site;
-      var corrected = sameHole(held.log, log), waived = store.get('overrides') || {};
-      if (!corrected) others[held.hole] = { site: site, overrides: waived };
-      var own = Object.prototype.hasOwnProperty.call(others, hole) ? others[hole] : {};
-      delete others[hole];
+      var corrected = sameHole(held.log, log), waived = store.get('overrides') || {}, last = {};
+      AT_THE_HOLE.forEach(function (key) { last[key] = store.get(key); });
+      if (!corrected) others[held.hole] = Object.assign({ site: site, overrides: waived }, last);
+      var known = keyAmong(others, log);
+      var own = Object.prototype.hasOwnProperty.call(others, known) ? others[known] : {};
+      delete others[known];
       var next = own.site || Object.assign({}, site);
       var says = log.site || {}, village = S.normaliseKey(site.community) === S.normaliseKey(says.community);
       if (!own.site) Object.keys(site).forEach(function (key) {
@@ -295,10 +302,45 @@
         waived = Object.assign({}, waived);
         C.BOREHOLE_KINDS.forEach(function (kind) { if (kind !== 'geophysical') delete waived[kind]; });
         store.set('overrides', Object.assign({}, own.overrides, waived));
+        takeTyped(own, last, village);
       }
     }
     store.set('siteOf', { hole: hole, others: others, given: held.given || {}, sheets: held.sheets || {},
       log: { borehole_ref: log.borehole_ref, site: { community: (log.site || {}).community } } });
+  }
+
+  /* What was typed or photographed at the hole now in hand, or nothing yet.
+   * The next hole's handover report named the last one's committee, and its
+   * supervision record had the last one's answers and photographs. A committee
+   * is its village's, and stays for another hole there. The photographs of the
+   * survey are of no one hole, and the identifier on the plate goes with the
+   * asset record (takeRecords). */
+  function takeTyped(own, last, village) {
+    var blank = blankState();
+    AT_THE_HOLE.forEach(function (key) {
+      var next = Object.assign({}, own[key] || blank[key]);
+      if (key === 'handover') {
+        if (!own.handover && village) {
+          next.committee = last.handover.committee;
+          next.language = last.handover.language;
+        }
+        next.assetId = last.handover.assetId;
+      }
+      if (key === 'photos' && (last.photos || {}).geophysical) next.geophysical = last.photos.geophysical;
+      store.set(key, next);
+    });
+  }
+
+  /* The key the things of the log's hole are kept under: its own, or that of
+   * another version of its log, which gives the same community and the same
+   * reference. This is key_among in depth_spine/kept.py. */
+  function keyAmong(kept, log) {
+    var hole = C.holeKey(log), community = (log.site || {}).community, start;
+    if (Object.prototype.hasOwnProperty.call(kept, hole) || !community || !log.borehole_ref) return hole;
+    start = (community + '; ' + log.borehole_ref + '; ').toLowerCase();
+    return Object.keys(kept).filter(function (key) {
+      return (key + '; ').toLowerCase().indexOf(start) === 0;
+    })[0] || hole;
   }
 
   /* The one pump intake depth every document prints (C.pumpIntakeDepth):
