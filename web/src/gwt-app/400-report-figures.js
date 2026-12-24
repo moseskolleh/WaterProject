@@ -250,8 +250,25 @@
     ]);
   }
 
+  /* What a report is made of. A result worked out again is a new object, and
+   * what is typed is compared by what it says. */
+  function reportMadeOf() {
+    return [derived.log, derived.test, derived.analysis, derived.sample, derived.assessment,
+      derived.design, derived.estimate, derived.programme, derived.interpretations].concat(
+      ['site', 'config', 'spine.ledger', 'handover', 'supervision', 'seasonal', 'ves', 'overrides']
+        .map(function (key) { return JSON.stringify(store.get(key)); }));
+  }
+
+  /* A report takes some seconds, and the rest of the app is live meanwhile: a
+   * screen moved on another page was drawn in it above the signature of the
+   * design before. Such a report goes to nobody. It is made again of what
+   * there is now, or not at all where another project was opened. */
   async function buildReport(kind, extra, node) {
     var host = node ? node.closest('.card') : $('#page-host');
+    var project, madeOf, overtaken = false;
+    function changed() {
+      return reportMadeOf().some(function (part, i) { return part !== madeOf[i]; });
+    }
     /* the document writer, and the maps every report opens on; the page has
      * usually loaded the rest already, but a report can be asked for from
      * anywhere */
@@ -267,6 +284,8 @@
     charts.usePrintPalette(true);
     try {
       await S.withBusy(host, 'Building the report…', async function () {
+        project = store.state;
+        madeOf = reportMadeOf();
         var cfg = config();
         var context = {
           style: cfg.style, site: store.get('site'),
@@ -602,18 +621,29 @@
           builder = await docx.handoverReport(context);
         }
 
+        var reportBytes = await builder.build();
+        if (store.state !== project || changed()) throw new Error('the project changed meanwhile.');
+
         var filename = S.slug(siteLabel()) + '_' + kind + '_report.docx';
-        /* saved first: the builder has no record until it has built the document */
-        var reportBytes = await builder.save(filename);
+        S.download(filename, reportBytes,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         recordIssue(builder.record, filename, reportBytes);
         /* what the report predicts goes into the ledger as it is issued */
         if (kind === 'geophysical') recordSurveyPredictions();
         S.toast(savedWords(filename, builder.record), 'ok');
       });
     } catch (e) {
-      S.toast('Could not build the report: ' + e.message, 'error');
-      console.error(e);
+      /* a design that is gone halfway fails in its own words */
+      if (madeOf && store.state !== project) {
+        S.toast('Could not build the report: another project was opened meanwhile.', 'error');
+      } else if (madeOf && changed()) {
+        overtaken = true;
+      } else {
+        S.toast('Could not build the report: ' + e.message, 'error');
+        console.error(e);
+      }
     } finally {
       charts.usePrintPalette(false);
     }
+    if (overtaken) await buildReport(kind, extra, node);
   }

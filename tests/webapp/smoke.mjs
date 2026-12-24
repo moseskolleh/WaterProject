@@ -2981,6 +2981,48 @@ await withPage(async (page, base, consoleErrors) => {
     return { before, awarded, lines: contract.lines.length,
       code: drilling.code, over, authorised, forgetful, page_text, doc };
   });
+  /* A report takes some seconds to build, and the rest of the app is live
+   * meanwhile. A screen moved while it is built takes the signature back, and
+   * the report has to be of the one design or the other: it is made again. */
+  const overtaken = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core, docx = window.GWT.docx, support = window.GWT.support;
+    const project = JSON.stringify(app.store.state), issued = app.store.get('issued').length;
+    const write = docx.completionReport, download = support.download, got = [];
+    let built = 0;
+    support.download = (name, data) => { got.push(data); };
+    const out = {};
+    try {
+      const now = C.toSign('design', app.derived);
+      app.store.set('spine.ledger', { design: { stage: 'design', status: 'accepted', value: now.recommended,
+        recommended: now.recommended, detail: now.detail, signatory: 'A. Kamara', at: '2026-01-15 09:30', clean: true } });
+      docx.completionReport = (context) => {
+        built += 1;
+        if (built === 1) app.commitSpineScreens([{ top: 20, base: 28 }]);
+        return write(context);
+      };
+      await app.buildReport('completion');
+      const text = await window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()));
+      out.moved = [built, got.length, text.includes('20-28 m (slot'), text.includes('A. Kamara'),
+        app.store.get('issued').length - issued];
+      docx.completionReport = async (context) => {
+        const page = await write(context);
+        app.store.replace(app.blankState());
+        return page;
+      };
+      await app.buildReport('completion');
+      out.replaced = [got.length, app.store.get('issued').length];
+    } finally {
+      docx.completionReport = write;
+      support.download = download;
+      app.store.replace(JSON.parse(project));
+      await app.recompute();
+    }
+    return out;
+  });
+  check('report: one that a change overtakes while it is built is made again, and never of two designs or two projects',
+    JSON.stringify(overtaken) === JSON.stringify({ moved: [2, 1, true, false, 1], replaced: [1, 0] }),
+    JSON.stringify(overtaken));
+
   /* The certificate prints the price signed for its contract: neither a screen
    * moved after the award, which takes the signatures off the Depth Spine, nor
    * another price signed there since is of this contract. */
