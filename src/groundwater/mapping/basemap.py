@@ -26,8 +26,9 @@ The table that says so, with every colour and width, is
 
 The layers are bundled and drawn offline. ``web/build_basemap.py`` makes
 them from OpenStreetMap, the OCHA boundaries and the SRTM heights. The
-relief is a picture: no height is read from it, and nothing is calculated
-from it.
+relief is a picture, coloured by height on cells of about 1 km, and not an
+elevation model: nothing in the toolkit is calculated from it, and it is
+too coarse to site a borehole by.
 """
 
 from __future__ import annotations

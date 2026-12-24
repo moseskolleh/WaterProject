@@ -24,10 +24,10 @@ credit_roads: >-
 credit_relief: >-
   Relief: SRTM (NASA/USGS)
 
-# The same, for the caption under a figure in a report.
+# The same, for the caption under a location or study area map in a report.
 caption_sources: >-
   Boundaries from OCHA COD-AB (CC BY 3.0 IGO); shore, rivers, roads and places
-  © OpenStreetMap contributors (ODbL).
+  © OpenStreetMap contributors (ODbL); relief from SRTM (NASA/USGS).
 
 # Key entries.
 key_not_mapped: Not mapped at this scale

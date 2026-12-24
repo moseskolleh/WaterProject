@@ -4,8 +4,9 @@ This module draws the land surface. It does not carry one. No digital
 elevation model is bundled with the toolkit and none is downloaded, so
 every topographic map here is drawn from a file the operator supplied,
 and the figure names that file's source on its own face. (The hills behind
-the location maps are a shaded picture, :mod:`.basemap`: it holds no height
-that could be read off or worked with, and none of these figures use it.)
+the location maps are a picture, :mod:`.basemap`, coloured by height on
+cells of about 1 km. It is not an elevation model: none of these figures
+use it, and it is too coarse to site a borehole by.)
 
 That is deliberate. A topographic map is read as measurement - a
 hydrogeologist looking at a contour will site a borehole in the valley it

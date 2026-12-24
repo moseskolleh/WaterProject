@@ -311,6 +311,10 @@ def test_a_credit_names_the_data_in_the_picture_and_no_other():
         [MapPoint(f"VES {i}", p.easting, p.northing) for i, p in enumerate(points, 1)], zone=28))
     assert any(ADMIN_CREDIT in t and RELIEF_CREDIT in t for t in survey) and "National border" in survey
 
+    # the caption a report has under its location and study area maps, which
+    # all have the three
+    assert all(source in phrase("maps.caption_sources") for source in ("OCHA COD-AB", "OpenStreetMap", "SRTM"))
+
 
 def test_the_tinted_study_area_explains_its_tints_and_says_where_their_names_come_from():
     """The names are the 1:600,000 map's and only the 1:5,000,000 one was
