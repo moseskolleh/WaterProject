@@ -5065,7 +5065,7 @@ await withPage(async (page, base, consoleErrors) => {
         await tab.waitForFunction((k) => {
           const app = window.GWT && window.GWT.app;
           const host = document.querySelector('#page-host');
-          return app && app.store.get('nav') === k && host &&
+          return app && app.store.get('nav') === k && host && host.querySelector('.page-head h1, .callout-bad') &&
             !host.textContent.includes('Loading the maps and figures');
         }, key, { timeout: 60000 });
         opened[key] = await tab.evaluate(() => ({

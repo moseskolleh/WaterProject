@@ -469,10 +469,10 @@ await withPage(async (page, base, consoleErrors) => {
       let file = null;
       S.download = (name, data) => { if (/docx$/.test(name)) file = data; };
       try { await app.buildReport(kind); } finally { S.download = real; }
-      const parts = await S.unzip(new Uint8Array(await file.arrayBuffer()));
+      const parts = await S.unzip(new Uint8Array(await new Response(file).arrayBuffer()));
       const text = new TextDecoder().decode(parts['word/document.xml']).replace(/<[^>]+>/g, '');
       got[kind] = [text.split('Study area at Rokel').length - 1,
-        text.indexOf('Study area at Rokel') < text.indexOf('Location of Rokel'), Math.round(file.size / 1e5) / 10];
+        text.indexOf('Study area at Rokel') < text.indexOf('Location of Rokel'), Math.round(new Blob([file]).size / 1e5) / 10];
     }
     return got;
   });
@@ -584,7 +584,7 @@ await withPage(async (page, base, consoleErrors) => {
     const svg = read(got.svg), outlines = Array.from(svg.querySelectorAll('use[stroke]'));
     const words = (root) => Array.from(root.querySelectorAll('text')).map((t) => t.textContent).join('|');
     const report = got.docx && read(new TextDecoder().decode(
-      (await S.unzip(new Uint8Array(await got.docx.arrayBuffer())))['word/document.xml']));
+      (await S.unzip(new Uint8Array(await new Response(got.docx).arrayBuffer())))['word/document.xml']));
     return { png: got.png, svg: !svg.querySelector('parsererror'), order: /paint-order/.test(got.svg), names: outlines.length,
       face: /^@font-face\{font-family:"Inter";/.test((svg.querySelector('style') || {}).textContent) &&
         svg.documentElement.getAttribute('font-family') === got.page.getAttribute('font-family'),
