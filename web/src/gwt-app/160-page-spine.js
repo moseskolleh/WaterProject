@@ -155,9 +155,14 @@
   /* The screens where the analyst left them, or null for the generated ones. */
   function commitSpineScreens(screens) {
     var held = handleInUse();
+    /* a move that still waits for the keys to rest does not come after this one */
+    clearTimeout(keysResting);
     setDesign({ screens: screens && screens.length
       ? screens.map(function (s) { return [s.top, s.base]; }) : null });
-    render();
+    keepInPlace(function () {
+      var part = $('[data-edge]');
+      return part && part.ownerSVGElement;
+    }, render);
     if (!held || !derived.design) return;
     /* the designer joins two screens that touch, and the next one takes the
      * number of the second: the keyboard goes with the depth it was at */
@@ -209,8 +214,9 @@
     });
   }
 
-  /* How long after the last key press the screens count as left where they are. */
-  var KEYS_REST_MS = 500;
+  /* How long after the last key press the screens count as left where they
+   * are, and the move that waits for it. */
+  var KEYS_REST_MS = 500, keysResting = 0;
 
   /* Direct manipulation of the screened intervals. Moving a screen moves the
    * drawing alone, because a pointer has to feel attached to what it is
@@ -224,7 +230,7 @@
   function attachScreenDrag(holder, view, draw) {
     var limits = view.section.screenLimits, hole = holeKey();
     var placed = view.design.screens, drawn = placed;
-    var pointer = null, resting = 0;
+    var pointer = null;
 
     /* the screen under an event, and whether it is held by an edge or whole */
     function partOf(event) {
@@ -248,7 +254,8 @@
     /* A finger that lands on a screen moves it, and one that lands beside it
      * scrolls the page. A browser does not heed touch-action on the parts of
      * a drawing and would take the drag for a scroll after a few pixels, so
-     * the touch is claimed as it starts, by a listener that may do so. */
+     * the touch is claimed as it starts, by a listener that may do so. Two
+     * fingers zoom, and are left to the browser. */
     holder.addEventListener('touchstart', function (event) {
       if (event.cancelable && event.touches.length === 1 && partOf(event)) event.preventDefault();
     }, { passive: false });
@@ -271,7 +278,7 @@
        * with it: the pointer is held by the box, which stays */
       holder.setPointerCapture(event.pointerId);
       pointer = event.pointerId;
-      clearTimeout(resting);
+      clearTimeout(keysResting);
       if (part.edge !== 'body') event.target.focus({ preventScroll: true });
 
       function move(e) {
@@ -300,8 +307,8 @@
       event.preventDefault();
       if (pointer !== null) return;
       show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
-      clearTimeout(resting);
-      resting = setTimeout(function () { leave(drawn); }, KEYS_REST_MS);
+      clearTimeout(keysResting);
+      keysResting = setTimeout(function () { leave(drawn); }, KEYS_REST_MS);
     });
   }
 

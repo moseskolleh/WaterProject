@@ -46,8 +46,8 @@
 
     var design = derived.design;
     /* What the design is drawn and described in follows the table of screens.
-     * The table stays where it is: a new one would take the box away from
-     * under the hand that is typing in it. */
+     * The table itself stays: a new one would take the box away from under
+     * the hand that is typing in it. */
     var drawn = el('div'), report = el('div');
     function drawDesign() {
       S.append(S.clear(drawn), constructionCards());
@@ -56,7 +56,7 @@
     drawDesign();
     nodes.push(drawn);
 
-    nodes.push(card('Screen placement', [
+    var placement = card('Screen placement', [
       el('p.muted', 'Screens are placed automatically against the water strikes ' +
         'in the drilling log, the aquifer intervals in the lithology, or the ' +
         'low resistivity zones of the VES interpretation. Override them here ' +
@@ -80,18 +80,36 @@
           return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
         }).map(function (r) { return [r.top, r.bottom]; });
         setDesign({ screens: screens.length ? screens : null });
-        if (derived.design) drawDesign(); else render();
+        if (derived.design) keepInPlace(function () { return placement; }, drawDesign);
+        else render();
       }, { addLabel: '+ Add screen interval' }),
       button('Reset to automatic placement', function () {
         setDesign({ screens: null }); render();
       }, { variant: 'ghost' }),
-    ]));
+    ]);
+    nodes.push(placement);
 
     nodes.push(report);
     nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
       'Pumping test', 'pumping'));
     return nodes;
   };
+
+  /* Draw the page again, or some of it, and leave the part the hand is on
+   * where it stands in the window: what is above it comes back longer or
+   * shorter, and a browser may lose its place on the way. `find` finds the
+   * part, before and after. */
+  function keepInPlace(find, redraw) {
+    var part = find(), stood = part && part.getBoundingClientRect().top;
+    redraw();
+    part = part && find();
+    if (!part) return;
+    var shift = part.getBoundingClientRect().top - stood;
+    /* the main pane is the scroll container on a wide screen and the page is
+     * on a narrow one: only one of them can move */
+    $('#main').scrollBy({ top: shift, behavior: 'instant' });
+    global.scrollBy({ top: shift, behavior: 'instant' });
+  }
 
   /* The design as it is now: what it holds, drawn and in words. */
   function constructionCards() {
