@@ -42,6 +42,17 @@ __all__ = [
 #: One colour per step, so three steps are three lines and not one.
 STEP_COLOURS = ("#1F5C8B", "#2A8C6B", "#7B4EA3", "#B0783C", "#4F6D7A")
 
+#: The mark of a step's readings, one for each turn of the colours: the sixth
+#: step looked like the first. A square is the recovery's.
+_STEP_MARKS = ("o", "^", "D")
+
+
+def _step_look(k: int) -> dict:
+    """The colour and the mark of the ``k``-th step, counted from 0, as
+    keywords for ``plot``. ``stepColour`` and ``stepMark`` in the browser."""
+    turn, colour = divmod(k, len(STEP_COLOURS))
+    return {"color": STEP_COLOURS[colour], "marker": _STEP_MARKS[turn % len(_STEP_MARKS)]}
+
 
 def _figure_title(what: str, test: PumpingTest) -> str:
     """``"Step drawdown test - BH 3, Kuntolo"``: the borehole is on the figure."""
@@ -145,7 +156,7 @@ def plot_test_overview(
 ):
     """Water level against time for the whole test including recovery.
 
-    Every step is labelled and drawn in its own colour, the pump intake is
+    Every step is labelled and has a look of its own, the pump intake is
     named as the test's, the hole bottom is drawn, and the key sits under
     the axes. Levels the sheet's own checks say cannot be right are drawn
     over a hatched band, with what the checks say above the key.
@@ -162,9 +173,8 @@ def plot_test_overview(
                 label = "Pumping phase"
             label += (f" ({step.discharge_m3_per_h:g} m³/h)" if step.discharge_m3_per_h
                       else " (Q pending)")
-            colour = STEP_COLOURS[k % len(STEP_COLOURS)] if len(test.steps) > 1 else style.accent_color
-            ax.plot(step.time_min + offset, step.water_level_m, "-o", ms=3,
-                    color=colour, lw=1.2, label=label)
+            look = _step_look(k) if len(test.steps) > 1 else {"color": style.accent_color, "marker": "o"}
+            ax.plot(step.time_min + offset, step.water_level_m, "-", ms=3, lw=1.2, label=label, **look)
             t_end = max(t_end, float(np.nanmax(step.time_min)) + offset)
             levels += [float(v) for v in step.water_level_m]
         if test.recovery_time_min is not None:
@@ -366,9 +376,9 @@ def plot_step_test(
     """Step test figure: drawdown per step, plus the Hantush-Bierschenk
     sw/Q against Q fit when discharges are available.
 
-    Each step's point on the fit is in the colour of its drawdown curve.
-    Drawdown the sheet's own checks say cannot be right is drawn over a
-    hatched band, as :func:`plot_test_overview` draws it.
+    Each step's point on the fit has the colour and the mark of its drawdown
+    curve. Drawdown the sheet's own checks say cannot be right is drawn over
+    a hatched band, as :func:`plot_test_overview` draws it.
     """
     style = style or HouseStyle()
     swl = test.static_water_level_m
@@ -389,9 +399,8 @@ def plot_step_test(
                 if step.discharge_m3_per_h is not None
                 else ", Q pending"
             )
-            ax.plot(step.time_min + offset, s, "-o", ms=3, lw=1.2,
-                    color=STEP_COLOURS[k % len(STEP_COLOURS)],
-                    label=f"{step.label}{q_note}")
+            ax.plot(step.time_min + offset, s, "-", ms=3, lw=1.2,
+                    label=f"{step.label}{q_note}", **_step_look(k))
             levels += [float(v) for v in s]
         # the intake and the hole bottom, as drawdown: a step that runs past
         # either is a datum error, and the figure used to give no way to see it
@@ -414,8 +423,8 @@ def plot_step_test(
             ax2.plot(q_line, result.aquifer_loss_B + result.well_loss_C * q_line, "-",
                      color=style.secondary_color, lw=1.8, zorder=2)
             for row, x, y in zip(result.steps, q, sq, strict=True):
-                ax2.plot([x], [y], "o", ms=6, mec="white", mew=0.8, zorder=3,
-                         color=STEP_COLOURS[(int(row["step"]) - 1) % len(STEP_COLOURS)])
+                ax2.plot([x], [y], ls="none", ms=6, mec="white", mew=0.8, zorder=3,
+                         **_step_look(int(row["step"]) - 1))
                 # the line rises to the right, so up and to the left is clear of it
                 ax2.annotate(f"step {row['step']}", (x, y), xytext=(-6, 5),
                              textcoords="offset points", ha="right", fontsize=8, color="#444444")

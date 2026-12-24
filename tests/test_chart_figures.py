@@ -20,6 +20,7 @@ import subprocess
 import warnings
 from itertools import combinations
 from pathlib import Path
+from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -220,13 +221,21 @@ def _key_box(fig) -> Bbox:
 
 
 def _keys_clear(fig, name: str) -> None:
-    """One key, wholly under the axes and their numbers, and none in them."""
+    """One key, wholly under the axes and their numbers, and none in them. It
+    names nothing that is not on the plot: one mark can stand for those of
+    several curves, and one line for many, but not for none."""
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
     box = _key_box(fig)
     for ax in fig.axes:
         assert ax.get_legend() is None, f"{name}: a key inside the axes"
         assert box.y1 <= ax.get_tightbbox(renderer).y0 + 1.0, f"{name}: the key is on the plot"
+        drawn = [line for line in ax.get_lines() if np.isfinite(line.get_xydata()).all(axis=1).any()]
+        for mark, label in zip(*ax.get_legend_handles_labels(), strict=True):
+            if isinstance(mark, plt.Line2D) and mark not in drawn:
+                bare = mark.get_linestyle() == "None"
+                assert any(line.get_marker() == mark.get_marker() and (bare or line.get_color() == mark.get_color())
+                           for line in drawn), f"{name}: no {label!r} on the plot"
     assert box.x0 >= -1.0 and box.x1 <= fig.bbox.x1 + 1.0, f"{name}: the key runs off the figure"
 
 
@@ -464,6 +473,10 @@ def test_the_sounding_curve_s_key_is_clear_of_both_panels(sample_data):
                 fig.draw_without_rendering()
                 assert all(ax.get_legend() is None for ax in fig.axes)
             _keys_clear(fig, sounding.sounding_id)
+        # the other models that fit, and a range that was asked to keep none
+        for curves in ([1.1 * sounding.rho_app], []):
+            others = SimpleNamespace(ab2=sounding.ab2, fan=[], fan_curves=curves, drilling_depth_quantiles_m=[])
+            _keys_clear(plot_sounding_curve(sounding, model, model_range=others), sounding.sounding_id)
 
 
 SCHOOL = "Kuntolo Roman Catholic Primary School handpump borehole, wet season 2026"
@@ -668,6 +681,14 @@ def test_the_cost_breakdown_and_the_programme_print_at_their_own_size(monkeypatc
 # --------------------------------------------- calibration and survival
 
 
+def _judged(labels: list[str], censored: int = 1) -> list[dict]:
+    """Groups of water points with a curve of survival each, a little apart."""
+    return [{"judged": True, "label": label, "n": 6, "last_days": 1200.0, "steps": [
+        {"days": 300.0 * k - 9 * g if k else 0.0, "survival": 1 - (0.15 + 0.005 * g) * k,
+         "lower": 0.9 - 0.2 * k if k else None, "upper": 1.0 - 0.1 * k if k else None,
+         "censored": censored if k == 2 else 0} for k in range(5)]} for g, label in enumerate(labels)]
+
+
 def _kept_records() -> dict:
     """The figures over the records of many boreholes: how to draw each."""
     band = (18.0, 25.0, 33.0)
@@ -676,15 +697,15 @@ def _kept_records() -> dict:
     points.append({"band": band, "predicted": None, "found": 27.0, "total_depth_m": 40.0, "check": "inside"})
     odds = {"bins": [{"n": n, "low": k / 5, "mean_p": k / 5 + 0.1, "observed": o}
                      for k, (n, o) in enumerate(((3, 0.0), (2, 0.3), (0, None), (4, 0.8), (2, 1.0)))]}
-    steps = [{"days": 300.0 * k, "survival": 1 - 0.15 * k, "lower": None if k == 0 else 0.9 - 0.2 * k,
-              "upper": None if k == 0 else 1.0 - 0.1 * k, "censored": int(k == 2)} for k in range(5)]
-    groups = [{"judged": True, "label": label, "n": 6, "steps": steps, "last_days": 1200.0}
-              for label in ("India Mark II", "Afridev")]
+    pumps = ["India Mark II", "Afridev"]
     return {
         "depth to basement": (calibration_plots, lambda path: calibration_plots.plot_depth_calibration(
             {"points": points}, path)),
         "reliability": (calibration_plots, lambda path: calibration_plots.plot_reliability(odds, path)),
-        "survival": (survival_plots, lambda path: survival_plots.plot_survival(groups, path, by="pump_type")),
+        "survival": (survival_plots, lambda path: survival_plots.plot_survival(
+            _judged(pumps), path, by="pump_type")),
+        "survival, none censored": (survival_plots, lambda path: survival_plots.plot_survival(
+            _judged(pumps, censored=0), path, by="pump_type")),
     }
 
 
@@ -693,6 +714,44 @@ def test_the_calibration_and_survival_keys_stand_under_the_axes(monkeypatch, tmp
         fig = _kept(monkeypatch, module, lambda draw=draw: draw(tmp_path / "x.png"))
         _keys_clear(fig, name)
         assert not _collisions(fig), name
+
+
+def _stepped(test, pumped: list[tuple[float, float]]):
+    """``test`` as a step test, of the rate of each step in m³/h and the
+    drawdown it reached."""
+    steps = [dataclasses.replace(
+        test.steps[0], label=f"Step {k + 1}", step_number=k + 1, discharge_m3_per_h=rate, time_min=[1, 5, 10, 30, 60],
+        water_level_m=test.static_water_level_m + reached * np.array([0.8, 0.9, 0.95, 0.99, 1.0]))
+        for k, (rate, reached) in enumerate(pumped)]
+    return dataclasses.replace(test, test_type="step", steps=steps, recovery_time_min=None, recovery_level_m=None)
+
+
+def test_more_curves_than_there_are_colours_can_be_told_apart(monkeypatch, timbo, tmp_path):
+    """The seventh contractor was drawn as the first one, and the sixth step
+    as the first step."""
+    many = _stepped(timbo, [(1.0 + 0.5 * k, 1.0 + 0.6 * k) for k in range(12)])
+    groups = _judged([f"Contractor {k + 1}" for k in range(14)])
+    fitted = hydraulics_plots.plot_step_test(many, analyse_pumping_test(many, PumpingConfig()).step_test)
+    figures = {
+        "survival": _kept(monkeypatch, survival_plots, lambda: survival_plots.plot_survival(
+            groups, tmp_path / "x.png", by="contractor")),
+        "overview": hydraulics_plots.plot_test_overview(many),
+        "step curves": hydraulics_plots.plot_step_test(many, None), "step test": fitted}
+
+    def look(line) -> tuple:
+        return line.get_color(), line.get_marker(), str(line._dash_pattern)
+
+    for name, fig in figures.items():
+        _keys_clear(fig, name)
+        (key,) = fig.legends
+        keyed = {text.get_text(): look(mark) for text, mark in zip(key.get_texts(), key.legend_handles, strict=True)}
+        drawn = {line.get_label(): look(line) for line in fig.axes[0].get_lines()
+                 if re.match("Contractor|Step", line.get_label())}
+        assert len(drawn) == len(set(drawn.values())) == (14 if name == "survival" else 12), name
+        assert all(keyed[label] == how for label, how in drawn.items()), name
+    # a step's point on the fit is drawn as its curve is
+    points = [look(line)[:2] for line in fitted.axes[1].get_lines() if len(line.get_xdata()) == 1]
+    assert points == [look(line)[:2] for line in fitted.axes[0].get_lines() if line.get_label().startswith("Step")]
 
 
 # ----------------------------------------------------------------- on paper

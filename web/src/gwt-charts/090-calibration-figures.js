@@ -148,7 +148,7 @@
       return { kind: 'line', colour: colours[i % colours.length], dash: dashOf(i),
         label: C.phrase('survival.legend', { label: g.label, n: g.n }) };
     });
-    if (shown.length) {
+    if (shown.some(function (g) { return g.steps.some(function (s) { return s.censored; }); })) {
       entries.push({ kind: 'tick', colour: p.neutral, label: C.phrase('survival.legend_censored') });
     }
     var f = keyedFrame({

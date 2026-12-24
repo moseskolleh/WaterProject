@@ -288,11 +288,17 @@ async function faults(print) {
         }
       });
       if (key && key.childNodes.length && key.getBBox().y < top + h + 17) said.push('the key is on the plot');
-      /* every mark of the key is on the plot, in its colour and with its dash,
-       * and not as a line that has nowhere to go. A mark in the neutral colour
-       * stands for those of every series, and the symbols of the ground are
-       * held to the ground itself. */
+      /* every mark of the key is on the plot, in its shape and colour and with
+       * its dash, and not as a line that has nowhere to go. A mark in the
+       * neutral colour stands for those of every series, and the symbols of
+       * the ground are held to the ground itself. */
       const ink = (node, what) => node.getAttribute(what) || 'none', neutral = charts.palette().neutral;
+      /* a triangle and one upside down differ in where their first side goes */
+      const shape = (node) => {
+        const d = node.getAttribute('d') || '', [, from, , to] = d.match(/-?[\d.]+/g) || [];
+        const b = node.getBBox(), tick = node.tagName === 'line' && b.width === 0 && b.height < 12;
+        return node.tagName + d.replace(/[^A-Z]/g, '') + (Number(to) > Number(from)) + (tick ? ' tick' : '');
+      };
       const drawn = Array.from(plot.querySelectorAll('path,line,rect,circle')).filter((node) => {
         const b = node.getBBox();
         return !/NaN/.test(node.getAttribute('d')) && (b.width > 0 || b.height > 0);
@@ -300,13 +306,22 @@ async function faults(print) {
       const chart = key && !/^(layered model|section|ground profile)/.test(name);
       Array.from(chart ? key.querySelectorAll('path,line,rect,circle') : []).forEach((mark) => {
         const line = ink(mark, 'fill') === 'none', what = line ? 'stroke' : 'fill';
-        if ([ink(mark, 'stroke'), ink(mark, 'fill')].includes(neutral) && ink(mark, 'stroke-dasharray') === 'none') return;
-        if (!drawn.some((node) => ink(node, what) === ink(mark, what) && (line
+        const every = [ink(mark, 'stroke'), ink(mark, 'fill')].includes(neutral) && ink(mark, 'stroke-dasharray') === 'none';
+        if (!drawn.some((node) => (every ? shape(node) === shape(mark) : ink(node, what) === ink(mark, what) && (line
           ? ink(node, 'stroke-dasharray') === ink(mark, 'stroke-dasharray')
-          : ink(node, 'stroke') === ink(mark, 'stroke') || node.tagName === 'rect'))) {
+          : node.tagName === 'rect' || (ink(node, 'stroke') === ink(mark, 'stroke') && shape(node) === shape(mark)))))) {
           said.push(`the key shows a mark that is not on the plot: ${mark.outerHTML.slice(0, 150)}`);
         }
       });
+      /* and no two of its names stand beside the same mark */
+      const marks = [];
+      Array.from(chart ? key.childNodes : []).forEach((node, k, all) => {
+        if (node.tagName === 'text') return;
+        const how = [shape(node), ink(node, 'fill'), ink(node, 'stroke'), ink(node, 'stroke-dasharray')].join(' ');
+        if (!k || all[k - 1].tagName === 'text') marks.push(how);
+        else marks[marks.length - 1] += how;
+      });
+      if (new Set(marks).size < marks.length) said.push('two names in the key have the same mark');
       /* the resistivity of a layer is written beside the model's line: inside
        * the frame, and with no part of the line, walked a pixel at a time,
        * running through it */
@@ -347,9 +362,9 @@ async function faults(print) {
   };
   const still = { hover: false };
   /* groups of water points with a curve of survival each, a little apart */
-  const judged = (labels) => labels.map((label, g) => ({ judged: true, label, n: 6, last_days: 1200,
-    steps: [0, 1, 2, 3, 4].map((k) => ({ days: k ? 300 * k - 9 * g : 0, survival: 1 - (0.15 + 0.01 * g) * k,
-      lower: k ? 0.9 - 0.2 * k : null, upper: k ? 1 - 0.1 * k : null, censored: k === 2 ? 1 : 0 })) }));
+  const judged = (labels, censored = 1) => labels.map((label, g) => ({ judged: true, label, n: 6, last_days: 1200,
+    steps: [0, 1, 2, 3, 4].map((k) => ({ days: k ? 300 * k - 9 * g : 0, survival: 1 - (0.15 + 0.005 * g) * k,
+      lower: k ? 0.9 - 0.2 * k : null, upper: k ? 1 - 0.1 * k : null, censored: k === 2 ? censored : 0 })) }));
 
   if (print) charts.usePrintPalette(true);
   try {
@@ -422,13 +437,22 @@ async function faults(print) {
       look(name, charts.cooperJacob(analysis, still), 15);
       if (analysis.cooper_jacob.intercept_t0_min !== 0) found[name] = (found[name] || []).concat('t0 is a number here');
     });
+    /* a step test, of the rate of each step in m³/h and the drawdown it reached */
+    const stepped = (pumped) => {
+      const test = Object.assign(copy(timbo), { test_type: 'step', recovery_time_min: null, recovery_level_m: null });
+      test.steps = pumped.map(([rate, reached], k) => Object.assign(copy(timbo.steps[0]), {
+        label: `Step ${k + 1}`, step_number: k + 1, discharge_m3_per_h: rate, time_min: [1, 5, 10, 30, 60],
+        water_level_m: [0.8, 0.9, 0.95, 0.99, 1].map((part) => test.static_water_level_m + part * reached) }));
+      return test;
+    };
     /* a strong borehole: the marks of its specific drawdown are 0.0005 day/m²
      * apart, and rounded to three decimals two of them were one number */
-    const strong = Object.assign(copy(timbo), { test_type: 'step', recovery_time_min: null, recovery_level_m: null });
-    strong.steps = [[12, 0.55], [24, 1.25], [36, 2.1]].map(([rate, reached], k) => Object.assign(copy(timbo.steps[0]), {
-      label: `Step ${k + 1}`, step_number: k + 1, discharge_m3_per_h: rate, time_min: [1, 5, 10, 30, 60],
-      water_level_m: [0.8, 0.9, 0.95, 0.99, 1].map((part) => strong.static_water_level_m + part * reached) }));
+    const strong = stepped([[12, 0.55], [24, 1.25], [36, 2.1]]);
     look('step test, a strong borehole', charts.stepTest(C.analysePumpingTest(strong, cfg.pumping || cfg), still), 15);
+    /* more steps than there are colours: the seventh was drawn as the first */
+    const many = stepped(Array.from({ length: 14 }, (_, k) => [1 + 0.5 * k, 1 + 0.6 * k]));
+    look('overview, more steps than colours', charts.testOverview(many, null, still), 15);
+    look('step curves, more steps than colours', charts.stepDrawdown(many, still), 15);
     const { sample: water, estimate } = app.derived;
     const varied = (id, times) => {
       const other = copy(water);
@@ -476,6 +500,10 @@ async function faults(print) {
     look('reliability', charts.reliabilityDiagram({ bins: [[3, 0], [2, 0.3], [0, null], [4, 0.8], [2, 1]]
       .map(([n, observed], k) => ({ n, observed, low: k / 5, mean_p: k / 5 + 0.1 })) }), 15);
     look('survival', charts.survivalCurves(judged(['India Mark II', 'Afridev']), {}), 15);
+    look('survival, none censored', charts.survivalCurves(judged(['India Mark II', 'Afridev'], 0), {}), 15);
+    /* more contractors than there are colours: the ninth was drawn as the first */
+    look('survival, more groups than colours', charts.survivalCurves(
+      judged(Array.from({ length: 18 }, (_, k) => `Contractor ${k + 1}`)), {}), 15);
 
     await app.loadSample('rokel');
     for (let i = 0; i < 1200 && (app.recomputeState.running || !(app.derived.inversions || []).length); i++) {

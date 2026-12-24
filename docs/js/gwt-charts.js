@@ -1325,9 +1325,14 @@
    */
 
   /* A colour per step, as STEP_COLOURS has them: never one that could be
-   * taken for the recovery's. */
+   * taken for the recovery's. Its readings have a mark for each turn of the
+   * colours, or the seventh step looks like the first. A square is the
+   * recovery's. */
   function stepColour(p, k) {
     return p.cat[[0, 2, 6, 3, 5, 4][k % 6]];
+  }
+  function stepMark(k) {
+    return ['circle', 'triangle', 'diamond'][Math.floor(k / 6) % 3];
   }
 
   function levelNumbers(values) {
@@ -1454,7 +1459,7 @@
       return {
         label: (steps.length > 1 ? step.label : 'Pumping phase') + (step.discharge_m3_per_h
           ? ' (' + C.formatG(step.discharge_m3_per_h) + ' m³/h)' : ' (Q pending)'),
-        kind: 'circle', line: true, colour: steps.length > 1 ? stepColour(p, i) : p.accent,
+        kind: stepMark(i), line: true, colour: steps.length > 1 ? stepColour(p, i) : p.accent,
       };
     });
     var colours = key.map(function (k) { return k.colour; });
@@ -1483,7 +1488,7 @@
     var series = steps.map(function (step, i) {
       return { label: step.label, points: drawSeries(f,
         step.time_min.map(function (t) { return t + offsets[i]; }),
-        step.water_level_m, 'circle', colours[i]) };
+        step.water_level_m, stepMark(i), colours[i]) };
     });
     if (recShift.length) {
       series.push({ label: 'Recovery',
@@ -1531,7 +1536,7 @@
         return {
           label: step.label + (step.discharge_m3_per_h ? ', Q = ' +
             C.pyFixed(step.discharge_m3_per_h, 1) + ' m³/h' : ', Q pending'),
-          kind: 'circle', line: true, colour: stepColour(p, i),
+          kind: stepMark(i), line: true, colour: stepColour(p, i),
         };
       }).concat(lines.map(function (line) {
         return { label: line.label, kind: 'line', dash: line.dash, colour: line.colour,
@@ -1544,7 +1549,7 @@
     var series = steps.map(function (step, i) {
       return { label: step.label, points: drawSeries(f,
         step.time_min.map(function (t) { return t + offsets[i]; }), drawdowns[i],
-        'circle', stepColour(p, i)) };
+        stepMark(i), stepColour(p, i)) };
     });
     if (opts.hover !== false) {
       addHover(f, series, {
@@ -3086,7 +3091,7 @@
       return { kind: 'line', colour: colours[i % colours.length], dash: dashOf(i),
         label: C.phrase('survival.legend', { label: g.label, n: g.n }) };
     });
-    if (shown.length) {
+    if (shown.some(function (g) { return g.steps.some(function (s) { return s.censored; }); })) {
       entries.push({ kind: 'tick', colour: p.neutral, label: C.phrase('survival.legend_censored') });
     }
     var f = keyedFrame({

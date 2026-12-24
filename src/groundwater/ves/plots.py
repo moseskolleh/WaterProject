@@ -1016,7 +1016,7 @@ def plot_sounding_curve(
                 ab2_s, rho_s, "-", color=style.accent_color, lw=1.0, alpha=0.8,
                 label="Spliced curve", zorder=2,
             )
-        if model_range is not None:
+        if model_range is not None and model_range.fan_curves:
             for curve in model_range.fan_curves:
                 ax.plot(model_range.ab2, curve, "-", color="#999999", lw=0.6, alpha=0.4, zorder=1)
             ax.plot([], [], "-", color="#999999", lw=1.0, label="Models that fit")
