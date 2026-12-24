@@ -1292,6 +1292,14 @@ await withPage(async (page, base, consoleErrors) => {
           outcome: engine.history().filter((h) => h.type === 'invert').pop().outcome,
           kept: JSON.stringify(app.derived.inversions, (k, x) =>
             (typeof x === 'number' && !Number.isFinite(x) ? String(x) : x)) === kept };
+        /* the app reads what it holds once more as it starts, and a sample
+         * opened at that moment was called loaded with nothing read of it */
+        await app.loadSample('dr_timbo');
+        const opening = app.loadSample('rokel');
+        while (!app.recomputeState.running) await new Promise((r) => setTimeout(r));
+        app.recompute();
+        out.overtaken = { before: (app.derived.soundings || []).length, opened: await opening,
+          after: (app.derived.soundings || []).length };
         return out;
       });
       return Object.assign(found, { errors });
@@ -1309,6 +1317,9 @@ await withPage(async (page, base, consoleErrors) => {
   check('file://: the work bar is up before the page stops drawing, and Cancel works',
     fromDisk.cancel.bar && fromDisk.cancel.outcome === 'cancelled' && fromDisk.cancel.kept,
     JSON.stringify(fromDisk.cancel));
+  check('a sample is called loaded once it has been read, a newer reading under way or not',
+    fromDisk.overtaken.before === 0 && fromDisk.overtaken.opened && fromDisk.overtaken.after === ves.n,
+    JSON.stringify(fromDisk.overtaken));
   check('file://: no console errors', fromDisk.errors.length === 0,
     fromDisk.errors.slice(0, 5).join('\n     '));
 
