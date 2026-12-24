@@ -322,14 +322,17 @@ async function faults(print) {
         else marks[marks.length - 1] += how;
       });
       if (new Set(marks).size < marks.length) said.push('two names in the key have the same mark');
-      /* the resistivity of a layer is written beside the model's line: inside
-       * the frame, and with no part of the line, walked a pixel at a time,
-       * running through it */
+      /* the resistivity of a layer is written beside the model's line, and the
+       * name of a step beside its mark at the fitted one: inside the frame,
+       * and with no part of the line, walked a pixel at a time, running
+       * through it. A step's name is nearer to its own mark than to any other. */
       const model = plot.querySelector('[data-model]');
       if (model) {
         const walk = Array.from({ length: Math.ceil(model.getTotalLength()) }, (_, d) => model.getPointAtLength(d));
         const written = Array.from(plot.querySelectorAll('text'));
-        if (written.length < 2) said.push('the layers carry no resistivity');
+        const spots = Array.from(plot.querySelectorAll('circle')).map((c) => ['cx', 'cy', 'r'].map((a) => Number(c.getAttribute(a))));
+        let named = 0;
+        if (written.length < 2) said.push('nothing is written beside the line');
         written.forEach((t) => {
           const b = t.getBBox(), spare = Number(t.getAttribute('font-size')) * 0.16;
           if (b.x < left || b.x + b.width > left + w || b.y + spare < top - 1 || b.y + b.height - spare > top + h + 1) {
@@ -337,7 +340,14 @@ async function faults(print) {
           }
           if (walk.some((at) => at.x > b.x - 1 && at.x < b.x + b.width + 1 && at.y > b.y + spare &&
               at.y < b.y + b.height - spare)) said.push(`the line runs through "${t.textContent}"`);
+          const apart = spots.map(([x, y]) => Math.hypot(Math.max(b.x - x, x - b.x - b.width, 0),
+            Math.max(b.y + spare - y, y - b.y - b.height + spare, 0)));
+          if (apart.some((gap, k) => gap < spots[k][2])) said.push(`"${t.textContent}" is on a mark`);
+          const nearest = apart.indexOf(Math.min(...apart));
+          if (/^step |^\d+$/.test(t.textContent)) named += 1;
+          if (spots.length && nearest !== named - 1) said.push(`"${t.textContent}" is by the mark of step ${nearest + 1}`);
         });
+        if (named !== spots.length) said.push(`${named} of ${spots.length} marks are named`);
       }
     }
     if (said.length) found[name] = said;
@@ -449,6 +459,16 @@ async function faults(print) {
      * apart, and rounded to three decimals two of them were one number */
     const strong = stepped([[12, 0.55], [24, 1.25], [36, 2.1]]);
     look('step test, a strong borehole', charts.stepTest(C.analysePumpingTest(strong, cfg.pumping || cfg), still), 15);
+    /* a borehole that loses little has its steps on a level line, where their
+     * names ran into one another, and the line ran through those of steps that
+     * are off it */
+    const losing = (steps, loss) => Array.from({ length: steps }, (_, k) => 1 + 0.8 * k).map((q) => [q, 0.9 * q + loss * q * q]);
+    [['four steps and little loss', losing(4, 0.02)], ['eight steps and little loss', losing(8, 0.02)],
+      ['eight steps', losing(8, 0.3)], ['three steps off the line', [[1, 0.8], [2, 2.2], [3, 3]]],
+      ['four steps off the line', [[1, 0.95], [1.8, 1.62], [2.6, 2.75], [3.4, 3.3]]],
+      ['three steps close together', [[1, 0.95], [1.2, 1.16], [1.4, 1.38], [5, 6]]]].forEach(([how, pumped]) => {
+      look(`step test, ${how}`, charts.stepTest(C.analysePumpingTest(stepped(pumped), cfg.pumping || cfg), still), 15);
+    });
     /* more steps than there are colours: the seventh was drawn as the first */
     const many = stepped(Array.from({ length: 14 }, (_, k) => [1 + 0.5 * k, 1 + 0.6 * k]));
     look('overview, more steps than colours', charts.testOverview(many, null, still), 15);

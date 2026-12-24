@@ -8,6 +8,7 @@ drawdown curves.
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -367,6 +368,69 @@ def plot_recovery(
         return fig
 
 
+def _name_steps(ax, names: list, fit: StepTestResult, note) -> None:
+    """Move the names of the steps to where they can be read.
+
+    ``names`` are the annotations of the steps' marks and ``note`` is what
+    else is written on the axes. The fitted line ran through the name of a
+    step that is off it, and the names of six steps on a level line ran into
+    one another. A name goes to the first place that is inside the frame,
+    clear of the line, of the note and of the names before it, and nearer to
+    its own mark than to any other: at a corner of the mark, or slid along
+    over or under it. Where some step has no such place the names are the
+    numbers alone, and a step that has none even so goes unnamed: its number
+    would read as that of another mark. Call it last, once the axes have
+    their place. ``stepNames`` in the browser's charts.
+    """
+    ax.figure.draw_without_rendering()
+    point, size = ax.figure.dpi / 72.0, names[0].get_fontsize()
+    marks = [ax.transData.transform(name.xy) / point for name in names]
+    frame, noted = (part.get_window_extent().extents / point for part in (ax, note))
+    (xa, ya), (xb, yb) = ax.transData.transform(
+        [(q, fit.aquifer_loss_B + fit.well_loss_C * q) for q in ax.get_xlim()]) / point
+    # how far a name is slid to the left, in eighths, and over its mark or
+    # under it. The line rises to the right, so to the left above is clear
+    spots = [(8, 1), (0, -1), (0, 1), (8, -1), *((k, side) for k in (4, 3, 5, 2, 6, 1, 7) for side in (1, -1))]
+
+    def apart(box, mark) -> float:
+        return math.hypot(max(box[0] - mark[0], mark[0] - box[2], 0.0), max(box[1] - mark[1], mark[1] - box[3], 0.0))
+
+    def clear(box, k: int, taken: list) -> bool:
+        x0, y0, x1, y1 = box
+        ends = [ya + (x - xa) * (yb - ya) / (xb - xa) for x in (x0, x1)]
+        near = 1.1 * apart(box, marks[k])
+        return (x0 >= frame[0] + 2 and y0 >= frame[1] + 1 and x1 <= frame[2] - 2 and y1 <= frame[3] - 1
+                and (min(ends) > y1 + 1 or max(ends) < y0 - 1)
+                and all(j == k or apart(box, mark) > near for j, mark in enumerate(marks))
+                and not any(a < x1 + 5 and c > x0 - 5 and b < y1 + 1 and d > y0 - 1 for a, b, c, d in taken))
+
+    def place(k: int, taken: list) -> tuple[float, float] | None:
+        wide = names[k].get_window_extent().width / point
+        for slid, side in spots:
+            x, away = 6.0 - slid / 8 * (wide + 12.0), 5.0 if slid in (0, 8) else 7.0
+            y = away if side > 0 else -away - 0.76 * size
+            left, foot = marks[k] + (x, y)
+            box = (left, foot - 0.21 * size, left + wide, foot + 0.76 * size)
+            if clear(box, k, taken):
+                taken.append(box)
+                return x, y
+        return None
+
+    places = []
+    for alone in (False, True):
+        if alone:
+            for name in names:
+                name.set_text(name.get_text().split()[-1])
+        taken = [noted]
+        places = [place(k, taken) for k in range(len(names))]
+        if None not in places:
+            break
+    for name, at in zip(names, places, strict=True):
+        name.set_visible(at is not None)
+        name.set_ha("left")
+        name.xyann = at or (0.0, 0.0)
+
+
 def plot_step_test(
     test: PumpingTest,
     result: StepTestResult | None = None,
@@ -422,12 +486,12 @@ def plot_step_test(
             q_line = np.linspace(0, q.max() * 1.15, 40)
             ax2.plot(q_line, result.aquifer_loss_B + result.well_loss_C * q_line, "-",
                      color=style.secondary_color, lw=1.8, zorder=2)
+            names = []
             for row, x, y in zip(result.steps, q, sq, strict=True):
                 ax2.plot([x], [y], ls="none", ms=6, mec="white", mew=0.8, zorder=3,
                          **_step_look(int(row["step"]) - 1))
-                # the line rises to the right, so up and to the left is clear of it
-                ax2.annotate(f"step {row['step']}", (x, y), xytext=(-6, 5),
-                             textcoords="offset points", ha="right", fontsize=8, color="#444444")
+                names.append(ax2.annotate(f"step {row['step']}", (x, y), xytext=(-6, 5),
+                                          textcoords="offset points", ha="right", fontsize=8, color="#444444"))
             top = max(float(sq.max()), result.aquifer_loss_B + result.well_loss_C * float(q_line[-1]))
             ax2.set_xlim(0, float(q_line[-1]))
             ax2.set_ylim(0, top * 1.12)
@@ -436,11 +500,13 @@ def plot_step_test(
             ax2.set_title("Hantush-Bierschenk" + (" (two points)" if result.two_point else ""),
                           fontsize=9)
             # under a line that rises to the right the lower corner is empty
-            ax2.text(0.97, 0.04, f"B = {result.aquifer_loss_B:.2e} day/m²\n"
-                     f"C = {result.well_loss_C:.2e} day²/m⁵", transform=ax2.transAxes,
-                     ha="right", va="bottom", fontsize=8, color="#333333")
+            losses = ax2.text(0.97, 0.04, f"B = {result.aquifer_loss_B:.2e} day/m²\n"
+                              f"C = {result.well_loss_C:.2e} day²/m⁵", transform=ax2.transAxes,
+                              ha="right", va="bottom", fontsize=8, color="#333333")
         _key(fig, ax, bands, _level_notes(test))
         fit_title(title)
+        if ax2 is not None and result is not None:
+            _name_steps(ax2, names, result, losses)
         if path is not None:
             return save_figure(fig, path, style)
         return fig
