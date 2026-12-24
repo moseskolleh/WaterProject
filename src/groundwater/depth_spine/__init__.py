@@ -29,6 +29,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from . import kept
 from .inline import STATIC_BUILD, render_static, static_build_available
 from .projects import SAMPLES, SampleProject, available, load
 from .view import SpineInputs, build_view
@@ -40,6 +41,7 @@ __all__ = [
     "component_available",
     "frontend_dir",
     "build_view",
+    "kept",
     "SpineInputs",
     "SampleProject",
     "SAMPLES",
