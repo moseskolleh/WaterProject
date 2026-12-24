@@ -264,7 +264,7 @@
     var inner = (plotW - set.left - set.right) / (domain[1] - domain[0]);
     var xDomain = [Math.pow(10, domain[0] - set.left / inner), Math.pow(10, domain[1] + set.right / inner)];
     /* the decades alone where there are many, unless that leaves one number */
-    var ticks = plainLogTicks(xDomain);
+    var ticks = logAxisTicks(xDomain, 12, 2);
     var decades = ticks.filter(function (t) {
       var power = Math.log(t.value) / Math.LN10;
       return Math.abs(power - Math.round(power)) < 1e-9;

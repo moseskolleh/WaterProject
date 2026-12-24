@@ -87,6 +87,27 @@ async function faults(print) {
       said.push('no plot or no key found');
     }
     if (ground) grounded(svg, ground, said);
+    /* an axis, or a scale of colour, has at least two numbers that can be
+     * read, and each is written once and rightly. A layer section is of one
+     * peg and has nothing across it, and the spacings of a pseudo-section
+     * stand at their logarithm. */
+    const axes = { x: [], y: [], scale: [] };
+    svg.querySelectorAll('[data-tick]').forEach((t) => {
+      const [axis, value] = t.getAttribute('data-tick').split(' ');
+      axes[axis].push([t.textContent, Number(value)]);
+    });
+    Object.keys(axes).forEach((axis) => {
+      const words = axes[axis].map((t) => t[0]), values = axes[axis].map((t) => t[1]);
+      const bare = !words.length && (!plot || axis === 'scale' || (axis === 'x' && /^layer section/.test(name)));
+      if (words.length < 2 && !bare) said.push(`numbers on the ${axis} axis: ${words}`);
+      if (new Set(words).size < words.length) said.push(`a number is written twice on the ${axis} axis: ${words}`);
+      const step = Math.min(...values.slice(1).map((v, k) => Math.abs(v - values[k])));
+      words.forEach((word, k) => {
+        const number = Number(word.replace(/[,%]/g, ''));
+        const read = axis === 'y' && /^pseudo-section/.test(name) ? Math.log10(number) : number;
+        if (Math.abs(read - values[k]) > step / 100) said.push(`"${word}" stands at ${values[k]} on the ${axis} axis`);
+      });
+    });
     if (plot) {
       const [left, top, w, h] = plot.getAttribute('data-plot').split(' ').map(Number);
       plot.querySelectorAll('path,line').forEach((node) => {
@@ -195,6 +216,27 @@ async function faults(print) {
         look(`${sample} diagnostic, regimes named`, charts.diagnostic(named, still), 15);
       }
     }
+    /* a well that hardly moves, and one drawn down a long way: its test with
+     * the drawdowns that many times as large, or two minutes of it */
+    const timbo = app.derived.test, cfg = app.config();
+    const drawn = (times, minutes) => {
+      const other = copy(timbo), fall = (levels) => levels.map((level) => (
+        timbo.static_water_level_m + (level - timbo.static_water_level_m) * times));
+      other.steps.forEach((step) => {
+        const kept = step.time_min.filter((t) => !minutes || (t >= minutes[0] && t <= minutes[1])).length;
+        const from = step.time_min.findIndex((t) => !minutes || t >= minutes[0]);
+        step.water_level_m = fall(step.water_level_m).slice(from, from + kept);
+        step.time_min = step.time_min.slice(from, from + kept);
+      });
+      other.recovery_level_m = fall(other.recovery_level_m);
+      return C.analysePumpingTest(other, cfg.pumping || cfg);
+    };
+    [['a hundredth', drawn(0.01)], ['a thousandth', drawn(0.001)], ['three times', drawn(3)],
+      ['twenty minutes', drawn(1, [20, 45])]].forEach(([much, analysis]) => {
+      [['overview', charts.testOverview(analysis.test, analysis, still)], ['Cooper-Jacob', charts.cooperJacob(analysis, still)],
+        ['recovery', charts.recovery(analysis, still)], ['diagnostic', analysis.diagnostic && charts.diagnostic(analysis, still)],
+      ].forEach(([what, svg]) => svg && look(`${what}, the drawdown ${much}`, svg, 15));
+    });
     const { sample: water, estimate } = app.derived;
     const varied = (id, times) => {
       const other = copy(water);
@@ -246,6 +288,20 @@ async function faults(print) {
         { maxDepth: C.modelDepthM(result.model, 40), investigationDepth: 40 }), 9);
       const interp = app.derived.interpretations.find((i) => i.sounding_id === id);
       readPanel(`layered model ${id}, read as ground`, result.model, interp, 9);
+    });
+    /* readings close to one another, on a few spacings close to one another:
+     * 1, 2 and 5 are not on such an axis, or on the scale of its colours */
+    const [first] = app.derived.inversions.filter(Boolean);
+    [[206, 342, 1.5, 100], [110, 181, 1.5, 100], [520, 948, 30, 45], [11, 18, 11, 18], [99.9, 100.2, 1.5, 100],
+      [5400, 9100, 60, 95], [12000, 12100, 1.5, 100], [0.31, 0.47, 1.5, 100]].forEach(([low, high, near, far]) => {
+      const n = 9, across = (a, b) => Array.from({ length: n }, (_, k) => a * Math.pow(b / a, k / (n - 1)));
+      const ab2 = across(near, far), rho = across(low, high);
+      const sounding = (id, easting) => ({ sounding_id: id, ab2, mn: ab2.map(() => 0.5), rho_app: rho, array_type: 'schlumberger',
+        site: { easting, northing: 1000000, elevation_m: 70, utm_zone: null } });
+      look(`sounding of ${low} to ${high} ohm-m over ${near} to ${far} m`, charts.vesCurve(
+        Object.assign(copy(first), { ab2, rho_obs: rho, rho_calc: rho }), { hover: false, sounding: sounding('VES 1', 0) }), 15);
+      look(`pseudo-section of ${low} to ${high} ohm-m over ${near} to ${far} m`, charts.apparentPseudosection(
+        C.pseudosectionGeometry([sounding('VES 1', 178000), sounding('VES 2', 178060)], null)), 15);
     });
     /* models whose figures have little room: a resistive top layer, thin
      * layers one on another with the band and the depth of investigation

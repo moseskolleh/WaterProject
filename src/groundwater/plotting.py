@@ -114,7 +114,7 @@ def plain_number(value: float, _position: int | None = None) -> str:
 def log_ticks(low: float, high: float, most: int = 12) -> list[float]:
     """The numbers a log axis is labelled at: 1, 2 and 5 in each decade, or
     the decades alone where that would be more than ``most``. ``logTicks``
-    in the browser's charts, so both engines label an axis alike."""
+    in the browser's core, so both engines label an axis alike."""
     first, last = math.floor(math.log10(low)), math.ceil(math.log10(high))
     ticks = [m * 10.0**e for e in range(first, last + 1) for m in (1, 2, 5)
              if low * 0.999 <= m * 10.0**e <= high * 1.001]
@@ -128,8 +128,8 @@ def round_ticks(low: float, high: float) -> list[float]:
 
     The step is the smallest of 1, 2, 2.5 and 5 in any decade that crosses the
     range in five steps or fewer, or the next below it until three numbers
-    fall inside. ``roundTicks`` in the browser's charts, so both engines
-    number an axis alike.
+    fall inside. ``roundTicks`` in the browser's core, so both engines number
+    an axis alike.
     """
     if not high > low:
         return [low]
@@ -144,21 +144,29 @@ def round_ticks(low: float, high: float) -> list[float]:
     return ticks
 
 
+def scale_ticks(low: float, high: float, most: int = 12, least: int = 3) -> list[float]:
+    """The numbers of a log axis or a log colour scale: :func:`log_ticks`, or
+    :func:`round_ticks` where fewer than ``least`` of those fall inside.
+
+    Readings within a factor of two or three of one another can lie between
+    two of 1, 2 and 5, and an axis with one number or none has no scale to
+    read. ``scaleTicks`` in the browser's core.
+    """
+    if len(log_ticks(low, high)) < least:
+        return round_ticks(low, high)
+    return log_ticks(low, high, most)
+
+
 def rule_log_axis(ax, which: str, most: int = 12, least: int = 3) -> None:
     """Rule the ``"x"`` or ``"y"`` axis as log paper is ruled.
 
-    Plain numbers at :func:`log_ticks`, a line at each, and a lighter line at
-    every other whole step of the decade. Readings within a factor of two or
-    three of one another can lie between two of those numbers, and an axis
-    with one number or none has no scale to read: where fewer than ``least``
-    fall inside, the numbers are :func:`round_ticks`. Call it once the limits
-    are set.
+    Plain numbers at :func:`scale_ticks`, a line at each, and a lighter line
+    at every other whole step of the decade. Call it once the limits are set.
     """
     axis = ax.xaxis if which == "x" else ax.yaxis
     low, high = sorted(ax.get_xlim() if which == "x" else ax.get_ylim())
     first, last = math.floor(math.log10(low)), math.ceil(math.log10(high))
-    short = len(log_ticks(low, high)) < least
-    axis.set_major_locator(FixedLocator(round_ticks(low, high) if short else log_ticks(low, high, most)))
+    axis.set_major_locator(FixedLocator(scale_ticks(low, high, most, least)))
     axis.set_major_formatter(FuncFormatter(plain_number))
     axis.set_minor_locator(FixedLocator([
         m * 10.0**e for e in range(first, last + 1) for m in range(1, 10)

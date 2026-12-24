@@ -79,8 +79,10 @@
       }
     }
 
+    /* what a number stands for is written on it for the checks of
+     * tests/webapp/figures.mjs */
     xTicks.forEach(function (t) {
-      var x = fx(t.value === undefined ? t : t.value);
+      var value = t.value === undefined ? t : t.value, x = fx(value);
       if (!isFinite(x)) return;
       /* A figure whose fill carries the reading rules its own grid off: the
        * geoelectric section and the layer pseudo-section call ax.grid(False)
@@ -104,11 +106,11 @@
         x: anchor === 'end' ? Math.min(x + half, width - 3)
           : (anchor === 'start' ? Math.max(x - half, 3) : x),
         y: margin.top + plotH + 17, 'text-anchor': anchor,
-        'font-size': 11, fill: p.muted, text: label,
+        'font-size': 11, fill: p.muted, 'data-tick': 'x ' + value, text: label,
       }));
     });
     yTicks.forEach(function (t) {
-      var y = fy(t.value === undefined ? t : t.value);
+      var value = t.value === undefined ? t : t.value, y = fy(value);
       if (!isFinite(y)) return;
       if (spec.grid !== false) {
         grid.appendChild(svgEl('line', {
@@ -118,7 +120,7 @@
       }
       grid.appendChild(svgEl('text', {
         x: margin.left - 8, y: y + 4, 'text-anchor': 'end',
-        'font-size': 11, fill: p.muted, text: tickLabel(t),
+        'font-size': 11, fill: p.muted, 'data-tick': 'y ' + value, text: tickLabel(t),
       }));
     });
 
@@ -184,7 +186,7 @@
     if (t.label !== undefined) return t.label;
     var v = t.value === undefined ? t : t.value;
     if (v === 0) return '0';
-    return Math.abs(v) >= 10000 ? S.thousands(v, 0) : C.formatG(v);
+    return Math.abs(v) >= 10000 ? C.plainNumber(v) : C.formatG(v);
   }
 
   function linTicks(domain, count) {
@@ -201,68 +203,20 @@
     return ticks;
   }
 
-  function logTicks(domain) {
-    var lo = Math.max(domain[0], 1e-12), hi = domain[1];
-    var ticks = [];
-    var start = Math.floor(Math.log(lo) / Math.LN10);
-    var end = Math.ceil(Math.log(hi) / Math.LN10);
-    for (var e = start; e <= end; e++) {
-      [1, 2, 5].forEach(function (m) {
-        var v = m * Math.pow(10, e);
-        if (v >= lo * 0.999 && v <= hi * 1.001) ticks.push(v);
-      });
-    }
-    if (ticks.length > 12) {
-      ticks = ticks.filter(function (v) {
-        var r = Math.log(v) / Math.LN10;
-        return Math.abs(r - Math.round(r)) < 1e-9;
-      });
-    }
-    return ticks;
-  }
-
-  /* Round numbers inside a domain, one even step apart. The step is the
-   * smallest of 1, 2, 2.5 and 5 in any decade that crosses it in five steps or
-   * fewer, or the next below it until three numbers fall inside. round_ticks
-   * in plotting.py, so both engines number an axis alike. */
-  function roundTicks(domain) {
-    var lo = domain[0], hi = domain[1];
-    if (!(hi > lo)) return [lo];
-    var rough = (hi - lo) / 5 * (1 - 1e-9);
-    var power = Math.floor(Math.log(rough) / Math.LN10);
-    var steps = [], ticks = [];
-    [power - 1, power, power + 1].forEach(function (e) {
-      [1, 2, 2.5, 5].forEach(function (m) { steps.push(m * Math.pow(10, e)); });
-    });
-    var at = steps.filter(function (step) { return step < rough; }).length;
-    for (; at >= 0 && ticks.length < 3; at--) {
-      ticks = [];
-      for (var k = Math.ceil(lo / steps[at] - 1e-9); k <= hi / steps[at] + 1e-9; k++) ticks.push(k * steps[at]);
-    }
-    return ticks;
-  }
-
   /* An axis number written out in full, with the thousands marked: 0.1, 2.5
    * and 1,000, as plain_number writes them on the Python's axes. */
   function plainTick(v) {
-    return { value: v, label: Math.abs(v) >= 1000 ? v.toLocaleString('en-GB') : tickLabel(v) };
+    return { value: v, label: C.plainNumber(v) };
   }
 
   function plainLinTicks(domain, count) {
     return linTicks(domain, count).map(function (v) { return plainTick(v); });
   }
 
-  function plainLogTicks(domain) {
-    return logTicks(domain).map(function (v) { return plainTick(v); });
-  }
-
-  /* The numbers of a log axis. Readings within a factor of two or three of one
-   * another can lie between two of 1, 2 and 5, and an axis with one number or
-   * none has no scale to read: with fewer than three inside, the numbers are
-   * round ones. rule_log_axis in plotting.py. */
-  function logAxisTicks(domain) {
-    var ticks = plainLogTicks(domain);
-    return ticks.length < 3 ? roundTicks(domain).map(function (v) { return plainTick(v); }) : ticks;
+  /* The numbers of a log axis: 1, 2 and 5 in each decade, or round ones where
+   * those are too few to read a scale from. rule_log_axis in plotting.py. */
+  function logAxisTicks(domain, most, least) {
+    return C.scaleTicks(Math.max(domain[0], 1e-12), domain[1], most, least).map(function (v) { return plainTick(v); });
   }
 
   /* Every whole step of each decade inside a domain: 2, 3, 4 ... 9, 20, 30. */

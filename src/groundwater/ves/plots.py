@@ -31,7 +31,7 @@ from ..design.lithology import LithologySymbol, lithology_symbol
 from ..design.patterns import draw_pattern, ground_colours, mix
 from ..design.sheet import COLOURS, INK, stack_blocks
 from ..models import LayeredModel, VESSounding
-from ..plotting import figure_context, key_below, log_ticks, plain_number, round_ticks, rule_log_axis, save_figure
+from ..plotting import figure_context, key_below, log_ticks, plain_number, rule_log_axis, save_figure, scale_ticks
 from ..text import phrase
 from ..utils import fmt_num
 from .forward import forward_schlumberger, forward_wenner
@@ -602,11 +602,7 @@ def title_over(paper: Paper, title: str, places: Sequence[tuple[float, float]], 
 
 def plain_colour_bar(bar) -> None:
     """Round numbers on a colour bar, written out: 10, 200 and 1,000."""
-    low, high = bar.mappable.get_clim()
-    ticks = log_ticks(low, high, most=9)
-    if len(ticks) < 3:
-        # readings within one half of a decade: 1, 2 and 5 leave the bar bare
-        ticks = round_ticks(low, high)
+    ticks = scale_ticks(*bar.mappable.get_clim(), most=9)
     bar.set_ticks(ticks, labels=[plain_number(tick) for tick in ticks])
     bar.minorticks_off()
 

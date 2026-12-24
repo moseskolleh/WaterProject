@@ -11,8 +11,12 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import json
 import math
+import random
 import re
+import shutil
+import subprocess
 from itertools import combinations
 from pathlib import Path
 
@@ -27,12 +31,13 @@ from groundwater.costing import plots as costing_plots
 from groundwater.hydraulics import analyse_pumping_test
 from groundwater.hydraulics import plots as hydraulics_plots
 from groundwater.ingestion import read_pumping_workbook, read_quality_workbook, read_ves_workbook
-from groundwater.plotting import log_ticks, plain_number
+from groundwater.plotting import log_ticks, plain_number, scale_ticks
 from groundwater.quality import diagrams
-from groundwater.models import LayeredModel
+from groundwater.models import LayeredModel, SiteMetadata, VESSounding
 from groundwater.text import phrase
 from groundwater.ves.plots import plot_sounding_curve
 
+REPO = Path(__file__).resolve().parents[1]
 PLAIN = re.compile(r"^-?\d[\d,]*(\.\d+)?$")
 
 
@@ -152,6 +157,34 @@ def _collisions(fig) -> list[tuple[str, str]]:
     return [(a, b) for (a, one), (b, two) in combinations(_texts(fig), 2) if _meet(one, two)]
 
 
+def _numbers_read(fig, name: str) -> int:
+    """Every numbered axis, and every scale of colour, has at least two
+    numbers that can be read, each written once and rightly, and none of them
+    in two parts ("+1.2e1" at the end of the axis). Returns how many axes
+    there were."""
+    fig.draw_without_rendering()
+    unseen, numbered = _undrawn(fig), 0
+    for ax in fig.axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            shown = [(label.get_text(), tick.get_loc()) for tick in axis.get_major_ticks()
+                     for label in (tick.label1, tick.label2)
+                     if label.get_visible() and label.get_text() and label not in unseen]
+            words, places = [text for text, _at in shown], [at for _text, at in shown]
+            if not words and axis.get_scale() == "linear":
+                continue
+            numbered += 1
+            assert not axis.get_offset_text().get_text(), (name, axis.get_offset_text().get_text())
+            assert len(words) >= 2, (name, words)
+            assert len(set(words)) == len(words), (name, words)
+            values = [float(text.replace(",", "").replace("\N{MINUS SIGN}", "-").rstrip("%")) for text in words]
+            if name == "pseudo-section" and axis.get_label_text() == "AB/2 (m)":
+                # the spacings of that figure stand at their logarithm
+                values = [math.log10(v) for v in values]
+            step = min(abs(b - a) for a, b in zip(places, places[1:], strict=False))
+            assert all(abs(v - at) <= step / 100 for v, at in zip(values, places, strict=True)), (name, shown)
+    return numbered
+
+
 def _key_box(fig) -> Bbox:
     (key,) = fig.legends
     return key.get_window_extent(fig.canvas.get_renderer())
@@ -216,7 +249,7 @@ def test_a_log_axis_is_numbered_plainly(kuntolo, timbo, rokel_ves_a):
     figures["sounding"] = plot_sounding_curve(rokel_ves_a)
     logged = 0
     for name, fig in figures.items():
-        fig.draw_without_rendering()
+        assert _numbers_read(fig, name) == 2 * len(fig.axes)
         for ax in fig.axes:
             for which, scale in ((ax.xaxis, ax.get_xscale()), (ax.yaxis, ax.get_yscale())):
                 if scale != "log":
@@ -236,6 +269,91 @@ def test_a_log_axis_is_numbered_plainly(kuntolo, timbo, rokel_ves_a):
 def test_the_log_ticks_are_one_two_five_or_the_decades(low, high, want):
     assert log_ticks(low, high) == pytest.approx(want)
     assert [plain_number(v) for v in (0.1, 2.0, 1000.0, 12500.0)] == ["0.1", "2", "1,000", "12,500"]
+
+
+_JS_TICKS = """
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const sandbox = { console };
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+for (const f of ['support.js', 'gwt-data.js', 'gwt-core.js']) {
+  vm.runInContext(readFileSync(process.argv[2] + '/' + f, 'utf8'), sandbox, { filename: f });
+}
+const C = sandbox.GWT.core;
+console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(([low, high, most, least]) => (
+  C.scaleTicks(low, high, most, least).map((tick) => [tick, C.plainNumber(tick)])))));
+"""
+
+
+def test_the_numbers_of_a_scale_are_the_browsers(tmp_path):
+    """For ranges from a twentieth of a percent to six decades: two numbers or
+    more, inside the range, each written once and rightly, and the same in
+    both engines."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed; run `node --version` to check")
+    rng = random.Random(5)
+    lows = [10 ** rng.uniform(-3, 5) for _ in range(1500)]
+    ratios = [10 ** (10 ** rng.uniform(-3.6, 0.8)) for _ in lows]
+    cases = [(low, low * ratio, rng.choice((4, 9, 12)), rng.choice((2, 3)))
+             for low, ratio in zip(lows, ratios, strict=True)]
+    script = tmp_path / "ticks.mjs"
+    script.write_text(_JS_TICKS, encoding="utf-8")
+    done = subprocess.run([node, str(script), str(REPO / "docs" / "js")], input=json.dumps(cases),
+                          capture_output=True, text=True, check=True, timeout=120)
+    rounded = 0
+    for case, theirs in zip(cases, json.loads(done.stdout), strict=True):
+        ticks = scale_ticks(*case)
+        low, high, most, least = case
+        words = [plain_number(tick) for tick in ticks]
+        assert [text for _tick, text in theirs] == words, case
+        assert [tick for tick, _text in theirs] == pytest.approx(ticks), case
+        assert len(set(words)) == len(words) >= (2 if most > 4 else 1), (case, words)
+        assert low * 0.999 <= ticks[0] and ticks[-1] <= high * 1.001, (case, words)
+        step = min((b - a for a, b in zip(ticks, ticks[1:], strict=False)), default=1.0)
+        assert all(abs(float(text.replace(",", "")) - tick) <= step / 100
+                   for text, tick in zip(words, ticks, strict=True)), (case, words)
+        rounded += len(log_ticks(low, high)) < least
+    assert 300 < rounded < 1200
+
+
+@pytest.mark.parametrize("low, high, near, far", [
+    (206, 342, 1.5, 100), (110, 181, 1.5, 100), (520, 948, 30, 45), (11, 18, 11, 18), (99.9, 100.2, 1.5, 100),
+    (5400, 9100, 60, 95), (12000, 12100, 1.5, 100), (0.31, 0.47, 1.5, 100)])
+def test_readings_close_to_one_another_still_have_a_scale(low, high, near, far):
+    """1, 2 and 5 are not on an axis from 206 to 342 ohm-m, or on the scale of
+    its colours: the figure had one number to read them by, or none."""
+    from groundwater.mapping.subsurface import apparent_resistivity_pseudosection
+
+    ab2 = np.geomspace(near, far, 9)
+    soundings = [VESSounding(SiteMetadata(), name, ab2=ab2, mn=np.full(9, 0.5), rho_app=np.geomspace(low, high, 9))
+                 for name in ("VES 1", "VES 2")]
+    assert _numbers_read(plot_sounding_curve(soundings[0]), "sounding") == 2
+    assert _numbers_read(apparent_resistivity_pseudosection(soundings), "pseudo-section") == 3
+
+
+def test_a_well_that_hardly_moves_and_one_drawn_down_far_have_a_scale(timbo):
+    """A drawdown of three millimetres was numbered 0, 0.001, 0.001, 0.002."""
+    def drawn(times: float, minutes: tuple[float, float] | None = None):
+        test = copy.deepcopy(timbo)
+        still = test.static_water_level_m
+        for step in test.steps:
+            kept = slice(None) if minutes is None else (step.time_min >= minutes[0]) & (step.time_min <= minutes[1])
+            step.water_level_m = (still + (step.water_level_m - still) * times)[kept]
+            step.time_min = step.time_min[kept]
+        test.recovery_level_m = still + (test.recovery_level_m - still) * times
+        return test
+
+    for times, minutes in ((0.01, None), (0.001, None), (3.0, None), (1.0, (20.0, 45.0))):
+        test = drawn(times, minutes)
+        found, step = analyse_pumping_test(test, PumpingConfig()), test.steps[0]
+        drawdown = step.water_level_m - test.static_water_level_m
+        for fig in (hydraulics_plots.plot_test_overview(test), hydraulics_plots.plot_step_test(test, None),
+                    hydraulics_plots.plot_cooper_jacob(step.time_min, drawdown, found.cooper_jacob),
+                    hydraulics_plots.plot_recovery(test.recovery_time_min, test.residual_drawdown(),
+                                                   found.recovery.pumping_time_min, found.recovery)):
+            assert _numbers_read(fig, f"{times:g} times {minutes}") == 2
 
 
 def test_levels_no_water_can_stand_at_are_marked_in_the_checks_own_words(kuntolo, timbo):

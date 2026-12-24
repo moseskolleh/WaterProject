@@ -280,7 +280,7 @@
 
   GWT.charts = {
     palette: palette, mapPalette: paperPalette, keyedFrame: keyedFrame, figureWidth: figureWidth,
-    marker: marker, polyline: polyline, padDomain: padDomain, roundTicks: roundTicks,
+    marker: marker, polyline: polyline, padDomain: padDomain,
     vesCurve: vesCurve, layeredModel: layeredModel,
     /* The survey's own figures. Each takes what gwt-core.js mirrored out of
      * the Python and returns null where the Python refused to draw, so the

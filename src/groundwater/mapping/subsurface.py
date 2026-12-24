@@ -39,7 +39,7 @@ from matplotlib.colors import BoundaryNorm, ListedColormap, LogNorm
 from ..config import HouseStyle
 from ..design.sheet import COLOURS
 from ..geo import infer_zone_for_sierra_leone
-from ..plotting import figure_context, key_below, log_ticks, plain_number, save_figure
+from ..plotting import figure_context, key_below, plain_number, save_figure, scale_ticks
 from .basemap import height_ramp
 from .maps import MapPoint, _interpolated_map, to_zone
 
@@ -1143,7 +1143,7 @@ def apparent_resistivity_pseudosection(
         plain_colour_bar(cbar)
         # the spacings the readings reach, and no others: an 80 m spread does
         # not get a 100 m tick
-        ticks = log_ticks(float(y.min()), float(y.max()), most=9)
+        ticks = scale_ticks(float(y.min()), float(y.max()), most=9)
         ax.set_yticks([math.log10(t) for t in ticks], labels=[plain_number(t) for t in ticks])
         spacing = spacing_name(ordered)
         ax.set_ylabel(f"{spacing} (m)")
