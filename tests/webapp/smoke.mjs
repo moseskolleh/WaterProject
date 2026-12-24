@@ -5149,6 +5149,9 @@ await withPage(async (page, base, consoleErrors) => {
     try {
       await tab.goto(base + '/index.html', { waitUntil: 'load' });
       await tab.waitForFunction(() => window.GWT && window.GWT.app);
+      /* the session is read from storage first, and then its page is shown
+       * and has its address: on a busy machine that is after this line */
+      await tab.waitForFunction(() => location.hash).catch(() => null);
       const at = () => tab.evaluate(() => [window.GWT.app.store.get('nav'), location.hash]);
       const seen = { start: await at() };
       await tab.locator('#app-nav').getByRole('button', { name: 'Geophysics (VES)' }).click();
