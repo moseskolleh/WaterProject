@@ -2341,14 +2341,17 @@
   "sign_off": {
    "design": {
     "recommended": "0.39 m3/h (range over the assumptions, 0.22 to 0.71)",
+    "detail": "total depth 70 m; hole 6.5 in; casing 5 in uPVC; screens 25-35, 48-53, 59-63 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level 9.44 m; pump intake 54 m; rising main stainless steel",
     "printedIn": "the completion, pumping test and handover reports"
    },
    "quality": {
     "recommended": "Not suitable for drinking",
+    "detail": null,
     "printedIn": "the water quality and handover reports"
    },
    "costing": {
     "recommended": "US$ 10,183",
+    "detail": "Geophysical siting survey and site selection report, 1 lump sum at US$ 400.00; Rig depreciation charge, 7 crew day at US$ 135.00; Drilling crew wages, 7 crew day at US$ 65.00; Site establishment and camp, 1 lump sum at US$ 150.00; Fuel and lubricants for overburden drilling, 30 m at US$ 7.00; Fuel and lubricants for hard rock drilling, 40 m at US$ 11.00; Bits and hammers and drilling consumables, 70 m at US$ 6.00; Drilling fluid and foam and additives, 30 m at US$ 3.00; uPVC plain casing supplied and installed, 51.5 m at US$ 12.00; uPVC screen supplied and installed, 19 m at US$ 20.00; Cement and sand for the sanitary seal and grout, 4 bag at US$ 13.00; Bottom cap and centralisers and fittings, 1 lump sum at US$ 40.00; Compressor time for airlift development, 6 hour at US$ 18.00; Crew time during development, 6 hour at US$ 6.00; Test pump and generator and dipper hire, 30 hour at US$ 10.00; Test crew and measurements, 30 hour at US$ 6.00; Laboratory analysis physico chemical and bacteriological, 1 sample at US$ 120.00; Disinfection by chlorine shock dosing, 1 lump sum at US$ 25.00; Apron and drainage channel and soakaway materials, 1 lump sum at US$ 260.00; Mason and wellhead construction labour, 1 lump sum at US$ 120.00; Handpump supplied and installed, 1 unit at US$ 950.00; Stainless steel rising main and pump rods (grade 304 or 316) extra over PMP1, 54 m at US$ 20.00; overheads 15%; margin 20%",
     "printedIn": "the cost estimate and the payment certificate"
    }
   },
@@ -2560,7 +2563,25 @@
     "clean": true
    }
   },
-  "price": 9462.5,
+  "estimate": {
+   "price_usd": 9462.5,
+   "overheads_percent": 15.0,
+   "margin_percent": 20.0,
+   "items": [
+    {
+     "item": "uPVC screen",
+     "quantity": 19.0,
+     "unit": "m",
+     "unit_cost_usd": 20.0
+    },
+    {
+     "item": "uPVC plain casing",
+     "quantity": 51.5,
+     "unit": "m",
+     "unit_cost_usd": 12.0
+    }
+   ]
+  },
   "lines": {
    "completion": [
     [
@@ -2656,6 +2677,231 @@
    [],
    []
   ],
+  "gone": {
+   "completion": [
+    [
+     [
+      "Design and safe yield",
+      "Overridden",
+      "0.3 m3/h",
+      "A. Kamara, hydrogeologist\n2026-01-15 09:30 UTC"
+     ]
+    ],
+    [
+     "Design and safe yield: the toolkit recommended 0.39 m3/h (range over the assumptions, 0.22 to 0.71). The dry season is still to come.",
+     "Design and safe yield: signed while a check on the figures was still flagged.",
+     "Design and safe yield: the figures this was signed on are no longer in the project."
+    ]
+   ],
+   "pumping": [
+    [
+     [
+      "Design and safe yield",
+      "Overridden",
+      "0.3 m3/h",
+      "A. Kamara, hydrogeologist\n2026-01-15 09:30 UTC"
+     ]
+    ],
+    [
+     "Design and safe yield: the toolkit recommended 0.39 m3/h (range over the assumptions, 0.22 to 0.71). The dry season is still to come.",
+     "Design and safe yield: signed while a check on the figures was still flagged.",
+     "Design and safe yield: the figures this was signed on are no longer in the project."
+    ]
+   ],
+   "quality": [
+    [
+     [
+      "Water quality verdict",
+      "Accepted",
+      "Not suitable for drinking",
+      "A. Kamara\n2026-01-15 09:32 UTC"
+     ]
+    ],
+    [
+     "Water quality verdict: the figures this was signed on are no longer in the project."
+    ]
+   ],
+   "handover": [
+    [
+     [
+      "Design and safe yield",
+      "Overridden",
+      "0.3 m3/h",
+      "A. Kamara, hydrogeologist\n2026-01-15 09:30 UTC"
+     ],
+     [
+      "Water quality verdict",
+      "Accepted",
+      "Not suitable for drinking",
+      "A. Kamara\n2026-01-15 09:32 UTC"
+     ]
+    ],
+    [
+     "Design and safe yield: the toolkit recommended 0.39 m3/h (range over the assumptions, 0.22 to 0.71). The dry season is still to come.",
+     "Design and safe yield: signed while a check on the figures was still flagged.",
+     "Design and safe yield: the figures this was signed on are no longer in the project.",
+     "Water quality verdict: the figures this was signed on are no longer in the project."
+    ]
+   ],
+   "costing": [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    [
+     "Price to client: the figures this was signed on are no longer in the project."
+    ]
+   ],
+   "procurement": [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    [
+     "Price to client: the figures this was signed on are no longer in the project."
+    ]
+   ]
+  },
+  "to_sign": {
+   "design": {
+    "recommended": "0.39 m3/h (range over the assumptions, 0.22 to 0.71)",
+    "detail": "total depth 70 m; hole 6.5 in; casing 5 in uPVC; screens 25-35, 48-53, 59-63 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level not known; pump intake not known; rising main galvanised iron"
+   },
+   "costing": {
+    "recommended": "US$ 9,462",
+    "detail": "uPVC screen, 19 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%"
+   }
+  },
+  "of_other_parts": {
+   "quality": {
+    "stage": "quality",
+    "status": "accepted",
+    "value": "Not suitable for drinking",
+    "recommended": "Not suitable for drinking",
+    "signatory": "A. Kamara",
+    "at": "2026-01-15 09:32",
+    "clean": true
+   },
+   "design": {
+    "stage": "design",
+    "status": "overridden",
+    "value": "0.3 m3/h",
+    "recommended": "0.39 m3/h (range over the assumptions, 0.22 to 0.71)",
+    "reason": "The dry season is still to come.",
+    "signatory": "A. Kamara, hydrogeologist",
+    "at": "2026-01-15 09:30",
+    "clean": false,
+    "detail": "total depth 70 m; hole 6.5 in; casing 5 in uPVC; screens 25-35, 48-53, 59-63 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level not known; pump intake 54 m; rising main galvanised iron"
+   },
+   "costing": {
+    "stage": "costing",
+    "status": "accepted",
+    "value": "US$ 9,462",
+    "recommended": "US$ 9,462",
+    "signatory": "A. Kamara",
+    "at": "2026-01-15 09:35",
+    "clean": true,
+    "detail": "uPVC screen, 24 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%"
+   }
+  },
+  "other_parts": {
+   "completion": [
+    [
+     [
+      "Design and safe yield",
+      "Overridden",
+      "0.3 m3/h",
+      "A. Kamara, hydrogeologist\n2026-01-15 09:30 UTC"
+     ]
+    ],
+    [
+     "Design and safe yield: the toolkit recommended 0.39 m3/h (range over the assumptions, 0.22 to 0.71). The dry season is still to come.",
+     "Design and safe yield: signed while a check on the figures was still flagged.",
+     "Design and safe yield: the figures have changed since this was signed. The toolkit recommended pump intake 54 m then and recommends pump intake not known now, so the decision needs to be signed again."
+    ]
+   ],
+   "pumping": [
+    [
+     [
+      "Design and safe yield",
+      "Overridden",
+      "0.3 m3/h",
+      "A. Kamara, hydrogeologist\n2026-01-15 09:30 UTC"
+     ]
+    ],
+    [
+     "Design and safe yield: the toolkit recommended 0.39 m3/h (range over the assumptions, 0.22 to 0.71). The dry season is still to come.",
+     "Design and safe yield: signed while a check on the figures was still flagged.",
+     "Design and safe yield: the figures have changed since this was signed. The toolkit recommended pump intake 54 m then and recommends pump intake not known now, so the decision needs to be signed again."
+    ]
+   ],
+   "quality": [
+    [
+     [
+      "Water quality verdict",
+      "Accepted",
+      "Not suitable for drinking",
+      "A. Kamara\n2026-01-15 09:32 UTC"
+     ]
+    ],
+    []
+   ],
+   "handover": [
+    [
+     [
+      "Design and safe yield",
+      "Overridden",
+      "0.3 m3/h",
+      "A. Kamara, hydrogeologist\n2026-01-15 09:30 UTC"
+     ],
+     [
+      "Water quality verdict",
+      "Accepted",
+      "Not suitable for drinking",
+      "A. Kamara\n2026-01-15 09:32 UTC"
+     ]
+    ],
+    [
+     "Design and safe yield: the toolkit recommended 0.39 m3/h (range over the assumptions, 0.22 to 0.71). The dry season is still to come.",
+     "Design and safe yield: signed while a check on the figures was still flagged.",
+     "Design and safe yield: the figures have changed since this was signed. The toolkit recommended pump intake 54 m then and recommends pump intake not known now, so the decision needs to be signed again."
+    ]
+   ],
+   "costing": [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    [
+     "Price to client: the figures have changed since this was signed. The toolkit recommended uPVC screen, 24 m at US$ 20.00 then and recommends uPVC screen, 19 m at US$ 20.00 now, so the decision needs to be signed again."
+    ]
+   ],
+   "procurement": [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    [
+     "Price to client: the figures have changed since this was signed. The toolkit recommended uPVC screen, 24 m at US$ 20.00 then and recommends uPVC screen, 19 m at US$ 20.00 now, so the decision needs to be signed again."
+    ]
+   ]
+  },
   "verdicts": {
    "pass": "Complies",
    "aesthetic": "Potable \u2014 acceptability exceeded",
@@ -2667,6 +2913,504 @@
    "the design, its yield still pending",
    null,
    null
+  ],
+  "held": [
+   [
+    "design",
+    {
+     "stage": "design",
+     "status": "overridden",
+     "value": "0.3 m3/h",
+     "recommended": "0.39 m3/h (range over the assumptions, 0.22 to 0.71)",
+     "reason": "The dry season is still to come.",
+     "signatory": "A. Kamara, hydrogeologist",
+     "at": "2026-01-15 09:30",
+     "clean": false,
+     "detail": "screens 25-35 m",
+     "note": "x"
+    }
+   ],
+   [
+    "design",
+    {
+     "stage": "quality",
+     "status": "accepted",
+     "value": "a pending yield",
+     "recommended": "a pending yield",
+     "signatory": "A. Kamara",
+     "at": "2026-01-15 09:32",
+     "clean": true
+    }
+   ],
+   [
+    "design",
+    {
+     "stage": "design",
+     "status": "overridden",
+     "value": "0.3 m3/h",
+     "recommended": "a pending yield",
+     "reason": "The dry season is still to come.",
+     "signatory": "A. Kamara, hydrogeologist",
+     "at": "2026-01-15 09:30",
+     "clean": false
+    }
+   ],
+   [
+    "quality",
+    {
+     "stage": "quality",
+     "status": "accepted",
+     "value": "a pending yield",
+     "recommended": "Not suitable for drinking",
+     "signatory": "A. Kamara",
+     "at": "2026-01-15 09:32",
+     "clean": true
+    }
+   ],
+   [
+    "quality",
+    {
+     "stage": "quality",
+     "status": "accepted",
+     "value": "Not suitable for drinking",
+     "recommended": "Not suitable for drinking",
+     "signatory": "unsigned",
+     "at": "2026-01-15 09:32",
+     "clean": true
+    }
+   ],
+   [
+    "quality",
+    {
+     "stage": "quality",
+     "status": "accepted",
+     "value": "Not suitable for drinking",
+     "recommended": "Not suitable for drinking",
+     "signatory": " ",
+     "at": "2026-01-15 09:32",
+     "clean": true
+    }
+   ],
+   [
+    "costing",
+    {
+     "stage": "costing",
+     "status": "accepted",
+     "value": "US$ 9,463",
+     "recommended": "US$ 9,463",
+     "signatory": "A. Kamara",
+     "at": "2026-01-15 09:35",
+     "clean": 1,
+     "reason": "None needed.",
+     "detail": 7
+    }
+   ],
+   [
+    "costing",
+    {
+     "stage": "costing",
+     "status": "overridden",
+     "value": "US$ 9,463",
+     "recommended": "US$ 9,463",
+     "signatory": "A. Kamara",
+     "at": "2026-01-15 09:35",
+     "clean": true
+    }
+   ],
+   [
+    "costing",
+    {
+     "stage": "costing",
+     "status": "signed",
+     "value": "US$ 9,463",
+     "recommended": "US$ 9,463",
+     "signatory": "A. Kamara",
+     "at": "2026-01-15 09:35",
+     "clean": true
+    }
+   ],
+   [
+    "costing",
+    {
+     "stage": "costing",
+     "status": "accepted",
+     "value": 9463,
+     "recommended": "US$ 9,463",
+     "signatory": "A. Kamara",
+     "at": "2026-01-15 09:35",
+     "clean": true
+    }
+   ],
+   [
+    "costing",
+    {
+     "stage": "costing",
+     "status": "accepted",
+     "value": "US$ 9,463",
+     "recommended": "US$ 9,463",
+     "signatory": "A. Kamara",
+     "at": null,
+     "clean": true
+    }
+   ],
+   [
+    "costing",
+    null
+   ],
+   [
+    "costing",
+    "US$ 9,463"
+   ],
+   [
+    "costing",
+    [
+     "US$ 9,463"
+    ]
+   ]
+  ],
+  "kept": [
+   {
+    "stage": "design",
+    "status": "overridden",
+    "clean": false,
+    "value": "0.3 m3/h",
+    "recommended": "0.39 m3/h (range over the assumptions, 0.22 to 0.71)",
+    "signatory": "A. Kamara, hydrogeologist",
+    "at": "2026-01-15 09:30",
+    "reason": "The dry season is still to come.",
+    "detail": "screens 25-35 m"
+   },
+   {
+    "stage": "design",
+    "status": "accepted",
+    "clean": true,
+    "value": "the design, its yield still pending",
+    "recommended": "the design, its yield still pending",
+    "signatory": "A. Kamara",
+    "at": "2026-01-15 09:32"
+   },
+   {
+    "stage": "design",
+    "status": "overridden",
+    "clean": false,
+    "value": "0.3 m3/h",
+    "recommended": "the design, its yield still pending",
+    "signatory": "A. Kamara, hydrogeologist",
+    "at": "2026-01-15 09:30",
+    "reason": "The dry season is still to come."
+   },
+   {
+    "stage": "quality",
+    "status": "accepted",
+    "clean": true,
+    "value": "a pending yield",
+    "recommended": "Not suitable for drinking",
+    "signatory": "A. Kamara",
+    "at": "2026-01-15 09:32"
+   },
+   null,
+   null,
+   {
+    "stage": "costing",
+    "status": "accepted",
+    "clean": false,
+    "value": "US$ 9,463",
+    "recommended": "US$ 9,463",
+    "signatory": "A. Kamara",
+    "at": "2026-01-15 09:35",
+    "reason": "None needed."
+   },
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "contract": {
+   "sum_usd": 9462.500000000002,
+   "bill": "uPVC screen, 19 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%",
+   "kept_and_present": [
+    [
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     },
+     null
+    ],
+    [
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     },
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,463",
+      "recommended": "US$ 9,463",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     }
+    ],
+    [
+     null,
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     }
+    ],
+    [
+     null,
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,463",
+      "recommended": "US$ 9,463",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     }
+    ],
+    [
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,463",
+      "recommended": "US$ 9,463",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     },
+     null
+    ],
+    [
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,463",
+      "recommended": "US$ 9,463",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     },
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true
+     }
+    ],
+    [
+     {
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,000",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true,
+      "reason": "Agreed with the client."
+     },
+     null
+    ],
+    [
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true,
+      "detail": "uPVC screen, 19 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%"
+     },
+     null
+    ],
+    [
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true,
+      "detail": "uPVC screen, 24 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%"
+     },
+     null
+    ],
+    [
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true,
+      "detail": "uPVC screen, 24 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%"
+     },
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true,
+      "detail": "uPVC screen, 19 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%"
+     }
+    ],
+    [
+     null,
+     {
+      "stage": "costing",
+      "status": "accepted",
+      "value": "US$ 9,462",
+      "recommended": "US$ 9,462",
+      "signatory": "A. Kamara",
+      "at": "2026-01-15 09:35",
+      "clean": true,
+      "detail": "uPVC screen, 24 m at US$ 20.00; uPVC plain casing, 51.5 m at US$ 12.00; overheads 15%; margin 20%"
+     }
+    ]
+   ]
+  },
+  "certificate": [
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    []
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    []
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    []
+   ],
+   [
+    [],
+    []
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,463",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    [
+     "Price to client: US$ 9,463 was signed, and the contract was awarded at US$ 9,462."
+    ]
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    []
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Overridden",
+      "US$ 9,000",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    [
+     "Price to client: the toolkit recommended US$ 9,462. Agreed with the client.",
+     "Price to client: US$ 9,000 was signed, and the contract was awarded at US$ 9,462."
+    ]
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    []
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    [
+     "Price to client: the contract was awarded at the price signed, but on another bill of quantities. At the rates before overheads and margin, the bill signed has uPVC screen, 24 m at US$ 20.00, and the contract's bill has uPVC screen, 19 m at US$ 20.00."
+    ]
+   ],
+   [
+    [
+     [
+      "Price to client",
+      "Accepted",
+      "US$ 9,462",
+      "A. Kamara\n2026-01-15 09:35 UTC"
+     ]
+    ],
+    []
+   ],
+   [
+    [],
+    []
+   ]
   ]
  },
  "siting": [
@@ -188609,7 +189353,6 @@
       89.44271909999159
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -188639,67 +189382,92 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 8.5,
-        "right_m": 7.5
+        "line": [
+         [
+          0.0,
+          8.5
+         ],
+         [
+          1.0,
+          7.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         8.5
-        ],
-        "right_m": [
-         2.5,
-         7.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          8.5
+         ],
+         [
+          1.0,
+          2.5,
+          7.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         8.5,
-         50.0
-        ],
-        "right_m": [
-         7.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          8.5,
+          50.0
+         ],
+         [
+          1.0,
+          7.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -188715,6 +189483,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -188727,6 +189496,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -188739,6 +189509,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -188753,6 +189524,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -188765,6 +189537,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -188777,9 +189550,14 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -188933,7 +189711,6 @@
       89.44271909999159
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -188963,67 +189740,92 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 15.0
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          15.0
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         15.0
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          15.0
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         15.0,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          15.0,
+          50.0
+         ]
         ]
        }
       ],
@@ -189039,6 +189841,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189051,6 +189854,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189063,6 +189867,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -189077,6 +189882,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189089,6 +189895,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189101,9 +189908,14 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -189238,7 +190050,6 @@
       123.61361749815089
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -189272,130 +190083,180 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 18.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          18.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 6.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          6.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         18.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          18.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         18.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          18.5,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         6.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          6.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         6.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          6.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -189411,6 +190272,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189423,6 +190285,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189435,6 +190298,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -189449,6 +190313,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189461,6 +190326,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189473,6 +190339,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -189487,6 +190354,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189499,6 +190367,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189511,9 +190380,15 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -189663,7 +190538,6 @@
       300.0
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -189699,193 +190573,268 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 18.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          18.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 18.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          18.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 2,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 2,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 18.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          18.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         18.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          18.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         18.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          18.5,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         18.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          18.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         18.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          18.5,
+          50.0
+         ]
         ]
        },
        {
         "gap": 2,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 2,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         18.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          18.5
+         ]
         ]
        },
        {
         "gap": 2,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         18.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          18.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -189901,6 +190850,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189913,6 +190863,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189925,6 +190876,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -189939,6 +190891,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189951,6 +190904,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189963,6 +190917,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -189977,6 +190932,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -189989,6 +190945,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190001,6 +190958,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -190015,6 +190973,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190027,6 +190986,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190039,9 +190999,16 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -190172,7 +191139,7 @@
     },
     "ground": {
      "reason": null,
-     "caption": "Ground surface along the survey traverse, from the elevation recorded at each sounding. The line is not drawn across gaps wider than 500 m, where nothing was levelled between the stations.",
+     "caption": "Ground surface along the survey traverse, from the elevation recorded at each sounding. The line is not drawn across VES 2 to VES 3 (4,900 m): nothing was levelled between those stations.",
      "chainage_m": [
       0.0,
       100.0,
@@ -190185,7 +191152,6 @@
        4900.0
       ]
      ],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -190221,67 +191187,92 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 16.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          16.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         16.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          16.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         16.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          16.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -190297,6 +191288,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190309,6 +191301,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190321,6 +191314,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -190335,6 +191329,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190347,6 +191342,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190359,6 +191355,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -190373,6 +191370,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190385,6 +191383,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -190397,9 +191396,15 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -190838,7 +191843,6 @@
       200.0
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -190872,130 +191876,180 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 7.5,
-        "right_m": 17.5
+        "line": [
+         [
+          0.0,
+          7.5
+         ],
+         [
+          1.0,
+          17.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 17.5,
-        "right_m": 7.5
+        "line": [
+         [
+          0.0,
+          17.5
+         ],
+         [
+          1.0,
+          7.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         7.5
-        ],
-        "right_m": [
-         2.5,
-         17.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          7.5
+         ],
+         [
+          1.0,
+          2.5,
+          17.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         7.5,
-         50.0
-        ],
-        "right_m": [
-         17.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          7.5,
+          50.0
+         ],
+         [
+          1.0,
+          17.5,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         17.5
-        ],
-        "right_m": [
-         2.5,
-         7.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          17.5
+         ],
+         [
+          1.0,
+          2.5,
+          7.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         17.5,
-         50.0
-        ],
-        "right_m": [
-         7.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          17.5,
+          50.0
+         ],
+         [
+          1.0,
+          7.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -191011,6 +192065,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191023,6 +192078,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191035,6 +192091,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -191049,6 +192106,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191061,6 +192119,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191073,6 +192132,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -191087,6 +192147,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191099,6 +192160,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191111,9 +192173,15 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -191255,7 +192323,6 @@
       200.0
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -191289,130 +192356,180 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 16.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          16.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 16.5,
-        "right_m": 14.5
+        "line": [
+         [
+          0.0,
+          16.5
+         ],
+         [
+          1.0,
+          14.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         16.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          16.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         16.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          16.5,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         16.5
-        ],
-        "right_m": [
-         2.5,
-         14.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          16.5
+         ],
+         [
+          1.0,
+          2.5,
+          14.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         16.5,
-         50.0
-        ],
-        "right_m": [
-         14.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          16.5,
+          50.0
+         ],
+         [
+          1.0,
+          14.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -191428,6 +192545,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191440,6 +192558,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191452,6 +192571,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -191466,6 +192586,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191478,6 +192599,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191490,6 +192612,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -191504,6 +192627,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191516,6 +192640,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191528,9 +192653,15 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -191672,7 +192803,6 @@
       199.99999999999997
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -191706,130 +192836,180 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 16.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          16.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 16.5,
-        "right_m": 14.5
+        "line": [
+         [
+          0.0,
+          16.5
+         ],
+         [
+          1.0,
+          14.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         16.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          16.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         16.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          16.5,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         16.5
-        ],
-        "right_m": [
-         2.5,
-         14.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          16.5
+         ],
+         [
+          1.0,
+          2.5,
+          14.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         16.5,
-         50.0
-        ],
-        "right_m": [
-         14.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          16.5,
+          50.0
+         ],
+         [
+          1.0,
+          14.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -191845,6 +193025,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191857,6 +193038,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191869,6 +193051,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -191883,6 +193066,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191895,6 +193079,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191907,6 +193092,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -191921,6 +193107,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191933,6 +193120,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -191945,9 +193133,15 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -192089,7 +193283,6 @@
       200.00002499999846
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -192123,130 +193316,180 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 18.5,
-        "right_m": 16.5
+        "line": [
+         [
+          0.0,
+          18.5
+         ],
+         [
+          1.0,
+          16.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 16.5,
-        "right_m": 14.5
+        "line": [
+         [
+          0.0,
+          16.5
+         ],
+         [
+          1.0,
+          14.5
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         18.5
-        ],
-        "right_m": [
-         2.5,
-         16.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          16.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         18.5,
-         50.0
-        ],
-        "right_m": [
-         16.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          18.5,
+          50.0
+         ],
+         [
+          1.0,
+          16.5,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         16.5
-        ],
-        "right_m": [
-         2.5,
-         14.5
+        "sides": [
+         [
+          0.0,
+          2.5,
+          16.5
+         ],
+         [
+          1.0,
+          2.5,
+          14.5
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         16.5,
-         50.0
-        ],
-        "right_m": [
-         14.5,
-         50.0
+        "sides": [
+         [
+          0.0,
+          16.5,
+          50.0
+         ],
+         [
+          1.0,
+          14.5,
+          50.0
+         ]
         ]
        }
       ],
@@ -192262,6 +193505,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192274,6 +193518,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192286,6 +193531,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -192300,6 +193546,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192312,6 +193559,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192324,6 +193572,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -192338,6 +193587,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192350,6 +193600,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192362,9 +193613,15 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -192506,7 +193763,6 @@
       126.28599594314201
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -192540,84 +193796,112 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 3.0
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          3.0
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 3.0,
-        "right_m": 2.0
+        "line": [
+         [
+          0.0,
+          3.0
+         ],
+         [
+          1.0,
+          2.0
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         3.0
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          3.0
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         50.0
-        ],
-        "right_m": [
-         3.0,
-         50.0
+        "sides": [
+         [
+          0.0,
+          2.5,
+          50.0
+         ],
+         [
+          1.0,
+          3.0,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         3.0
-        ],
-        "right_m": [
-         0.0,
-         2.0
+        "sides": [
+         [
+          0.0,
+          0.0,
+          3.0
+         ],
+         [
+          1.0,
+          0.0,
+          2.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         3.0,
-         50.0
-        ],
-        "right_m": [
-         2.0,
-         50.0
+        "sides": [
+         [
+          0.0,
+          3.0,
+          50.0
+         ],
+         [
+          1.0,
+          2.0,
+          50.0
+         ]
         ]
        }
       ],
@@ -192633,6 +193917,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192645,6 +193930,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -192659,6 +193945,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192671,6 +193958,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -192685,6 +193973,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192697,9 +193986,15 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -192806,7 +194101,6 @@
       126.28599594314201
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -192840,90 +194134,160 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 3.0
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          3.0
+         ]
+        ],
+        "open": false
+       },
+       {
+        "gap": 0,
+        "line": [
+         [
+          0.5,
+          16.824468085106382
+         ],
+         [
+          1.0,
+          17.0
+         ]
+        ],
+        "open": true
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 3.0,
-        "right_m": 2.0
+        "line": [
+         [
+          0.0,
+          3.0
+         ],
+         [
+          1.0,
+          2.0
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 17.0,
-        "right_m": 20.0
+        "line": [
+         [
+          0.0,
+          17.0
+         ],
+         [
+          1.0,
+          20.0
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         3.0
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          3.0
+         ]
         ]
        },
        {
-        "gap": 1,
-        "layer": 0,
-        "symbol": {
-         "rock": "topsoil",
-         "weathered": false,
-         "fractured": false
-        },
-        "left_m": [
-         0.0,
-         3.0
-        ],
-        "right_m": [
-         0.0,
-         2.0
-        ]
-       },
-       {
-        "gap": 1,
-        "layer": 1,
+        "gap": 0,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         3.0,
-         17.0
-        ],
-        "right_m": [
-         2.0,
-         20.0
+        "sides": [
+         [
+          0.0,
+          2.5,
+          17.0
+         ],
+         [
+          1.0,
+          3.0,
+          17.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
+        "symbol": {
+         "rock": "topsoil",
+         "weathered": false,
+         "fractured": false
+        },
+        "sides": [
+         [
+          0.0,
+          0.0,
+          3.0
+         ],
+         [
+          1.0,
+          0.0,
+          2.0
+         ]
+        ]
+       },
+       {
+        "gap": 1,
+        "symbol": {
+         "rock": "basement",
+         "weathered": true,
+         "fractured": true
+        },
+        "sides": [
+         [
+          0.0,
+          3.0,
+          17.0
+         ],
+         [
+          1.0,
+          2.0,
+          20.0
+         ]
+        ]
+       },
+       {
+        "gap": 1,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         17.0,
-         50.0
-        ],
-        "right_m": [
-         20.0,
-         50.0
+        "sides": [
+         [
+          0.0,
+          17.0,
+          50.0
+         ],
+         [
+          1.0,
+          20.0,
+          50.0
+         ]
         ]
        }
       ],
@@ -192939,6 +194303,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192951,6 +194316,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -192965,6 +194331,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192977,6 +194344,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -192989,6 +194357,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -193003,6 +194372,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193015,6 +194385,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193027,15 +194398,22 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
        "weathered rock, fractured",
        "basement rock",
-       "Inferred contact"
+       "Inferred contact",
+       "Contact not traced further"
       ]
      }
     },
@@ -193140,7 +194518,6 @@
       104.4030650891055
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -193170,67 +194547,72 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 2.5,
-        "right_m": 2.5
+        "line": [
+         [
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          2.5
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 61.0,
-        "right_m": 18.5
+        "line": [
+         [
+          0.5,
+          18.5
+         ],
+         [
+          1.0,
+          18.5
+         ]
+        ],
+        "open": true
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.5
-        ],
-        "right_m": [
-         0.0,
-         2.5
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.5
+         ],
+         [
+          1.0,
+          0.0,
+          2.5
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.5,
-         61.0
-        ],
-        "right_m": [
-         2.5,
-         18.5
-        ]
-       },
-       {
-        "gap": 0,
-        "layer": 2,
-        "symbol": {
-         "rock": "basement",
-         "weathered": false,
-         "fractured": false
-        },
-        "left_m": [
-         61.0,
-         75.2
-        ],
-        "right_m": [
-         18.5,
-         75.2
+        "sides": [
+         [
+          0.0,
+          2.5,
+          18.5
+         ],
+         [
+          1.0,
+          2.5,
+          18.5
+         ]
         ]
        }
       ],
@@ -193246,11 +194628,12 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
          "top_m": 2.5,
-         "bottom_m": 61.0,
+         "bottom_m": 50.0,
          "rho_ohm_m": 60.0,
          "text": "60",
          "symbol": {
@@ -193258,18 +194641,16 @@
           "weathered": true,
           "fractured": true
          },
-         "continues": false
+         "resolved": true,
+         "continues": true
         },
         {
          "top_m": 61.0,
          "bottom_m": 75.2,
          "rho_ohm_m": 4200.0,
          "text": "4,200",
-         "symbol": {
-          "rock": "basement",
-          "weathered": false,
-          "fractured": false
-         },
+         "symbol": null,
+         "resolved": false,
          "continues": true
         }
        ],
@@ -193284,6 +194665,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193296,11 +194678,12 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
          "top_m": 18.5,
-         "bottom_m": 75.2,
+         "bottom_m": 50.0,
          "rho_ohm_m": 4200.0,
          "text": "4,200",
          "symbol": {
@@ -193308,15 +194691,22 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
        "weathered rock, fractured",
        "basement rock",
-       "Inferred contact"
+       "Inferred contact",
+       "Contact not traced further",
+       "Not resolved, below the depth of investigation"
       ]
      }
     },
@@ -193432,7 +194822,6 @@
       359.8944287041486
      ],
      "open_gaps": [],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0,
@@ -193474,274 +194863,406 @@
       "contacts": [
        {
         "gap": 0,
-        "boundary": 1,
-        "left_m": 0.9,
-        "right_m": 1.2
+        "line": [
+         [
+          0.0,
+          0.9
+         ],
+         [
+          1.0,
+          1.2
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 2,
-        "left_m": 4.3,
-        "right_m": 5.3
+        "line": [
+         [
+          0.0,
+          17.3
+         ],
+         [
+          1.0,
+          26.3
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 0,
-        "boundary": 3,
-        "left_m": 17.3,
-        "right_m": 26.3
+        "line": [
+         [
+          0.0,
+          4.3
+         ],
+         [
+          1.0,
+          5.3
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 1.2,
-        "right_m": 1.6
+        "line": [
+         [
+          0.0,
+          1.2
+         ],
+         [
+          1.0,
+          1.6
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 5.3,
-        "right_m": 8.1
+        "line": [
+         [
+          0.0,
+          26.3
+         ],
+         [
+          1.0,
+          32.1
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 3,
-        "left_m": 26.3,
-        "right_m": 32.1
+        "line": [
+         [
+          0.0,
+          5.3
+         ],
+         [
+          0.5,
+          5.941035856573706
+         ]
+        ],
+        "open": true
+       },
+       {
+        "gap": 1,
+        "line": [
+         [
+          0.5,
+          7.3245901639344275
+         ],
+         [
+          1.0,
+          8.1
+         ]
+        ],
+        "open": true
        },
        {
         "gap": 2,
-        "boundary": 1,
-        "left_m": 1.6,
-        "right_m": 1.4
+        "line": [
+         [
+          0.0,
+          1.6
+         ],
+         [
+          1.0,
+          1.4
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 2,
-        "boundary": 2,
-        "left_m": 8.1,
-        "right_m": 10.4
+        "line": [
+         [
+          0.0,
+          32.1
+         ],
+         [
+          1.0,
+          22.4
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 2,
-        "boundary": 3,
-        "left_m": 32.1,
-        "right_m": 22.4
+        "line": [
+         [
+          0.0,
+          8.1
+         ],
+         [
+          1.0,
+          10.4
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 3,
-        "boundary": 1,
-        "left_m": 1.4,
-        "right_m": 2.4
+        "line": [
+         [
+          0.0,
+          1.4
+         ],
+         [
+          1.0,
+          2.4
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 3,
-        "boundary": 2,
-        "left_m": 10.4,
-        "right_m": 11.9
+        "line": [
+         [
+          0.0,
+          22.4
+         ],
+         [
+          1.0,
+          11.9
+         ]
+        ],
+        "open": false
+       },
+       {
+        "gap": 3,
+        "line": [
+         [
+          0.0,
+          10.4
+         ],
+         [
+          0.5,
+          8.435714285714285
+         ]
+        ],
+        "open": true
        }
       ],
       "fills": [
        {
         "gap": 0,
-        "layer": 0,
         "symbol": {
          "rock": "laterite",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         0.9
-        ],
-        "right_m": [
-         0.0,
-         1.2
+        "sides": [
+         [
+          0.0,
+          0.0,
+          0.9
+         ],
+         [
+          1.0,
+          0.0,
+          1.2
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         0.9,
-         4.3
-        ],
-        "right_m": [
-         1.2,
-         5.3
+        "sides": [
+         [
+          0.0,
+          0.9,
+          17.3
+         ],
+         [
+          1.0,
+          1.2,
+          26.3
+         ]
         ]
        },
        {
         "gap": 0,
-        "layer": 2,
-        "symbol": {
-         "rock": "basement",
-         "weathered": true,
-         "fractured": true
-        },
-        "left_m": [
-         4.3,
-         17.3
-        ],
-        "right_m": [
-         5.3,
-         26.3
-        ]
-       },
-       {
-        "gap": 0,
-        "layer": 3,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         17.3,
-         50.0
-        ],
-        "right_m": [
-         26.3,
-         50.0
+        "sides": [
+         [
+          0.0,
+          17.3,
+          50.0
+         ],
+         [
+          1.0,
+          26.3,
+          50.0
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         1.2,
-         5.3
-        ],
-        "right_m": [
-         1.6,
-         8.1
+        "sides": [
+         [
+          0.0,
+          1.2,
+          26.3
+         ],
+         [
+          1.0,
+          1.6,
+          32.1
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
-        "symbol": {
-         "rock": "basement",
-         "weathered": true,
-         "fractured": true
-        },
-        "left_m": [
-         5.3,
-         26.3
-        ],
-        "right_m": [
-         8.1,
-         32.1
-        ]
-       },
-       {
-        "gap": 1,
-        "layer": 3,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         26.3,
-         50.0
-        ],
-        "right_m": [
-         32.1,
-         50.0
+        "sides": [
+         [
+          0.0,
+          26.3,
+          50.0
+         ],
+         [
+          1.0,
+          32.1,
+          50.0
+         ]
         ]
        },
        {
         "gap": 2,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         1.6
-        ],
-        "right_m": [
-         0.0,
-         1.4
+        "sides": [
+         [
+          0.0,
+          0.0,
+          1.6
+         ],
+         [
+          1.0,
+          0.0,
+          1.4
+         ]
         ]
        },
        {
         "gap": 2,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         1.6,
-         8.1
-        ],
-        "right_m": [
-         1.4,
-         10.4
+        "sides": [
+         [
+          0.0,
+          1.6,
+          32.1
+         ],
+         [
+          1.0,
+          1.4,
+          22.4
+         ]
         ]
        },
        {
         "gap": 2,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
-         "weathered": true,
-         "fractured": true
+         "weathered": false,
+         "fractured": false
         },
-        "left_m": [
-         8.1,
-         32.1
-        ],
-        "right_m": [
-         10.4,
-         22.4
+        "sides": [
+         [
+          0.0,
+          32.1,
+          50.0
+         ],
+         [
+          1.0,
+          22.4,
+          50.0
+         ]
         ]
        },
        {
         "gap": 3,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         1.4
-        ],
-        "right_m": [
-         0.0,
-         2.4
+        "sides": [
+         [
+          0.0,
+          0.0,
+          1.4
+         ],
+         [
+          1.0,
+          0.0,
+          2.4
+         ]
         ]
        },
        {
         "gap": 3,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         1.4,
-         10.4
-        ],
-        "right_m": [
-         2.4,
-         11.9
+        "sides": [
+         [
+          0.0,
+          1.4,
+          22.4
+         ],
+         [
+          1.0,
+          2.4,
+          11.9
+         ]
+        ]
+       },
+       {
+        "gap": 3,
+        "symbol": {
+         "rock": "basement",
+         "weathered": false,
+         "fractured": false
+        },
+        "sides": [
+         [
+          0.0,
+          22.4,
+          50.0
+         ],
+         [
+          1.0,
+          11.9,
+          50.0
+         ]
         ]
        }
       ],
@@ -193757,6 +195278,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193769,6 +195291,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193781,6 +195304,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193793,6 +195317,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -193807,6 +195332,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193819,6 +195345,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193831,6 +195358,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193843,6 +195371,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -193857,6 +195386,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193869,6 +195399,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193881,6 +195412,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193893,6 +195425,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -193907,6 +195440,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193919,6 +195453,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193931,6 +195466,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193943,6 +195479,7 @@
           "weathered": false,
           "fractured": true
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -193957,6 +195494,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193969,6 +195507,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -193981,9 +195520,17 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "laterite",
@@ -193991,7 +195538,8 @@
        "weathered rock, fractured",
        "basement rock",
        "basement rock, fractured",
-       "Inferred contact"
+       "Inferred contact",
+       "Contact not traced further"
       ]
      }
     },
@@ -194137,7 +195685,7 @@
     },
     "ground": {
      "reason": null,
-     "caption": "Ground surface along the survey traverse, from the elevation recorded at each sounding. The line is not drawn across gaps wider than 500 m, where nothing was levelled between the stations.",
+     "caption": "Ground surface along the survey traverse, from the elevation recorded at each sounding. The line is not drawn across VES 1 to VES 2 (793 m): nothing was levelled between those stations.",
      "chainage_m": [
       0.0,
       792.6641231741706,
@@ -194150,7 +195698,6 @@
        792.6641231741706
       ]
      ],
-     "max_gap_m": 500.0,
      "runs": [
       [
        0
@@ -194186,67 +195733,92 @@
       "contacts": [
        {
         "gap": 1,
-        "boundary": 1,
-        "left_m": 2.9,
-        "right_m": 3.3
+        "line": [
+         [
+          0.0,
+          2.9
+         ],
+         [
+          1.0,
+          3.3
+         ]
+        ],
+        "open": false
        },
        {
         "gap": 1,
-        "boundary": 2,
-        "left_m": 22.4,
-        "right_m": 28.3
+        "line": [
+         [
+          0.0,
+          22.4
+         ],
+         [
+          1.0,
+          28.3
+         ]
+        ],
+        "open": false
        }
       ],
       "fills": [
        {
         "gap": 1,
-        "layer": 0,
         "symbol": {
          "rock": "topsoil",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         0.0,
-         2.9
-        ],
-        "right_m": [
-         0.0,
-         3.3
+        "sides": [
+         [
+          0.0,
+          0.0,
+          2.9
+         ],
+         [
+          1.0,
+          0.0,
+          3.3
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 1,
         "symbol": {
          "rock": "basement",
          "weathered": true,
          "fractured": true
         },
-        "left_m": [
-         2.9,
-         22.4
-        ],
-        "right_m": [
-         3.3,
-         28.3
+        "sides": [
+         [
+          0.0,
+          2.9,
+          22.4
+         ],
+         [
+          1.0,
+          3.3,
+          28.3
+         ]
         ]
        },
        {
         "gap": 1,
-        "layer": 2,
         "symbol": {
          "rock": "basement",
          "weathered": false,
          "fractured": false
         },
-        "left_m": [
-         22.4,
-         50.0
-        ],
-        "right_m": [
-         28.3,
-         50.0
+        "sides": [
+         [
+          0.0,
+          22.4,
+          50.0
+         ],
+         [
+          1.0,
+          28.3,
+          50.0
+         ]
         ]
        }
       ],
@@ -194262,6 +195834,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -194274,6 +195847,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -194286,6 +195860,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -194300,6 +195875,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -194312,6 +195888,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -194324,6 +195901,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ],
@@ -194338,6 +195916,7 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -194350,6 +195929,7 @@
           "weathered": true,
           "fractured": true
          },
+         "resolved": true,
          "continues": false
         },
         {
@@ -194362,9 +195942,15 @@
           "weathered": false,
           "fractured": false
          },
+         "resolved": true,
          "continues": true
         }
        ]
+      ],
+      "resolved_m": [
+       50.0,
+       50.0,
+       50.0
       ],
       "key": [
        "topsoil",
@@ -195662,6 +197248,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 6.5 in; casing 5 in uPVC; screens 29-35, 39-43, 45-55 m; slot 0.75 mm; annular fill none; grout 0-6 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the fracture zones the log names (30-31 m, 33-34 m, 40-42 m, 46-48 m), with 1 m of screen either side",
     "screens positioned against the fractured or water-bearing intervals logged at 50-55 m",
@@ -195764,6 +197351,7 @@
      "52 m"
     ]
    ],
+   "signed": "total depth 70 m; hole 6.5 in; casing 5 in uPVC; screens 40-68 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level 9.44 m; pump intake 52 m; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (40-68 m)",
     "5 inch uPVC casing in a 6.5 inch hole",
@@ -195870,6 +197458,7 @@
      "46 m"
     ]
    ],
+   "signed": "total depth 70 m; hole 6.5 in; casing 5 in uPVC; screens 47-68 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level 9.44 m; pump intake 46 m; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (47-68 m)",
     "5 inch uPVC casing in a 6.5 inch hole",
@@ -195976,6 +197565,7 @@
      "52 m"
     ]
    ],
+   "signed": "total depth 70 m; hole 6.5 in; casing 5 in uPVC; screens 40-68 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level 9.44 m; pump intake 52 m; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (40-68 m)",
     "5 inch uPVC casing in a 6.5 inch hole",
@@ -196065,6 +197655,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 6.5 in; casing 5 in uPVC; screens 49-58 m; slot 0.75 mm; annular fill none; grout 0-58 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "the 49-52 m fracture zone is not screened: it lies within the 58 m grouted interval",
     "none of the aquifer intervals identified from the data can be screened; screens default to the lower third of the hole",
@@ -196170,6 +197761,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 6.5 in; casing 5 in uPVC; screens 55-58 m; slot 0.75 mm; annular fill none; grout 0-55 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "the 49-52 m fracture zone is not screened: it lies within the 55 m grouted interval",
     "none of the aquifer intervals identified from the data can be screened; screens default to the lower third of the hole",
@@ -196265,6 +197857,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 6.5 in; casing 5 in uPVC; screens 48-53 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the fracture zones the log names (49-52 m), with 1 m of screen either side",
     "the 16-18 m fracture zone is not screened: it lies within the 20 m grouted interval",
@@ -196345,6 +197938,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 6.5 in; casing 5 in uPVC; screens 57-58 m; slot 0.75 mm; annular fill none; grout 0-6 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "the 58-62 m fracture zone is screened at 57-58 m, not with 1 m of screen either side: the rest of it lies below the top of the 2 m sump, at 58 m",
     "5 inch uPVC casing in a 6.5 inch hole",
@@ -196425,6 +198019,7 @@
      "9 m"
     ]
    ],
+   "signed": "total depth 40 m; hole 6.5 in; casing 5 in uPVC; screens 14-38 m; slot 0.75 mm; annular fill none; grout 0-6 m; water level 2.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the fractured or water-bearing intervals logged at 15-40 m",
     "the 9 m strike is not screened: the screens were trimmed to 60 percent of the hole, keeping the deepest sections",
@@ -196523,6 +198118,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 8 in; casing 4 in uPVC; screens 15-25, 48-54, 54-58 m; slot 0.75 mm; annular fill formation stabiliser (well sorted siliceous gravel, 2-4 mm) 20-60 m; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens as installed, recorded on the drilling log (15-25 m, 48-54 m, 54-60 m)",
     "4 inch uPVC casing in a 8 inch hole",
@@ -196626,6 +198222,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 10 in; casing 4 in uPVC; screens 22-26 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 20-60 m; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the fractured or water-bearing intervals logged at 20-26 m",
     "4 inch uPVC casing in a 10 inch hole",
@@ -196704,6 +198301,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 6.5 in; casing 5 in uPVC; screens 20-26 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the fractured or water-bearing intervals logged at 20-26 m",
     "5 inch uPVC casing in a 6.5 inch hole",
@@ -196787,6 +198385,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 10 in; casing 4 in uPVC; screens 40-58 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 38-60 m; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "the 20-21 m fracture zone is not screened: it lies within the 20 m grouted interval with the 2 m of gravel pack under it",
     "none of the aquifer intervals identified from the data can be screened; screens default to the lower third of the hole",
@@ -196870,6 +198469,7 @@
      "2.00 m"
     ]
    ],
+   "signed": "total depth 30 m; hole 10 in; casing 4 in uPVC; screens 8-12 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 6-30 m; grout 0-6 m; water level 2.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the fractured or water-bearing intervals logged at 7-12 m",
     "4 inch uPVC casing in a 10 inch hole",
@@ -196937,6 +198537,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 24 m; hole 10 in; casing 4 in uPVC; screens 13-22 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 20-24 m; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "no aquifer intervals identified from the data; screens default to the lower third of the hole",
     "4 inch uPVC casing in a 10 inch hole",
@@ -197031,6 +198632,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 10 in; casing 4 in uPVC; screens 15-25 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 20-60 m; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (15-25 m)",
     "4 inch uPVC casing in a 10 inch hole",
@@ -197115,6 +198717,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 10 in; casing 4 in uPVC; screens 20-30 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 20-60 m; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (20-30 m)",
     "4 inch uPVC casing in a 10 inch hole",
@@ -197194,6 +198797,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 8 in; casing 4 in uPVC; screens 21-30 m; slot 0.75 mm; annular fill formation stabiliser (well sorted siliceous gravel, 2-4 mm) 20-60 m; grout 0-20 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (21-30 m)",
     "4 inch uPVC casing in a 8 inch hole",
@@ -197278,6 +198882,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 10 in; casing 4 in uPVC; screens 17.4-40 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 15.4-60 m; grout 0-15.4 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (17.4-40 m)",
     "4 inch uPVC casing in a 10 inch hole",
@@ -197352,6 +198957,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 10 in; casing 4 in uPVC; screens 8.3-40 m; slot 0.75 mm; annular fill gravel pack (well sorted siliceous gravel, 2-4 mm) 7.3-60 m; grout 0-7.3 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screen intervals set by the analyst on the borehole section (8.3-40 m)",
     "4 inch uPVC casing in a 10 inch hole",
@@ -197445,6 +199051,7 @@
      "52 m"
     ]
    ],
+   "signed": "total depth 70 m; hole 10 in to 14 m, 8.5 in to 24 m, 6.5 in to 70 m; casing 5 in uPVC; screens 24-40 m; slot 0.75 mm; annular fill none; grout 0-20 m; water level 8.20 m; pump intake 52 m; rising main galvanised iron",
    "basis": [
     "screens positioned against the water strikes recorded in the drilling log (31 m)",
     "screens positioned against the fractured or water-bearing intervals logged at 24-40 m",
@@ -197535,6 +199142,7 @@
      "31 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 8 in to 24 m, 4.5 in to 60 m; casing 5 in uPVC; screens 24-40 m; slot 0.75 mm; annular fill none; grout 0-12 m; water level 8.20 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the water strikes recorded in the drilling log (31 m)",
     "screens positioned against the fractured or water-bearing intervals logged at 24-40 m",
@@ -197629,6 +199237,7 @@
      "5.00 m"
     ]
    ],
+   "signed": "total depth 60 m; hole 6.5 in; casing 5 in uPVC; screens 34-40 m; slot 0.75 mm; annular fill none; grout 0-6 m; water level 5.00 m; pump intake not known; rising main galvanised iron",
    "basis": [
     "screens positioned against the fractured or water-bearing intervals logged at 34-40 m",
     "5 inch uPVC casing in a 6.5 inch hole",
