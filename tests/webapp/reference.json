@@ -188484,6 +188484,30 @@
     ]
    },
    {
+    "chiefdom": "Baoma",
+    "district": "Bo",
+    "window": [
+     -11.485192927915156,
+     7.934639844932425,
+     23.669178857965736,
+     "Boama chiefdom",
+     false
+    ],
+    "note": "The site is recorded as T, Baoma chiefdom, Bo district. No GPS position is recorded for it, so the maps below cover Boama chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Bo",
+     [
+      "bo"
+     ]
+    ],
+    "covered": [
+     "Boama"
+    ],
+    "labels": [
+     "Boama"
+    ]
+   },
+   {
     "chiefdom": "Koya",
     "district": "Kenema",
     "window": [

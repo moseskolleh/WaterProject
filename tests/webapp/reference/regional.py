@@ -48,6 +48,7 @@ _REGIONAL_DISTRICTS = ["Karene", "Falaba", "Western Area", "Port Loko District",
 _WRITTEN_CHIEFDOMS = [
     ("Bureh Kasseh Maconteh", "Port Loko"), ("Bureh Kasseh Ma", "Port Loko"),
     ("sanda magbolontor", "Port Loko"), ("Makari Gbanti", "Bombali"), ("Makari Gbanti", ""),
+    ("Baoma", "Bo"),
     ("Koya", "Kenema"), ("Koya", "Port Loko District"), ("Koya", ""), ("Koya (Kenema)", ""),
     ("Gbanti", "Karene"), ("Gbanti", "Bombali"), (" Bo City ", "Bo"), ("Atlantis", "Bo"), ("", "Bo"),
     ("Koya", "Western Area"), ("Koya", "Bo"), ("Koya", "Atlantis"), (" - ", "Bo"),
