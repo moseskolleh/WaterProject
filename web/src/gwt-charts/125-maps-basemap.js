@@ -592,6 +592,8 @@
   /* A name is told to be its own marker's when it is this much nearer to it, in
    * points, than to any other. */
   var TOLD_APART = 1;
+  /* How far an area's name keeps from the markers, in points, where it can. */
+  var AREA_OFF = 20;
   /* A leader is drawn to a marker only where no other lies this near its
    * middle: of two markers nearly on one spot nobody can say which it ends at. */
   var LEADER_TELLS = 5;
@@ -883,14 +885,19 @@
         });
       });
       spots.sort(function (a, b) { return b.score - a.score; });
-      for (var i = 0; i < spots.length; i++) {
-        var box = [spots[i].x - w / 2, spots[i].y - h / 2, spots[i].x + w / 2, spots[i].y + h / 2];
-        if (fits(box, 1)) {
+      /* beside a marker only where the area has no other room for it: the name of
+       * the district beside a site's star was read as the site's */
+      var found = null;
+      [AREA_OFF, 1].some(function (off) {
+        return spots.some(function (spot) {
+          var box = [spot.x - w / 2, spot.y - h / 2, spot.x + w / 2, spot.y + h / 2];
+          if (!fits(box, 1) || !fits(box, off, marks)) return false;
           take(box[0], box[1], box[2], box[3]);
-          return [spots[i].x, spots[i].y];
-        }
-      }
-      return null;
+          found = [spot.x, spot.y];
+          return true;
+        });
+      });
+      return found;
     }
 
     /* The middle and the angle of a name that follows a line, or null: a
@@ -1715,6 +1722,13 @@
 
     /* --- the furniture --- */
 
+    /* The lower left of a box this size in a corner of the map, or in the middle
+     * of its lower or upper edge. */
+    function plateAt(name, w, h) {
+      return { name: name, x: /left/.test(name) ? 0 : /right/.test(name) ? wide - w : (wide - w) / 2,
+        y: /lower/.test(name) ? 0 : high - h };
+    }
+
     /* The corner where a box this size, in points, hides least, its lower left,
      * and how many markers it covers there. A marker under it is the worst
      * thing it can hide, then the room for a marker's name beside it, then
@@ -1724,7 +1738,7 @@
       /** @type {any} */
       var best = null;
       among.filter(function (name) { return gone.indexOf(name) < 0; }).forEach(function (name, order) {
-        var x = /left/.test(name) ? 0 : wide - w, y = /lower/.test(name) ? 0 : high - h;
+        var place = plateAt(name, w, h), x = place.x, y = place.y;
         /* how far each marker is outside the box, in fractions of the map */
         var off = (spots || []).map(function (spot) {
           var at = toPoints(spot[0], spot[1]);
@@ -1787,7 +1801,13 @@
      * counted off it. */
     function scaleAndNorth(spots) {
       var km = scaleLength(widthKm), bar = km / widthKm * wide, two = plates(), w = two[0].w, h = two[0].h;
-      function placed(one) { return reserve(bestCorner(one.w, one.h, spots, one.among, cornersTaken), one.w, one.h); }
+      /* where a marker stands in every corner that is left, in the middle of the
+       * lower or the upper edge, before it covers one */
+      function placed(one) {
+        var at = bestCorner(one.w, one.h, spots, one.among, cornersTaken);
+        var edge = at.under ? bestCorner(one.w, one.h, spots, ['lower middle', 'upper middle'], cornersTaken) : at;
+        return reserve(edge.under < at.under ? edge : at, one.w, one.h);
+      }
       var group = plate(placed(two[0]), w, h, 'scale');
       var left = (w - bar) / 2 - bar * 0.02, foot = h * 0.76, thick = h * 0.17;
       for (var i = 0; i < 4; i++) {
@@ -2046,9 +2066,9 @@
 
   /* Whose data a map of this window shows of the ground, a line to a source:
    * credits_for_ground in the Python engine. The boundaries where a border is
-   * drawn in the window, and on a map that names the districts or has the
-   * thumbnail of the country (`named`), whose sheet takes the line off again
-   * where neither found room. The relief unless the map has none of it
+   * drawn in the window, and on a map that names districts or chiefdoms or has
+   * the thumbnail of the country (`named`), whose sheet takes the line off again
+   * where none found room. The relief unless the map has none of it
    * (`relief: false`): the wash of colour, or on a `thematic` map the shading
    * alone, which a narrow map is without. `plain` is for outline() with the
    * places over it, which show the roads and the places and nothing else of

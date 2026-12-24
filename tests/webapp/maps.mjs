@@ -248,6 +248,10 @@ async function faults({ width, print }) {
     await look('study area with points in every corner', charts.studyAreaMap({ width, site: bo,
       window: Object.assign({ radiusKm: 5, exact: true }, bo), points: [[1, 1], [1, -1], [-1, 1], [-1, -1]]
         .map(([x, y]) => ({ lon: bo.lon + x * east, lat: bo.lat + y * north, kind: 'water point' })) }), true);
+    /* and the scale bar and the arrow would each cover one of these in any corner */
+    await look('study area with points right in the corners', charts.studyAreaMap({ width, site: bo,
+      window: Object.assign({ radiusKm: 5, exact: true }, bo), points: [[1, 1], [1, -1], [-1, 1], [-1, -1]]
+        .map(([x, y]) => ({ lon: bo.lon + x * 0.042, lat: bo.lat + y * 0.042, kind: 'water point' })) }), true);
     await look('study area a sounding is outside of', charts.studyAreaMap({ width, site: rokel,
       window: Object.assign({}, local, { radiusKm: 5 }), points: soundings([peg('B (2)', 727012, 916125)]) }), true);
     /* the last longitude of this one stands close to the right edge */
@@ -529,7 +533,7 @@ await withPage(async (page, base, consoleErrors) => {
     /* a phone is known by its window, and its maps are laid out for it */
     await page.setViewportSize({ width: width < 500 ? 390 : 1360, height: 900 });
     const { names, found, districts, texts } = await page.evaluate(faults, { width, print });
-    check(`${where}: every map was drawn (${names.length})`, names.length === 29, names.join(', '));
+    check(`${where}: every map was drawn (${names.length})`, names.length === 30, names.join(', '));
     names.concat(Object.keys(found).filter((n) => !names.includes(n))).forEach((name) => {
       check(`${where}: ${name}`, !found[name], (found[name] || []).slice(0, 6).join('\n     '));
     });
@@ -772,6 +776,61 @@ await withPage(async (page, base, consoleErrors) => {
     bare.marks === 4 && bare.inset === 0 && /^Study area\. /.test(bare.caption) && bare.report ===
       'Study area at Kuntolo, with the survey points. The star is the recommended drilling point, VES 1.',
     JSON.stringify(bare));
+
+  /* no border, no name with room and no thumbnail: the boundaries were credited
+   * on this one all the same, on the map and in its caption */
+  const island = await page.evaluate(() => {
+    const { charts, core: C } = window.GWT, at = { lon: -13.03, lat: 7.93, label: 'Plantain Islands' };
+    const corners = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([x, y], n) => (
+      { lon: at.lon + x * 0.025, lat: at.lat + y * 0.025, label: 'VES ' + (n + 1), kind: 'VES point' }));
+    return [corners, corners.slice(0, 1)].map((points) => {
+      const map = charts.studyAreaMap({ site: at, points, window: Object.assign({ radiusKm: 3, exact: true }, at) });
+      const words = Array.from(map.querySelectorAll('text')).map((t) => t.textContent).join(' ').replace(/\s+/g, ' ');
+      return [!!map.querySelector('[data-furniture="inset"]'), words.includes(C.phrase('maps.credit_boundaries')),
+        map.getAttribute('data-boundaries') !== 'none', words.includes(C.phrase('maps.credit_basemap'))];
+    });
+  });
+  check('the boundaries are credited only where one is in the picture',
+    JSON.stringify(island) === '[[false,false,false,true],[true,true,true,true]]', JSON.stringify(island));
+
+  /* the lit district's name stood beside the star in the same red, and was read
+   * as the site's */
+  const kono = await page.evaluate(() => {
+    const at = { lon: -10.97, lat: 8.64, label: 'Koidu' }, host = document.createElement('div');
+    host.style.width = '600px';
+    document.body.append(host);
+    host.append(window.GWT.charts.siteMap({ title: 'Location map', site: at, width: 600,
+      home: { name: 'Kono', districts: ['kono'] } }));
+    const name = Array.from(host.querySelectorAll('text')).find((t) => t.textContent === 'Kono');
+    const star = host.querySelector('[data-marker="site"]').getBoundingClientRect(), box = name.getBoundingClientRect();
+    const x = star.x + star.width / 2, y = star.y + star.height / 2, scale = name.getScreenCTM().a;
+    host.remove();
+    return Math.hypot(Math.max(box.left - x, x - box.right, 0), Math.max(box.top - y, y - box.bottom, 0)) / scale;
+  });
+  check('a district is not named beside the star of a site', kono > 20, String(kono));
+
+  /* a sounding farther off than the map reaches was left out of it without a
+   * word, and the caption starred it all the same. A water point is not missed */
+  const past = await page.evaluate(() => {
+    const { charts, core: C } = window.GWT, at = { lon: -11.7383, lat: 7.9647, label: 'Bo' };
+    const map = charts.studyAreaMap({ site: at, window: Object.assign({ radiusKm: 25, exact: true }, at), points: [
+      { lon: -11.70, lat: 7.99, label: 'VES 1', kind: 'VES point' },
+      { lon: -11.0, lat: 9.9, label: 'VES 3', kind: 'recommended point' },
+      { lon: -11.1, lat: 9.8, label: 'WP 7', kind: 'water point' }] });
+    const words = Array.from(map.querySelectorAll('text')).map((t) => t.textContent).join(' ').replace(/\s+/g, ' ');
+    const caption = (marked, tie, inset, beyond) =>
+      C.studyAreaCaption('Kuntolo', marked, 'VES 3', ['VES 3', 'VES 1'], tie, inset, beyond);
+    return { said: words.includes(C.phrase('maps.note_beyond_the_map', { names: 'VES 3' })),
+      beyond: map.getAttribute('data-beyond'), keyed: !!map.querySelector('[data-key="recommended point"]'),
+      one: caption(['VES 1'], false, true, ['VES 3']), tie: caption(['VES 1'], true, true, ['VES 3']),
+      both: caption([], true, false, ['VES 1', 'VES 3']) };
+  });
+  check('a sounding beyond the edge of the map is named under it, and not starred in the caption',
+    past.said && past.beyond === '["VES 3"]' && !past.keyed && past.one === 'Study area at Kuntolo, with the ' +
+      'survey points and its location in Sierra Leone inset. The recommended drilling point, VES 3, is beyond ' +
+      'the edge of the map.' && past.tie.endsWith('so neither is starred. VES 3 is beyond the edge of the map.') &&
+      past.both.startsWith('Study area at Kuntolo. VES 3 and VES 1 cannot be told apart') &&
+      past.both.endsWith('VES 3 and VES 1 are beyond the edge of the map.'), JSON.stringify(past));
 
   /* a saved SVG is read by programs that paint an outline over its letters
    * whatever paint-order says; and a name pasted from Word can hold a

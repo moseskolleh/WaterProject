@@ -45,7 +45,9 @@
    * thumbnail of the country showing where in it this is, unless points lie in
    * every corner. `spec`: `window`, an area window of the engine; `points`, each
    * {lon, lat, label, kind}; `site`, {lon, lat, label}, drawn as the red star.
-   * Null for a window off the bundled ground: there is nothing to draw it on. */
+   * A sounding beyond its edge is named under the map, and in the figure's
+   * `data-beyond` for the caption. Null for a window off the bundled ground:
+   * there is nothing to draw it on. */
   function studyAreaMap(spec) {
     var window_ = spec.window, points = (spec.points || []).filter(isPlaced);
     if (!onKnownGround(window_.lon, window_.lat)) return null;
@@ -60,12 +62,17 @@
     var box = windowBox(window_.lon, window_.lat, radius), kinds = [];
     /* only what the window holds: a key that names a sounding 20 km off the map
      * sends its reader looking for it */
+    var beyond = points.filter(function (point) {
+      /* the water points are the neighbours', and past the edge are not missed */
+      return !isOn(box)(point) && point.label && point.kind !== 'water point';
+    }).map(function (point) { return String(point.label); });
     points = points.filter(isOn(box));
     points.forEach(function (point) {
       if (kinds.indexOf(point.kind) < 0) kinds.push(point.kind);
     });
-    return localMap({
+    var figure = localMap({
       box: box, width: spec.width, points: points, site: site, named: true,
+      notes: beyond.length ? [C.phrase('maps.note_beyond_the_map', { names: beyond.join(', ') })] : [],
       credits: kinds.indexOf('water point') < 0 ? [] : [C.phrase('maps.credit_water_points')],
       title: 'Study area - ' + window_.label + (window_.exact ? '' : ' (no site position recorded)'),
       key: siteKey(site).concat(kinds.map(function (kind) {
@@ -74,4 +81,6 @@
           size: look.shape === '*' || look.shape === '.' ? 9 : 6.5 };
       })),
     });
+    if (beyond.length) figure.setAttribute('data-beyond', JSON.stringify(beyond));
+    return figure;
   }

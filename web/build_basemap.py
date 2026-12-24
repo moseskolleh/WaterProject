@@ -53,6 +53,7 @@ import collections
 import csv
 import gzip
 import io
+import itertools
 import json
 import math
 import re
@@ -976,6 +977,31 @@ def _joined(shapes: list, tolerance: float, shortest: float) -> list[list[int]]:
     return sorted((_delta(line.coords) for line in kept), key=lambda d: (-len(d), d))
 
 
+def _without_strays(roads: dict[str, list]) -> dict[str, list]:
+    """The roads by class, widest first, each piece in the class it stands among.
+
+    A wide road leads somewhere. A piece with under ``STRAY_ROAD`` of road as
+    wide as itself, its own length counted, within that distance is a slip in
+    the source: 2.5 km of a mine's own road, entered as a motorway 38 km from
+    the next one, was a red mark by itself on the map of the country. It goes
+    one class down, and on down until it stands among roads of its class; the
+    minor roads take what is left.
+    """
+    import shapely
+
+    kinds, settled, wide = list(roads), dict(roads), []
+    for kind, narrower in itertools.pairwise(kinds):
+        lines = wide + settled[kind]
+        tree = shapely.STRtree(lines)
+        stays, stray = [], []
+        for line in settled[kind]:
+            near = sum(lines[i].length for i in tree.query(line, "dwithin", STRAY_ROAD))
+            (stray if near < STRAY_ROAD else stays).append(line)
+        settled[kind], settled[narrower] = stays, settled[narrower] + stray
+        wide += stays
+    return settled
+
+
 def _river_name(props: dict) -> str:
     """A river's name as a map writes it.
 
@@ -1001,6 +1027,10 @@ ROAD_CLASSES = {
     "motorway": "trunk", "trunk": "trunk", "primary": "primary",
     "secondary": "secondary", "tertiary": "tertiary",
 }
+
+#: How far a wide road runs, or how near it comes to another, in degrees:
+#: about 5 km. A piece with less road as wide as itself in its reach is none.
+STRAY_ROAD = 0.045
 
 #: The mountain on every atlas map of the country, at its published height.
 #: The relief picture shows it; a height is never read out of the picture.
@@ -1065,14 +1095,14 @@ def build_basemap(raw: Path, rows: list[dict], build: str) -> tuple[dict, object
         if lines:
             river_rows.append({"name": name, "lines": lines})
 
-    roads: dict[str, list] = collections.defaultdict(list)
+    roads: dict[str, list] = {kind: [] for kind in ROAD_CLASSES.values()}
     for geometry, props in layers["roads"]:
         kind = ROAD_CLASSES.get(str(props.get("kind_detail", "")).replace("_link", ""))
         if kind and _lines(geometry):
             roads[kind] += _lines(geometry)
     road_rows = [
-        {"kind": kind, "lines": _joined(roads[kind], LINE_TOLERANCE, 0.004)}
-        for kind in ("trunk", "primary", "secondary", "tertiary")
+        {"kind": kind, "lines": _joined(lines, LINE_TOLERANCE, 0.004)}
+        for kind, lines in _without_strays(roads).items()
     ]
 
     found: dict[tuple[str, int, int], list] = {}

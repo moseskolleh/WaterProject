@@ -16,6 +16,7 @@ data or the fitted models.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -80,7 +81,7 @@ from ..ves.model_range import (
 )
 from ..ves.plots import model_depth_m, plot_model_pseudosection, plot_sounding_curve
 from .citations import GLOSSARY, references_for
-from .context import context_map_figures
+from .context import context_map_figures, study_area_sources
 from .docx_utils import ReportBuilder
 
 _DEFAULT_GEOLOGY = (
@@ -126,8 +127,6 @@ class GeophysicalReportInputs:
     topographic_map_credit: str = ""
     #: Ground surface along the traverse, from the levelled soundings.
     ground_profile_path: Path | None = None
-    #: The study area at a readable scale, with its locator inset.
-    study_area_map_path: Path | None = None
     #: Subsurface maps and sections built from this survey's own soundings,
     #: as ``(path, caption)`` pairs in the order they should appear.
     subsurface_figures: list[tuple[Path, str]] = field(default_factory=list)
@@ -383,15 +382,16 @@ def build_geophysical_report(
                   else "VES point")}
         for s in soundings if s.site.latlon is not None
     ]
-    drawn: dict[str, bool] = {}
+    drawn: dict[str, Any] = {}
     context_maps = context_map_figures(site, inputs.figures_dir, config.style,
                                        points=survey_overlay, mark_site=False, drawn=drawn)
     if context_maps:
         if "study_area" in context_maps:
+            beyond = drawn.get("beyond", [])
             caption = _study_area_caption(
-                community, [p["label"] for p in survey_overlay],
+                community, [p["label"] for p in survey_overlay if p["label"] not in beyond],
                 preferred.sounding_id, [s.sounding_id for s in suit[:2]], bool(tie),
-                drawn.get("inset", True),
+                drawn.get("inset", True), beyond,
             )
             spread = _survey_spread_km(soundings)
             if spread > 5.0:
@@ -400,7 +400,7 @@ def build_geophysical_report(
                     "is unusually far for one site; the positions should be "
                     "checked against the field notes."
                 )
-            caption += f" {phrase('maps.caption_sources')}"
+            caption += f" {study_area_sources(drawn)}"
             rb.figure(context_maps["study_area"], caption)
         rb.figure(
             context_maps["admin"],
@@ -505,7 +505,9 @@ def build_geophysical_report(
     elif inputs.site_map_path and Path(inputs.site_map_path).exists():
         plotted_on = ", plotted on the survey point map"
     elif survey_overlay and "study_area" in (context_maps or {}):
-        plotted_on = ", marked on the study area map"
+        beyond = drawn.get("beyond", [])
+        plotted_on = ", marked on the study area map" + (
+            f" except {' and '.join(beyond)}, beyond its edge" if beyond else "")
     else:
         plotted_on = ""
     rb.paragraph(
@@ -851,6 +853,7 @@ def _study_area_caption(
     leaders: list[str],
     tie: bool,
     inset: bool = True,
+    beyond: Sequence[str] = (),
 ) -> str:
     """The study-area caption, worded from what was overlaid on the map.
 
@@ -859,26 +862,34 @@ def _study_area_caption(
     a recommended point with no recorded position, and over two points the
     ranking calls indistinguishable, one of which carried the star.
     ``marked`` are the soundings drawn on the map, and ``inset`` whether
-    they left a corner for the thumbnail of the country.
+    they left a corner for the thumbnail of the country. Those ``beyond`` its
+    edge have a position that is not on it: the star was promised on one of
+    them all the same.
     """
-    if not marked:
+    if not marked and not beyond:
         return (
             f"Study area at {community}, with its location in Sierra Leone "
             "inset. No sounding carries a recorded GPS position, so none is "
             "marked on it."
         )
-    caption = f"Study area at {community}, with the survey points" + (
-        " and its location in Sierra Leone inset." if inset else ".")
+    shown = [*(["the survey points"] if marked else []),
+             *(["its location in Sierra Leone inset"] if inset else [])]
+    caption = f"Study area at {community}" + (f", with {' and '.join(shown)}." if shown else ".")
     if tie and len(leaders) >= 2:
         caption += (
             f" {leaders[0]} and {leaders[1]} cannot be told apart on geophysical "
             "grounds, so neither is starred."
         )
-        missing = [label for label in leaders[:2] if label not in marked]
+        missing = [label for label in leaders[:2] if label not in marked and label not in beyond]
         if missing:
             caption += " " + unplaced_text(missing, "the map")
+        off = [label for label in leaders[:2] if label in beyond]
+        if off:
+            caption += f" {' and '.join(off)} {'are' if len(off) > 1 else 'is'} beyond the edge of the map."
     elif preferred in marked:
         caption += f" The star is the recommended drilling point, {preferred}."
+    elif preferred in beyond:
+        caption += f" The recommended drilling point, {preferred}, is beyond the edge of the map."
     else:
         caption += (
             f" The recommended drilling point, {preferred}, has no recorded "

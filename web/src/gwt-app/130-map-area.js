@@ -89,6 +89,13 @@
    * left out where points lie in every corner. */
   function hasInset(map) { return !!map && !!map.querySelector('[data-furniture="inset"]'); }
 
+  /* Whose data is on a study area map, for its caption: one full of points can
+   * be without any border and any name from the boundaries. */
+  function studyAreaSources(map) {
+    return map && map.getAttribute('data-boundaries') === 'none' ? C.phrase('maps.caption_sources_no_boundary')
+      : C.phrase('maps.caption_sources');
+  }
+
   /* The water points the Water points page loaded, as the study area map marks
    * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The
    * first of the file were marked, and a file for the whole country begins
@@ -155,7 +162,7 @@
         window: window_, points: marks || [], site: window_.exact ? siteMark() : null });
       await add(study, 'Study area at ' + window_.label +
         (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
-        C.phrase('maps.caption_sources'));
+        studyAreaSources(study));
     }
     await add(locatorNode(), 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'));
     if (!detail) return out;

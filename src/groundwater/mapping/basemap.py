@@ -379,6 +379,13 @@ def _touches(a: Box, b: Box) -> bool:
     return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
 
 
+def _plate_at(name: str, wide: float, high: float) -> tuple[float, float]:
+    """The lower left of a box this size in a corner of the map, or in the
+    middle of its lower or upper edge, in fractions."""
+    x = 0.0 if "left" in name else 1.0 - wide if "right" in name else (1.0 - wide) / 2
+    return x, 0.0 if "lower" in name else 1.0 - high
+
+
 def detail_for(width_km: float) -> dict:
     """What a map this many kilometres across shows."""
     levels = style_table()["detail"]
@@ -488,6 +495,8 @@ _TOWN_DOTS = {0: 4.6, 1: 3.6, 2: 2.8, 3: 1.9}
 #: A name is told to be its own marker's when it is this much nearer to it, in
 #: points, than to any other.
 _TOLD_APART = 1.0
+#: How far an area's name keeps from the markers, in points, where it can.
+_AREA_OFF = 20.0
 #: A leader is drawn to a marker only where no other lies this near its middle:
 #: of two markers nearly on one spot nobody can say which the line ends at.
 _LEADER_TELLS = 5.0
@@ -684,7 +693,9 @@ class NameBoard:
         """The middle of a name on an area: well inside it, clear of its edge.
 
         The middle itself is on the area. A name with most of its letters
-        there and its middle over the border was read as the neighbour's.
+        there and its middle over the border was read as the neighbour's. It
+        stands beside a marker only where the area has no other room for it:
+        the name of the district beside a site's star was read as the site's.
         """
         parts = [self.to_points(ring) for ring in rings]
         xy = np.concatenate(parts)
@@ -706,13 +717,13 @@ class NameBoard:
         edge = np.sqrt(((cx[:, None] - every[None, :, 0]) ** 2
                         + (cy[:, None] - every[None, :, 1]) ** 2).min(axis=1))
         score = held * 60.0 + np.minimum(edge, 60.0) * 0.55
-        for i in np.argsort(-score, kind="stable"):
-            if held[i] < need:
-                continue
-            box = (cx[i] - w / 2, cy[i] - h / 2, cx[i] + w / 2, cy[i] + h / 2)
-            if self.fits(box):
-                self.take(*box)
-                return float(cx[i]), float(cy[i])
+        spots = [(float(cx[i]), float(cy[i])) for i in np.argsort(-score, kind="stable") if held[i] >= need]
+        for off in (_AREA_OFF, 1.0):
+            for x, y in spots:
+                box = (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+                if self.fits(box) and self.fits(box, off, self.marks):
+                    self.take(*box)
+                    return x, y
         return None
 
     def along(self, points: np.ndarray, w: float, h: float,
@@ -930,8 +941,8 @@ def credits_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district
     """Whose data a map of this window shows of the ground, a line to a source.
 
     The boundaries where a border is drawn in the window, and on a map that
-    names the districts or has the thumbnail of the country (``named``), whose
-    sheet takes the line off again where neither found room. The relief unless
+    names districts or chiefdoms or has the thumbnail of the country
+    (``named``), whose sheet takes the line off again where none found room. The relief unless
     the map has none of it (``relief``): the wash of colour, or on a
     ``thematic`` map the shading alone, which a narrow map is without.
     ``plain`` is for :meth:`MapSheet.outline` with the places over it, which
@@ -1080,7 +1091,7 @@ class MapSheet:
         self._trying = False
         #: whether anything on the map is the boundaries': a border, the name
         #: of a district or a chiefdom, or the thumbnail of the country
-        self._bounded = False
+        self.bounded = False
         self._exact: dict[str, None] = dict.fromkeys(
             [*self.colours.values(), carto.SEA, carto.LAND, carto.FOREIGN_LAND, carto.INK,
              carto.INK_MUTED, carto.SITE, "#FFFFFF"])
@@ -1304,7 +1315,7 @@ class MapSheet:
             if kind in borders:
                 self.stroke(kinds[kind], zorder, colours[kind], lines[kind], dashes[kind])
         if own is None and any(drawn_in(kinds[kind], self.box) for kind in ("border", *borders)):
-            self._bounded = True
+            self.bounded = True
         self.stroke(kinds["border"], 4.75, colours["border_band"], lines["border_band"],
                     alpha=0.35)
         self.stroke(kinds["border"], 4.8, colours["border"], lines["border"], dashes["border"])
@@ -1450,7 +1461,7 @@ class MapSheet:
             at = self.names_board.inside(shown, w, h, need)
             if at is not None:
                 self.write(at[0], at[1], form, size, colour, weight=weight, slant=slant)
-                self._bounded = True
+                self.bounded = True
                 return True
         return False
 
@@ -1667,7 +1678,7 @@ class MapSheet:
                     if not self._trying:
                         self.leader((x, y, ex, ey), colour)
                         self.write(cx, cy, "\n".join(rows), size, colour, weight="bold")
-                        self._bounded = True
+                        self.bounded = True
                     return True
         return False
 
@@ -1756,8 +1767,14 @@ class MapSheet:
     def corner(self, wide: float, high: float, points: Sequence[tuple[float, float]] = (),
                among: Sequence[str] = ("lower right", "upper left", "lower left", "upper right"),
                ) -> str:
-        """The corner where a box this size, in fractions, hides least."""
-        best, _ = self._best_corner(wide, high, points, among, self._corner_taken)
+        """The corner where a box this size, in fractions, hides least; the
+        middle of the lower or the upper edge where a marker stands in every
+        corner that is left, and none there."""
+        best, under = self._best_corner(wide, high, points, among, self._corner_taken)
+        if under:
+            edge, fewer = self._best_corner(wide, high, points, ("lower middle", "upper middle"),
+                                            self._corner_taken)
+            best = edge if fewer < under else best
         self._corner_taken.add(best)
         return best
 
@@ -1776,8 +1793,7 @@ class MapSheet:
                  if len(points) else np.zeros((0, 2)))
         best, least, under = among[0], math.inf, 0
         for order, name in enumerate(c for c in among if c not in taken):
-            x = 0.0 if "left" in name else 1.0 - wide
-            y = 0.0 if "lower" in name else 1.0 - high
+            x, y = _plate_at(name, wide, high)
             # how far each marker is outside the box, in fractions of the map
             off = np.maximum(np.maximum(x - spots[:, 0], spots[:, 0] - x - wide),
                              np.maximum(y - spots[:, 1], spots[:, 1] - y - high))
@@ -1801,8 +1817,7 @@ class MapSheet:
         """Keep a corner clear of names and of the other furniture; returns
         its lower left, in fractions."""
         self._corner_taken.add(corner)
-        x = 0.0 if "left" in corner else 1.0 - wide
-        y = 0.0 if "lower" in corner else 1.0 - high
+        x, y = _plate_at(corner, wide, high)
         frame_w, frame_h = self.frame_points
         self.names_board.take(x * frame_w, y * frame_h, (x + wide) * frame_w, (y + high) * frame_h)
         return x, y
@@ -1880,7 +1895,7 @@ class MapSheet:
         corner = self._inset_corner(wide + 2 * gx, high + 2 * gy, points)
         if corner is None:
             return False
-        self._bounded = True
+        self.bounded = True
         x, y = self.reserve(corner, wide + 2 * gx, high + 2 * gy)
         axes = self.ax.inset_axes((x + gx, y + gy, wide, high), zorder=9.0)
         axes.set_xlim(west, east)
@@ -1933,7 +1948,7 @@ class MapSheet:
         self._draw_key()
         # a source is credited for what came to be on the map: the names and
         # the thumbnail find room, or do not, while it is drawn
-        credit = self._credit_text([c for c in self._credits if self._bounded or c != ADMIN_CREDIT])
+        credit = self._credit_text([c for c in self._credits if self.bounded or c != ADMIN_CREDIT])
         for text, top, size, tone in (
             (self._notes, self._note_top, _NOTE_SIZE, carto.INK_MUTED),
             (credit, self._credit_top, _CREDIT_SIZE, carto.INK_FAINT),

@@ -607,6 +607,46 @@ def test_the_study_area_caption_says_what_the_map_carries():
     assert bare == starred.replace(" and its location in Sierra Leone inset", "")
 
 
+def test_the_study_area_caption_shows_no_star_that_is_beyond_the_map():
+    """A sounding farther off than the map reaches has a position, and is not
+    on the map all the same. The caption said that it was, and starred."""
+    from groundwater.reporting.geophysical import _study_area_caption
+
+    one = _study_area_caption("Kuntolo", ["VES 1"], "VES 3", ["VES 3", "VES 1"], False, True, ["VES 3"])
+    assert one == ("Study area at Kuntolo, with the survey points and its location in Sierra Leone "
+                   "inset. The recommended drilling point, VES 3, is beyond the edge of the map.")
+    tie = _study_area_caption("Kuntolo", ["VES 1"], "VES 3", ["VES 3", "VES 1"], True, True, ["VES 3"])
+    assert tie.endswith("so neither is starred. VES 3 is beyond the edge of the map.")
+    both = _study_area_caption("Kuntolo", [], "VES 3", ["VES 3", "VES 1"], True, False, ["VES 1", "VES 3"])
+    assert both.startswith("Study area at Kuntolo. VES 3 and VES 1 cannot be told apart")
+    assert both.endswith("VES 3 and VES 1 are beyond the edge of the map.")
+    assert "recorded" not in one + tie + both
+
+
+def test_the_survey_report_tells_of_a_sounding_beyond_its_map(tmp_path, monkeypatch):
+    from docx import Document
+
+    from groundwater.reporting import build_geophysical_report, geophysical
+    from groundwater.reporting.geophysical import GeophysicalReportInputs
+
+    told, caption_of = [], geophysical._study_area_caption
+    monkeypatch.setattr(geophysical, "_study_area_caption",
+                        lambda *given: told.append(given) or caption_of(*given))
+    # the best point's northing has a digit wrong, and stands 90 km to the south
+    soundings, inversions, interps = _stations([
+        ("VES 1", 178000, 1000000, 60, [400, 2500, 5000], [2, 6]),
+        ("VES 2", 178100, 910000, 60, [400, 60, 3000], [2, 40])])
+    path = build_geophysical_report(
+        GeophysicalReportInputs(soundings=soundings, inversions=inversions, interpretations=interps,
+                                figures_dir=tmp_path / "figures"), tmp_path / "survey.docx")
+    (_, marked, *_, beyond), = told
+    assert (marked, beyond) == (["VES 1"], ["VES 2"])
+    text = "\n".join(p.text for p in Document(path).paragraphs)
+    assert "The recommended drilling point, VES 2, is beyond the edge of the map." in text
+    assert "The star is the recommended drilling point" not in text
+    assert "2 soundings of 2 carry a recorded GPS position, marked on the study area map except VES 2" in text
+
+
 def test_subsurface_captions_are_written_from_the_figure():
     from groundwater.mapping import MapPoint
     from groundwater.reporting.geophysical import _subsurface_caption

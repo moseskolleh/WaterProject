@@ -40973,30 +40973,41 @@
    * position, and over two points the ranking calls indistinguishable, one of
    * which carried the star. `marked` are the soundings drawn on the map, and
    * `inset` is false where they left no corner for the thumbnail of the country.
+   * Those `beyond` its edge have a position that is not on it: the star was
+   * promised on one of them all the same.
    * @param {string} community
    * @param {string[]} marked the soundings drawn on the map
    * @param {string} preferred the recommended point, or ""
    * @param {string[]} leaders
    * @param {boolean} tie
    * @param {boolean} [inset]
+   * @param {string[]} [beyond]
    * @returns {string}
    */
-  function studyAreaCaption(community, marked, preferred, leaders, tie, inset) {
-    if (!marked.length) {
+  function studyAreaCaption(community, marked, preferred, leaders, tie, inset, beyond) {
+    var past = beyond || [];
+    if (!marked.length && !past.length) {
       return 'Study area at ' + community + ', with its location in Sierra Leone ' +
         'inset. No sounding carries a recorded GPS position, so none is marked on it.';
     }
-    var caption = 'Study area at ' + community + ', with the survey points' +
-      (inset === false ? '.' : ' and its location in Sierra Leone inset.');
+    var shown = (marked.length ? ['the survey points'] : [])
+      .concat(inset === false ? [] : ['its location in Sierra Leone inset']);
+    var caption = 'Study area at ' + community + (shown.length ? ', with ' + shown.join(' and ') : '') + '.';
     if (tie && leaders.length >= 2) {
       caption += ' ' + leaders[0] + ' and ' + leaders[1] + ' cannot be told apart ' +
         'on geophysical grounds, so neither is starred.';
       var missing = leaders.slice(0, 2).filter(function (label) {
-        return marked.indexOf(label) < 0;
+        return marked.indexOf(label) < 0 && past.indexOf(label) < 0;
       });
       if (missing.length) caption += ' ' + unplacedText(missing, 'the map');
+      var off = leaders.slice(0, 2).filter(function (label) { return past.indexOf(label) >= 0; });
+      if (off.length) {
+        caption += ' ' + off.join(' and ') + (off.length > 1 ? ' are' : ' is') + ' beyond the edge of the map.';
+      }
     } else if (marked.indexOf(preferred) >= 0) {
       caption += ' The star is the recommended drilling point, ' + preferred + '.';
+    } else if (past.indexOf(preferred) >= 0) {
+      caption += ' The recommended drilling point, ' + preferred + ', is beyond the edge of the map.';
     } else {
       caption += ' The recommended drilling point, ' + preferred + ', has no ' +
         'recorded position and is not on the map.';

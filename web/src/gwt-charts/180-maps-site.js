@@ -167,5 +167,8 @@
     map.riverNames();
     map.places();
     map.countryNames();
-    return sheet.finish();
+    var figure = sheet.finish();
+    /* for the caption, which names the sources as the map does */
+    if (!map.bounded()) figure.setAttribute('data-boundaries', 'none');
+    return figure;
   }

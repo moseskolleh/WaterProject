@@ -30,6 +30,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Iterable, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -1259,7 +1260,7 @@ def plot_study_area_map(
     show_geology: bool = False,
     geology_path: str | Path | None = None,
     mark_site: bool = True,
-    drawn: dict[str, bool] | None = None,
+    drawn: dict[str, Any] | None = None,
 ):
     """The study area at a readable scale, with a locator inset.
 
@@ -1287,8 +1288,11 @@ def plot_study_area_map(
     False and marks the recommended sounding among ``points`` instead. A
     sounding on the site's own position is drawn in place of the star.
 
-    ``drawn`` is told, for the caption, whether the map has its ``inset``: it
-    is left out where points lie in every corner.
+    ``drawn`` is told, for the caption, whether the map has its ``inset``,
+    which is left out where points lie in every corner, whether any of the
+    ``boundaries`` is in the picture, and the names of the points ``beyond``
+    its edge. Those are said under the map as well: a sounding with a digit of
+    its northing mistyped was left off it without a word.
     """
     style = style or HouseStyle()
     window = area_window(site, radius_km, admin_path, chiefdom_path)
@@ -1305,8 +1309,11 @@ def plot_study_area_map(
             title += " (no site position recorded)"
     # only what the window holds: a key that names a sounding 20 km off the map
     # sends its reader looking for it
-    placed = [p for p in points or [] if p.get("lon") is not None and p.get("lat") is not None
-              and in_box(box, p["lon"], p["lat"])]
+    positioned = [p for p in points or [] if p.get("lon") is not None and p.get("lat") is not None]
+    placed = [p for p in positioned if in_box(box, p["lon"], p["lat"])]
+    # the water points are the neighbours', and past the edge are not missed
+    beyond = [str(p["label"]) for p in positioned if not in_box(box, p["lon"], p["lat"])
+              and p.get("label") and p.get("kind") != "water point"]
     lonlat = _site_lonlat(site) if site is not None and window.exact and mark_site else None
     starred = lonlat is not None and not any(
         p.get("kind") in ("VES point", "recommended point")
@@ -1332,6 +1339,8 @@ def plot_study_area_map(
         keys += rocks
         if rocks:
             notes.append(_scale_caveat(window.radius_km, _USGS_SOURCE_SCALE))
+    if beyond:
+        notes.insert(0, phrase("maps.note_beyond_the_map", names=", ".join(beyond)))
     if any(p.get("kind") == "water point" for p in placed):
         credits.append(WPDX_CREDIT)
     credits += credits_for_ground(box, named=True, thematic=show_geology, own=own)
@@ -1352,8 +1361,6 @@ def plot_study_area_map(
         if starred:
             spots += _mark_sites(sheet, site)
         inset = sheet.inset(spots)
-        if drawn is not None:
-            drawn["inset"] = inset
         sheet.scale_and_north(spots)
         sheet.keep_headquarters()
         if starred:
@@ -1365,6 +1372,8 @@ def plot_study_area_map(
         for area in sorted(shown, key=lambda a: -max(abs(_ring_area(r)) for r in a.rings)):
             sheet.area_name(area.rings, area.label, sheet.table["type"]["chiefdom"],
                             sheet.colours["chiefdom_name"], slant="italic", need=0.85)
+        if drawn is not None:
+            drawn.update(inset=inset, beyond=beyond, boundaries=sheet.bounded)
         sheet.peaks()
         sheet.river_names()
         sheet.places()

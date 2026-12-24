@@ -281,6 +281,22 @@ def test_a_line_is_on_a_map_where_a_part_of_it_crosses_the_window():
         assert drawn_in([Line.of(np.array(ends, dtype=float))], box) is on, ends
 
 
+def test_no_piece_of_a_wide_road_stands_by_itself():
+    """A mine's own road of 2.5 km, entered in the source as a motorway 38 km
+    from the next trunk road, was a red mark by itself on the map of the
+    country. Both engines draw the roads of this file."""
+    from groundwater.mapping.basemap import KM_PER_DEGREE, _length_km, load_basemap
+
+    reach, wide = 5.0 / KM_PER_DEGREE, []
+    for kind in ("trunk", "primary", "secondary"):
+        wide += [(line.box, _length_km(line.points)) for line in load_basemap().roads[kind]]
+        for line in load_basemap().roads[kind]:
+            west, south, east, north = line.box
+            near = sum(km for box, km in wide if box[0] <= east + reach and box[2] >= west - reach
+                       and box[1] <= north + reach and box[3] >= south - reach)
+            assert near > 4.9, (kind, line.points[0].round(4).tolist())
+
+
 def test_a_key_has_every_line_on_the_map_and_no_other():
     """A river was keyed by its name, so the unnamed streams of a close map
     had no entry, and a wide one keyed a river too short to be on it. The
@@ -501,6 +517,31 @@ def test_the_scale_bar_keeps_clear_of_the_site_and_its_name():
     sheet = MapSheet(box, HouseStyle(), title="A map", credits=())
     assert sheet.corner(0.3, 0.06, [near_foot], ("lower left", "lower right")) == "lower right"
     plt.close(sheet.fig)
+
+
+def test_a_district_is_not_named_beside_the_star_of_a_site():
+    """The name of the lit district stood right beside the star, in the same
+    red, and was read as the name of the site."""
+    lat, lon = 8.64, -10.97
+    fig = plot_admin_map(_site(lat, lon, "Koidu", "Kono"))
+    fig.draw_without_rendering()
+    ax = fig.axes[0]
+    x, y = ax.transData.transform((lon, lat))
+    box = next(t for t in ax.texts if t.get_text() == "Kono").get_window_extent()
+    off = np.hypot(max(box.x0 - x, x - box.x1, 0.0), max(box.y0 - y, y - box.y1, 0.0)) * 72.0 / fig.dpi
+    plt.close(fig)
+    assert off > 20.0
+
+    # an area with no other room is named beside the marker all the same
+    from groundwater.mapping.basemap import NameBoard
+
+    for side, near in ((200.0, False), (44.0, True)):
+        board = NameBoard(lambda points: np.asarray(points, dtype=float), 300.0, 300.0)
+        square = np.array([[50, 50], [50 + side, 50], [50 + side, 50 + side], [50, 50 + side], [50, 50]], dtype=float)
+        board.mark(50 + side / 2, 50 + side / 2, 7.0)
+        x, y = board.inside([square], 30.0, 9.0)
+        gap = max(abs(x - 50 - side / 2) - 15.0, abs(y - 50 - side / 2) - 4.5) - 7.0
+        assert gap >= 1.0 and (gap < 20.0) is near
 
 
 def test_neither_neighbour_is_named_on_the_others_ground(monkeypatch):
@@ -733,6 +774,26 @@ def test_the_key_of_the_study_area_names_only_the_points_on_it():
         plt.close(fig)
 
 
+def test_a_sounding_beyond_the_edge_of_the_map_is_named_under_it():
+    """The map reaches 40 km from its site at most, and a sounding farther off
+    was left out of it without a word: a digit too many in a northing took the
+    recommended point off the map, and the caption went on to show its star."""
+    points = _soundings([("VES 1", 714052, 931389), ("VES 2", 709146, 1026423)], "VES 2")
+    points.append({"lat": 9.6, "lon": -12.9, "kind": "water point", "label": "WP 7"})
+    drawn = {}
+    words = _written(plot_study_area_map(ROKEL, radius_km=25.0, points=points, drawn=drawn))
+    said = next(text for text in words if text.startswith("Not on this map"))
+    # not the neighbours' water point, which nobody looks for here
+    assert said.startswith(phrase("maps.note_beyond_the_map", names="VES 2"))
+    assert drawn["beyond"] == ["VES 2"]
+    assert "VES 1" in words and "VES 2" not in words
+    # nor is there an entry in the key for a star that is not on the map
+    assert "recommended point" not in words and "VES point" in words
+    near = {}
+    words = _written(plot_study_area_map(ROKEL, radius_km=25.0, points=points[:1], drawn=near))
+    assert near["beyond"] == [] and not any("Not on this map" in text for text in words)
+
+
 def test_no_point_lies_under_the_inset_the_scale_bar_or_the_arrow(monkeypatch):
     """Where every corner held a point the inset was drawn over one all the
     same, and nothing on the map said that a point was missing."""
@@ -747,8 +808,12 @@ def test_no_point_lies_under_the_inset_the_scale_bar_or_the_arrow(monkeypatch):
 
     monkeypatch.setattr(MapSheet, "reserve", noted)
     bo, insets = _site(7.9647, -11.7383, "Bo"), []
-    for seed in range(4):
-        points, drawn = _water_points(7.9647, -11.7383, 40, 5.0, seed), {}
+    # points all over, and one in each corner, where the bar and the arrow
+    # have the middle of an edge left to stand on
+    corners = [{"lat": 7.9647 + y * 0.042, "lon": -11.7383 + x * 0.042, "kind": "water point"}
+               for x in (-1, 1) for y in (-1, 1)]
+    for seed in range(5):
+        points, drawn = _water_points(7.9647, -11.7383, 40, 5.0, seed) if seed < 4 else corners, {}
         plates.clear()
         fig = plot_study_area_map(bo, radius_km=5.0, points=points, drawn=drawn)
         ax = fig.axes[0]
@@ -763,6 +828,26 @@ def test_no_point_lies_under_the_inset_the_scale_bar_or_the_arrow(monkeypatch):
     fig = plot_study_area_map(bo, radius_km=5.0, drawn=drawn)
     plt.close(fig)
     assert drawn["inset"]
+
+
+def test_the_boundaries_are_credited_only_where_one_is_in_the_picture():
+    """No border crosses the sea round the Plantain Islands, no chiefdom has
+    room for its name on them, and a sounding in every corner leaves out the
+    thumbnail of the country. The boundaries were credited all the same."""
+    from groundwater.reporting.context import study_area_sources
+
+    lat, lon = 7.93, -13.03
+    corners = [{"lat": lat + y * 0.025, "lon": lon + x * 0.025, "kind": "VES point", "label": f"VES {n}"}
+               for n, (x, y) in enumerate([(-1, -1), (-1, 1), (1, -1), (1, 1)], start=1)]
+    for points, shown in ((corners, False), (corners[:1], True)):
+        drawn = {}
+        words = " ".join(_written(plot_study_area_map(
+            _site(lat, lon, "Plantain Islands"), radius_km=3.0, points=points, drawn=drawn)))
+        assert (drawn["inset"], drawn["boundaries"]) == (shown, shown)
+        assert (phrase("maps.credit_boundaries") in words) is shown
+        assert phrase("maps.credit_basemap") in words
+        assert ("OCHA COD-AB" in study_area_sources(drawn)) is shown
+        assert "OpenStreetMap" in study_area_sources(drawn) and "SRTM" in study_area_sources(drawn)
 
 
 def test_every_borehole_of_the_portfolio_map_is_named():
