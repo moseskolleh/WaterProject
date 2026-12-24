@@ -31,7 +31,14 @@ from ..geo import geographic_to_utm, infer_zone_for_sierra_leone, utm_to_geograp
 from ..plotting import figure_context
 from ..text import phrase
 from . import cartography as carto
-from .basemap import BASEMAP_CREDIT, RELIEF_CREDIT, MapSheet, ground_shown, marker_style
+from .basemap import (
+    BASEMAP_CREDIT,
+    RELIEF_CREDIT,
+    MapSheet,
+    ground_shown,
+    lines_meet,
+    marker_style,
+)
 
 
 @dataclass
@@ -720,28 +727,36 @@ _LABEL_ANGLES = (30, 150, -30, -150, 90, -90, 0, 180) + tuple(
 _LABEL_RADII = tuple(range(12, 330, 8))
 #: Past this distance from its point, in points, a label gets a leader line.
 _LEADER_FROM = 16.0
-#: What a leader crossing a peg or a label costs. Far less than any overlap:
-#: a crossed leader is untidy, overlapping words cannot be read, so a label
-#: that cannot be placed clear takes a crossing before it takes an overlap.
-_CROSSING = 0.01
+#: What a clear place costs over one a point nearer. A leader through a peg, a
+#: label or another leader costs more than any distance. A place as near to
+#: another peg as to the label's own costs a few rings, close by more than far
+#: off: the label would be read as that peg's.
+_CROSSING = 1000.0
+_ASTRAY = (40.0, 12.0)
+#: A label is told to be its own peg's when it is this much nearer to it, in
+#: points, than to any other.
+_TOLD_APART = 1.0
+#: How often the labels a leader runs through are placed again.
+_SWEEPS = 4
 
 
 def _label_slots() -> np.ndarray:
-    """Every place a label is tried, in order, as ``(dx, dy, hx, vy)`` rows.
+    """Every place a label is tried, as ``(dx, dy, hx, vy, radius)`` rows,
+    nearest first. The first row is the place it is written.
 
     ``dx, dy`` is the offset in points from the point to the label's anchor,
     and ``hx, vy`` where the anchor sits on the label's box as a share of
     its width and height from the lower left: a label to the right of its
     point is anchored on its left edge, one above it on its bottom edge.
     """
-    rows = []
+    rows = [(*_LABEL_WRITTEN, 0.0, 0.0, 0.0)]
     for radius in _LABEL_RADII:
         for angle in _LABEL_ANGLES:
             dx = radius * np.cos(np.radians(angle))
             dy = 0.6 * radius * np.sin(np.radians(angle))
             hx = 0.0 if dx > 1 else 1.0 if dx < -1 else 0.5
             vy = 0.0 if dy > 1 else 1.0 if dy < -1 else 0.5
-            rows.append((dx, dy, hx, vy))
+            rows.append((dx, dy, hx, vy, radius))
     return np.array(rows)
 
 
@@ -750,24 +765,20 @@ _ALIGN = {0.0: ("left", "bottom"), 0.5: ("center", "center"), 1.0: ("right", "to
 
 
 def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
-    """Move each label to the first place where it covers nothing.
+    """Move each label to the nearest place where it covers nothing and is
+    read as its own point's.
 
     Every label was written up and to the right of its point, so on a
     dense survey the four-line labels ran through each other and through
-    the neighbouring pegs, and the map named nobody. Labels are placed in
-    the order given - the recommended target first, then by rank, so the
-    peg somebody walks to keeps the nearest place. Each stays where it was
-    written if it has room there; otherwise it goes to the nearest place
-    round its point, and then further out, where it stays inside the map
-    and clear of every peg, of the map's furniture and of the labels
-    already placed, and where its leader line crosses none of them, or
-    else as few as it can. A label moved off its point is tied to it by
-    that leader line. Where nothing is clear, the label goes where it
-    covers least.
+    the neighbouring pegs, and the map named nobody. A label stays where it
+    was written if it has room there and stands nearer to its own peg than
+    to another. Otherwise :func:`_label_places` finds it a place round its
+    point, and one moved off its point, or as near to another peg as to its
+    own, is tied to its own by a leader line.
 
     ``taken`` is the ground under the scale bar and the arrow, in pixels.
-    Returns whether every label found a place where it runs into nothing,
-    and the leader lines drawn.
+    Returns whether there was room for every label, so that none covers
+    anything and no leader runs through anything, and the leader lines drawn.
     """
     if not annotations:
         return True, []
@@ -785,108 +796,125 @@ def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
     legend = ax.get_legend()
     if legend is not None:
         boxes.append(legend.get_window_extent())
-    obstacles = np.array([[b.x0, b.y0, b.x1, b.y1] for b in boxes] + [*taken]).reshape(-1, 4)
-    scale = fig.dpi / 72.0
-
-    def overlap(cand: np.ndarray, others: np.ndarray) -> np.ndarray:
-        """The area each candidate box shares with the others, summed."""
-        if not len(others):
-            return np.zeros(len(cand))
-        w = (np.minimum(cand[:, None, 2], others[None, :, 2])
-             - np.maximum(cand[:, None, 0], others[None, :, 0]))
-        h = (np.minimum(cand[:, None, 3], others[None, :, 3])
-             - np.maximum(cand[:, None, 1], others[None, :, 1]))
-        return (np.clip(w, 0, None) * np.clip(h, 0, None)).sum(axis=1)
-
-    def crossings(origin, dx, dy) -> float:
-        """What the pegs and labels a leader line runs through cost.
-
-        Measured from where the leader leaves its own peg to where it meets
-        the label; a leader drawn through a neighbour's label reads as
-        pointing at it.
-        """
-        length = float(np.hypot(dx, dy))
-        if length <= _LEADER_FROM:
-            return 0.0
-        start = 9.0 / length
-        x0, y0 = origin[0] + start * dx * scale, origin[1] + start * dy * scale
-        x1, y1 = origin[0] + dx * scale, origin[1] + dy * scale
-        return _CROSSING * sum(_segment_meets(x0, y0, x1, y1, b) for b in obstacles)
-
-    clear, leaders = True, []
+    written = []
     for ann in annotations:
-        origin = ax.transData.transform(ann.xy)
         # from where it is written, whatever an earlier pass did with it
         ann.xyann = _LABEL_WRITTEN
         ann.set_horizontalalignment("left")
         ann.set_verticalalignment("baseline")
-        written = ann.get_window_extent()
-        box = np.array([[written.x0, written.y0, written.x1, written.y1]])
-        cost = overlap(box, obstacles)[0] + written.width * written.height - overlap(
-            box, np.array([[frame.x0, frame.y0, frame.x1, frame.y1]]))[0]
-        if cost > 1e-9:
-            # where it was written costs something: every other place, from
-            # the label's own size, nearest first
-            w, h = written.width, written.height
-            ax0 = origin[0] + _LABEL_SLOTS[:, 0] * scale - _LABEL_SLOTS[:, 2] * w
-            ay0 = origin[1] + _LABEL_SLOTS[:, 1] * scale - _LABEL_SLOTS[:, 3] * h
-            cand = np.column_stack([ax0, ay0, ax0 + w, ay0 + h])
-            inside = overlap(cand, np.array([[frame.x0, frame.y0, frame.x1, frame.y1]]))
-            costs = overlap(cand, obstacles) + (w * h - inside)
-            chosen = None
-            for i in np.flatnonzero(costs <= 1e-9):
-                extra = crossings(origin, _LABEL_SLOTS[i, 0], _LABEL_SLOTS[i, 1])
-                if chosen is None or extra < chosen[0]:
-                    chosen = (extra, int(i))
-                if extra == 0:
-                    break
-            if chosen is None:
-                chosen = (float(costs.min()), int(np.argmin(costs)))
-                # a crossed leader is untidy but legible; only words that
-                # would run into something make the map too dense
-                clear = False
-            dx, dy, hx, vy = _LABEL_SLOTS[chosen[1]]
+        written.append(ann.get_window_extent())
+    scale = fig.dpi / 72.0
+    slots, tied, clear = _label_places(
+        np.array([ax.transData.transform(ann.xy) for ann in annotations]) / scale,
+        np.array([[b.x0, b.y0, b.x1, b.y1] for b in written]) / scale,
+        np.array([[b.x0, b.y0, b.x1, b.y1] for b in boxes] + [*taken]).reshape(-1, 4) / scale,
+        # a label against the neatline would lose its last letter's halo
+        np.array([frame.x0, frame.y0, frame.x1, frame.y1]) / scale + (2.0, 2.0, -2.0, -2.0))
+    leaders = []
+    for ann, slot, leads in zip(annotations, slots, tied, strict=True):
+        dx, dy, hx, vy, _ = _LABEL_SLOTS[slot]
+        if slot:
             ann.xyann = (float(dx), float(dy))
             ann.set_horizontalalignment(_ALIGN[hx][0])
             ann.set_verticalalignment(_ALIGN[vy][1])
-            if np.hypot(dx, dy) > _LEADER_FROM:
-                leader = ax.annotate(
-                    "", xy=ann.xy, xytext=(float(dx), float(dy)),
-                    textcoords="offset points",
-                    arrowprops=dict(arrowstyle="-", color="#555555", lw=0.6,
-                                    shrinkA=0, shrinkB=7),
-                    zorder=7.0,
-                )
-                leader.set_in_layout(False)
-                leaders.append(leader)
-            written = ann.get_window_extent()
-        # two labels side by side need a space between them, as two words do
-        apart = 2.5 * scale
-        obstacles = np.vstack([obstacles, [[written.x0 - apart, written.y0,
-                                            written.x1 + apart, written.y1]]])
+        if leads:
+            leader = ax.annotate(
+                "", xy=ann.xy, xytext=(float(dx), float(dy)), textcoords="offset points",
+                arrowprops=dict(arrowstyle="-", color="#555555", lw=0.6, shrinkA=0, shrinkB=7),
+                zorder=7.0,
+            )
+            leader.set_in_layout(False)
+            leaders.append(leader)
     return clear, leaders
 
 
-def _segment_meets(x0, y0, x1, y1, box) -> bool:
-    """Whether the segment from (x0, y0) to (x1, y1) passes through ``box``,
-    given as ``(x0, y0, x1, y1)``."""
-    lo, hi = 0.0, 1.0
-    for p, q in (
-        (-(x1 - x0), x0 - box[0]), (x1 - x0, box[2] - x0),
-        (-(y1 - y0), y0 - box[1]), (y1 - y0, box[3] - y0),
-    ):
-        if p == 0:
-            if q < 0:
-                return False
-            continue
-        t = q / p
-        if p < 0:
-            lo = max(lo, t)
-        else:
-            hi = min(hi, t)
-        if lo > hi:
-            return False
-    return True
+def _label_places(pegs: np.ndarray, written: np.ndarray, solid: np.ndarray,
+                  frame: np.ndarray) -> tuple[list[int], list[bool], bool]:
+    """The place of each label, as a row of :data:`_LABEL_SLOTS`; whether it
+    needs a leader; and whether there was room for all, so that no label
+    covers anything and no leader runs through anything.
+
+    All in points: where the pegs are, the box each label has where it is
+    written, the boxes no label may touch, and the frame. Labels are placed
+    in the order given - the recommended target first, then by rank, so the
+    peg somebody walks to keeps the nearest place. Each takes the place that
+    costs least of those inside the frame and clear of every box, and the
+    ones a leader runs through, or whose own leader runs through something,
+    are then placed again round the others while that costs less. Where
+    nothing is clear, a label goes where it covers least.
+    """
+    offsets, ring = _LABEL_SLOTS[:, :2], _LABEL_SLOTS[:, 4]
+    far = np.hypot(*offsets.T)
+    # a leader leaves its own peg nine points out
+    start = np.minimum(1.0, 9.0 / far)[:, None]
+    choices = []
+    for peg, box in zip(pegs, written, strict=True):
+        size = box[2:] - box[:2]
+        corner = peg + offsets - _LABEL_SLOTS[:, 2:4] * size
+        corner[0] = box[:2]
+        places = np.hstack([corner, corner + size])
+        lines = np.hstack([peg + offsets * start, peg + offsets])
+        gone = size.prod() - _shared_ground(places, frame[None])[:, 0]
+        # two readings on one peg are told apart by their labels alone
+        apart = np.hypot(*(pegs - peg).T) > 0.5
+        off = np.hypot(*(np.maximum(np.maximum(places[:, None, i] - pegs[None, :, i],
+                                               pegs[None, :, i] - places[:, None, i + 2]), 0.0)
+                         for i in (0, 1)))
+        astray = (off[:, apart].min(axis=1, initial=np.inf)
+                  < off[:, ~apart].min(axis=1) + _TOLD_APART)
+        leads = (far > _LEADER_FROM) & (ring > 0) | astray
+        beside = ~((solid[:, :2] <= peg) & (peg <= solid[:, 2:])).all(axis=1)
+        cost = (ring + astray * np.where(far > _LEADER_FROM, _ASTRAY[1], _ASTRAY[0])
+                + _CROSSING * leads * lines_meet(lines, solid[beside]).sum(axis=1))
+        choices.append((places, lines, leads, cost,
+                        _shared_ground(places, solid).sum(axis=1) + gone))
+
+    slots = [-1] * len(pegs)
+
+    def costs(k: int) -> np.ndarray:
+        """What each place costs label k among the others as they stand."""
+        places, lines, leads, cost, covers = choices[k]
+        others = [(choices[j], slot) for j, slot in enumerate(slots) if j != k and slot >= 0]
+        # two labels side by side need a space between them, as two words do
+        boxes = np.array([c[0][slot] + (-2.5, 0.0, 2.5, 0.0) for c, slot in others]).reshape(-1, 4)
+        strings = np.array([c[1][slot] for c, slot in others if c[2][slot]]).reshape(-1, 4)
+        crossed = (lines_meet(strings, places).sum(axis=0)
+                   + leads * (lines_meet(lines, boxes).sum(axis=1)
+                              + _lines_cut(lines, strings).sum(axis=1)))
+        covers = covers + _shared_ground(places, boxes).sum(axis=1)
+        # a crossed leader is untidy, overlapping words cannot be read
+        return np.where(covers > 1e-9, 1e6 + covers, cost + _CROSSING * crossed)
+
+    for k in range(len(pegs)):
+        slots[k] = int(np.argmin(costs(k)))
+    for _ in range(_SWEEPS):
+        moved = False
+        for k, slot in enumerate(slots):
+            cost = costs(k)
+            if cost[slot] >= _CROSSING and cost.min() < cost[slot] - 1e-9:
+                slots[k], moved = int(np.argmin(cost)), True
+        if not moved:
+            break
+    clear = all(costs(k)[slot] < _CROSSING for k, slot in enumerate(slots))
+    return slots, [bool(choices[k][2][slot]) for k, slot in enumerate(slots)], clear
+
+
+def _shared_ground(some: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """The ground each box, a row, shares with each of the others."""
+    sides = (np.minimum(some[:, None, 2:], others[None, :, 2:])
+             - np.maximum(some[:, None, :2], others[None, :, :2]))
+    return np.clip(sides, 0.0, None).prod(axis=2)
+
+
+def _lines_cut(some: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """Whether each line, a row, cuts each of the others."""
+    a, b = some[:, None, :], others[None, :, :]
+    (ux, uy), (vx, vy) = (np.moveaxis(line[..., 2:] - line[..., :2], 2, 0) for line in (a, b))
+    gx, gy = np.moveaxis(b[..., :2] - a[..., :2], 2, 0)
+    turn = ux * vy - uy * vx
+    turn = np.where(turn == 0, 1e-12, turn)
+    s, t = (gx * vy - gy * vx) / turn, (gx * uy - gy * ux) / turn
+    return (s >= 0) & (s <= 1) & (t >= 0) & (t <= 1)
 
 
 def suitability_label(p: MapPoint, recommended: bool, compact: bool = False) -> str:

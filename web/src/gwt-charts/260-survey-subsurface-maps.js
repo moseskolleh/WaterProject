@@ -157,7 +157,7 @@
    */
   function surveySheet(spec, page) {
     page = page || mapPage(spec.width);
-    var LEFT = 33, TOP = 24.5, TALLEST = 421;
+    var LEFT = 33, TALLEST = 421, title = titleRows(spec.title, page.points - 14.4), TOP = 24.5 + title.more;
     var paper = mapPaper(page, spec.title), sheet = paper.sheet;
     var x0 = spec.extent[0], x1 = spec.extent[1], y0 = spec.extent[2], y1 = spec.extent[3];
     var shape = (y1 - y0) / Math.max(x1 - x0, 1e-9);
@@ -170,9 +170,9 @@
     function fx(easting) { return (easting - x0) * scale; }
     function fy(northing) { return high - (northing - y0) * scale; }
 
-    if (spec.title) mapTitle(paper, spec.title, page.points / 2, page.points - 14.4);
+    mapTitle(paper, title, page.points / 2);
     var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high),
-      transform: 'translate(' + tenth(left) + ' ' + TOP + ')' });
+      transform: 'translate(' + tenth(left) + ' ' + tenth(TOP) + ')' });
     sheet.appendChild(host);
 
     var corners = [[x0, y0], [x0, y1], [x1, y0], [x1, y1]].map(function (at) {
@@ -188,8 +188,10 @@
     utmGrid();
     var spots = spec.pegs.map(function (peg) {
       var at = C.utmToGeographic(peg.easting, peg.northing, spec.zone);
-      frame_.layer.marks.appendChild(mapMarker(fx(peg.easting), fy(peg.northing), peg.shape || 'o', peg.size,
-        peg.colour, peg.edge || MAP_INK, peg.edgeWidth || 1.2));
+      var mark = mapMarker(fx(peg.easting), fy(peg.northing), peg.shape || 'o', peg.size,
+        peg.colour, peg.edge || MAP_INK, peg.edgeWidth || 1.2);
+      mark.setAttribute('data-marker', 'peg');
+      frame_.layer.marks.appendChild(mark);
       return [at.lon, at.lat];
     });
     frame_.scaleAndNorth(spots);
@@ -205,8 +207,7 @@
         frame_.board.take(item.box[0] - 2, item.box[1] - 2, item.box[2] + 2, item.box[3] + 2);
       });
       spec.pegs.forEach(function (peg) {
-        var x = fx(peg.easting), y = high - fy(peg.northing);
-        frame_.board.take(x - 9, y - 9, x + 9, y + 9);
+        frame_.board.mark(fx(peg.easting), high - fy(peg.northing), 9);
       });
       frame_.places({ most: 8 });
       frame_.riverNames({ most: 3 });
@@ -297,103 +298,143 @@
 
   /* ----------------------------------------------------- the pegs' labels */
 
-  /* Where a label may sit round its peg, in the order it is tried, as
-   * [dx, dy] in points with dy up (maps.py _LABEL_SLOTS): the diagonals and the
-   * four quarters first and every ten degrees after them, nearest first. Before
-   * any of them it is tried where every label is written, up and to the right
-   * of its peg, so a label with room there stays. */
+  /* Where a label may sit round its peg, as [dx, dy, radius] in points with dy
+   * up (maps.py _LABEL_SLOTS), nearest first: the diagonals and the four
+   * quarters of each ring, and every ten degrees after them. Before any of them
+   * stands the place where every label is written, up and to the right of its
+   * peg. */
   var LABEL_SLOTS = (function () {
-    /** @type {Array<*>} */
-    var slots = [null];
-    var angles = [30, 150, -30, -150, 90, -90, 0, 180];
+    var slots = [[11, 6, 0]], angles = [30, 150, -30, -150, 90, -90, 0, 180];
     for (var a = -170; a < 180; a += 10) {
       if (angles.indexOf(a) < 0) angles.push(a);
     }
     for (var radius = 12; radius < 330; radius += 8) {
       angles.forEach(function (angle) {
-        slots.push([radius * Math.cos(angle * RADIAN), 0.6 * radius * Math.sin(angle * RADIAN)]);
+        slots.push([radius * Math.cos(angle * RADIAN), 0.6 * radius * Math.sin(angle * RADIAN), radius]);
       });
     }
     return slots;
   }());
   /* past this distance from its peg, in points, a label has a leader line */
   var LEADER_FROM = 16;
-  /* what a leader across a peg or a label costs: far less than any overlap,
-   * because a crossed leader is untidy and overlapping words cannot be read */
-  var LEADER_CROSSING = 0.01;
+  /* What a clear place costs over one a point nearer. A leader through a peg, a
+   * label or another leader costs more than any distance. A place as near to
+   * another peg as to the label's own costs a few rings, close by more than far
+   * off: the label would be read as that peg's. */
+  var LEADER_CROSSING = 1000, ASTRAY = [40, 12];
+  /* how often the labels a leader runs through are placed again */
+  var LABEL_SWEEPS = 4;
   var PEG_TYPE = 8, PEG_ROW = 9.6;
 
-  /* maps.py _separate_labels. On a dense survey the labels, all written to the
+  /* maps.py _label_places. On a dense survey the labels, all written to the
    * right of their pegs, ran through each other and through the next pegs, and
-   * the map named nobody. In the order given, each goes to the first place
-   * inside the frame that covers no peg, no plate and no label already placed,
-   * and whose leader line, if it needs one, crosses none of them, or else as
-   * few as it can. Where nothing is clear it goes where it covers least.
+   * the map named nobody. In the order given, each takes the place that costs
+   * least of those inside the frame that cover no peg, no plate and no label.
+   * The ones a leader runs through, or whose own leader runs through something,
+   * are then placed again round the others while that costs less. Where nothing
+   * is clear a label goes where it covers least. One moved off its peg, or as
+   * near to another peg as to its own, is tied to its own by a leader line.
    *
    * A survey too dense for every label in full is placed again with the shorter
    * wording of each (`shorter`): the grade line, which the table above the map
    * carries for every point, gives way, except at the target.
    *
    * `pegs`: {at, reach, lines, shorter, bold}, the places in points from the
-   * frame's lower left; so are the `labels` returned, `clear` when each was
-   * placed in full and over nothing. */
+   * frame's lower left; so are the `labels` returned, `clear` where none of
+   * them covers anything. */
   function placePegLabels(pegs, board) {
-    var frame = [0, 0, board.wide, board.high];
-    var pegBoxes = pegs.map(function (peg) {
+    /* a label against the neatline would lose its last letter's halo */
+    var frame = [2, 2, board.wide - 2, board.high - 2];
+    var solid = pegs.map(function (peg) {
       return [peg.at[0] - peg.reach, peg.at[1] - peg.reach, peg.at[0] + peg.reach, peg.at[1] + peg.reach];
-    });
-    function shared(a, b) {
-      var w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-      return w > 0 && h > 0 ? w * h : 0;
-    }
-    /* whether a leader passes through a box */
-    function meets(line, box) {
-      var lo = 0, hi = 1, dx = line[2] - line[0], dy = line[3] - line[1];
-      return [[-dx, line[0] - box[0]], [dx, box[2] - line[0]], [-dy, line[1] - box[1]], [dy, box[3] - line[1]]]
-        .every(function (side) {
-          if (side[0] === 0) return side[1] >= 0;
-          var t = side[1] / side[0];
-          if (side[0] < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t);
-          return lo <= hi;
-        });
-    }
-    function laid(peg, lines, slot) {
+    }).concat(board.taken);
+
+    function sum(values) { return values.reduce(function (a, b) { return a + b; }, 0); }
+
+    /* Every place of one label and what each costs whatever the other labels
+     * do, the cheapest first. */
+    function choicesOf(peg, lines) {
       var w = widestOf(lines, PEG_TYPE, peg.bold ? 'bold' : null), h = lines.length * PEG_ROW;
-      var x = peg.at[0], y = peg.at[1], dx = slot ? slot[0] : 11, dy = slot ? slot[1] : 6;
-      var anchor = dx > 1 ? 'start' : dx < -1 ? 'end' : 'middle', far = Math.hypot(dx, dy);
-      var from = x + dx - (anchor === 'start' ? 0 : anchor === 'end' ? w : w / 2);
-      /* the first line's foot stands at `dy` where the label is written; in any
-       * other place the label stands on it, hangs from it or is halved by it */
-      var top = y + dy + (!slot ? 7 : dy > 1 ? h : dy < -1 ? 0 : h / 2);
-      return { lines: lines, anchor: anchor, x: x + dx, top: top, box: [from, top - h, from + w, top],
-        leader: slot && far > LEADER_FROM ? [x + dx * 9 / far, y + dy * 9 / far, x + dx, y + dy] : null };
-    }
-    function place(short) {
-      var taken = pegBoxes.concat(board.taken), clear = true;
-      var chosen = pegs.map(function (peg) {
-        var lines = short && peg.shorter ? peg.shorter : peg.lines, least = Infinity;
-        /** @type {any} */
-        var best = null;
-        for (var i = 0; i < LABEL_SLOTS.length && least > 0; i++) {
-          var at = laid(peg, lines, LABEL_SLOTS[i]), b = at.box;
-          var cost = (b[2] - b[0]) * (b[3] - b[1]) - shared(b, frame);
-          taken.forEach(function (other) {
-            cost += shared(b, other);
-            if (at.leader && meets(at.leader, other)) cost += LEADER_CROSSING;
-          });
-          if (cost < 1e-9) cost = 0;
-          if (cost < least) { best = at; least = cost; }
-        }
-        /* a crossed leader is untidy but legible; only words that would run
-         * into something make the survey too dense for full labels */
-        if (least >= 1) clear = false;
-        /* two labels side by side need a space between them, as two words do */
-        taken.push([best.box[0] - 2.5, best.box[1], best.box[2] + 2.5, best.box[3]]);
-        return best;
+      var x = peg.at[0], y = peg.at[1], others = [], own = [];
+      /* two readings on one peg are told apart by their labels alone */
+      pegs.forEach(function (other) {
+        (Math.hypot(other.at[0] - x, other.at[1] - y) > 0.5 ? others : own).push(other.at);
       });
-      return clear || short ? { labels: chosen, clear: clear && !short } : place(true);
+      function nearest(box, spots) {
+        return spots.reduce(function (least, at) { return Math.min(least, offBox(box, at[0], at[1])); }, Infinity);
+      }
+      return LABEL_SLOTS.map(function (slot, order) {
+        var dx = slot[0], dy = slot[1], far = Math.hypot(dx, dy), out = Math.min(1, 9 / far);
+        var anchor = dx > 1 ? 'start' : dx < -1 ? 'end' : 'middle';
+        var from = x + dx - (anchor === 'start' ? 0 : anchor === 'end' ? w : w / 2);
+        /* the first line's foot stands at `dy` where the label is written; in
+         * any other place the label stands on it, hangs from it or is halved by it */
+        var top = y + dy + (!order ? 7 : dy > 1 ? h : dy < -1 ? 0 : h / 2), box = [from, top - h, from + w, top];
+        var astray = nearest(box, others) < nearest(box, own) + TOLD_APART;
+        var leads = order > 0 && far > LEADER_FROM || astray;
+        /* a leader leaves its own peg nine points out */
+        var line = [x + dx * out, y + dy * out, x + dx, y + dy];
+        var covers = w * h - sharedGround(box, frame) + sum(solid.map(function (b) { return sharedGround(box, b); }));
+        return { order: order, lines: lines, anchor: anchor, x: x + dx, top: top, box: box,
+          leader: leads ? line : null, covers: covers < 1e-9 ? 0 : covers,
+          cost: slot[2] + (astray ? ASTRAY[far > LEADER_FROM ? 1 : 0] : 0) + (!leads ? 0 : LEADER_CROSSING *
+            solid.filter(function (b) { return lineMeets(line, b) && offBox(b, x, y) > 0; }).length) };
+      }).sort(function (a, b) { return a.covers - b.covers || a.cost - b.cost || a.order - b.order; });
     }
-    return place(false);
+
+    function place(short) {
+      /** @type {Array<any>} */
+      var placed = pegs.map(function () { return null; });
+      var choices = pegs.map(function (peg) { return choicesOf(peg, short && peg.shorter ? peg.shorter : peg.lines); });
+
+      /* what a place costs label k among the others as they stand */
+      function costOf(at, k) {
+        var covers = at.covers, crossed = 0;
+        placed.forEach(function (other, j) {
+          if (!other || j === k) return;
+          /* two labels side by side need a space between them, as two words do */
+          var room = [other.box[0] - 2.5, other.box[1], other.box[2] + 2.5, other.box[3]];
+          covers += sharedGround(at.box, room);
+          if (other.leader && lineMeets(other.leader, at.box)) crossed += 1;
+          if (at.leader && lineMeets(at.leader, room)) crossed += 1;
+          if (at.leader && other.leader && linesCut(at.leader, other.leader)) crossed += 1;
+        });
+        /* a crossed leader is untidy, overlapping words cannot be read */
+        return covers > 1e-9 ? 1e6 + covers : at.cost + LEADER_CROSSING * crossed;
+      }
+      function cheapest(k) {
+        var least = Infinity, best = choices[k][0];
+        choices[k].some(function (at) {
+          if ((at.covers ? 1e6 + at.covers : at.cost) >= least) return true;
+          var cost = costOf(at, k);
+          if (cost < least) { best = at; least = cost; }
+          return false;
+        });
+        return best;
+      }
+
+      pegs.forEach(function (_, k) { placed[k] = cheapest(k); });
+      for (var sweep = 0, moved = true; sweep < LABEL_SWEEPS && moved; sweep++) {
+        moved = false;
+        for (var k = 0; k < pegs.length; k++) {
+          var now = costOf(placed[k], k), other = now < LEADER_CROSSING ? placed[k] : cheapest(k);
+          if (costOf(other, k) < now - 1e-9) { placed[k] = other; moved = true; }
+        }
+      }
+      return { labels: placed, dearest: Math.max.apply(null, placed.map(costOf)) };
+    }
+
+    var best = place(false);
+    if (best.dearest >= LEADER_CROSSING) best = place(true);
+    return { labels: best.labels, clear: best.dearest < 1e6 };
+  }
+
+  /* Whether two lines, each [x0, y0, x1, y1], cut each other. */
+  function linesCut(a, b) {
+    var ux = a[2] - a[0], uy = a[3] - a[1], vx = b[2] - b[0], vy = b[3] - b[1];
+    var gx = b[0] - a[0], gy = b[1] - a[1], turn = ux * vy - uy * vx || 1e-12;
+    var s = (gx * vy - gy * vx) / turn, t = (gx * uy - gy * ux) / turn;
+    return s >= 0 && s <= 1 && t >= 0 && t <= 1;
   }
 
   function drawPegLabel(host, item, peg, high) {
