@@ -357,6 +357,19 @@ for (const app of APPS) {
     check(say('a unit cost that is not whole dollars is printed to the cent'),
       same(cells.slice(1), ['km', '200', '2.50', '500']), JSON.stringify(cells));
   } else {
+    /* what is in hand while a project is opened is of the hole before it */
+    await app.fresh(page);
+    const held = await centred(part(app.frame(page), 1, 'Base'));
+    await page.mouse.move(held.x, held.y);
+    await page.mouse.down();
+    await page.mouse.move(held.x, held.y + 60, { steps: 10 });
+    await page.evaluate(() => window.GWT.app.loadSample('dr_timbo'));
+    await page.mouse.up();
+    await sleep(150);
+    const opened = await app.read(page);
+    check('browser app: a screen let go after a project was opened does not move that project\'s',
+      same(opened.screens, GENERATED), JSON.stringify(opened.screens));
+
     /* the drawing, the summary under it and the table they follow */
     await page.evaluate(() => {
       window.GWT.app.commitSpineScreens(null);
