@@ -2296,7 +2296,7 @@ await withPage(async (page, base, consoleErrors) => {
   const places = await page.evaluate(async () => {
     const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
     const own = app.store.get('sources').drilling;
-    const write = async (cells) => {
+    const write = window.__holeLog = async (cells) => {
       const o = Object.assign({ community: 'Masiaka', ref: 'BH-2', depth: 62, district: '', client: '' }, cells);
       const rows = [['BOREHOLE DRILLING LOG'], ['Community', o.community, 'Client', o.client],
         ['Borehole Ref', o.ref, 'District', o.district], ['Easting', o.easting || '', 'Northing', o.northing || ''],
@@ -2355,6 +2355,37 @@ await withPage(async (page, base, consoleErrors) => {
       corrected: 'Masiaka|Port Loko|760100|930100|Rural Water|S. Conteh|geophysical',
       third: 'Masiaka|Port Loko||||S. Conteh|geophysical',
       first: 'Masiaka school|Port Loko|760300|930300|||' }), JSON.stringify(places));
+
+  /* A contract is of the works it was awarded for, whichever hole's log is
+   * read after the award. */
+  const works = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const press = (words) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent.startsWith(words)).click();
+    app.goto('procurement');
+    press('Award this estimate');
+    app.store.set('sources', Object.assign({}, app.store.get('sources'),
+      { drilling: await window.__holeLog({ district: 'Port Loko' }) }));
+    await app.recompute();
+    app.goto('procurement');
+    const page = document.querySelector('#page-host').textContent.includes("works at Dr. Timbo's Residence");
+    const download = S.download;
+    const bytes = await new Promise((resolve) => {
+      S.download = (name, data) => resolve(data);
+      press('Interim payment certificate');
+    });
+    S.download = download;
+    while (document.querySelector('#page-host .busy')) await new Promise((r) => setTimeout(r, 20));
+    const text = await window.__docText(bytes);
+    const out = [page, text.includes("The site is recorded as Dr. Timbo's Residence, Western Area Rural district"),
+      text.includes('Masiaka'), app.store.get('site.community')];
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('procurement: a certificate says where its contract\'s works are, with another hole\'s log in hand',
+    JSON.stringify(works) === JSON.stringify([true, true, false, 'Masiaka']), JSON.stringify(works));
 
   /* The total depth, and who placed the screens. Screens that are not in the
    * hole are left out with a sentence, a depth that no borehole has makes no

@@ -7,7 +7,7 @@
    * ---------------------------------------------------------------------- */
 
   function procurementState() {
-    return Object.assign({ contract: null, decision: null, measured: {}, variations: [],
+    return Object.assign({ contract: null, decision: null, site: null, measured: {}, variations: [],
       number: 1, date: '', previous: 0, due: '' }, store.get('procurement') || {});
   }
 
@@ -65,6 +65,9 @@
                     }),
                   /* the price signed for it, which the certificates print */
                   decision: spineLedger().costing || null,
+                  /* and where its works are: the site details follow the log
+                   * of the hole in hand, which may be the next one's by then */
+                  site: Object.assign({}, site),
                   measured: {}, variations: [], number: 1, previous: 0,
                 });
                 S.toast('Contract frozen.', 'ok');
@@ -92,7 +95,7 @@
     var due = String(state.due || '');
     nodes.push(card('Contract', [
       S.statRow([
-        S.stat('Reference', contract.ref),
+        S.stat('Reference', contract.ref, (state.site || {}).community ? 'works at ' + state.site.community : ''),
         S.stat('Contract sum', C.money0(certificate.contract_sum_usd)),
         S.stat('Revised sum', C.money0(certificate.revised_sum_usd),
           'contract plus variations'),
@@ -110,7 +113,7 @@
         ? el('div.callout.callout-warn', el('p', C.phrase('scorecards.page_due_unread'))) : null,
       el('div.btn-row', [
         button('Start again from the estimate', function () {
-          saveProcurement({ contract: null, decision: null, measured: {}, variations: [] });
+          saveProcurement({ contract: null, decision: null, site: null, measured: {}, variations: [] });
         }, { variant: 'ghost' }),
       ]),
     ].filter(Boolean)));
@@ -245,14 +248,16 @@
             /* the price signed for this contract, not the one on today's
              * estimate, which goes on moving after the award */
             var signed = C.contractDecision(state.decision, spineLedger().costing, contract);
-            var builder = await GWT.docx.paymentCertificate({
-              style: config().style, contract: contract, certificate: certificate,
-              signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
-              /* a certificate makes no claim about the water, so it is not
-               * held back by the costing gate's design requirements */
-              readiness: reportReadiness('procurement'),
-              areaNote: areaNote(), areaMaps: await areaFigures(false),
-              issue: issueFor('procurement'),
+            var builder = await withSite(state.site || {}, async function () {
+              return GWT.docx.paymentCertificate({
+                style: config().style, contract: contract, certificate: certificate,
+                signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
+                /* a certificate makes no claim about the water, so it is not
+                 * held back by the costing gate's design requirements */
+                readiness: reportReadiness('procurement'),
+                areaNote: areaNote(), areaMaps: await areaFigures(false),
+                issue: issueFor('procurement'),
+              });
             });
             var name = 'IPC_' + certificate.number + '.docx';
             var bytes = await builder.build();

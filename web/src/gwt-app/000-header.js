@@ -161,8 +161,9 @@
       overrides: {},
       asset: null,
       seasonal: {},
-      /* due: the contract's completion date, for the contractor scorecards */
-      procurement: { contract: null, decision: null, measured: {}, variations: [],
+      /* site: the site details the contract was awarded for. due: the
+       * contract's completion date, for the contractor scorecards */
+      procurement: { contract: null, decision: null, site: null, measured: {}, variations: [],
         number: 1, date: '', previous: 0, due: '' },
       /* 'auto' follows the device's light or dark setting; the theme button
        * goes round auto, light, dark */
