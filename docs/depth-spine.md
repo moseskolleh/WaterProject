@@ -19,7 +19,7 @@ they are loaded, and the page says which are still missing rather than showing
 an empty tab. Screens placed on the section are kept with the hole, and the
 project's design, ``st.session_state.borehole_design``, is made again around
 them, so the design drawing, the Costing & BoQ page and the completion report
-all follow from the same object — a screen moved here is a screen moved
+all follow from the same object: a screen moved here is a screen moved
 everywhere.
 
 ## Two renderings, one workspace
