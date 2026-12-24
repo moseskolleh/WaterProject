@@ -81,7 +81,8 @@ Project inputs (saved in the project file)
     ``proc_variations`` and ``proc_contract_decision``, the price signed for
     it, saved under ``procurement``; ``proc_contract_bill``, the bill it was
     awarded on, is text and is saved by its prefix; a load clears the outgoing
-    project's with every other ``proc_`` key). A save also writes
+    project's with every other ``proc_`` key; ``proc_variation_rows``, the rows
+    the table of the orders started from, is not saved). A save also writes
     the works record ``shared.current_works`` makes of the project, under
     ``works``, for the Portfolio page's contractor scorecards; it is worked
     out again at every save and not kept in the session.

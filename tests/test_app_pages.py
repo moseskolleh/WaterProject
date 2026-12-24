@@ -682,3 +682,90 @@ def test_the_certificate_says_what_is_due():
     assert any(s.startswith("Certificate 1: \\$0 due on work valued at \\$0") for s in said), said
     rows = [str(v) for table in at.table for v in table.value.to_numpy().ravel()]
     assert "Contract sum" in rows and any(r.lower().startswith(("due", "amount due", "payable")) for r in rows), rows
+
+
+class _Typist:
+    """Types in a page's tables as the browser does: a table on screen sends
+    all that was typed in it since it was drawn, under its own identity, and
+    a table drawn anew starts with nothing typed."""
+
+    def __init__(self, at):
+        self.at, self.typed = at, {}
+
+    def ids(self) -> list[str]:
+        return [table.proto.id for table in self.at.dataframe if table.proto.id]
+
+    def type(self, table: int, row: int, column: str, value) -> None:
+        import json
+
+        drawn = self.ids()
+        self.typed = {key: held for key, held in self.typed.items() if key in drawn}
+        self.typed.setdefault(drawn[table], {}).setdefault(str(row), {})[column] = value
+        states = self.at._tree.get_widget_states()
+        for key, rows in self.typed.items():
+            states.widgets.add(id=key, string_value=json.dumps(
+                {"edited_rows": rows, "added_rows": [], "deleted_rows": []}))
+        self.at._run(states)
+        assert not self.at.exception, self.at.exception
+
+
+def test_the_contracts_tables_keep_what_is_typed_in_them(sample_data):
+    """Every second cell typed for a variation order was lost: the table was
+    given its own rows back, which made it another table. And a contract
+    awarded again after the design had changed was measured against the
+    quantities of the first: a line new in it could not be measured at all."""
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+
+    def award():
+        goto(at, "Costing & BoQ")
+        at.button(key="run_cost").click()
+        at.run()
+        goto(at, "Procurement")
+        at.button(key="proc_award").click()
+        at.run()
+        assert not at.exception, at.exception
+        lines = {line["code"]: line["quantity"] for line in at.session_state["proc_contract_lines"]}
+        rows = at.session_state["proc_measured"]
+        assert {row["Code"]: row["Contract"] for row in rows} == lines
+        return [row["Code"] for row in rows]
+
+    def measured() -> dict:
+        return {row["Code"]: row["Measured to date"] for row in at.session_state["proc_measured"]
+                if row["Measured to date"]}
+
+    codes = award()
+    typist = _Typist(at)
+    screen = codes.index("CAS2")
+    for row, value in ((screen, 19.0), (screen + 1, 4.0), (screen, 18.0)):
+        typist.type(0, row, "Measured to date", value)
+    assert measured() == {"CAS2": 18.0, codes[screen + 1]: 4.0}
+    order = {"Ref": "VO-1", "Date": "2026-01-02", "Code": "CAS2", "Quantity change": 3.0,
+             "New rate (USD)": 25.0, "Reason": "Water deeper", "Authorised by": "A. Kamara"}
+    for column, value in order.items():
+        typist.type(1, 0, column, value)
+    assert at.session_state["proc_variations"] == [order]
+    # and after a visit to another page, where the tables are drawn anew
+    goto(at, "Overview")
+    goto(at, "Procurement")
+    typist.type(1, 0, "Reason", "Deeper water")
+    typist.type(1, 0, "Quantity change", 2.0)
+    assert at.session_state["proc_variations"] == [{**order, "Reason": "Deeper water", "Quantity change": 2.0}]
+    typist.type(0, screen, "Measured to date", 19.0)
+
+    # the water is found to be aggressive: the bill has a line for the rising main
+    goto(at, "Pumping test")
+    at.selectbox(key="sample_pump").select("dr_timbo/dr_timbo_constant_test.xlsx")
+    at.run()
+    goto(at, "Water quality")
+    at.selectbox(key="sample_wq").select("dr_timbo/dr_timbo_water_quality.xlsx")
+    at.run()
+    after = award()
+    assert set(after) - set(codes) == {"RSM1"}
+    # what was measured is on the line it was measured on, and stays
+    assert measured() == {"CAS2": 19.0, codes[screen + 1]: 4.0}
+    typist.type(0, after.index("RSM1"), "Measured to date", 54.0)
+    assert measured() == {"CAS2": 19.0, codes[screen + 1]: 4.0, "RSM1": 54.0}
