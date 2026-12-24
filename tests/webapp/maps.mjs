@@ -524,6 +524,36 @@ async function places() {
   };
 }
 
+/* Runs in the page. The names of the profiling lines of a survey plan on a phone
+ * that stand on the frame: one did, on a line that starts by the edge. The ground
+ * is made up, with a valley and a ridge for the plan to cross. */
+function linesOnTheFrame() {
+  const { charts, core: C } = window.GWT, n = 300, step = 1 / 3600, z = new Float64Array(n * n);
+  const axis = (from) => Float64Array.from({ length: n }, (_, k) => from + (k - n / 2) * step);
+  z.forEach((_, i) => {
+    const r = Math.floor(i / n), c = i % n, along = (r + c) / Math.SQRT2, across = (r - c) / Math.SQRT2;
+    z[i] = 100 + 0.05 * c + 6 * Math.sin(r / 19) * Math.cos(c / 23) -
+      (r > 60 && r < 240 ? 10 * Math.exp(-(((c - 130) / 3) ** 2)) : 0) +
+      (along > 100 && along < 320 ? 10 * Math.exp(-(((across - 40) / 3) ** 2)) : 0);
+  });
+  const grid = { lons: axis(-11.95), lats: axis(8.78), z, rows: n, cols: n, shown: [10, n - 10, 10, n - 10],
+    assumedSea: null, sourceId: 'copernicus_glo30', seaClean: true, label: 'a generated window' };
+  const analysis = C.analyseTerrain(grid, null, null, 'float64', grid.shown);
+  const lineaments = C.lineamentCandidates(analysis, null, null), at = [grid.lons[145], grid.lats[150]];
+  const plan = C.surveyPlan(lineaments, analysis.core || grid, analysis.parts, at, []);
+  const svg = charts.surveyPlanMap(C.terrainDisplayLayers(analysis, grid, 1024), { width: 316, plan, lineaments,
+    captions: Object.assign({}, C.terrainCaptions(analysis, null, 'Testville'), C.surveyPlanCaptions(plan, 'Testville')),
+    axes: { lons: grid.lons, lats: grid.lats }, summary: analysis.summary, parts: analysis.parts,
+    figureCredit: 'Elevation: a test.', site: { lon: at[0], lat: at[1], label: 'Testville' } });
+  document.body.appendChild(svg);
+  const map = svg.querySelector('[data-frame]'), m = map.getScreenCTM();
+  const wide = Number(map.getAttribute('data-frame').split(' ')[0]) * m.a;
+  const names = Array.from(svg.querySelectorAll('[data-line-name]')).map((t) => [t.textContent, t.getBoundingClientRect()]);
+  svg.remove();
+  return { names: names.length, cut: names.filter(([, box]) => box.left < m.e + 3 || box.right > m.e + wide - 3)
+    .map(([name]) => name) };
+}
+
 /* Runs in the page. The two tints of one map that are the nearest to each other,
  * by how light they are, which is what a photocopy keeps. The ground abroad was
  * hardly told from ground that is not mapped, or that has no figure. */
@@ -611,6 +641,11 @@ await withPage(async (page, base, consoleErrors) => {
       names.filter((n) => !flat(n).includes(credit)).join(', '));
   }
 
+  await page.setViewportSize({ width: 390, height: 900 });
+  const plan = await page.evaluate(linesOnTheFrame);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  check('on a phone: the survey plan names its lines inside the frame', plan.names > 0 && !plan.cut.length,
+    JSON.stringify(plan));
   const near = await page.evaluate(nearestTints);
   check('the tints of a geology map, and the ground abroad on the coverage map, are told apart in grey',
     near.every(([apart]) => apart >= 0.05), JSON.stringify(near));

@@ -2005,10 +2005,10 @@
     }
 
     return {
-      box: box, ground: ground, detail: detail, layer: layer, board: board, waits: waits, widthKm: widthKm,
+      box: box, detail: detail, layer: layer, board: board, waits: waits, widthKm: widthKm,
       page: spec.page, bounded: function () { return bounded; },
       toPoints: toPoints, drawGround: drawGround, reference: reference, outline: outline, area: area, lines: lines,
-      marker: marker_, markerName: markerName, write: write, places: places, riverNames: riverNames,
+      marker: marker_, markerName: markerName, places: places, riverNames: riverNames,
       keepHeadquarters: keepHeadquarters,
       districtNames: districtNames, chiefdomNames: chiefdomNames, countryNames: countryNames, peaks: peaks,
       scaleAndNorth: scaleAndNorth, inset: inset, graticule: graticule, neatline: neatline,
