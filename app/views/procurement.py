@@ -76,6 +76,7 @@ def render() -> None:
             retention_percent=_retention, advance_percent=_advance)
         st.session_state["proc_contract_lines"] = [
             line.as_dict() for line in _frozen.lines]
+        st.session_state["proc_contract_bill"] = _frozen.bill
         # the price signed for it, which the certificates print
         st.session_state["proc_contract_decision"] = (spine_decisions() or {}).get("costing")
         st.success(
@@ -100,7 +101,8 @@ def render() -> None:
                 rate_usd=float(row["rate_usd"]),
                 stage=row.get("stage", ""), category=row.get("category", ""))
                 for row in _contract_lines],
-            retention_percent=_retention, advance_percent=_advance)
+            retention_percent=_retention, advance_percent=_advance,
+            bill=st.session_state.get("proc_contract_bill", ""))
         st.metric("Contract sum", f"${_contract.sum_usd:,.0f}")
 
         st.subheader("Measured to date")

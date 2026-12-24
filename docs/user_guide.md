@@ -1091,10 +1091,12 @@ and the reports that carry a signed figure print the decision under
 
 A payment certificate prints the price that was signed for its contract.
 The decision is kept with the contract when it is awarded on the
-Procurement page, and is compared with the contract sum, so a rate
-edited or another price signed afterwards does not change it. Where no
-price had been signed when the contract was awarded, one signed later
-for the same sum is printed.
+Procurement page, and is compared with the contract sum and with the
+bill of quantities it was awarded on, so a rate edited or another price
+signed afterwards does not change it. Where the price signed was of
+another sum or another bill, the certificate says so. Where no price had
+been signed when the contract was awarded, one signed later for the same
+sum and bill is printed.
 
 The price on the costing stage is the Costing & BoQ page's price for
 the design on the section, in both apps: the unit rates as edited

@@ -160,10 +160,13 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
     # digits that adding up the lines gives it.
     price = {**decisions["costing"], "value": "US$ 9,462", "recommended": "US$ 9,462"}
     lower = {**price, "status": "overridden", "value": "US$ 9,000", "reason": "Agreed with the client."}
-    contract = SimpleNamespace(sum_usd=9462.500000000002)
+    contract = SimpleNamespace(sum_usd=9462.500000000002, bill=signed["costing"]["detail"])
+    on_its_bill = {**price, "detail": contract.bill}
     kept_and_present = [
         [price, None], [price, decisions["costing"]], [None, price], [None, decisions["costing"]],
         [decisions["costing"], None], [decisions["costing"], price], [lower, None],
+        [on_its_bill, None], [of_other_parts["costing"], None], [of_other_parts["costing"], on_its_bill],
+        [None, of_other_parts["costing"]],
     ]
     # what a file can hold where a decision is kept
     held = [
@@ -198,7 +201,7 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
         "no_figures": [recommendation(stage) for stage in ("design", "quality", "costing")],
         "held": held,
         "kept": [clean_record(stage, record) for stage, record in held],
-        "contract": {"sum_usd": contract.sum_usd, "kept_and_present": kept_and_present},
+        "contract": {"sum_usd": contract.sum_usd, "bill": contract.bill, "kept_and_present": kept_and_present},
         "certificate": [list(sign_off_lines(
             "procurement", {"costing": contract_decision(kept, present, contract)}, contract=contract))
             for kept, present in kept_and_present],

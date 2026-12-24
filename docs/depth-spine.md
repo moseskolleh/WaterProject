@@ -19,7 +19,7 @@ they are loaded, and the page says which are still missing rather than showing
 an empty tab. Screens placed on the section are kept with the hole, and the
 project's design, ``st.session_state.borehole_design``, is made again around
 them, so the design drawing, the Costing & BoQ page and the completion report
-all follow from the same object — a screen moved here is a screen moved
+all follow from the same object: a screen moved here is a screen moved
 everywhere.
 
 ## Two renderings, one workspace
@@ -141,7 +141,8 @@ signed text makes every design and price already signed read as out of date.
 
 A price is also signed for a contract. The Procurement page keeps the decision
 with the contract when it is awarded, and the payment certificate holds it to
-the contract sum, which does not move with the estimate.
+the contract sum and to the bill the contract was awarded on, which do not move
+with the estimate.
 
 ## Changes to existing code
 

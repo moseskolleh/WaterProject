@@ -63,6 +63,9 @@
       retention_percent: 10, retention_cap_percent: 5, advance_percent: 0
     }, terms || {}, {
       rate_basis: kind, rate_uplift: uplift,
+      /* the bill it is awarded on, in the words that a signature on the price
+       * keeps: another bill can come to the same sum */
+      bill: toSign('costing', { estimate: estimate }).detail,
       lines: (estimate.items || []).map(function (item) {
         return {
           code: item.code, item: item.item, unit: item.unit,
