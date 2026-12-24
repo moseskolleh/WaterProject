@@ -279,7 +279,6 @@ def survey_figures_reference(rokel_interps) -> dict:
             "caption": _ground_profile_caption(state),
             "chainage_m": clean(state["chainage_m"]),
             "open_gaps": clean(state["open_gaps"]),
-            "max_gap_m": clean(state["max_gap_m"]),
             # the stations each piece of the ground line joins, and what is
             # printed under it
             "runs": clean(state["runs"]),

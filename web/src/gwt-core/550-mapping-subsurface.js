@@ -413,65 +413,43 @@
     return Number((interpretation && interpretation.investigation_depth_m) || 0.0);
   }
 
-  /** subsurface.py _gap_reach: the depth of investigation the gap between two
-   * soundings is judged by: the smaller of theirs, or the one that is known,
-   * or 0.
+  /** subsurface.py _too_wide: whether two soundings stand further apart than
+   * their depths of investigation and CORRELATION_REACH_MULTIPLE allow. A gap
+   * of exactly the limit does not, whatever the last digit its chainage came
+   * out with. No depth of investigation gives no limit.
+   * @param {number} gapM
    * @param {number} one
    * @param {number} two
-   * @returns {number} */
-  function gapReach(one, two) {
-    var known = [one, two].filter(function (reach) { return reach > 0; });
-    return known.length ? arrMin(known) : 0.0;
-  }
-
-  /** subsurface.py _too_wide: whether a gap is wider than
-   * CORRELATION_REACH_MULTIPLE allows. A gap of exactly the limit is not,
-   * whatever the last digit its chainage came out with. No depth of
-   * investigation gives no limit.
-   * @param {number} gapM
-   * @param {number} reachM
    * @returns {boolean} */
-  function gapTooWide(gapM, reachM) {
-    return reachM > 0 && gapM > reachM * CORRELATION_REACH_MULTIPLE * (1.0 + 1e-9);
+  function gapTooWide(gapM, one, two) {
+    var reach = Math.max(one, two);
+    return reach > 0 && gapM > reach * CORRELATION_REACH_MULTIPLE * (1.0 + 1e-9);
   }
 
-  /** subsurface.py _shorter: which of the two soundings of the k-th gap its
+  /** subsurface.py _longer: which of the two soundings of the k-th gap its
    * limit comes from, where they do not resolve the same depth; else nothing.
    * @param {string[]} labels
    * @param {number[]} reaches
    * @param {number} k
    * @returns {string} */
-  function shorterSounding(labels, reaches, k) {
+  function longerSounding(labels, reaches, k) {
     var one = reaches[k], two = reaches[k + 1];
     if (one === two) return '';
-    return one === gapReach(one, two) ? labels[k] : labels[k + 1];
-  }
-
-  /** subsurface.py _each_reach: the depth each station of the profile
-   * resolves, given one for all of them or one for each.
-   * @param {Rec} profile what traverseProfile returns
-   * @param {number|number[]} reachM
-   * @returns {number[]} */
-  function eachReach(profile, reachM) {
-    if (Array.isArray(reachM)) return reachM.map(Number);
-    return profile.chainage_m.map(function () { return Number(reachM); });
+    return one > two ? labels[k] : labels[k + 1];
   }
 
   /** subsurface.py _wide_gaps: which gaps between neighbouring stations are too
-   * wide to correlate a horizon across. `reachM` is the depth of
-   * investigation, of every station or of each in its order. A gap is judged
-   * by the smaller of its own two. Empty where no station has one, which
-   * leaves nothing to judge by.
+   * wide to correlate a horizon across. `reaches` is the depth of
+   * investigation of each station, in its order. Empty where none has one,
+   * which leaves nothing to judge by.
    * @param {Rec|null} profile what traverseProfile returns
-   * @param {number|number[]} reachM
+   * @param {number[]} reaches
    * @returns {boolean[]}
    */
-  function wideGaps(profile, reachM) {
-    if (!profile || profile.reason) return [];
-    var reaches = eachReach(profile, reachM);
-    if (reaches.length < 2 || !(arrMax(reaches) > 0)) return [];
+  function wideGaps(profile, reaches) {
+    if (!profile || profile.reason || reaches.length < 2 || !(arrMax(reaches) > 0)) return [];
     return profile.gaps_m.map(function (/** @type {number} */ gap, /** @type {number} */ k) {
-      return gapTooWide(gap, gapReach(reaches[k], reaches[k + 1]));
+      return gapTooWide(gap, reaches[k], reaches[k + 1]);
     });
   }
 
@@ -481,23 +459,22 @@
    * across a gap many times that is drawing a line between two points and
    * calling it a horizon.
    * @param {Rec|null} profile what traverseProfile returns
-   * @param {number|number[]} reachM of every station, or of each in its order
+   * @param {number[]} reaches the depth of investigation of each station
    * @param {boolean[]|null} [wide] what wideGaps returns
    * @returns {string}
    */
-  function correlationNote(profile, reachM, wide) {
+  function correlationNote(profile, reaches, wide) {
     if (!profile || profile.reason) return '';
-    var reaches = eachReach(profile, reachM), labels = profile.labels, gaps = profile.gaps_m;
-    if (reaches.length < 2 || !(arrMax(reaches) > 0)) return '';
+    var labels = profile.labels, gaps = profile.gaps_m;
     var flags = wide === undefined || wide === null ? wideGaps(profile, reaches) : wide;
     /** @type {string[]} */
     var parts = [];
     flags.forEach(function (isWide, k) {
       if (!isWide) return;
-      var reach = gapReach(reaches[k], reaches[k + 1]);
+      var reach = Math.max(reaches[k], reaches[k + 1]);
       parts.push(labels[k] + ' to ' + labels[k + 1] + ' (' + commaFixed0(gaps[k]) + ' m, about ' +
         pyFixed(gaps[k] / reach, 0) + ' times the ' + commaFixed0(reach) + ' m ' +
-        (shorterSounding(labels, reaches, k) || 'the soundings') + ' reached)');
+        (longerSounding(labels, reaches, k) || 'the soundings') + ' reached)');
     });
     if (!parts.length) return '';
     return 'No boundary is correlated across the gap ' + parts.join('; ') +
@@ -624,18 +601,18 @@
      * used to come out as a 60 m section with a dashed horizon joining them: a
      * line between two points in different chiefdoms, called a section. Where
      * no pair of neighbours is within reach there is no section to draw and
-     * the caller is told why. Each gap is judged by its own two soundings: one
-     * long sounding at the end of a line used to join two short ones 900 m
-     * apart, which see 20 m each. */
+     * the caller is told why. Each gap is judged by its own two soundings: a
+     * long one at the end of the line used to join two short ones 900 m apart,
+     * which see 20 m each. */
     var wide = wideGaps(profile, reaches);
     if (wide.length && wide.every(function (flag) { return flag; })) {
       var widest = arrMax(profile.gaps_m), at = profile.gaps_m.indexOf(widest);
-      var gapDepth = gapReach(reaches[at], reaches[at + 1]);
-      var shorter = shorterSounding(profile.labels, reaches, at);
+      var gapDepth = Math.max(reaches[at], reaches[at + 1]);
+      var longer = longerSounding(profile.labels, reaches, at);
       return {
         reason: 'the soundings are ' + commaFixed0(widest) + ' m apart, about ' +
           pyFixed(widest / gapDepth, 0) + ' times the ' + commaFixed0(gapDepth) + ' m ' +
-          (shorter ? shorter + ' resolves' : 'they resolve') +
+          (longer ? longer + ' resolves' : 'they resolve') +
           '; a section between them would join two measurements ' +
           'with no measurement between, so none is drawn. A section needs ' +
           'stations within a few times the depth of investigation of each other.',
@@ -822,9 +799,9 @@
     /* whether nothing may be interpolated from one station to another: they,
      * or two neighbours between them, are too far apart */
     function apart(a, b) {
-      if (gapTooWide(stations[b] - stations[a], gapReach(reaches[a], reaches[b]))) return true;
+      if (gapTooWide(stations[b] - stations[a], reaches[a], reaches[b])) return true;
       for (var n = a; n < b; n += 1) {
-        if (gapTooWide(stations[n + 1] - stations[n], gapReach(reaches[n], reaches[n + 1]))) return true;
+        if (gapTooWide(stations[n + 1] - stations[n], reaches[n], reaches[n + 1])) return true;
       }
       return false;
     }
@@ -2399,12 +2376,12 @@
       if (elevation[k] !== null) levelled.push([label, profile.chainage_m[k], k]);
     });
     /* each gap has the limit of its own two soundings */
-    var depths = levelled.map(function (station) { return reachOf(placed[station[2]]); });
+    var reaches = levelled.map(function (station) { return reachOf(placed[station[2]]); });
     var gaps = [];
     for (var g = 1; g < levelled.length; g += 1) {
-      var own = gapReach(depths[g - 1], depths[g]), wide = levelled[g][1] - levelled[g - 1][1];
-      gaps.push({ from: levelled[g - 1][0], to: levelled[g][0], gap_m: wide, reach_m: own,
-        wide: gapTooWide(wide, own), station: levelled[g][2] });
+      var apart = levelled[g][1] - levelled[g - 1][1];
+      gaps.push({ from: levelled[g - 1][0], to: levelled[g][0], gap_m: apart,
+        wide: gapTooWide(apart, reaches[g - 1], reaches[g]), station: levelled[g][2] });
     }
     var openGaps = gaps.filter(function (gap) { return gap.wide; });
     if (levelled.length < 2) {
@@ -2416,23 +2393,16 @@
     }
     if (openGaps.length === gaps.length) {
       var widths = gaps.map(function (gap) { return gap.gap_m; });
-      var k = widths.indexOf(arrMax(widths)), widest = gaps[k];
-      var shorter = shorterSounding(levelled.map(function (station) { return station[0]; }), depths, k);
+      var widest = arrMax(widths), k = widths.indexOf(widest), own = Math.max(reaches[k], reaches[k + 1]);
+      var longer = longerSounding(levelled.map(function (station) { return station[0]; }), reaches, k);
       return {
-        reason: 'the levelled stations are ' + commaFixed0(widest.gap_m) + ' m apart, ' +
-          'about ' + pyFixed(widest.gap_m / widest.reach_m, 0) + ' times the ' +
-          commaFixed0(widest.reach_m) + ' m ' +
-          (shorter ? shorter + ' resolves' : 'the soundings resolve') +
+        reason: 'the levelled stations are ' + commaFixed0(widest) + ' m apart, ' +
+          'about ' + pyFixed(widest / own, 0) + ' times the ' + commaFixed0(own) + ' m ' +
+          (longer ? longer + ' resolves' : 'the soundings resolve') +
           '; a ground line between them would be a ' +
           'straight slope across ground nobody levelled, so none is drawn',
       };
     }
-    /* a width no gap the line crosses is over: the limit itself where the
-     * soundings resolve one depth */
-    var limiting = (openGaps.length ? openGaps : gaps.filter(function (gap) { return gap.reach_m > 0; }))
-      .map(function (gap) { return gap.reach_m * CORRELATION_REACH_MULTIPLE; });
-    var maxGap = !limiting.length ? null : arrMax([arrMin(limiting)].concat(
-      gaps.filter(function (gap) { return !gap.wide; }).map(function (gap) { return gap.gap_m; })));
     var runs = [[levelled[0][2]]];
     gaps.forEach(function (gap) {
       if (gap.wide) runs.push([]);
@@ -2458,27 +2428,17 @@
           commaFixed0(gap.gap_m) + ' m)';
       }).join('; ') + ': nothing was levelled between those stations.');
     }
-    var caption = GROUND_PROFILE_CAPTION;
-    if (missing) {
-      caption += ' ' + missing + ' of ' + stations.length + ' stations recorded no ' +
-        'elevation and are not drawn.';
-    }
-    if (openGaps.length) {
-      caption += ' The line is not drawn across gaps wider than ' +
-        commaFixed0(maxGap) + ' m, where nothing was levelled between the stations.';
-    }
     return {
       reason: null,
       title: 'Ground surface along the survey traverse',
       x_label: 'Distance along traverse (m)',
       y_label: 'Elevation (m)',
       series_label: 'Levelled at the station',
-      caption: caption,
+      caption: [GROUND_PROFILE_CAPTION].concat(notes).join(' '),
       labels: profile.labels,
       chainage_m: profile.chainage_m,
       elevation_m: elevation,
       stations: stations,
-      max_gap_m: maxGap,
       open_gaps: openGaps.map(function (gap) { return [gap.from, gap.to, gap.gap_m]; }),
       /* station indices, each run a line of its own */
       runs: runs,

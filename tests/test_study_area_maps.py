@@ -1425,14 +1425,14 @@ def test_a_correlation_across_ground_nobody_surveyed_says_so():
 
     _soundings, close = _traverse()
     profile = traverse_profile(close)
-    reach = max(i.investigation_depth_m for i in close)
+    reaches = [close[k].investigation_depth_m for k in profile.indices]
     # stations ~130 m apart, soundings reaching 100 m: correlation is fine
-    assert _correlation_note(profile, reach) == ""
+    assert _correlation_note(profile, reaches) == ""
 
     # push the last sounding 20 km away and it is not fine
     far = close[:]
     far[-1].site_easting = float(far[-1].site_easting) + 20_000.0
-    note = _correlation_note(traverse_profile(far), reach)
+    note = _correlation_note(traverse_profile(far), reaches)
     assert "no measurement between those stations" in note
     assert "times the" in note
 
@@ -1441,7 +1441,7 @@ def test_the_note_is_silent_when_there_is_nothing_to_measure_it_against():
     from groundwater.mapping.subsurface import _correlation_note
 
     _soundings, interps = _traverse()
-    assert _correlation_note(traverse_profile(interps), 0.0) == ""
+    assert _correlation_note(traverse_profile(interps), [0.0] * len(interps)) == ""
 
 
 # ---------------------------------------------------------------------------
@@ -1837,8 +1837,7 @@ def test_a_wide_gap_on_a_section_is_left_uncorrelated():
         interps[k].site_easting = base_e + gap
         interps[k].site_northing = base_n
     profile = traverse_profile(interps)
-    reach = max(i.investigation_depth_m for i in interps)
-    note = _correlation_note(profile, reach, [False, True])
+    note = _correlation_note(profile, [interps[k].investigation_depth_m for k in profile.indices], [False, True])
     assert "No boundary is correlated across the gap" in note
     assert "4,940 m" in note
     fig = geoelectric_section_along_traverse(interps)

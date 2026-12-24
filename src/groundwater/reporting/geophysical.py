@@ -1457,19 +1457,7 @@ def _ground_profile_figure(inputs: GeophysicalReportInputs, community: str):
 
 def _ground_profile_caption(state: dict) -> str:
     """The profile's caption, saying what the figure leaves out and why."""
-    caption = GROUND_PROFILE_CAPTION
-    if state["missing"]:
-        caption += (
-            f" {state['missing']} of {len(state['labels'])} stations recorded no "
-            "elevation and are not drawn."
-        )
-    if state["open_gaps"]:
-        caption += (
-            f" The line is not drawn across gaps wider than "
-            f"{state['max_gap_m']:,.0f} m, where nothing was levelled between "
-            "the stations."
-        )
-    return caption
+    return " ".join(filter(None, (GROUND_PROFILE_CAPTION, state["note"])))
 
 
 def _sentence(text: str) -> str:

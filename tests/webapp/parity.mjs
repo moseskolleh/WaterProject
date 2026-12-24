@@ -2658,7 +2658,7 @@ await withPage(async (page, base, consoleErrors) => {
       if (g === null) return { reason: null, silent: true };
       if (g.reason) return { reason: g.reason };
       return { reason: null, caption: g.caption, chainage_m: g.chainage_m,
-        open_gaps: g.open_gaps, max_gap_m: g.max_gap_m, runs: g.runs, note: g.note };
+        open_gaps: g.open_gaps, runs: g.runs, note: g.note };
     }
     // what the section shows of the ground: the symbol of every layer, the
     // contacts joined between the columns, what is filled in, and the key
