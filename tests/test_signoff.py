@@ -17,7 +17,9 @@ from groundwater.costing import estimate_borehole_cost, inputs_from_design
 from groundwater.depth_spine.projects import load
 from groundwater.design import design_borehole
 from groundwater.quality import assess_sample
-from groundwater.signoff import recommendation, REPORT_STAGES, sign_off_lines, superseded, to_sign
+from groundwater.signoff import (
+    contract_decision, recommendation, REPORT_STAGES, sign_off_lines, superseded, to_sign,
+)
 from groundwater.text import phrase, phrase_table
 
 REPO = Path(__file__).resolve().parents[1]
@@ -333,13 +335,45 @@ def test_a_certificate_prints_the_price_signed_for_its_contract(dr_timbo, tmp_pa
     assert printed(None, dearer)[0] == []
 
 
+def test_a_certificate_says_where_the_price_was_signed_on_another_bill(dr_timbo):
+    """A line more and a line less can come to the same sum. The certificate
+    held the price signed to the sum alone, and printed a name beside a bill
+    that nobody had signed."""
+    from groundwater.procurement import contract_from_estimate
+
+    figures = _figures(dr_timbo)
+    contract = contract_from_estimate(figures["estimate"], "C-1")
+    signed = _signed("costing", figures)
+    assert signed["detail"] == contract.bill == contract.as_dict()["bill"]
+    screen = next(line for line in signed["detail"].split("; ") if "screen" in line)
+    another = {**signed, "detail": signed["detail"].replace(screen, "uPVC screen, 99 m at US$ 1.00")}
+    without = {key: value for key, value in signed.items() if key != "detail"}
+
+    def printed(awarded, present) -> tuple[int, list[str]]:
+        rows, notes = sign_off_lines(
+            "procurement", {"costing": contract_decision(awarded, present, contract)}, contract=contract)
+        return len(rows), notes
+
+    differs = phrase("signoff.contract_bill_differs", label="Price to client",
+                     before="uPVC screen, 99 m at US$ 1.00", now=screen)
+    assert printed(another, None) == (1, [differs])
+    # one signed on the contract's bill since then is taken, and one signed on
+    # another bill is not this contract's
+    assert printed(another, signed) == printed(signed, another) == printed(None, signed) == (1, [])
+    assert printed(None, another) == (0, [])
+    # held to the sum alone where either of the two keeps no bill
+    assert printed(without, None) == (1, [])
+    contract.bill = ""
+    assert printed(another, None) == (1, [])
+
+
 def test_a_contract_at_half_a_dollar_is_at_the_price_it_was_awarded_at():
     """The price is worked out in one step and the contract line by line, so
     their last digits differ, and half a dollar rounds up or down by them."""
     for price, total in ((9487.5, 9487.499999999998), (9462.5, 9462.500000000002)):
         now = recommendation("costing", estimate=SimpleNamespace(price_usd=price))
         record = _record("costing", value=now, recommended=now)
-        _, notes = sign_off_lines("procurement", {"costing": record}, contract=SimpleNamespace(sum_usd=total))
+        _, notes = sign_off_lines("procurement", {"costing": record}, contract=SimpleNamespace(sum_usd=total, bill=""))
         assert notes == []
 
 

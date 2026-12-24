@@ -3000,12 +3000,14 @@ def test_the_certificate_prints_the_price_signed_for_its_contract(sample_data, m
     Depth Spine who had signed: a screen moved afterwards took the signature
     out of it, and a rate changed afterwards said that the price had to be
     signed again. The price signed is kept with the contract, in the project
-    file too."""
+    file too, and so is the bill it was awarded on, which another bill of the
+    same sum is not."""
     import sys
 
     from docx import Document
     from groundwater.depth_spine.kept import hole_key
     from groundwater.project_io import serialize_project
+    from groundwater.text import phrase
 
     if str(REPO / "app") not in sys.path:
         sys.path.insert(0, str(REPO / "app"))
@@ -3019,13 +3021,13 @@ def test_the_certificate_prints_the_price_signed_for_its_contract(sample_data, m
     monkeypatch.setattr(shared, "serialize_project",
                         lambda *args: saved.append(serialize_project(*args)) or saved[-1])
 
-    def printed(at) -> list[list[str]]:
+    def printed(at, notes=()) -> list[list[str]]:
         goto(at, "Procurement")
         at.button(key="proc_build").click()
         at.run()
         assert not at.exception, at.exception
         document = Document(str(built.pop()))
-        assert not any("to be signed again" in p.text or "was awarded at" in p.text for p in document.paragraphs)
+        assert [p.text for p in document.paragraphs if p.text.startswith("Price to client:")] == list(notes)
         return [[cell.text for cell in row.cells] for table in document.tables for row in table.rows
                 if row.cells[0].text == "Price to client"]
 
@@ -3076,6 +3078,14 @@ def test_the_certificate_prints_the_price_signed_for_its_contract(sample_data, m
     fresh.button(key="project_load").click()
     fresh.run()
     assert printed(fresh) == [row]
+
+    # the same sum, signed on a bill with one line of another quantity
+    signed = fresh.session_state["proc_contract_decision"]
+    line = now["detail"].split("; ")[0]
+    fresh.session_state["proc_contract_decision"] = {
+        **signed, "detail": signed["detail"].replace(line, "Transport, 1 trip")}
+    assert printed(fresh, [phrase("signoff.contract_bill_differs", label="Price to client",
+                                  before="Transport, 1 trip", now=line)]) == [row]
 
 
 def test_the_scanned_sheets_page_says_what_it_could_not_read(sample_data):

@@ -145,16 +145,28 @@ def out_of_date(stage: str, record: dict, now: dict) -> str | None:
     return phrase("signoff.superseded", label=label, before=before, now=after)
 
 
+def _not_the_contracts(record: dict, contract) -> str | None:
+    """The sentence beside a price that is not the one ``contract`` was awarded
+    at, or was signed on another bill that comes to the same sum. None where it
+    is the contract's; one without a ``bill`` is held to its sum alone."""
+    label = phrase_table("signoff.stages")["costing"]
+    if record["value"] != (price := _price(contract.sum_usd)):
+        return phrase("signoff.contract_differs", label=label, value=record["value"], contract=price)
+    changed = superseded(record, {"recommended": record["recommended"],
+                                  "detail": contract.bill or record.get("detail")})
+    return changed and phrase("signoff.contract_bill_differs", label=label, before=changed[0], now=changed[1])
+
+
 def contract_decision(awarded: dict | None, present: dict | None, contract) -> dict | None:
     """The price decision a payment certificate prints: ``awarded``, the one
     kept with the contract when it was awarded.
 
     A price can also be signed after the award. So where there was no decision
-    then, or it was of another sum, ``present``, the one on the Depth Spine
-    now, is taken if it is of the contract's sum.
+    then, or it was not of this contract, ``present``, the one on the Depth
+    Spine now, is taken if it is of the contract's sum and bill.
     """
-    price = _price(contract.sum_usd)
-    return next((record for record in (awarded, present) if record and record["value"] == price), awarded)
+    return next((record for record in (awarded, present)
+                 if record and not _not_the_contracts(record, contract)), awarded)
 
 
 def sign_off_lines(report: str, decisions: dict | None, *, contract=None,
@@ -165,7 +177,7 @@ def sign_off_lines(report: str, decisions: dict | None, *, contract=None,
     them. A decision signed on other figures, or on figures that are gone, is
     printed with a sentence saying so. The figure of a payment certificate is
     its ``contract``, which does not move with the estimate: the price signed
-    is held to its sum.
+    is held to its sum and its bill.
     """
     rows, notes = [], []
     for stage in REPORT_STAGES.get(report, ()):
@@ -181,10 +193,8 @@ def sign_off_lines(report: str, decisions: dict | None, *, contract=None,
                                 reason=record["reason"]))
         if not record["clean"]:
             notes.append(phrase("signoff.flagged", label=label))
-        if contract is not None:
-            if record["value"] != (price := _price(contract.sum_usd)):
-                notes.append(phrase("signoff.contract_differs", label=label, value=record["value"], contract=price))
-            continue
-        if said := out_of_date(stage, record, to_sign(stage, **figures)):
+        said = (_not_the_contracts(record, contract) if contract is not None
+                else out_of_date(stage, record, to_sign(stage, **figures)))
+        if said:
             notes.append(said)
     return rows, notes

@@ -317,7 +317,8 @@ await withPage(async (page, base, consoleErrors) => {
       no_figures: ['design', 'quality', 'costing'].map((stage) => C.recommendation(stage, {})),
       kept: SIGN_OFF.held.map(([stage, record]) => C.cleanDecision(stage, record)),
       certificate: SIGN_OFF.contract.kept_and_present.map(([kept, present]) => {
-        const contract = { lines: [{ quantity: 1, rate_usd: SIGN_OFF.contract.sum_usd }] };
+        const { sum_usd, bill } = SIGN_OFF.contract;
+        const contract = { bill, lines: [{ quantity: 1, rate_usd: sum_usd }] };
         const lines = C.signOffLines('procurement',
           { costing: C.contractDecision(kept, present, contract) }, { contract });
         return [lines.rows, lines.notes];

@@ -2680,12 +2680,12 @@ await withPage(async (page, base, consoleErrors) => {
       return [text.includes('Professional Sign-off'), text.includes('A. Kamara'), text.includes('B. Sesay'),
         text.includes('to be signed again') || text.includes('the contract was awarded at')];
     };
-    const sign = (value, signatory) => app.store.set('spine.ledger', { costing: { stage: 'costing',
-      status: 'accepted', value, recommended: value, signatory, at: '2026-01-15 09:30', clean: true } });
+    const sign = (value, signatory, detail) => app.store.set('spine.ledger', { costing: { stage: 'costing',
+      status: 'accepted', value, recommended: value, detail, signatory, at: '2026-01-15 09:30', clean: true } });
     const out = {};
     try {
-      const price = C.recommendation('costing', { estimate: app.derived.estimate });
-      sign(price, 'A. Kamara');
+      const now = C.toSign('costing', { estimate: app.derived.estimate }), price = now.recommended;
+      sign(price, 'A. Kamara', now.detail);
       app.goto('procurement');
       press('Award this estimate as the contract');
       out.awarded = await printed();
@@ -2705,6 +2705,13 @@ await withPage(async (page, base, consoleErrors) => {
       out.unsigned = await printed();
       sign(price, 'B. Sesay');
       out.after = await printed();
+      // awarded at the price signed, on another bill than the one signed
+      app.goto('procurement');
+      press('Start again from the estimate');
+      sign(price, 'A. Kamara', now.detail.replace('; ', '; Transport, 1 trip; '));
+      app.goto('procurement');
+      press('Award this estimate as the contract');
+      out.bill = await printed();
     } finally {
       support.download = download;
       app.store.set('spine.ledger', kept.spine);
@@ -2716,7 +2723,8 @@ await withPage(async (page, base, consoleErrors) => {
   check('procurement: the certificate prints the price signed for its contract, not the one signed since',
     JSON.stringify(priceSigned) === JSON.stringify({ awarded: [true, true, false, false], taken: true,
       moved: [true, true, false, false], another: [true, true, false, false], forgotten: null,
-      unsigned: [false, false, false, false], after: [true, false, true, false] }),
+      unsigned: [false, false, false, false], after: [true, false, true, false],
+      bill: [true, true, false, true] }),
     JSON.stringify(priceSigned));
   check('procurement: an estimate is not a contract until it is awarded',
     procurement.before.includes('not a contract until it is awarded') &&

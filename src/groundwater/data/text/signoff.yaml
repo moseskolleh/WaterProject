@@ -87,3 +87,11 @@ figures_gone: >-
 # estimate that can still change.
 contract_differs: >-
   {label}: {value} was signed, and the contract was awarded at {contract}.
+
+# The same sum, of another bill: {before} and {now} are the lines that differ.
+# A signature keeps them at the cost rates, and the certificate prints the
+# contract's.
+contract_bill_differs: >-
+  {label}: the contract was awarded at the price signed, but on another bill of
+  quantities. At the rates before overheads and margin, the bill signed has
+  {before}, and the contract's bill has {now}.
