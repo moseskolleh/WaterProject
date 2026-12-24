@@ -462,7 +462,7 @@
   /* analysis.py THEIS_STORATIVITY_FLOOR: a Theis storativity below this has
    * not been fitted; the optimiser has run down a valley towards underflow. */
   var THEIS_STORATIVITY_FLOOR = 1e-280;
-  /* analysis.py LINE_REGIME_U: below this u at the first reading the Theis
+  /* spread.py LINE_REGIME_U: below this u at the first reading the Theis
    * curve is a straight line in log time to every digit a float holds */
   var LINE_REGIME_U = 1e-12;
 
@@ -9723,24 +9723,11 @@
         'a higher rate would measure, or recharge holds the level');
     }
     var qDay = dischargeM3PerH * 24.0;
-    /* analysis.py _line_storativity_log10: where the drawdown is nearly all
-     * offset the fit is the least squares line through the readings, and its
-     * storativity is known in closed form, as a logarithm. A minimum the line
-     * puts under the floor is refused here, and not by where a search of
-     * thousands of steps gave out: under it, at the last number a float
-     * holds, or out of evaluations, which differed between the engines. */
-    var lnTime = t.map(function (v) { return Math.log(v); });
-    var straight = closedLine(lnTime, s);
-    if (straight[0] > 0) {
-      var lnUAtOneDay = -EULER - straight[1] / straight[0];
-      if (lnUAtOneDay - arrMin(lnTime) <= Math.log(LINE_REGIME_U)) {
-        var lineT = qDay / (4.0 * Math.PI * straight[0]);
-        var lineLogS = (lnUAtOneDay +
-          Math.log(4.0 * lineT / (radiusM * radiusM))) / Math.LN10;
-        if (lineLogS < Math.log10(THEIS_STORATIVITY_FLOOR)) {
-          throw new Error(storativityFloorReason());
-        }
-      }
+    /* a minimum the line already puts under the floor is refused here, in
+     * closed form, and not by where a search of thousands of steps gave out */
+    var straight = theisLine(t, s, qDay, radiusM);
+    if (straight && straight[1] < Math.log10(THEIS_STORATIVITY_FLOOR)) {
+      throw new Error(storativityFloorReason());
     }
     var calls = 0;
 
@@ -11941,6 +11928,34 @@
     return [slope, (sy - slope * sx) / n];
   }
 
+  /** [log10 T, log10 S] of the Theis fit where that fit is a straight line
+   * in log time, or null where only a search can find it (spread.py
+   * theis_line). Where the drawdown is nearly all offset the fit is the least
+   * squares line through the readings, and its storativity is known in closed
+   * form, as a logarithm. A minimum the line puts under the floor is refused
+   * by it, and not by where a search of thousands of steps gave out: under
+   * the floor, at the last number a float holds, or out of evaluations, which
+   * differed between the engines. [Infinity, -Infinity] where the line does
+   * not rise: of all lines a level one then fits best, which is no fit. That
+   * says nothing of a curve that bends, which may still fit such readings.
+   * @param {ArrayLike<number>} tDay
+   * @param {ArrayLike<number>} s
+   * @param {number} qDay
+   * @param {number} radiusM
+   * @returns {number[]|null}
+   */
+  function theisLine(tDay, s, qDay, radiusM) {
+    var lnTime = [];
+    for (var k = 0; k < tDay.length; k++) lnTime.push(Math.log(tDay[k]));
+    var line = closedLine(lnTime, s);
+    if (!(line[0] > 0)) return [Infinity, -Infinity];
+    var lnUAtOneDay = -EULER - line[1] / line[0];
+    if (lnUAtOneDay - arrMin(lnTime) > Math.log(LINE_REGIME_U)) return null;
+    var T = qDay / (4.0 * Math.PI * line[0]);
+    return [Math.log10(T),
+      (lnUAtOneDay + Math.log(4.0 * T / (radiusM * radiusM))) / Math.LN10];
+  }
+
   function lineRefit(x, qDay) {
     return function (y) {
       var slope = closedLine(x, y)[0];
@@ -11949,16 +11964,35 @@
     };
   }
 
-  /* derivatives: the curve's closed-form partial derivatives, where it has
-   * them; the refit is then finished with polishLog2, as the fit it
-   * resamples was (spread.py _curve_refit) */
-  function curveRefit(model, x, start, derivatives) {
+  /* finish(y, p, cost): what to make of the p a search stopped at, for a
+   * curve that has a finish (spread.py _curve_refit) */
+  function curveRefit(model, x, start, finish) {
     return function (y) {
       var found = lmLog2(model, x, y, start), p = found[0];
-      if (derivatives) p = polishLog2(derivatives, x, y, p, found[1])[0];
+      if (finish) p = finish(y, p, found[1]);
       var T = Math.pow(10, p[0]);
       if (!(isFinite(T) && Math.pow(10, p[1]) >= THEIS_STORATIVITY_FLOOR)) return null;
       return T;
+    };
+  }
+
+  /* The finish of a Theis refit (spread.py _theis_finish): polishLog2, as the
+   * fit it resamples had, and the line where that ends on the straight part of
+   * the curve. A refit's 200 steps can run out there, and whether the refit
+   * was then counted or thrown out was the last bit's luck. The line is asked
+   * last, not first, because it speaks for the straight part only: one level
+   * misread by metres can tip it over, while a curve that bends still fits
+   * better than any level line. Where the line is itself not that straight
+   * the search's answer stands. */
+  function theisFinish(x, qDay, radiusM) {
+    var derivatives = theisDerivatives(qDay, radiusM);
+    var logUAtOne = Math.log10(radiusM * radiusM / (4.0 * arrMin(x)));
+    return function (y, p, cost) {
+      var q = polishLog2(derivatives, x, y, p, cost)[0];
+      if (logUAtOne + q[1] - q[0] < Math.log10(LINE_REGIME_U)) {
+        return theisLine(x, y, qDay, radiusM) || q;
+      }
+      return q;
     };
   }
 
@@ -12002,10 +12036,11 @@
     var qDay = result.discharge_m3_per_h * 24.0;
     var model = method === 'theis' ? theisModel(qDay, result.radius_m)
       : pcModel(qDay, result.radius_m, result.casing_radius_m);
-    var derivatives = method === 'theis' ? theisDerivatives(qDay, result.radius_m) : null;
     var start = [Math.log10(result.transmissivity_m2_per_day), Math.log10(result.storativity)];
     fitted = model(x, start[0], start[1]);
-    return { x: x, y: y, fitted: fitted, refit: curveRefit(model, x, start, derivatives) };
+    return { x: x, y: y, fitted: fitted,
+      refit: curveRefit(model, x, start,
+        method === 'theis' ? theisFinish(x, qDay, result.radius_m) : null) };
   }
 
   /** The P10, P50 and P90 of a method's transmissivity under residuals
@@ -12350,7 +12385,7 @@
   Object.assign(C, {
     mulberry32: mulberry32, quantileOf: quantileOf, blockLength: blockLength,
     lmLog2: lmLog2, polishLog2: polishLog2, covarianceLog2: covarianceLog2,
-    theisModel: theisModel, theisDerivatives: theisDerivatives,
+    theisModel: theisModel, theisDerivatives: theisDerivatives, theisLine: theisLine,
     stehfestWeights: stehfestWeights, besselK0e: besselK0e, besselK1e: besselK1e,
     pcWellFunction: pcWellFunction, pcModel: pcModel, casingRadiusM: casingRadiusM,
     papadopulosCooperFit: papadopulosCooperFit, bootstrapFit: bootstrapFit,

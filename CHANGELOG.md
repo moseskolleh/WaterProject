@@ -20,6 +20,7 @@ tests/test_changelog.py holds each list to its file, and
 
 Full text: [changelog/unreleased.md](changelog/unreleased.md)
 
+- A nightly failure on main: a bootstrap refit two steps short of the storativity floor
 - Real ground under every map, and the figures, drawings and reports redrawn
 - Signed statements: the part both apps share (PLAN.md step 8.2, first of three)
 - Translations: a second independent check of the fixes (PLAN.md step 9.2)

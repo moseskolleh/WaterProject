@@ -17,7 +17,7 @@ from scipy.optimize import curve_fit
 from scipy.special import exp1, j0, j1, y0, y1
 
 from groundwater.config import PumpingConfig
-from groundwater.hydraulics import analyse_pumping_test
+from groundwater.hydraulics import analyse_pumping_test, spread
 from groundwater.hydraulics.analysis import (
     PumpingTestAnalysis,
     cooper_jacob,
@@ -43,6 +43,7 @@ from groundwater.hydraulics.spread import (
     stehfest_weights,
     sustainable_sentence,
     theis_derivatives,
+    theis_line,
     theis_model,
 )
 from groundwater.ingestion import read_pumping_workbook
@@ -274,26 +275,113 @@ def test_an_offset_beyond_the_floor_is_refused_by_the_line_not_the_search(monkey
         raise AssertionError("the search was run on a fit the line already refuses")
 
     s = 21.0 + 0.06 * np.log10(TIMES)
-    line = analysis._line_storativity_log10(TIMES / 1440, s, Q * 24, 0.1)
-    assert line is not None and line < -300
+    line = theis_line(TIMES / 1440, s, Q * 24, 0.1)
+    assert line is not None and line[1] < -300
     monkeypatch.setattr(analysis, "_theis_search", searched)
     with pytest.raises(ValueError, match="drives the storativity below 1e-280"):
         theis_fit(TIMES, s, Q)
 
 
-def test_the_line_gives_the_storativity_the_search_finds_and_stands_aside_for_a_curve():
-    from groundwater.hydraulics import analysis
-
+def test_the_line_gives_the_fit_the_search_finds_and_stands_aside_for_a_curve():
     # the long valley again: an offset the curve can still hold, S near 1e-240
     s = 12.0 + 0.05 * np.log10(TIMES) + np.random.default_rng(8).normal(0, 0.005, len(TIMES))
     result = theis_fit(TIMES, s, Q)
-    line = analysis._line_storativity_log10(TIMES / 1440, s, Q * 24, 0.1)
-    assert line == pytest.approx(math.log10(result.storativity), abs=1e-8)
+    log_t, log_s = theis_line(TIMES / 1440, s, Q * 24, 0.1)
+    assert log_t == pytest.approx(math.log10(result.transmissivity_m2_per_day), abs=1e-11)
+    assert log_s == pytest.approx(math.log10(result.storativity), abs=1e-8)
     # an ordinary test is curved at its early readings: only the search fits it
     curved = _read_with_errors(5.0, 1e-3, seed=3)
-    assert analysis._line_storativity_log10(TIMES / 1440, curved, Q * 24, 0.1) is None
-    # and a level that falls has no line to speak of
-    assert analysis._line_storativity_log10(TIMES / 1440, 30.0 - 0.1 * np.log10(TIMES), Q * 24, 0.1) is None
+    assert theis_line(TIMES / 1440, curved, Q * 24, 0.1) is None
+    # and a level that falls, or holds, has no fit: T without bound, S nought
+    for slope in (-0.1, 0.0):
+        assert theis_line(TIMES / 1440, 30.0 + slope * np.log10(TIMES), Q * 24, 0.1) == (
+            math.inf, -math.inf)
+    # the curve counts as straight up to u = 1e-12 at the first reading
+    for u_first, straight in ((0.9e-12, True), (1.1e-12, False)):
+        s = 0.02 * (-spread.EULER_GAMMA - math.log(u_first) + np.log(TIMES))
+        assert (theis_line(TIMES / 1440, s, Q * 24, 0.1) is not None) == straight
+
+
+def _theis_refit(start, times=TIMES, q=Q):
+    x = times / 1440
+    model = theis_model(q * 24, 0.1)
+    return spread._curve_refit(model, x, start, spread._theis_finish(x, q * 24, 0.1))
+
+
+def test_a_refit_that_ends_on_the_straight_part_is_the_lines(monkeypatch):
+    """A bootstrap refit whose minimum lies beyond the storativity floor used
+    to be counted or thrown out by where its search gave out. Its 200 steps
+    ran out at 10^-279.3 on one sheet, two short of the floor, and the last
+    bit of the finish decided
+    (tests/fuzz/regressions/pumping-bootstrap-refit-beyond-the-floor.json).
+    The line through the readings is the fit there, wherever the search was."""
+    start = (math.log10(400.0), -10.5)
+    refit = _theis_refit(start)
+    line = 2.0 + 0.05 * np.log10(TIMES)  # S near 1e-39
+    beyond = 21.0 + 0.06 * np.log10(TIMES)  # S near 1e-349
+    recovers = 30.0 - 0.1 * np.log10(TIMES)
+    x, model = TIMES / 1440, theis_model(Q * 24, 0.1)
+    searched, _ = polish_log2(theis_derivatives(Q * 24, 0.1), x, line,
+                              *spread.lm_log2(model, x, line, start))
+    answer = refit(line)
+    assert answer == pytest.approx(10 ** searched[0], rel=1e-10)
+    assert answer == pytest.approx(2.303 * Q * 24 / (4 * math.pi * 0.05), rel=1e-3)
+    assert refit(beyond) is None
+    assert refit(recovers) is None
+    # wherever the search gives out on the straight part, and the misfit of
+    # nought keeps the finish from moving it
+    for log_s in (-60.0, -200.0, -279.26, -300.0):
+        monkeypatch.setattr(spread, "lm_log2", lambda *a, p=[3.9, log_s]: (list(p), 0.0))
+        assert refit(line) == answer
+        assert refit(beyond) is None
+        assert refit(recovers) is None
+    # which begins at u = 1e-12 at the first reading; short of it, the search's
+    # answer stands
+    border = -12.0 + 3.9 - math.log10(0.1 ** 2 / (4.0 * TIMES[0] / 1440))
+    for log_s, expected in ((border - 0.01, answer), (border + 0.01, spread.pow10(3.9))):
+        monkeypatch.setattr(spread, "lm_log2", lambda *a, p=[3.9, log_s]: (list(p), 0.0))
+        assert refit(line) == expected
+
+
+def test_the_band_leaves_out_a_refit_that_ran_out_of_steps_above_the_floor():
+    """Through the analysis a report reads. Forty-five minutes at 1.48 m3/h
+    with 20 cm of drawdown that hardly rises: the search for one refit runs
+    out of steps at 10^-263 with its minimum at 10^-325. Counted where it
+    stopped, as it was, it made 25 refits left out and an upper end of the
+    band of 1,995 m2/day."""
+    times = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40, 45]
+    drawdown_cm = [23, 21, 21, 20, 22, 21, 22, 21, 22, 20, 22, 26, 23, 23, 23, 23, 19, 23, 24, 24]
+    analysis = analyse_pumping_test(PumpingTest(
+        site=SiteMetadata(), test_type="constant", static_water_level_m=33.59,
+        borehole_depth_m=60.0, pump_setting_m=50.0, pumping_duration_min=45.0,
+        steps=[PumpingStep(step_number=1, discharge_m3_per_h=1.48,
+                           time_min=np.array(times, float),
+                           water_level_m=33.59 + np.array(drawdown_cm) / 100.0,
+                           label="Constant")],
+    ))
+    assert analysis.transmissivity_source == "theis"
+    band = analysis.spread.bootstrap
+    assert band.failed == 26
+    assert band.p10 == pytest.approx(291.4977, rel=1e-6)
+    assert band.p90 == pytest.approx(1950.4229, rel=1e-6)
+
+
+def test_a_refit_that_bends_is_the_searchs_though_its_line_falls():
+    """In a hole that is nearly dry the curve bends at every reading. In this
+    refit a misreading of twenty metres has fallen on the first level and on
+    the last but one: the least squares line falls, and a curve that bends
+    fits better than any level line. The line speaks for the straight part of
+    the curve only, and asked before the search it would refuse this refit."""
+    times = np.arange(10.0, 130.0, 10.0)
+    y = np.array([19.9, -1.2, -0.4, 1.6, 1.8, 2.1, 4.2, 4.1, 4.1, 3.6, 25.7, 3.9])
+    x, q = times / 1440, 0.03
+    assert theis_line(x, y, q * 24, 0.1) == (math.inf, -math.inf)
+    start = (math.log10(0.0142), math.log10(0.0603))
+    found = _theis_refit(start, times, q)(y)
+    model = theis_model(q * 24, 0.1)
+    p, cost = polish_log2(theis_derivatives(q * 24, 0.1), x, y, *spread.lm_log2(model, x, y, start))
+    assert cost < np.sum((y - y.mean()) ** 2) - 5.0
+    assert found == spread.pow10(p[0]) == pytest.approx(0.00089, rel=0.01)
 
 
 def test_theis_band_where_log_t_is_zero():
