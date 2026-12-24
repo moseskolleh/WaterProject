@@ -523,6 +523,34 @@
     return [slope, (sy - slope * sx) / n];
   }
 
+  /** [log10 T, log10 S] of the Theis fit where that fit is a straight line
+   * in log time, or null where only a search can find it (spread.py
+   * theis_line). Where the drawdown is nearly all offset the fit is the least
+   * squares line through the readings, and its storativity is known in closed
+   * form, as a logarithm. A minimum the line puts under the floor is refused
+   * by it, and not by where a search of thousands of steps gave out: under
+   * the floor, at the last number a float holds, or out of evaluations, which
+   * differed between the engines. [Infinity, -Infinity] where the line does
+   * not rise: the misfit then falls all the way to a level line, and there is
+   * no fit.
+   * @param {ArrayLike<number>} tDay
+   * @param {ArrayLike<number>} s
+   * @param {number} qDay
+   * @param {number} radiusM
+   * @returns {number[]|null}
+   */
+  function theisLine(tDay, s, qDay, radiusM) {
+    var lnTime = [];
+    for (var k = 0; k < tDay.length; k++) lnTime.push(Math.log(tDay[k]));
+    var line = closedLine(lnTime, s);
+    if (!(line[0] > 0)) return [Infinity, -Infinity];
+    var lnUAtOneDay = -EULER - line[1] / line[0];
+    if (lnUAtOneDay - arrMin(lnTime) > Math.log(LINE_REGIME_U)) return null;
+    var T = qDay / (4.0 * Math.PI * line[0]);
+    return [Math.log10(T),
+      (lnUAtOneDay + Math.log(4.0 * T / (radiusM * radiusM))) / Math.LN10];
+  }
+
   function lineRefit(x, qDay) {
     return function (y) {
       var slope = closedLine(x, y)[0];
@@ -541,6 +569,19 @@
       var T = Math.pow(10, p[0]);
       if (!(isFinite(T) && Math.pow(10, p[1]) >= THEIS_STORATIVITY_FLOOR)) return null;
       return T;
+    };
+  }
+
+  /* A Theis refit asks the line first, as the fit it resamples did
+   * (spread.py _theis_refit): the line gives it or refuses it, and only a
+   * refit that is curved is searched for. */
+  function theisRefit(x, start, qDay, radiusM) {
+    var search = curveRefit(theisModel(qDay, radiusM), x, start,
+      theisDerivatives(qDay, radiusM));
+    return function (y) {
+      var line = theisLine(x, y, qDay, radiusM);
+      if (!line) return search(y);
+      return line[1] >= Math.log10(THEIS_STORATIVITY_FLOOR) ? Math.pow(10, line[0]) : null;
     };
   }
 
@@ -584,10 +625,11 @@
     var qDay = result.discharge_m3_per_h * 24.0;
     var model = method === 'theis' ? theisModel(qDay, result.radius_m)
       : pcModel(qDay, result.radius_m, result.casing_radius_m);
-    var derivatives = method === 'theis' ? theisDerivatives(qDay, result.radius_m) : null;
     var start = [Math.log10(result.transmissivity_m2_per_day), Math.log10(result.storativity)];
     fitted = model(x, start[0], start[1]);
-    return { x: x, y: y, fitted: fitted, refit: curveRefit(model, x, start, derivatives) };
+    return { x: x, y: y, fitted: fitted,
+      refit: method === 'theis' ? theisRefit(x, start, qDay, result.radius_m)
+        : curveRefit(model, x, start) };
   }
 
   /** The P10, P50 and P90 of a method's transmissivity under residuals

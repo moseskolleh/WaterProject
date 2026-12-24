@@ -43,6 +43,7 @@ from groundwater.hydraulics.spread import (
     stehfest_weights,
     sustainable_sentence,
     theis_derivatives,
+    theis_line,
     theis_model,
 )
 from groundwater.ingestion import read_pumping_workbook
@@ -274,26 +275,56 @@ def test_an_offset_beyond_the_floor_is_refused_by_the_line_not_the_search(monkey
         raise AssertionError("the search was run on a fit the line already refuses")
 
     s = 21.0 + 0.06 * np.log10(TIMES)
-    line = analysis._line_storativity_log10(TIMES / 1440, s, Q * 24, 0.1)
-    assert line is not None and line < -300
+    line = theis_line(TIMES / 1440, s, Q * 24, 0.1)
+    assert line is not None and line[1] < -300
     monkeypatch.setattr(analysis, "_theis_search", searched)
     with pytest.raises(ValueError, match="drives the storativity below 1e-280"):
         theis_fit(TIMES, s, Q)
 
 
-def test_the_line_gives_the_storativity_the_search_finds_and_stands_aside_for_a_curve():
-    from groundwater.hydraulics import analysis
-
+def test_the_line_gives_the_fit_the_search_finds_and_stands_aside_for_a_curve():
     # the long valley again: an offset the curve can still hold, S near 1e-240
     s = 12.0 + 0.05 * np.log10(TIMES) + np.random.default_rng(8).normal(0, 0.005, len(TIMES))
     result = theis_fit(TIMES, s, Q)
-    line = analysis._line_storativity_log10(TIMES / 1440, s, Q * 24, 0.1)
-    assert line == pytest.approx(math.log10(result.storativity), abs=1e-8)
+    log_t, log_s = theis_line(TIMES / 1440, s, Q * 24, 0.1)
+    assert log_t == pytest.approx(math.log10(result.transmissivity_m2_per_day), abs=1e-11)
+    assert log_s == pytest.approx(math.log10(result.storativity), abs=1e-8)
     # an ordinary test is curved at its early readings: only the search fits it
     curved = _read_with_errors(5.0, 1e-3, seed=3)
-    assert analysis._line_storativity_log10(TIMES / 1440, curved, Q * 24, 0.1) is None
-    # and a level that falls has no line to speak of
-    assert analysis._line_storativity_log10(TIMES / 1440, 30.0 - 0.1 * np.log10(TIMES), Q * 24, 0.1) is None
+    assert theis_line(TIMES / 1440, curved, Q * 24, 0.1) is None
+    # and a level that falls, or holds, has no fit: T without bound, S nought
+    for slope in (-0.1, 0.0):
+        assert theis_line(TIMES / 1440, 30.0 + slope * np.log10(TIMES), Q * 24, 0.1) == (
+            math.inf, -math.inf)
+
+
+def test_a_refit_the_line_answers_is_not_searched_for(monkeypatch):
+    """A bootstrap refit whose minimum lies beyond the storativity floor used
+    to be sent after it. Its 200 steps ran out at 10^-279.3 on one sheet, two
+    short of the floor, and the last bit of the finish decided whether the
+    refit was thrown out or counted at the T it had got to
+    (tests/fuzz/regressions/pumping-bootstrap-refit-beyond-the-floor.json)."""
+    from groundwater.hydraulics import spread
+
+    x = TIMES / 1440
+    start = (math.log10(400.0), -10.5)
+    offset = 0.21 + 0.02 * np.log10(TIMES)  # u is 2e-11 at one minute: a curve
+    line = 2.0 + 0.05 * np.log10(TIMES)  # S near 1e-39: a line, to every digit
+    model, derivatives = theis_model(Q * 24, 0.1), theis_derivatives(Q * 24, 0.1)
+    searched, _ = polish_log2(derivatives, x, line, *spread.lm_log2(model, x, line, start))
+    refit = spread._theis_refit(x, start, Q * 24, 0.1)
+    assert refit(line) == pytest.approx(10 ** searched[0], rel=1e-10)
+    assert refit(offset) is not None
+
+    def search(*args, **kwargs):
+        raise AssertionError("a refit the line answers was searched for")
+
+    monkeypatch.setattr(spread, "lm_log2", search)
+    assert refit(line) == pytest.approx(2.303 * Q * 24 / (4 * math.pi * 0.05), rel=1e-3)
+    assert refit(21.0 + 0.06 * np.log10(TIMES)) is None  # S near 1e-349
+    assert refit(30.0 - 0.1 * np.log10(TIMES)) is None  # the level recovers
+    with pytest.raises(AssertionError, match="was searched for"):
+        refit(_read_with_errors(5.0, 1e-3, seed=3))
 
 
 def test_theis_band_where_log_t_is_zero():

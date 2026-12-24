@@ -55,7 +55,8 @@ Five things live here, each mirrored rule for rule in ``docs/js/gwt-core.js``
   normal equations with the Theis derivatives in closed form, from where the
   search stops to the minimum itself. Both engines take the same search and
   the same finish, and agree on a fitted transmissivity to about one part in
-  1e12, as they do on a straight line's.
+  1e12, as they do on a straight line's. Where the Theis curve is a straight
+  line in log time (``theis_line``) the refits need no search at all.
 * **The Bourdet derivative** (Bourdet, Ayoub and Pirard 1989), ds/d ln t by
   the weighted central difference over neighbours at least L apart in log
   time, and a reading of the flow regime from the slope of the derivative on
@@ -128,6 +129,15 @@ BOOTSTRAP_MIN_READINGS = 5
 #: The storativity floor the Theis fit refuses below (analysis.py
 #: THEIS_STORATIVITY_FLOOR), repeated here so a refit is held to it too.
 STORATIVITY_FLOOR = 1e-280
+
+#: Below this value of u = r^2 S / (4 T t) at the first reading, the Theis
+#: curve is a straight line in log time to every digit a float holds:
+#: W(u) = -gamma - ln u + u - ..., and the first term dropped is u itself.
+LINE_REGIME_U = 1e-12
+
+#: Euler's constant, the gamma of that expansion, written out as the
+#: browser writes it (EULER in web/src/gwt-core/020-maths.js).
+EULER_GAMMA = 0.5772156649015329
 
 
 # ---------------------------------------------------------------------------
@@ -634,15 +644,14 @@ def fit_series(analysis, method: str):
     y = s[keep]
     result = analysis.theis if method == "theis" else analysis.papadopulos_cooper
     q_day = result.discharge_m3_per_h * 24.0
-    derivatives = None
+    start = (math.log10(result.transmissivity_m2_per_day), math.log10(result.storativity))
     if method == "theis":
         model = theis_model(q_day, result.radius_m)
-        derivatives = theis_derivatives(q_day, result.radius_m)
+        refit = _theis_refit(x, start, q_day, result.radius_m)
     else:
         model = pc_model(q_day, result.radius_m, result.casing_radius_m)
-    start = (math.log10(result.transmissivity_m2_per_day), math.log10(result.storativity))
-    fitted = model(x, *start)
-    return x, y, fitted, _curve_refit(model, x, start, derivatives)
+        refit = _curve_refit(model, x, start)
+    return x, y, model(x, *start), refit
 
 
 def _line(x, y) -> tuple[float, float]:
@@ -654,6 +663,47 @@ def _line(x, y) -> tuple[float, float]:
     den = n * sxx - sx * sx
     slope = (n * sxy - sx * sy) / den if den != 0 else 0.0
     return slope, (sy - slope * sx) / n
+
+
+def theis_line(t_day, s, q_day: float, radius_m: float) -> tuple[float, float] | None:
+    """``(log10 T, log10 S)`` of the Theis fit where that fit is a straight
+    line, or None where only a search can find it.
+
+    A drawdown that is nearly all offset - well loss, twenty metres in the
+    first minute and ten centimetres over the hour after it - has its Theis
+    minimum where u is far below any float's last digit, and there the
+    curve is the line ``s = a (-gamma - ln u_1 + ln t)``. The least squares
+    line through the readings is then the fit itself, in closed form: its
+    slope gives T and its intercept gives S, as a logarithm, so a storativity
+    of 1e-340, which no float holds, is still a number here.
+
+    A search cannot be asked the same question. It walks down a valley
+    towards that minimum for thousands of steps, and whether it arrives
+    under the floor, or stops at the last number a float can hold, or runs
+    out of its evaluations on the way, turned on the last bit of the
+    arithmetic: the browser refused one sheet in ``curve_fit``'s words
+    ("maxfev = 20000") where Python refused it for its storativity
+    (tests/fuzz/regressions/pumping-offset-beyond-the-floor.json), and one
+    bootstrap refit in 400 was counted by one engine and thrown out by the
+    other (pumping-bootstrap-refit-beyond-the-floor.json). Asked of the line,
+    the answer is the same in both engines and costs nothing.
+
+    None where u at the first reading is not below LINE_REGIME_U: the curve
+    is then curved. ``(inf, -inf)`` where the line does not rise: the misfit
+    falls all the way to a level line, T without bound and S nought, so there
+    is no fit, and no floor S is above.
+    """
+    x = np.log(np.asarray(t_day, dtype=float))
+    slope, intercept = _line(x, np.asarray(s, dtype=float))
+    if not slope > 0:
+        return math.inf, -math.inf
+    ln_u_at_one_day = -EULER_GAMMA - intercept / slope
+    if ln_u_at_one_day - float(x.min()) > math.log(LINE_REGIME_U):
+        return None
+    transmissivity = q_day / (4.0 * math.pi * slope)
+    return (math.log10(transmissivity),
+            (ln_u_at_one_day
+             + math.log(4.0 * transmissivity / (radius_m * radius_m))) / math.log(10.0))
 
 
 def _line_refit(x, q_day):
@@ -679,6 +729,33 @@ def _curve_refit(model, x, start, derivatives=None):
         if not (math.isfinite(transmissivity) and pow10(p[1]) >= STORATIVITY_FLOOR):
             return None
         return transmissivity
+    return refit
+
+
+def _theis_refit(x, start, q_day: float, radius_m: float):
+    """A Theis refit asks the line first, as the fit it resamples did.
+
+    Where the curve through the resampled readings is a line, ``theis_line``
+    gives the refit, or refuses it: its minimum is under the floor, or there
+    is none. The search has LM_MAX_ITERATIONS for a refit, and on one sheet a
+    refit whose minimum is at 10^-316 had walked to 10^-279.3 when they ran
+    out, two steps short of the floor. Its finish then went on to where a
+    float holds u to about one part in 400, and where it landed, and so
+    whether it was taken or the unfinished 10^-279.3 kept, was the last bit's
+    luck: 399 refits in one engine and 400 in the other, P90 641.0 against
+    641.5 m2/day
+    (tests/fuzz/regressions/pumping-bootstrap-refit-beyond-the-floor.json).
+    On 740 generated sheets the line's T and the search's agreed to 3e-12 in
+    log10 T on each of the 153,249 refits the line gives.
+    """
+    search = _curve_refit(theis_model(q_day, radius_m), x, start,
+                          theis_derivatives(q_day, radius_m))
+
+    def refit(y):
+        line = theis_line(x, y, q_day, radius_m)
+        if line is None:
+            return search(y)
+        return pow10(line[0]) if line[1] >= math.log10(STORATIVITY_FLOOR) else None
     return refit
 
 

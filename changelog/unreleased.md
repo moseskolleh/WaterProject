@@ -2,6 +2,16 @@
 
 The full text of every entry listed under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md), in the same order. A new entry goes at the top, and its heading goes first in that list.
 
+### A nightly failure on main: a bootstrap refit two steps short of the storativity floor
+
+The nightly run of the two engines against each other failed on 24 December on a pumping test with almost no drawdown: 21 to 24 cm in two hours at 0.45 L/s. The upper end of its transmissivity band came out at 641.04 m2/day in the browser app and 641.45 in Python, from 399 refits against 400.
+
+The band is the 10th to 90th percentile of 400 refits to resampled residuals. One of the 400 has its least squares minimum at a storativity of 10^-316, far below the 10^-280 a fit is refused under. A search for a refit has 200 steps, and here they ran out at 10^-279.26, two steps short of the floor. The finish then went on to where a number holds only two or three digits, and the last bit of the arithmetic decided whether it was taken, and the refit thrown out, or refused, and the unfinished refit counted at 8,728 m2/day. Shaken in its last bit 24 times, the old arithmetic gave 641.45 sixteen times and 641.04 eight times.
+
+The first fit of a pumping test has asked the straight line through the readings before any search since the failure of 11 November: where the drawdown is nearly all offset the Theis curve is a line in log time, and the line gives T and S in closed form. The refits now ask it too, in both engines (`theis_line` and `_theis_refit` in `hydraulics/spread.py`, `theisLine` and `theisRefit` in the browser's). The line gives the refit where the storativity is above the floor and refuses it where it is below; a refit whose line does not rise has no minimum and is refused; only the curved ones are searched for. The sheet now gives 306.76 to 641.04 m2/day from 399 refits in both engines, and the same under each of the 24 shakes. It is kept as `pumping-bootstrap-refit-beyond-the-floor.json`.
+
+Few other bands move. On 296,000 refits of 740 generated sheets the line and the search agreed to 3e-12 in log10 T wherever the line gives a refit, and the search had refused every refit that does not rise. On eight of the sheets one refit whose minimum lies under the floor had been counted, at the place where its 200 steps ran out; the line refuses it, and the upper end of the band comes down by 0.7% on four of them and by 2.2% on the other four (1,994 to 1,950 m2/day). The band is also quicker to work out: the refits the line answers took 55% of all the curve evaluations on the ordinary sheets, and 94% on sheets like this one.
+
 ### Real ground under every map, and the figures, drawings and reports redrawn
 
 The maps drew a coarse outline of the country from boundaries that predate 2017, over an empty sea and with no river, road or town. The borehole drawing, the sections and several charts did not look like the things they stand for, and the reports broke tables and captions across pages. Every map, figure and drawing was looked at in both apps and in the printed reports, and put right in both engines.

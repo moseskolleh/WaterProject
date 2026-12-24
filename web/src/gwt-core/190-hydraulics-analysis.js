@@ -213,24 +213,11 @@
         'a higher rate would measure, or recharge holds the level');
     }
     var qDay = dischargeM3PerH * 24.0;
-    /* analysis.py _line_storativity_log10: where the drawdown is nearly all
-     * offset the fit is the least squares line through the readings, and its
-     * storativity is known in closed form, as a logarithm. A minimum the line
-     * puts under the floor is refused here, and not by where a search of
-     * thousands of steps gave out: under it, at the last number a float
-     * holds, or out of evaluations, which differed between the engines. */
-    var lnTime = t.map(function (v) { return Math.log(v); });
-    var straight = closedLine(lnTime, s);
-    if (straight[0] > 0) {
-      var lnUAtOneDay = -EULER - straight[1] / straight[0];
-      if (lnUAtOneDay - arrMin(lnTime) <= Math.log(LINE_REGIME_U)) {
-        var lineT = qDay / (4.0 * Math.PI * straight[0]);
-        var lineLogS = (lnUAtOneDay +
-          Math.log(4.0 * lineT / (radiusM * radiusM))) / Math.LN10;
-        if (lineLogS < Math.log10(THEIS_STORATIVITY_FLOOR)) {
-          throw new Error(storativityFloorReason());
-        }
-      }
+    /* a minimum the line already puts under the floor is refused here, in
+     * closed form, and not by where a search of thousands of steps gave out */
+    var straight = theisLine(t, s, qDay, radiusM);
+    if (straight && straight[1] < Math.log10(THEIS_STORATIVITY_FLOOR)) {
+      throw new Error(storativityFloorReason());
     }
     var calls = 0;
 
