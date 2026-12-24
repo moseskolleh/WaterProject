@@ -89,6 +89,13 @@
    * left out where points lie in every corner. */
   function hasInset(map) { return !!map && !!map.querySelector('[data-furniture="inset"]'); }
 
+  /* Whether a position is on a map, for its caption: one typed wrongly may lie
+   * beyond the frame. */
+  function isOnMap(map, at) {
+    var box = map.querySelector('[data-box]').getAttribute('data-box').split(' ').map(Number);
+    return at.lon >= box[0] && at.lon <= box[2] && at.lat >= box[1] && at.lat <= box[3];
+  }
+
   /* The water points the Water points page loaded, as the study area map marks
    * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The
    * first of the file were marked, and a file for the whole country begins

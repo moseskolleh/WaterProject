@@ -16,6 +16,7 @@ data or the fitted models.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -383,15 +384,16 @@ def build_geophysical_report(
                   else "VES point")}
         for s in soundings if s.site.latlon is not None
     ]
-    drawn: dict[str, bool] = {}
+    drawn: dict[str, Any] = {}
     context_maps = context_map_figures(site, inputs.figures_dir, config.style,
                                        points=survey_overlay, mark_site=False, drawn=drawn)
     if context_maps:
         if "study_area" in context_maps:
+            off = drawn.get("off", [])
             caption = _study_area_caption(
-                community, [p["label"] for p in survey_overlay],
+                community, [p["label"] for p in survey_overlay if p["label"] not in off],
                 preferred.sounding_id, [s.sounding_id for s in suit[:2]], bool(tie),
-                drawn.get("inset", True),
+                drawn.get("inset", True), off,
             )
             spread = _survey_spread_km(soundings)
             if spread > 5.0:
@@ -849,6 +851,7 @@ def _study_area_caption(
     leaders: list[str],
     tie: bool,
     inset: bool = True,
+    off: Sequence[str] = (),
 ) -> str:
     """The study-area caption, worded from what was overlaid on the map.
 
@@ -856,32 +859,38 @@ def _study_area_caption(
     point whatever the map held: over a map with no sounding on it, over
     a recommended point with no recorded position, and over two points the
     ranking calls indistinguishable, one of which carried the star.
-    ``marked`` are the soundings drawn on the map, and ``inset`` whether
-    they left a corner for the thumbnail of the country.
+    ``marked`` are the soundings drawn on the map, ``inset`` whether they left
+    a corner for the thumbnail of the country, and ``off`` the soundings whose
+    recorded position is beyond its frame.
     """
-    if not marked:
+    if not marked and not off:
         return (
             f"Study area at {community}, with its location in Sierra Leone "
             "inset. No sounding carries a recorded GPS position, so none is "
             "marked on it."
         )
-    caption = f"Study area at {community}, with the survey points" + (
-        " and its location in Sierra Leone inset." if inset else ".")
+    shown = ["the survey points"] * bool(marked) + ["its location in Sierra Leone inset"] * bool(inset)
+    caption = f"Study area at {community}" + (", with " + " and ".join(shown) if shown else "") + "."
     if tie and len(leaders) >= 2:
         caption += (
             f" {leaders[0]} and {leaders[1]} cannot be told apart on geophysical "
             "grounds, so neither is starred."
         )
-        missing = [label for label in leaders[:2] if label not in marked]
+        missing = [label for label in leaders[:2] if label not in marked and label not in off]
         if missing:
             caption += " " + unplaced_text(missing, "the map")
     elif preferred in marked:
         caption += f" The star is the recommended drilling point, {preferred}."
+    elif preferred in off:
+        caption += " " + phrase("maps.caption_recommended_off", label=preferred)
+        off = [label for label in off if label != preferred]
     else:
         caption += (
             f" The recommended drilling point, {preferred}, has no recorded "
             "position and is not on the map."
         )
+    if off:
+        caption += " " + phrase("maps.caption_points_off", labels=", ".join(off))
     return caption
 
 

@@ -371,6 +371,14 @@ async function keysAndSources() {
   };
   out.district = [lit('Kono'), lit('Narnia')].join(' ') === '1:Kono District 0:';
 
+  /* the caption of a report, for soundings whose position is beyond the frame:
+   * test_the_study_area_caption_says_what_the_map_carries has the same */
+  out.caption = C.studyAreaCaption('Kuntolo', ['VES 1'], 'VES 3', ['VES 3', 'VES 1'], false, true, ['VES 2', 'VES 3']) ===
+    'Study area at Kuntolo, with the survey points and its location in Sierra Leone inset. The recommended drilling ' +
+    'point, VES 3, lies outside the area of the map. Outside the area of the map: VES 2.' &&
+    /inset\. VES 1 and VES 2 .* neither is starred\. Outside the area of the map: VES 1, VES 2\.$/.test(
+      C.studyAreaCaption('Kuntolo', [], 'VES 1', ['VES 1', 'VES 2'], true, true, ['VES 1', 'VES 2']));
+
   out.valley = ['geology', 'aquifer'].every((kind) => {
     const names = keyed(unit(kind, at('Mattru Jong', 7.6071, -12.18, 20), 'Bonthe'));
     return lines(names, [C.phrase('maps.key_not_mapped'), 'River'], ['Surface water']) &&
@@ -633,6 +641,7 @@ await withPage(async (page, base, consoleErrors) => {
   check('the boundaries are credited only where a border, a name of theirs or the inset is on the map', said.boundaries);
   check('a map of most of the country has no thumbnail of it', said.thumbnail);
   check('a district that is not one lights no ground and is not keyed', said.district);
+  check('the caption of the study area says which soundings lie off the map', said.caption);
   check('a valley the source layers call water is land they do not map, with its river', said.valley);
   check('a rock or a strip that is not mapped is keyed where it can be seen, and not where the frame covers it',
     said.slivers);
@@ -736,6 +745,24 @@ await withPage(async (page, base, consoleErrors) => {
     Object.values(opens).every((one) => one[0] === 1 && one[1]), JSON.stringify(opens));
   check('a report with the maps in it is under four megabytes',
     Object.values(opens).every((one) => one[2] < 4), JSON.stringify(opens));
+
+  /* a sounding typed 100 km too far east has a position, and no star on the
+   * map of 40 km: the caption said that the star was the recommended point */
+  const astray = await page.evaluate(async () => {
+    const S = window.GWT.support, { app, core: C } = window.GWT, d = app.derived, kept = d.interpretations;
+    const real = S.download, first = kept.find((one) => one.rank === 1).sounding_id;
+    let file = null;
+    d.interpretations = kept.map((one) => (one.sounding_id === first ?
+      Object.assign({}, one, { site_easting: one.site_easting + 100000 }) : one));
+    S.download = (name, data) => { if (/docx$/.test(name)) file = data; };
+    try { await app.buildReport('geophysical'); } finally { S.download = real; d.interpretations = kept; }
+    const parts = await S.unzip(new Uint8Array(await new Response(file).arrayBuffer()));
+    const text = new TextDecoder().decode(parts['word/document.xml']).replace(/<[^>]+>/g, '');
+    const from = text.indexOf('Study area at Rokel');
+    return [text.slice(from, from + 330), C.phrase('maps.caption_recommended_off', { label: first })];
+  });
+  check('the caption in a report says that the recommended point is off the map, and not that it is starred',
+    astray[0].includes(astray[1]) && !/The star is/.test(astray[0]), astray.join('\n     '));
 
   /* the soundings page draws the map the report prints. On ground five
    * kilometres wide, the least a map of points covers, the pegs of a survey

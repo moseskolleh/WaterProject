@@ -750,8 +750,11 @@ def test_the_key_of_the_study_area_names_only_the_points_on_it():
     """A sounding 20 km off the map was in its key, and nowhere on it."""
     far = _soundings([("B (2)", 727012, 916125)])
     for radius_km, keyed in ((5.0, False), (30.0, True)):
-        fig = plot_study_area_map(ROKEL, radius_km=radius_km, points=far)
+        drawn = {}
+        fig = plot_study_area_map(ROKEL, radius_km=radius_km, points=far, drawn=drawn)
         assert ("VES point" in _texts(fig)) is keyed, radius_km
+        # which the caption is told, that said it was the starred one
+        assert drawn["off"] == ([] if keyed else ["B (2)"])
         plt.close(fig)
 
 

@@ -30,6 +30,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Iterable, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -1259,7 +1260,7 @@ def plot_study_area_map(
     show_geology: bool = False,
     geology_path: str | Path | None = None,
     mark_site: bool = True,
-    drawn: dict[str, bool] | None = None,
+    drawn: dict[str, Any] | None = None,
 ):
     """The study area at a readable scale, with a locator inset.
 
@@ -1287,8 +1288,9 @@ def plot_study_area_map(
     False and marks the recommended sounding among ``points`` instead. A
     sounding on the site's own position is drawn in place of the star.
 
-    ``drawn`` is told, for the caption, whether the map has its ``inset``: it
-    is left out where points lie in every corner.
+    ``drawn`` is told, for the caption, whether the map has its ``inset``, which
+    is left out where points lie in every corner, and the labels of the points
+    that lie ``off`` it: one whose position was typed wrongly may be anywhere.
     """
     style = style or HouseStyle()
     window = area_window(site, radius_km, admin_path, chiefdom_path)
@@ -1354,6 +1356,8 @@ def plot_study_area_map(
         inset = sheet.inset(spots)
         if drawn is not None:
             drawn["inset"] = inset
+            drawn["off"] = [str(p["label"]) for p in points or [] if p.get("label") and p not in placed
+                            and p.get("lon") is not None and p.get("lat") is not None]
         sheet.scale_and_north(spots)
         sheet.keep_headquarters()
         if starred:

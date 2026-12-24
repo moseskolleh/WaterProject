@@ -605,6 +605,14 @@ def test_the_study_area_caption_says_what_the_map_carries():
     # soundings in every corner leave no room for the thumbnail of the country
     bare = _study_area_caption("Kuntolo", ["VES 1", "VES 2"], "VES 1", ["VES 1", "VES 2"], False, False)
     assert bare == starred.replace(" and its location in Sierra Leone inset", "")
+    # a position typed wrongly is recorded, and beyond the frame
+    astray = _study_area_caption("Kuntolo", ["VES 1"], "VES 3", ["VES 3", "VES 1"], False, True, ["VES 2", "VES 3"])
+    assert astray == ("Study area at Kuntolo, with the survey points and its location in Sierra Leone inset. "
+                      "The recommended drilling point, VES 3, lies outside the area of the map. "
+                      "Outside the area of the map: VES 2.")
+    both = _study_area_caption("Kuntolo", [], "VES 1", ["VES 1", "VES 2"], True, True, ["VES 1", "VES 2"])
+    assert "recorded" not in both and both.startswith("Study area at Kuntolo, with its location in ")
+    assert both.endswith("so neither is starred. Outside the area of the map: VES 1, VES 2.")
 
 
 def test_subsurface_captions_are_written_from_the_figure():

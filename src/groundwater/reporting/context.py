@@ -14,6 +14,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from threading import Lock
+from typing import Any
 
 from ..config import HouseStyle
 from ..ingestion.checks import district_label, outside_country_note
@@ -99,13 +100,13 @@ def study_area_radius_km(site: SiteMetadata | None, points: list[dict] | None,
 
 
 #: The maps drawn last, by all that they were drawn from, and how many are kept.
-_DRAWN: OrderedDict[tuple, tuple[bytes, dict[str, bool]]] = OrderedDict()
+_DRAWN: OrderedDict[tuple, tuple[bytes, dict[str, Any]]] = OrderedDict()
 _MAPS_KEPT = 12
 _KEEPING = Lock()
 
 
 def _map_file(path: Path, plot: Callable, site: SiteMetadata,
-              drawn: dict[str, bool] | None = None, **how) -> Path:
+              drawn: dict[str, Any] | None = None, **how) -> Path:
     """One map, in its file.
 
     The reports of a project carry the same maps, and each takes a second or
@@ -117,7 +118,7 @@ def _map_file(path: Path, plot: Callable, site: SiteMetadata,
     with _KEEPING:
         held = _DRAWN.pop(key, None)
     if held is None:
-        told: dict[str, bool] = {}
+        told: dict[str, Any] = {}
         plot(site, path=path, **how, **({} if drawn is None else {"drawn": told}))
         held = (path.read_bytes(), told)
     else:
@@ -138,7 +139,7 @@ def context_map_figures(
     local_radius_km: float = 40.0,
     points: list[dict] | None = None,
     mark_site: bool = True,
-    drawn: dict[str, bool] | None = None,
+    drawn: dict[str, Any] | None = None,
     detail: bool = True,
 ) -> dict[str, Path]:
     """Generate the context maps for a site.
@@ -168,7 +169,7 @@ def context_map_figures(
     ``points`` are overlays for the study area map, as dicts
     ``{lat, lon, label, kind}``: the survey points, and any water points
     already found nearby. ``drawn`` is told whether that map has its
-    ``inset``, for the caption.
+    ``inset``, and which of the points lie ``off`` it, for the caption.
     """
     if site is None:
         return {}
@@ -269,7 +270,7 @@ def add_area_section(
     if heading:
         rb.heading(heading, level)
     rb.paragraph(area_map_note(site), align="justify")
-    drawn: dict[str, bool] = {}
+    drawn: dict[str, Any] = {}
     maps = context_map_figures(site, figures_dir, style,
                                local_radius_km=local_radius_km,
                                points=points, drawn=drawn, detail=detail)

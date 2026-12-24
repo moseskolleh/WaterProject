@@ -72,16 +72,19 @@
     var site = store.get('site') || {};
     var preferred = preferredInterpretation(interpretations);
     /* worded from what the map actually carries: the soundings with a
-     * position, the star only where the ranking gives one and the point has
-     * a position to draw it at */
-    var marked = (interpretations || []).filter(function (interp) {
-      return !!soundingLatLon(interp);
-    }).map(function (interp) { return interp.sounding_id; });
+     * position on it, the star only where the ranking gives one and the point
+     * has a position to draw it at */
+    var placed = (interpretations || []).filter(function (interp) { return !!soundingLatLon(interp); });
+    function soundings(there) {
+      return placed.filter(function (interp) { return isOnMap(node, soundingLatLon(interp)) === there; })
+        .map(function (interp) { return interp.sounding_id; });
+    }
     var ves = config().ves;
     var leaders = C.assessSiting(interpretations || [], ves).slice(0, 2)
       .map(function (r) { return r.sounding_id; });
-    var caption = C.studyAreaCaption(site.community || 'the project area', marked,
-      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node));
+    var caption = C.studyAreaCaption(site.community || 'the project area', soundings(true),
+      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node),
+      soundings(false));
     var spread = surveySpreadKm(interpretations);
     if (spread > 5.0) {
       caption += ' The survey points are up to ' + C.pyFixed(spread, 1) +
