@@ -253,6 +253,13 @@ async function faults(print) {
       look(name, charts.cooperJacob(analysis, still), 15);
       if (analysis.cooper_jacob.intercept_t0_min !== 0) found[name] = (found[name] || []).concat('t0 is a number here');
     });
+    /* a strong borehole: the marks of its specific drawdown are 0.0005 day/m²
+     * apart, and rounded to three decimals two of them were one number */
+    const strong = Object.assign(copy(timbo), { test_type: 'step', recovery_time_min: null, recovery_level_m: null });
+    strong.steps = [[12, 0.55], [24, 1.25], [36, 2.1]].map(([rate, reached], k) => Object.assign(copy(timbo.steps[0]), {
+      label: `Step ${k + 1}`, step_number: k + 1, discharge_m3_per_h: rate, time_min: [1, 5, 10, 30, 60],
+      water_level_m: [0.8, 0.9, 0.95, 0.99, 1].map((part) => strong.static_water_level_m + part * reached) }));
+    look('step test, a strong borehole', charts.stepTest(C.analysePumpingTest(strong, cfg.pumping || cfg), still), 15);
     const { sample: water, estimate } = app.derived;
     const varied = (id, times) => {
       const other = copy(water);
