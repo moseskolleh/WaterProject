@@ -174,30 +174,6 @@ def _decode_source(stored: dict) -> dict | None:
     return None
 
 
-def _save_sheets(away) -> list[dict]:
-    """The pumping tests and the water samples that went with the hole they
-    name, by its community and its reference, as the project file has them."""
-    out = []
-    for (community, ref), held in (away or {}).items():
-        files = {str(key): encoded for key, source in held.items() if (encoded := _encode_source(source))}
-        if files:
-            out.append({"community": community, "ref": ref, "files": files})
-    return out
-
-
-def _load_sheets(stored) -> dict[tuple[str, str], dict]:
-    """:func:`_save_sheets` read back. What is damaged is left out."""
-    out: dict[tuple[str, str], dict] = {}
-    for entry in stored if isinstance(stored, list) else []:
-        files = entry.get("files") if isinstance(entry, dict) else None
-        if not isinstance(files, dict):
-            continue
-        held = {key: source for key in ("pump", "wq") if (source := _decode_source(files.get(key) or {}))}
-        if held:
-            out[str(entry.get("community") or ""), str(entry.get("ref") or "")] = held
-    return out
-
-
 def _discharges(held) -> dict[str, dict[str, float]]:
     """The discharges typed for the pumping tests that are not the one in
     hand, by test; the one in hand has its own under ``q_*``."""
@@ -374,18 +350,33 @@ def serialize_project(session: dict, version: str) -> bytes:
     works = clean_works(session.get("works_record"))
     if works is not None:
         payload["works"] = works
+    discharges = _discharges(session.get("pump_discharges"))
+    if discharges:
+        payload["pump_discharges"] = discharges
     from .depth_spine.kept import KEPT, clean_kept
 
     kept = clean_kept(session.get(KEPT))
     if kept:
         payload["depth_spine"] = kept
-    away = _save_sheets(session.get("sheets_away"))
+    # the pumping tests and the water samples that went with the hole they
+    # name, which are in no box while another hole's log is in hand
+    away = [{"hole": list(hole), "sources": {key: _encode_source(source) for key, source in files.items()}}
+            for hole, files in (session.get("sheets_away") or {}).items() if files]
     if away:
         payload["sheets_away"] = away
-    discharges = _discharges(session.get("pump_discharges"))
-    if discharges:
-        payload["pump_discharges"] = discharges
     return yaml.safe_dump(payload, sort_keys=True).encode("utf-8")
+
+
+def _sheets_away(value) -> dict:
+    """The sheets a file holds for holes that were not in hand when it was
+    saved, by the names of the hole; an entry that is not one is left out."""
+    away = {}
+    for entry in value if isinstance(value, list) else []:
+        hole, files = (entry.get("hole"), entry.get("sources")) if isinstance(entry, dict) else (None, None)
+        if isinstance(hole, list) and len(hole) == 2 and isinstance(files, dict):
+            read = {str(key): _decode_source(stored) for key, stored in files.items()}
+            away[str(hole[0]), str(hole[1])] = {key: source for key, source in read.items() if source}
+    return {hole: files for hole, files in away.items() if files}
 
 
 def _rows(value) -> list[dict]:
@@ -578,17 +569,19 @@ def _updates_from_payload(payload: dict) -> dict:
     if works is not None:
         updates["works"] = works
 
+    discharges = _discharges(payload.get("pump_discharges"))
+    if discharges:
+        updates["pump_discharges"] = discharges
+
     from .depth_spine.kept import KEPT, clean_kept
 
     kept = clean_kept(payload.get("depth_spine"))
     if kept:
         updates[KEPT] = kept
-    away = _load_sheets(payload.get("sheets_away"))
+
+    away = _sheets_away(payload.get("sheets_away"))
     if away:
         updates["sheets_away"] = away
-    discharges = _discharges(payload.get("pump_discharges"))
-    if discharges:
-        updates["pump_discharges"] = discharges
 
     # always, so a loaded project never keeps the outgoing one's ledger; a
     # hand-edited entry is dropped or blanked, not raised
