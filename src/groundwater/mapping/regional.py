@@ -41,6 +41,7 @@ from .._resources import bundled_boundaries, bundled_json, bundled_text
 from ..config import HouseStyle
 from ..coverage import (
     CHIEFDOM_EDGE_TOLERANCE_M,
+    _ring_distances_m,
     load_service_classes,
     nearest_chiefdom_index,
     service_class_of,
@@ -454,6 +455,53 @@ def aquifer_unit_at(lat: float, lon: float,
         if _point_in_unit(lon, lat, unit):
             return unit
     return None
+
+
+#: The codes the two layers give a river, a lake or an estuary.
+_WATER_CODES = frozenset({"H2O", "n/a"})
+
+#: How far from a site its nearest unit is still named, in km. The coastal
+#: units stop as much as 5.4 km short of a village on the coast; the next
+#: ones, on the Banana and the Turtle Islands, are 9 km and more from any
+#: rock mapped.
+NEAREST_UNIT_KM = 6.0
+
+
+def _without_water(units: list[GeologyUnit]) -> list[GeologyUnit]:
+    """The rocks or the aquifers of a layer. Both layers also carry areas they
+    call water, up to 5 km wide along the rivers and most of it dry land: a
+    town on one was said to stand on "Surface water"."""
+    return [unit for unit in units if unit.glg not in _WATER_CODES]
+
+
+def _nearest_unit(units: list[GeologyUnit], lat: float,
+                  lon: float) -> tuple[GeologyUnit, float] | None:
+    """The unit under a point, or the nearest within ``NEAREST_UNIT_KM``, and
+    how far off it is in km: 0 where the point is on it."""
+    point = np.array([[lon, lat]], dtype=float)
+    best: tuple[GeologyUnit, float] | None = None
+    for unit in _without_water(units):
+        if _point_in_unit(lon, lat, unit):
+            return unit, 0.0
+        km = min(float(_ring_distances_m(point, ring)[0]) for ring in (unit.ring, *unit.holes)) / 1000.0
+        if km <= NEAREST_UNIT_KM and (best is None or km < best[1]):
+            best = (unit, km)
+    return best
+
+
+def rock_near(lat: float, lon: float) -> tuple[GeologyUnit, float] | None:
+    """The USGS geology unit at a site or near it, and its distance in km.
+
+    At 1:5,000,000 the layer stops short of the shore, and it has water where
+    a wide valley is; the site is then named by the nearest rock, with its
+    distance. ``None`` where there is no rock within ``NEAREST_UNIT_KM``.
+    """
+    return _nearest_unit(load_geology(), lat, lon)
+
+
+def aquifer_near(lat: float, lon: float) -> tuple[GeologyUnit, float] | None:
+    """The same of the BGS aquifer classes."""
+    return _nearest_unit(load_hydrogeology(), lat, lon)
 
 
 def _unit_district(unit: GeologyUnit) -> str:

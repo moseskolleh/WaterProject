@@ -86,6 +86,17 @@ def test_the_ground_inland_and_on_the_bullom_group():
     assert (coast["glg"], coast["bgs_code"], coast["formation"]) == ("Qe", "U-M/H", "Bullom Group")
 
 
+def test_ground_a_map_does_not_cover_is_the_nearest_with_its_distance():
+    # a town in an area both layers call water, most of it dry land
+    town = site_ground((7.6071, -12.18), "Bonthe")
+    assert (town["glg"], town["bgs_code"], town["formation"]) == ("Qe", "U-M/H", "Bullom Group")
+    assert town["unit_km"] == pytest.approx(0.73, abs=0.01) and town["aquifer_km"] == pytest.approx(0.86, abs=0.01)
+    # an island 15 km from any rock mapped, half a kilometre from an aquifer
+    island = site_ground((8.1009, -13.2362), "Western Area Rural")
+    assert (island["glg"], island["unit_km"], island["bgs_code"]) == ("", "", "I-L")
+    assert site_ground(INLAND)["unit_km"] == 0 == site_ground(INLAND)["aquifer_km"]
+
+
 def test_no_position_reads_no_ground():
     assert set(site_ground(None).values()) == {""}
 
@@ -162,8 +173,20 @@ def test_the_ground_table_names_both_maps_and_the_class_yields():
 
 
 def test_a_site_on_surface_water_has_no_yield_range():
-    rows = _section(desk_study_content(SITE, "T", (7.3, -11.8)), "ground")["tables"][0]["rows"]
-    assert rows[1][2] == phrase("desk_study.ground_no_yield")
+    """The nearest ground is named with its distance; the odds take nothing from
+    an aquifer the site is not on."""
+    content = desk_study_content(SITE, "T", (7.3, -11.8))
+    rows = _section(content, "ground")["tables"][0]["rows"]
+    assert rows[0][1] == "Holocene (Qe), 0.1 km from the site"
+    assert rows[1][1].endswith("(U-M/H), 0.1 km from the site")
+    assert rows[1][2] == phrase("desk_study.ground_near_yield")
+    assert content["summary"][0].startswith("The geological map has no rock mapped under the site; the nearest, ")
+    assert not any("ater (River" in text or "Surface water" in text for row in rows for text in row)
+    assert "the BGS map shows surface water here" in _section(content, "odds")["paragraphs"][2]
+    # and where there is nothing near, that is what is said
+    off = desk_study_content(SITE, "T", (8.0, -13.25))
+    assert off["summary"][0] == phrase("desk_study.summary_no_ground", km=6.0)
+    assert _section(off, "ground")["tables"][0]["rows"][0][1] == "The map has no unit within 6 km of the site."
 
 
 # --------------------------------------------------------- the water points

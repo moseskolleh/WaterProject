@@ -54,6 +54,13 @@ ground_lead: >-
   1:5,000,000, where a boundary can lie kilometres from where it runs on the
   ground, so the rock under the site is to be confirmed in the field.
 
+# The same, where one map or both have nothing under the site.
+ground_lead_near: >-
+  The table gives the ground nearest the site on the bundled maps. Both are
+  published at 1:5,000,000, where a boundary can lie kilometres from where it
+  runs on the ground, so the rock under the site is to be confirmed in the
+  field.
+
 ground_caption: The ground under the site on the bundled maps
 
 ground_col_map: Map
@@ -68,13 +75,18 @@ ground_map_aquifer: BGS Africa Groundwater Atlas
 
 ground_unit: "{unit} ({code})"
 
-ground_none: The map has no unit under the site.
+ground_unit_near: "{unit} ({code}), {km:.1f} km from the site"
+
+ground_none: "The map has no unit within {km:g} km of the site."
 
 ground_yield: >-
   Boreholes sited and developed properly here yield {q1:num} to {q3:num} L/s
   between them, the class's published range, read as its quartiles.
 
 ground_no_yield: The prior table gives no yield range for this ground.
+
+ground_near_yield: >-
+  The site is not on this class, so no yield range is taken from it.
 
 ground_no_position: >-
   The site has no GPS position, so the ground under it cannot be read from
@@ -296,7 +308,18 @@ summary_ground: >-
 
 summary_ground_partial: "The bundled maps put the site on {unit}."
 
-summary_no_ground: The bundled maps have no unit under the site.
+summary_ground_near: >-
+  The geological map has no rock mapped under the site; the nearest,
+  {km:.1f} km away, is {unit}.
+
+summary_aquifer: "The BGS atlas classes the aquifer as {aquifer}."
+
+summary_aquifer_near: >-
+  The BGS atlas has no aquifer mapped under the site; the nearest,
+  {km:.1f} km away, is {aquifer}.
+
+summary_no_ground: >-
+  The bundled maps have no unit within {km:g} km of the site.
 
 summary_terrain: >-
   {candidates:num} lineament {candidates:plural:candidate was|candidates were}

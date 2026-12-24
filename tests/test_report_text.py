@@ -10,6 +10,8 @@ WHO health failure and "faecal contamination" with E. coli at zero.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from docx import Document
 
@@ -17,7 +19,13 @@ from groundwater.models import SiteMetadata, WaterQualityResult, WaterQualitySam
 from groundwater.quality import PROVISIONAL_NATIONAL_NOTE, assess_sample
 from groundwater.quality.diagrams import facies_of
 from groundwater.reporting.docx_utils import ReportBuilder, column_widths, keeps_with_next_row
-from groundwater.reporting.geophysical import _formation_line, _geology_for, _on_sediment
+from groundwater.reporting.geophysical import (
+    _conclusions,
+    _formation_line,
+    _geology_for,
+    _on_sediment,
+    _prospects_for,
+)
 from groundwater.utils import plural, plural_noun, utm_text
 
 
@@ -68,6 +76,51 @@ def test_the_geology_paragraph_names_a_polygon_as_the_map_key_does():
     text = _geology_for(site, "")
     assert key is not None and key.formation_name == "Freetown Layered Complex"
     assert "Freetown Layered Complex (Jf)" in text
+
+
+def _at(lat: float, lon: float, district: str) -> SiteMetadata:
+    from groundwater.geo import geographic_to_utm
+
+    utm = geographic_to_utm(lat, lon)
+    return SiteMetadata(community="X", district=district, easting=utm.easting,
+                        northing=utm.northing, utm_zone=utm.zone)
+
+
+@pytest.mark.parametrize(("lat", "lon", "district", "km"), [
+    (8.640, -13.227, "Port Loko", ("1.4", "1.2")),   # Lungi: the maps stop short of the shore
+    (7.6071, -12.18, "Bonthe", ("0.7", "0.9")),      # Mattru Jong: both call the town's ground water
+])
+def test_a_site_the_maps_do_not_cover_gets_the_nearest_ground(lat, lon, district, km):
+    """Not the crystalline basement, and not "Surface water": both stand on the
+    coastal sand, and the soundings were read for the wrong kind of aquifer."""
+    site = _at(lat, lon, district)
+    text = _geology_for(site, "")
+    assert "crystalline basement" not in text and "Surface water" not in text and "H2O" not in text
+    assert f"has no rock mapped under the site. The nearest unit it has, {km[0]} km away, is Holocene (Qe). " in text
+    assert "Bullom Group" in text
+    assert f"The nearest it has, {km[1]} km away, is Unconsolidated intergranular aquifer" in text
+    assert "to be confirmed in the field" in text and "sands and gravels" in text
+    assert _on_sediment(site) and "sands and gravels" in _prospects_for(site)
+    assert _formation_line(site, "") == (
+        f"The geological map has no rock mapped under the site; the nearest unit, {km[0]} km away, is Bullom Group.")
+
+
+def test_a_site_near_no_ground_of_the_maps_is_told_so():
+    """An islet, and a zone typed wrongly: neither rock nor sand is claimed."""
+    for lat, lon in ((8.0, -13.25), (8.36, -7.1)):
+        site = _at(lat, lon, "Western Area Rural")
+        text = _geology_for(site, "")
+        assert "no rock mapped within 6 km" in text and "no aquifer mapped within 6 km" in text
+        assert "Freetown" not in text and "basement" not in text
+        assert _on_sediment(site) is None
+        assert _prospects_for(site).startswith("The maps do not say whether the ground here is rock or sand")
+        line = "The geological map has no rock mapped within 6 km of the site."
+        assert _formation_line(site, "") == line
+        point = SimpleNamespace(sounding_id="A", rank=1, score=1.0, water_zones=[], basement_not_resolved=False)
+        said = _conclusions([point], line, _on_sediment(site))  # type: ignore[list-item]
+        assert said[0] == line
+        assert said[1] == ("Groundwater potential (quality and quantity) could be favourable, but the maps do not "
+                           "say whether the ground is rock or sand and gravel.")
 
 
 @pytest.mark.slow
