@@ -151,9 +151,11 @@ datasets:
     share_alike: false
     changes_made: >-
       Shaded from the north-west and saved as a grey picture 3000 pixels wide,
-      with a second small picture of a height tint (web/build_basemap.py).
-      Pictures only: no height can be read back out of them, nothing is
-      calculated from them, and no elevation model is bundled.
+      with a second small picture of a height tint on cells of about 1 km
+      (web/build_basemap.py). The tint gives each height a colour, so a rough
+      height can be worked back out of it. It is not an elevation model:
+      nothing in the toolkit is calculated from either picture, and they are
+      too coarse to site a borehole by.
     files:
       - path: src/groundwater/data/sl_relief_shade.jpg
         bytes: 719296

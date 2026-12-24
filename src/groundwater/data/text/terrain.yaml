@@ -14,6 +14,13 @@
 # The template rules are in src/groundwater/text.py; CONTRIBUTING.md says how
 # to add an entry.
 
+# Why the relief that is bundled does not do for one, where the operator is
+# asked for files and in the browser app's list of sources.
+relief_picture: >-
+  The relief behind the maps is a coloured picture of about 1 km a cell, not
+  an elevation model: nothing in the toolkit is calculated from it, and it is
+  too coarse to site a borehole by.
+
 # Why a file, a join of files or a window is refused. Each is raised by its
 # full id - GeoTiffError("terrain.not_tiff", file=name) in Python,
 # tiffError('terrain.not_tiff', {file: name}) in the browser - and parity

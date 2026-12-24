@@ -228,3 +228,28 @@ def test_the_licence_of_the_boundaries_is_written_one_way(provenance):
               for path in (REPO / folder).rglob("*") if path.suffix in (".py", ".js", ".yaml")]
     for path in texts:
         assert "BY-IGO" not in path.read_text(encoding="utf-8"), path
+
+
+def test_no_text_says_that_the_relief_holds_no_height():
+    """The height tint gives each height a colour, so a rough height can be
+    worked back out of the bundled picture, and nine texts said that none
+    can. What is true is that it is a picture of about 1 km a cell and no
+    elevation model, that nothing is calculated from it, and that it is too
+    coarse to site a borehole by. Both apps print one sentence for it."""
+    from groundwater.text import phrase
+
+    said = phrase("terrain.relief_picture")
+    assert "a coloured picture of about 1 km a cell, not an elevation model" in said
+    assert "nothing in the toolkit is calculated from it" in said
+    assert "too coarse to site a borehole by" in said
+    for path in ("app/views/site_maps.py", "web/src/gwt-app/120-site-terrain.js",
+                 "web/src/gwt-app/370-page-about.js"):
+        assert "terrain.relief_picture" in _words(path), path
+
+    denied = re.compile(r"no heights? (?:can be read|(?:that )?(?:can|could) be read|in (?:it|them)\b)"
+                        r"|holds? no heights?\b", re.IGNORECASE)
+    for path in ("data_provenance.yaml", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md", "docs/user_guide.md",
+                 "web/build_basemap.py", "app/views/site_maps.py", "web/src/gwt-app/120-site-terrain.js",
+                 "web/src/gwt-app/370-page-about.js", "src/groundwater/data/text/terrain.yaml"):
+        assert not denied.search(_words(path)), (path, denied.search(_words(path)))
+    assert "calculate anything from it" in _words("CONTRIBUTING.md")

@@ -382,10 +382,12 @@ the AWS Terrain Tiles. The downloads (about 60 MB) are not committed. The
 districts, the chiefdoms, the census crosswalk and the table of other
 spellings are all written from the same boundary file, and the build refuses
 one whose chiefdoms overlap, leave a gap, or do not add up to their district.
-The relief is a picture: no height can be read out of it and nothing is
-calculated from it, so the rule that no elevation model is bundled still holds.
-How the maps look - the colours, the widths, what is drawn at which scale - is
-one table, `src/groundwater/data/map_style.json`, which both engines read.
+The relief is a coloured picture of about 1 km a cell and not an elevation
+model. A rough height can be worked back out of its colours, and it is too coarse
+to site a borehole by: do not calculate anything from it, so that the rule that no
+elevation model is bundled still holds. How the maps look - the colours, the
+widths, what is drawn at which scale - is one table,
+`src/groundwater/data/map_style.json`, which both engines read.
 
 Do not assign uncertain geometry by proximity alone. Two pieces of ground, in
 Port Loko and in Bombali, are still filed under the chiefdom that was divided in

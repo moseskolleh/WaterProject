@@ -459,12 +459,12 @@ def render() -> None:
     with tab_topo:
         st.caption(
             "No elevation model is bundled with this toolkit and none is "
-            "downloaded (the relief behind the other maps is a picture, with "
-            "no heights in it), so a topographic map is drawn from files you "
-            "supply, and the figure names their source. GeoTIFF tiles (`.tif`) in "
-            "longitude and latitude, as Copernicus GLO-30 and USGS "
-            "EarthExplorer SRTM tiles are published and as QGIS saves a "
-            "clip, and SRTM-format tiles (`.hgt`) are read a window at a "
+            f"downloaded. {phrase('terrain.relief_picture')} A topographic "
+            "map is drawn from files you supply, and the figure names their "
+            "source. GeoTIFF tiles (`.tif`) in longitude and latitude, as "
+            "Copernicus GLO-30 and USGS EarthExplorer SRTM tiles are "
+            "published and as QGIS saves a clip, and SRTM-format tiles "
+            "(`.hgt`) are read a window at a "
             "time, several tiles joined into one model. An ESRI ASCII grid "
             "(`.asc`, what any GIS exports) or longitude/latitude/elevation "
             "columns (`.xyz`, `.csv`) are read one file at a time. None of "

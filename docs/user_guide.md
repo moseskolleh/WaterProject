@@ -1757,22 +1757,26 @@ Tonkolili where the aquifer is fracture flow in indurated beds rather
 than a weathered zone. Where that matters, read the aquifer map beside
 it: the BGS layer separates the two where the USGS one does not.
 
-**Not everything is mapped.** Two and a half per cent of the country's
-land area falls in no USGS polygon at all, all of it coastal: at
-1:5,000,000 the coastal units stop short of the shore, across the Bullom
-shore and the Sherbro estuaries. That ground is drawn in its own tint and
-the key calls it "Not mapped at this scale" - it is not sea, and it is
-not a unit whose colour you have misread. The entry appears only when
-unmapped ground is actually in the window, so its absence means there is
-none, not that nobody checked.
+**Not everything is mapped.** Three per cent of the country's land has no
+rock on the USGS layer. Two and a half per cent is in no polygon at all,
+all of it coastal: at 1:5,000,000 the units stop short of the shore,
+across the Bullom shore and the Sherbro estuaries. Half a per cent is in
+polygons the layer calls water, broad strips along the rivers of Bonthe,
+Pujehun and Kenema that are mostly dry land. Water is not a rock, so
+neither is given one, and the aquifer map has much the same gaps. That
+ground is drawn in its own tint and the key calls it "Not mapped at this
+scale" - it is not sea, and it is not a unit whose colour you have
+misread. The entry appears only when unmapped ground is actually in the
+window, so its absence means there is none, not that nobody checked.
 
 **Topography** - no elevation model is bundled with this toolkit and
 none is downloaded, so the terrain is worked out from files you supply,
 and every figure names their source. (The hills behind the other maps are
-a shaded picture. It holds no height that can be read off or worked
-with, and nothing is calculated from it.) Both apps read GeoTIFF and `.hgt`
-tiles and analyse the ground around the site: the Python app on its
-Topography tab, the browser app on the *Topography and terrain* card
+a coloured picture of about 1 km a cell, not an elevation model. Nothing
+in the toolkit is calculated from it, and it is too coarse to site a
+borehole by.) Both apps read GeoTIFF and `.hgt` tiles and analyse the
+ground around the site: the Python app on its Topography tab, the browser
+app on the *Topography and terrain* card
 ([`#/site/terrain`](index.html#/site/terrain)).
 None of it needs GDAL.
 

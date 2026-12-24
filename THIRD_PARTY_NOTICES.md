@@ -63,7 +63,7 @@ committed file so a silent substitution is detectable.
 | **Source** | Terrain Tiles on the Registry of Open Data on AWS, https://registry.opendata.aws/terrain-tiles/: SRTM on land, ETOPO1 at sea |
 | **Licence** | Public domain (NASA and USGS; NOAA), from the attribution page of Joerd, which makes the tiles |
 | **Credit used** | "Relief: SRTM (NASA/USGS)" |
-| **Changes made** | Shaded and tinted into two pictures by `web/build_basemap.py`. No height can be read back out of them and nothing is calculated from them. |
+| **Changes made** | Shaded and tinted into two pictures by `web/build_basemap.py`, the tint on cells of about 1 km. They are not an elevation model: a rough height can be worked back out of the tint, but nothing in the toolkit is calculated from either, and they are too coarse to site a borehole by. |
 
 ### USGS Geologic Map of Africa · **US Government work, public domain**
 
