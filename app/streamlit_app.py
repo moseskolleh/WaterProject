@@ -512,7 +512,8 @@ with _project_panel:
     if st.session_state.pop("project_loaded", False):
         st.success("Project loaded.")
     if st.session_state.pop("project_load_error", False):
-        st.error("That file is not a toolkit project file.")
+        st.error("That file is not a project this app can open, and the project in hand is as it was. "
+                 "A project saved by the browser app (.gwt.json) opens in the browser app.")
 
 # the post-load grace flag protects restored inputs for exactly one full
 # run. The pages that used to read it on that run now leave the check to

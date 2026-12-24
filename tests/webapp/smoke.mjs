@@ -1895,6 +1895,19 @@ await withPage(async (page, base, consoleErrors) => {
   check('photo evidence: an older project opens and says its photographs have no recorded provenance',
     old.shows && old.held && old.report && !old.invented, JSON.stringify(old));
 
+  // a JSON file that is no project, such as a map the app itself exports,
+  // opened as an empty one in the place of the project in hand
+  const noProject = await page.evaluate(async () => {
+    const app = window.GWT.app, before = JSON.stringify(app.store.state), refused = [];
+    for (const text of ['{"type":"FeatureCollection","features":[]}', '{"state":{"meta_community":"Rokel"}}',
+      '{"reports":[]}', '[1,2]', 'null']) {
+      await app.loadProject(text).then(() => refused.push(false), () => refused.push(true));
+    }
+    return { refused: refused.join(), same: JSON.stringify(app.store.state) === before };
+  });
+  check('project: a JSON file that is no project is refused, and the project in hand stays',
+    noProject.refused === 'true,true,true,true,true' && noProject.same, JSON.stringify(noProject));
+
   // the ledger of predictions and outcomes (PLAN.md step 5.1): saved at the
   // top of the project file, where the Python app writes it, with its
   // identity, under schema 4;

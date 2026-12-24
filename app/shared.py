@@ -1478,6 +1478,8 @@ def _load_project() -> None:
         return
     try:
         updates = deserialize_project(upload.getvalue())
+        if updates.get("unread"):
+            raise ValueError("a project of the browser app")
     except ValueError:
         st.session_state.project_load_error = True
         return

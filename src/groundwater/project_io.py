@@ -428,7 +428,8 @@ def deserialize_project(raw: bytes) -> dict:
 
     Raises ValueError if the bytes are not a valid project file. The returned
     dict may include ``rates_overrides`` (dict) and ``committee`` (list of
-    dict rows) alongside the scalar input keys.
+    dict rows) alongside the scalar input keys, and has ``unread`` where the
+    file holds inputs and none of them is this app's.
     """
     try:
         payload = yaml.safe_load(raw.decode("utf-8"))
@@ -462,11 +463,18 @@ def _updates_from_payload(payload: dict) -> dict:
             value, (str, int, float, bool)
         ):
             updates[str(key)] = value
+    # The browser app keeps the inputs and the data files in a form of its
+    # own, under the same key. Its file is read for the tables that pool
+    # projects; as the project in hand it would be an empty one.
+    unread = bool(payload["state"]) and not updates and not payload.get("sources")
+
     # supervision answers saved before the checklist CSV carried stable ids
     # are keyed by position; carry them onto the questions they answered
     from .supervision.checklists import migrate_response_keys
 
     updates = migrate_response_keys(updates)
+    if unread:
+        updates["unread"] = True
     if warnings:
         updates["warnings"] = warnings
 
