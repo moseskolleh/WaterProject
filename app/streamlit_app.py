@@ -72,13 +72,13 @@ from shared import (
     _project_summary,
     _status_chip,
     active_theme,
+    borehole_site,
     app_config,
     cached_districts,
     fill_defaults,
     project_file_bytes,
     refresh_derived,
     sample_data_dir,
-    site_from_state,
     steps_done,
     theme_sync,
     workdir,
@@ -282,7 +282,7 @@ with st.sidebar:
             if _chiefdom:
                 st.session_state["meta_chiefdom"] = _chiefdom
 
-    _probe = site_from_state()
+    _probe = borehole_site()
     _chip_label, _chip_css = _status_chip()
     if _probe.community:
         _proj_name = _html.escape(_probe.community)
@@ -512,7 +512,8 @@ with _project_panel:
     if st.session_state.pop("project_loaded", False):
         st.success("Project loaded.")
     if st.session_state.pop("project_load_error", False):
-        st.error("That file is not a toolkit project file.")
+        st.error("That file is not a project this app can open, and the project in hand is as it was. "
+                 "A project saved by the browser app (.gwt.json) opens in the browser app.")
 
 # the post-load grace flag protects restored inputs for exactly one full
 # run. The pages that used to read it on that run now leave the check to

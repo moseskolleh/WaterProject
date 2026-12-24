@@ -162,8 +162,13 @@
    * did. Resolves once any inversion it needed is in. */
   async function loadProject(text) {
     var payload = JSON.parse(text);
-    var state = payload.state || payload;
-    if (!state || typeof state !== 'object') throw new Error('not a project file');
+    var state = payload && (payload.state || payload);
+    /* Every project has its site details. Any other JSON file, a map's or a
+     * list of reports, opened as an empty project in the place of the one in
+     * hand. */
+    if (!state || !state.site || typeof state.site !== 'object') {
+      throw new Error('there are no site details in it. The project in hand is as it was.');
+    }
     var schema = payload.state ? C.payloadSchema(payload) : 1;
     /* a file of a later schema says so instead of half-loading in silence */
     var newer = schema > C.PROJECT_SCHEMA;

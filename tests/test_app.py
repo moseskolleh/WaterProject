@@ -3297,15 +3297,16 @@ def test_the_static_level_box_shows_the_level_the_design_uses(sample_data):
     assert at.number_input(key="design_swl").value == 12.0
     assert at.session_state["borehole_design"].static_water_level_m == 12.0
 
-    # with this hole: another hole's log is designed for the test's level
-    # again, and the first one's, opened once more, for the level typed
+    # with this hole: another hole's log is designed without it, and without
+    # the test, which names the first hole; the first one's, opened once more,
+    # is designed for the level typed
     timbo = (REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
-    for name, blob, used in (("masiaka.xlsx", _another_villages(timbo), round(level, 2)),
-                             ("timbo.xlsx", timbo, 12.0)):
+    for name, blob, shown, used in (("masiaka.xlsx", _another_villages(timbo), 0.0, None),
+                                    ("timbo.xlsx", timbo, 12.0, 12.0)):
         at.file_uploader(key="upload_log").set_value((name, blob, XLSX))
         at.run()
         assert not at.exception, at.exception
-        assert at.number_input(key="design_swl").value == used, name
+        assert at.number_input(key="design_swl").value == shown, name
         assert at.session_state["borehole_design"].static_water_level_m == used, name
 
 
@@ -3376,6 +3377,118 @@ def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
     assert "\nat Rokel, Western Area Rural District\n" in said and "Masiaka" not in said
     # and they are there again with their borehole
     assert log(one) == typed and at.session_state["_override_completion"] == override
+
+
+def test_every_page_names_the_borehole_its_log_names(sample_data, monkeypatch):
+    """With nothing typed in the sidebar the completion report and the asset
+    record had the village and the position from the log, while the Overview
+    said "New project", the Site maps and Water points pages asked for the
+    coordinates, and the project was saved for the Portfolio without a name."""
+    monkeypatch.syspath_prepend(str(REPO / "app"))
+    import shared
+
+    saved = []
+    keep = shared.serialize_project
+    monkeypatch.setattr(shared, "serialize_project",
+                        lambda session, version: saved.append(session["project_summary"]) or keep(session, version))
+    log = _another_villages((sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes(), "Masiaka", [
+        ("GPS Coordinate East", 708958), ("GPS Coordinate North", 923456), ("UTM Zone (28N or 29N)", "28N")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.file_uploader(key="upload_log").set_value(("log.xlsx", log, XLSX))
+    at.run()
+    for page in ("Overview", "Site maps", "Water points"):
+        goto(at, page)
+        assert not at.exception, at.exception
+        said = [e.value for e in (*at.markdown, *at.caption)]
+        assert any("Masiaka" in text and "New project" not in text for text in said), page
+        if page != "Overview":
+            assert any(text.startswith("Site at 8.3") for text in said), page
+            assert not [e.value for e in at.info if "Enter the GPS coordinates" in e.value], page
+    held = {key: saved[-1].get(key) for key in ("community", "easting", "northing", "utm_zone")}
+    assert held == {"community": "Masiaka", "easting": 708958.0, "northing": 923456.0, "utm_zone": 28}
+
+
+def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data, monkeypatch):
+    """Both name the hole they were recorded at, and stayed under another
+    hole's log: its completion and handover reports gave the last one's safe
+    yield, water level and pump depth, and the verdict on its water, as its
+    own."""
+    from docx import Document
+
+    def sheet(*name: str) -> bytes:
+        return sample_data.joinpath(*name).read_bytes()
+
+    monkeypatch.syspath_prepend(str(REPO / "app"))
+    import shared
+
+    saved = []
+    serialize = shared.serialize_project
+    monkeypatch.setattr(shared, "serialize_project", lambda *of: saved.append(serialize(*of)) or saved[-1])
+    timbo = sheet("dr_timbo", "dr_timbo_drilling_log.xlsx")
+    kuntoloh = _another_villages(timbo, "Kuntoloh", [("Borehole Ref. No.", "KTL-01")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def load(page: str, key: str, blob: bytes) -> None:
+        goto(at, page)
+        at.file_uploader(key=f"upload_{key}").set_value((f"{key}.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+
+    def held() -> tuple:
+        state = at.session_state
+        test = state["pump_analysis"].test if "pump_analysis" in state else None
+        return (test and (test.borehole_ref, [step.discharge_m3_per_h for step in test.steps]),
+                state["wq_assessment"].sample.sample_id if "wq_assessment" in state else None,
+                state["borehole_design"].static_water_level_m, "src_pump" in state, "src_wq" in state)
+
+    load("Borehole design", "log", timbo)
+    load("Pumping test", "pump", sheet("dr_timbo", "dr_timbo_constant_test.xlsx"))
+    load("Water quality", "wq", sheet("dr_timbo", "dr_timbo_water_quality.xlsx"))
+    first = (("BH-1", [2.93]), "WQ-BH1-01", 9.44, True, True)
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == (None, None, None, False, False)
+    assert ("The pumping test and the water sample are of BH-1 at Dr. Timbo's Residence, "
+            "and will be back with its drilling log.") in [i.value for i in at.info]
+    goto(at, "Handover")
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join(p.text for p in Document(report).paragraphs)
+    assert "Kuntoloh" in said and "0.391" not in said and "WQ-BH1-01" not in said
+
+    # its own test, analysed at the discharges typed for it, goes and comes
+    # back in the same way
+    load("Pumping test", "pump", sheet("kuntolo", "kuntolo_step_test.xlsx"))
+    for step, value in ((1, 1.5), (2, 2.5), (3, 3.5)):
+        at.number_input(key=f"q_{step}").set_value(value)
+    at.run()
+    second = (("KTL-01", [1.5, 2.5, 3.5]), None, 19.28, True, False)
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
+    load("Borehole design", "log", timbo)
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
+    goto(at, "Pumping test")
+    assert not at.exception and held() == second
+
+    # and a project saved with the one hole in hand has the other's sheets
+    load("Borehole design", "log", timbo)
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("project.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
 
 
 def test_the_asset_record_is_of_the_borehole_in_hand(sample_data):

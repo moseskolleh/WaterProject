@@ -666,6 +666,36 @@ def test_a_data_check_is_said_in_words():
     assert flag_text(DataFlag("info", "x", "$5 of $9.")) == "\\$5 of \\$9."
 
 
+def test_a_file_that_is_no_project_leaves_the_one_in_hand():
+    """A project of the browser app keeps its state in a form of its own. Put
+    in the box under a name it takes, it was "Project loaded." and an empty
+    project, and the log, the test and all that was typed were gone."""
+    import json
+
+    browser = json.dumps({"format": "groundwater-toolkit-project", "schema": 4, "summary": {"community": "Rokel"},
+                          "state": {"nav": "overview", "site": {"community": "Rokel"}, "sources": {}}}).encode()
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+
+    def load(blob: bytes) -> None:
+        at.file_uploader(key="project_upload").set_value(("project.yaml", blob, "application/x-yaml"))
+        at.run()
+        at.button(key="project_load").click()
+        at.run()
+        assert not at.exception, at.exception
+
+    load(_samples_project())
+    assert "Project loaded." in [e.value for e in at.success]
+    for wrong in (browser, b"", b"just text", b"- a\n- b\n", b"state: [1, 2"):
+        load(wrong)
+        assert not at.success and any("the project in hand is as it was" in e.value for e in at.error), wrong
+        assert at.session_state["drilling_log"].borehole_ref == "BH-1", wrong
+        assert at.session_state["pump_analysis"].test.borehole_ref == "BH-1", wrong
+    # and one with nothing typed in it is a project, and starts clean
+    load(b"state: {}\n")
+    assert "Project loaded." in [e.value for e in at.success] and "drilling_log" not in at.session_state
+
+
 def test_the_discharges_typed_stay_with_their_pumping_test(sample_data):
     """With another borehole's sheet loaded the boxes went on showing what was
     typed for the last one. They sent it back with the next discharge typed,

@@ -53,6 +53,7 @@ from groundwater.depth_spine.kept import (
     SITE_OF,
     TEST_IN_HAND,
     hole_key,
+    hole_names,
     key_among,
     place_screens,
     placed_screens,
@@ -60,6 +61,7 @@ from groundwater.depth_spine.kept import (
     take_hole,
     take_records,
     take_site,
+    take_test,
 )
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
@@ -71,7 +73,7 @@ from groundwater.project_io import (
     stale_on_load,
 )
 from groundwater.readiness import assess_readiness
-from groundwater.recompute import source_file
+from groundwater.recompute import recompute_results, source_file
 from groundwater.registry import asset_from_dict, asset_from_project, asset_with_rising_main
 from groundwater.seasonal import month_of, seasonal_yield
 from groundwater.supervision import load_checklists, load_separation_distances
@@ -909,16 +911,18 @@ def site_from_state() -> SiteMetadata:
 
 
 def borehole_site() -> SiteMetadata:
-    """The site details as a document about the borehole prints them: those
-    typed in the sidebar, and its log's where nothing is typed. The handover
-    report of a borehole whose log names its village had no village."""
+    """The site details as every page and document about the borehole gives
+    them: those typed in the sidebar, and its log's where nothing is typed.
+    The handover report of a borehole whose log names its village had no
+    village, the Overview called it a new project, and the Site maps page
+    asked for the coordinates its log gives."""
     log = st.session_state.get("drilling_log")
     return site_from_state() if log is None else site_from_state().merged_with(log.site)
 
 
 def _project_summary() -> dict:
     """Headline summary of the current project, saved for the portfolio view."""
-    site = site_from_state()
+    site = borehole_site()
     summary = {
         "community": site.community, "district": site.district,
         "chiefdom": site.chiefdom, "easting": site.easting,
@@ -1130,7 +1134,7 @@ def evidence_bundle(added=()) -> dict:
     for name, data in [*session_documents(), *added]:
         files.append({"folder": "reports", "name": name, "data": data})
         files += document_figures(name, data)
-    site = site_from_state()
+    site = borehole_site()
     stored = st.session_state.get("asset_record")
     asset = asset_from_dict(stored) if stored else None
     return build_evidence_bundle(
@@ -1402,7 +1406,7 @@ def current_works() -> dict | None:
                        "variations": procurement_variations(st.session_state.get("proc_variations")),
                        "due": st.session_state.get("proc_due") or ""}
     metres = {"logged_m": st.session_state.get("fx_logs_m"), "claimed_m": st.session_state.get("fx_invoiced_m")}
-    return works_record(site_from_state(), st.session_state.get("drilling_log"),
+    return works_record(borehole_site(), st.session_state.get("drilling_log"),
                         st.session_state.get("pump_analysis"), current_ledger(), supervision_answers(),
                         metres, procurement, config, cached_checklists())
 
@@ -1476,6 +1480,8 @@ def _load_project() -> None:
         return
     try:
         updates = deserialize_project(upload.getvalue())
+        if updates.get("unread"):
+            raise ValueError("a project of the browser app")
     except ValueError:
         st.session_state.project_load_error = True
         return
@@ -1620,7 +1626,7 @@ def steps_done() -> dict[str, bool]:
     """
     session = st.session_state
     done = {
-        "Site maps": bool(site_from_state().community),
+        "Site maps": bool(borehole_site().community),
         "Geophysics (VES)": session.get("ves_results") is not None,
         "Borehole design": session.get("borehole_design") is not None,
         "Pumping test": session.get("pump_analysis") is not None,
@@ -1946,14 +1952,85 @@ def take_log(log) -> None:
         session["design_swl"] = prefill or 0.0
 
 
+#: The sheets that name the hole they were recorded at, by the key of their
+#: file: the result in hand, what of it was read from the sheet, and its name.
+_SHEETS_OF_A_HOLE = {"pump": ("pump_analysis", "test", "the pumping test"),
+                     "wq": ("wq_assessment", "sample", "the water sample")}
+
+
+def _take_sheets(last: tuple[str, str], log) -> None:
+    """Let the pumping test and the water sample go with the hole they name.
+
+    Under another hole's log its completion and handover reports gave the
+    last one's safe yield, water level and pump depth, and the verdict on its
+    water, as its own. A sheet that names the hole left behind, by community
+    and reference, is put away with it, and is back with its log, in a box
+    that is empty. One that names no hole, or another, stays. The browser
+    app's takeSheets does the same.
+    """
+    session = st.session_state
+    away = {hole: dict(files) for hole, files in (session.get("sheets_away") or {}).items()}
+    left = {}
+    for key, (result, part, _) in _SHEETS_OF_A_HOLE.items():
+        sheet = getattr(session.get(result), part, None)
+        if sheet is None or not session.get(f"src_{key}") or not all(last) or hole_names(sheet) != last:
+            continue
+        away.setdefault(last, {})[key] = session[f"src_{key}"]
+        left[key] = sheet
+        _remove_file(key)
+        _forget_upload(f"upload_{key}", False)
+        session.pop(f"sample_{key}", None)
+    own = away.pop(hole_names(log), {})
+    back = {key: source for key, source in own.items() if not session.get(f"src_{key}")}
+    if len(back) < len(own):
+        away[hole_names(log)] = {key: source for key, source in own.items() if key not in back}
+    session["sheets_away"] = away
+    for key, source in back.items():
+        session[f"src_{key}"] = source
+        if source.get("sample"):
+            # the page names a bundled sample by its picker
+            session[f"sample_{key}"] = source["sample"]
+    _read_again(back)
+    if left:
+        sheet = next(iter(left.values()))
+        words = " and ".join(_SHEETS_OF_A_HOLE[key][2] for key in left)
+        words = f"{words[0].upper()}{words[1:]} {'are' if len(left) > 1 else 'is'}"
+        st.info(f"{words} of {as_typed(sheet.borehole_ref)} at {as_typed(sheet.site.community)}, "
+                "and will be back with its drilling log.")
+
+
+def _read_again(sources: dict) -> None:
+    """Work out again what is read from ``sources``, with the discharges typed
+    for the pumping test among them."""
+    session = st.session_state
+
+    def read(files: dict, discharges: dict) -> None:
+        found = recompute_results(files, discharges=discharges, config=app_config(),
+                                  sample_root=sample_data_dir(), tmp_dir=workdir())
+        if not found["recompute_diagnostics"]["issues"]:
+            del found["recompute_diagnostics"]
+        session.update(found)
+
+    if sources:
+        read(sources, {})
+    if "pump" in sources and session.get("pump_analysis") is not None:
+        take_test(session, session["pump_analysis"].test)
+        typed = {str(key)[len("q_"):]: value for key, value in session.items()
+                 if str(key).startswith("q_") and value}
+        if typed:
+            read({"pump": sources["pump"]}, typed)
+
+
 def _take_borehole(log) -> None:
     """Let what is a borehole's besides its log go with the log in hand: the
-    site details typed, the names of those who had its reports issued with
+    site details typed, its pumping test and its water sample
+    (:func:`_take_sheets`), the names of those who had its reports issued with
     something outstanding, its asset record and the documents issued about
     it. Called before the sidebar is drawn, whose boxes hold the details."""
     session = st.session_state
-    last = (session.get(SITE_OF) or [""])[0]
+    last, *names = session.get(SITE_OF) or ("", "", "")
     if take_site(session, log, BLANK_SITE):
+        _take_sheets(tuple(names), log)
         kept = dict(session.get("_override_kept") or {})
         # the survey is of no one hole
         names = [f"_override_{kind}" for kind in BOREHOLE_KINDS if kind != "geophysical"]
@@ -1982,6 +2059,11 @@ def refresh_derived(page: str | None = None) -> None:
     """
     session = st.session_state
     log = session.get("drilling_log")
+    analysis = session.get("pump_analysis")
+    if page is None and analysis is not None and session.get(TEST_IN_HAND, "") is None:
+        # the discharges a project file brought are of the test it brought,
+        # whether the Pumping test page is opened or not
+        take_test(session, analysis.test)
     if page is None and log is not None:
         _take_borehole(log)
     if page != "Borehole design":

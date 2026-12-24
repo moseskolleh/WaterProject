@@ -13,18 +13,18 @@ from groundwater.ves.interpret import drilling_depth_text
 from shared import (
     _BAR_COLORS,
     as_typed,
+    borehole_site,
     current_cost_estimate,
     _deliverables,
     _goto,
     _rows_html,
-    site_from_state,
     _status_chip,
     _stepper_html,
     _VERDICT_CHIP,
 )
 
 def render() -> None:
-    _ov_site = site_from_state()
+    _ov_site = borehole_site()
     _ov_ves = st.session_state.get("ves_results")
     _ov_log = st.session_state.get("drilling_log")
     _ov_pump = st.session_state.get("pump_analysis")
