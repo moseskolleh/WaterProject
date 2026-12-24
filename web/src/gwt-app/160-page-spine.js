@@ -341,7 +341,7 @@
       el('div.btn-row', [button('Borehole design', function () { goto('design'); })]))];
     }
 
-    var view;
+    var view, costing = costingTyped();
     try {
       view = C.buildSpineView({
         name: store.get('site.community') || 'Borehole',
@@ -349,13 +349,13 @@
         /* the project's design, the one every page and report draws */
         design: derived.design,
         assessment: derived.assessment, config: config(),
-        mobilisationDistanceKm: store.get('costing.mobilisation_km') || 0,
+        mobilisationDistanceKm: costing.mobilisation_km,
         /* the same rates and percentages the Costing page uses: the spine's
          * price is the one a named person signs */
         costing: Object.assign({
           rates: costingRates(),
-          wqSamples: store.get('costing.wq_samples'),
-          handpumps: store.get('costing.handpumps'),
+          wqSamples: costing.wq_samples,
+          handpumps: costing.handpumps,
           overburdenM: overburdenFromData(),
         }, costingOptions()),
       });

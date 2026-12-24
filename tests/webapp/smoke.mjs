@@ -2347,6 +2347,49 @@ await withPage(async (page, base, consoleErrors) => {
     !!strings.priced[3][1] && strings.priced[3][1].price_usd > 0 && !strings.priced[3][3].includes('is outside'),
     brief(strings.priced));
 
+  /* A box of the price that was emptied counts as none of it, on the Costing
+   * page and on the Depth Spine, whose price is the one signed: with a box
+   * empty the two priced different bills, or none that could be signed. */
+  const emptied = await page.evaluate(() => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const kept = JSON.stringify([app.store.get('costing'), app.store.get('spine')]);
+    const box = (label) => (Array.from(document.querySelectorAll('#page-host .field'))
+      .find((f) => f.textContent.startsWith(label)) || document.createElement('p')).querySelector('input') ||
+      document.createElement('input');
+    const price = (text, label) => (text.split(label)[1] || text).match(/US\$ [\d,]+/);
+    const out = {};
+    ['Mobilisation', 'Water quality samples', 'Handpumps', 'Overheads', 'Margin', 'Contingency', 'VAT',
+      'Exchange rate'].forEach((label) => {
+      app.goto('costing');
+      box(label).value = '';
+      box(label).dispatchEvent(new Event('change', { bubbles: true }));
+      const shown = [box(label).value, String(price(document.querySelector('#page-host').textContent, 'Contract price'))];
+      app.store.set('spine', { stage: 'costing', ledger: {}, signatory: 'A. Kamara' });
+      app.goto('spine');
+      shown.push(String(price(document.querySelector('#page-host').textContent, 'Price to client')));
+      Array.from(document.querySelectorAll('#page-host button')).filter((b) => b.textContent === 'Accept the price')
+        .forEach((b) => b.click());
+      const signed = (app.store.get('spine.ledger') || {}).costing;
+      shown.push(signed && signed.value, signed ? app.signOffFor('costing').notes.length : null);
+      try {
+        shown.push(C.contractFromEstimate(app.derived.estimate, 'C/1', {}).bill.length > 100);
+      } catch (e) {
+        shown.push(e.message);
+      }
+      out[label] = shown;
+    });
+    const back = JSON.parse(kept);
+    app.store.set('costing', back[0]);
+    app.store.set('spine', back[1]);
+    app.goto('design');
+    return out;
+  });
+  await page.evaluate(() => window.GWT.app.recompute());
+  check('costing: an emptied box counts as none of it, in the price on every page and in the price signed',
+    Object.entries(emptied).every(([label, [box, costing, spine, signed, notes, awarded]]) =>
+      box === (label === 'Exchange rate' ? '23' : '0') && /^US\$ \d/.test(costing) && costing === spine &&
+      signed === costing && notes === 0 && awarded === true), JSON.stringify(emptied));
+
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
     const app = window.GWT.app, C = window.GWT.core;

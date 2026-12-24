@@ -274,8 +274,23 @@
     });
   }
 
+  /* What the Costing page's boxes hold, for every page that prices the hole.
+   * A box that was emptied counts as none of it, and an exchange rate as the
+   * toolkit's own. An empty box was no number at all: the bill had no handpump
+   * where the Depth Spine, whose price is the one signed, had one, and a bill
+   * with no figure for its overheads could be neither signed nor awarded. */
+  function costingTyped() {
+    var costing = Object.assign({}, store.get('costing'));
+    ['mobilisation_km', 'wq_samples', 'handpumps', 'overheads', 'margin', 'contingency', 'vat',
+      'inter_site_km'].forEach(function (key) {
+      if (!S.isNum(costing[key])) costing[key] = 0;
+    });
+    if (!(costing.exchange > 0)) costing.exchange = blankState().costing.exchange;
+    return costing;
+  }
+
   function costingOptions() {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     return {
       overheadsPercent: costing.overheads, marginPercent: costing.margin,
       contingencyPercent: costing.contingency, vatPercent: costing.vat,
@@ -290,7 +305,7 @@
     derived.estimate = null; derived.programme = null;
     derived.costInputs = null; derived.costRates = null;
     derived.costNote = '';
-    var costing = store.get('costing');
+    var costing = costingTyped();
     var inputs;
     if (derived.design) {
       inputs = C.inputsFromDesign(derived.design, {

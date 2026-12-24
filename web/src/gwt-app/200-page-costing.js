@@ -2,7 +2,7 @@
   /* --- costing -------------------------------------------------------------- */
 
   PAGES.costing = function () {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     function bindCost(key, rebuild) {
       return function (value) {
         store.set('costing.' + key, value);
