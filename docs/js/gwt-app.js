@@ -741,20 +741,29 @@
    * runs, so two recomputes can overlap - a discharge typed while a sample is
    * still loading. The newest wins. An older one's requests are cancelled
    * and it commits nothing, and until the newest commits, the page keeps
-   * the last complete set of results rather than half of two. */
-  async function recompute() {
+   * the last complete set of results rather than half of two. An older one is
+   * done when the newest is: whoever asked for it goes on to speak of the
+   * results, and a sample was called loaded before anything was read of it. */
+  function recompute() {
     var seq = ++recomputeSeq;
-    recomputeState.running += 1;
-    try {
-      await recomputeInner(seq);
-    } finally {
-      recomputeState.running -= 1;
-      recomputeState.generation += 1;
-    }
+    newestRecompute = (async function () {
+      recomputeState.running += 1;
+      try {
+        await recomputeInner(seq);
+      } finally {
+        recomputeState.running -= 1;
+        recomputeState.generation += 1;
+      }
+      /* an error of the newest one is told to whoever asked for that one */
+      if (seq !== recomputeSeq) await newestRecompute.catch(function () {});
+    }());
+    return newestRecompute;
   }
 
   var recomputeState = { running: 0, generation: 0 };
   var recomputeSeq = 0;
+  /** @type {Promise<void>} */
+  var newestRecompute = Promise.resolve();
 
   /* The order the sheets were always read in, which is the order their
    * notices are shown in. */
