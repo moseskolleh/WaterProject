@@ -486,6 +486,31 @@ def test_the_scale_bar_keeps_clear_of_the_site_and_its_name():
     plt.close(sheet.fig)
 
 
+def test_a_district_is_not_named_beside_the_star_of_a_site():
+    """The name of the lit district stood right beside the star, in the same
+    red, and was read as the name of the site."""
+    lat, lon = 8.64, -10.97
+    fig = plot_admin_map(_site(lat, lon, "Koidu", "Kono"))
+    fig.draw_without_rendering()
+    ax = fig.axes[0]
+    x, y = ax.transData.transform((lon, lat))
+    box = next(t for t in ax.texts if t.get_text() == "Kono").get_window_extent()
+    off = np.hypot(max(box.x0 - x, x - box.x1, 0.0), max(box.y0 - y, y - box.y1, 0.0)) * 72.0 / fig.dpi
+    plt.close(fig)
+    assert off > 20.0
+
+    # an area with no other room is named beside the marker all the same
+    from groundwater.mapping.basemap import NameBoard
+
+    for side, near in ((200.0, False), (44.0, True)):
+        board = NameBoard(lambda points: np.asarray(points, dtype=float), 300.0, 300.0)
+        square = np.array([[50, 50], [50 + side, 50], [50 + side, 50 + side], [50, 50 + side], [50, 50]], dtype=float)
+        board.mark(50 + side / 2, 50 + side / 2, 7.0)
+        x, y = board.inside([square], 30.0, 9.0)
+        gap = max(abs(x - 50 - side / 2) - 15.0, abs(y - 50 - side / 2) - 4.5) - 7.0
+        assert gap >= 1.0 and (gap < 20.0) is near
+
+
 def test_neither_neighbour_is_named_on_the_others_ground(monkeypatch):
     """Guinea and Liberia are one outline in the bundled ground, and either
     name went wherever it had room: LIBERIA stood in Guinea north of Kambia,

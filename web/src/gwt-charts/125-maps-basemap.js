@@ -592,6 +592,8 @@
   /* A name is told to be its own marker's when it is this much nearer to it, in
    * points, than to any other. */
   var TOLD_APART = 1;
+  /* How far an area's name keeps from the markers, in points, where it can. */
+  var AREA_OFF = 20;
   /* A leader is drawn to a marker only where no other lies this near its
    * middle: of two markers nearly on one spot nobody can say which it ends at. */
   var LEADER_TELLS = 5;
@@ -883,14 +885,19 @@
         });
       });
       spots.sort(function (a, b) { return b.score - a.score; });
-      for (var i = 0; i < spots.length; i++) {
-        var box = [spots[i].x - w / 2, spots[i].y - h / 2, spots[i].x + w / 2, spots[i].y + h / 2];
-        if (fits(box, 1)) {
+      /* beside a marker only where the area has no other room for it: the name of
+       * the district beside a site's star was read as the site's */
+      var found = null;
+      [AREA_OFF, 1].some(function (off) {
+        return spots.some(function (spot) {
+          var box = [spot.x - w / 2, spot.y - h / 2, spot.x + w / 2, spot.y + h / 2];
+          if (!fits(box, 1) || !fits(box, off, marks)) return false;
           take(box[0], box[1], box[2], box[3]);
-          return [spots[i].x, spots[i].y];
-        }
-      }
-      return null;
+          found = [spot.x, spot.y];
+          return true;
+        });
+      });
+      return found;
     }
 
     /* The middle and the angle of a name that follows a line, or null: a

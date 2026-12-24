@@ -771,6 +771,22 @@ await withPage(async (page, base, consoleErrors) => {
   check('the boundaries are credited only where one is in the picture',
     JSON.stringify(island) === '[[false,false,false,true],[true,true,true,true]]', JSON.stringify(island));
 
+  /* the lit district's name stood beside the star in the same red, and was read
+   * as the site's */
+  const kono = await page.evaluate(() => {
+    const at = { lon: -10.97, lat: 8.64, label: 'Koidu' }, host = document.createElement('div');
+    host.style.width = '600px';
+    document.body.append(host);
+    host.append(window.GWT.charts.siteMap({ title: 'Location map', site: at, width: 600,
+      home: { name: 'Kono', districts: ['kono'] } }));
+    const name = Array.from(host.querySelectorAll('text')).find((t) => t.textContent === 'Kono');
+    const star = host.querySelector('[data-marker="site"]').getBoundingClientRect(), box = name.getBoundingClientRect();
+    const x = star.x + star.width / 2, y = star.y + star.height / 2, scale = name.getScreenCTM().a;
+    host.remove();
+    return Math.hypot(Math.max(box.left - x, x - box.right, 0), Math.max(box.top - y, y - box.bottom, 0)) / scale;
+  });
+  check('a district is not named beside the star of a site', kono > 20, String(kono));
+
   /* a sounding farther off than the map reaches was left out of it without a
    * word, and the caption starred it all the same. A water point is not missed */
   const past = await page.evaluate(() => {

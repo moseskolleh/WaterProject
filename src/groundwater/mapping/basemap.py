@@ -495,6 +495,8 @@ _TOWN_DOTS = {0: 4.6, 1: 3.6, 2: 2.8, 3: 1.9}
 #: A name is told to be its own marker's when it is this much nearer to it, in
 #: points, than to any other.
 _TOLD_APART = 1.0
+#: How far an area's name keeps from the markers, in points, where it can.
+_AREA_OFF = 20.0
 #: A leader is drawn to a marker only where no other lies this near its middle:
 #: of two markers nearly on one spot nobody can say which the line ends at.
 _LEADER_TELLS = 5.0
@@ -691,7 +693,9 @@ class NameBoard:
         """The middle of a name on an area: well inside it, clear of its edge.
 
         The middle itself is on the area. A name with most of its letters
-        there and its middle over the border was read as the neighbour's.
+        there and its middle over the border was read as the neighbour's. It
+        stands beside a marker only where the area has no other room for it:
+        the name of the district beside a site's star was read as the site's.
         """
         parts = [self.to_points(ring) for ring in rings]
         xy = np.concatenate(parts)
@@ -713,13 +717,13 @@ class NameBoard:
         edge = np.sqrt(((cx[:, None] - every[None, :, 0]) ** 2
                         + (cy[:, None] - every[None, :, 1]) ** 2).min(axis=1))
         score = held * 60.0 + np.minimum(edge, 60.0) * 0.55
-        for i in np.argsort(-score, kind="stable"):
-            if held[i] < need:
-                continue
-            box = (cx[i] - w / 2, cy[i] - h / 2, cx[i] + w / 2, cy[i] + h / 2)
-            if self.fits(box):
-                self.take(*box)
-                return float(cx[i]), float(cy[i])
+        spots = [(float(cx[i]), float(cy[i])) for i in np.argsort(-score, kind="stable") if held[i] >= need]
+        for off in (_AREA_OFF, 1.0):
+            for x, y in spots:
+                box = (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+                if self.fits(box) and self.fits(box, off, self.marks):
+                    self.take(*box)
+                    return x, y
         return None
 
     def along(self, points: np.ndarray, w: float, h: float,
