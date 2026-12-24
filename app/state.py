@@ -95,7 +95,9 @@ Invalidation markers
     ``design_swl_prefilled`` remember what an input was last set from, so a
     new source clears inputs typed for the old one; ``pump_test_in_hand``
     names the pumping test the discharges typed are of, and
-    ``pump_discharges`` holds those typed for others. ``project_just_loaded``
+    ``pump_discharges`` holds those typed for others. ``sheets_away`` holds
+    the pumping tests and the water samples that went with the hole they
+    name, until its log is back. ``project_just_loaded``
     marks the run a project file was applied in (the loaded inputs are not
     cleared on it) and ``_wiz_load_grace`` does the same for the guided
     start's costing step, which may be reached many runs later.
