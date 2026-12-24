@@ -30,6 +30,16 @@ def sample_data():
     return DATA
 
 
+@pytest.fixture(scope="session", autouse=True)
+def letters_as_drawn():
+    """A test measures the words of a figure as the figure was drawn."""
+    import matplotlib
+
+    from groundwater.plotting import LETTERS
+
+    matplotlib.rcParams.update(LETTERS)
+
+
 @pytest.fixture()
 def rokel_ves_a() -> VESSounding:
     ab2 = [1, 2, 3, 3, 4, 5, 7, 10, 10, 15, 20, 30, 40, 40, 50, 70, 70, 80]

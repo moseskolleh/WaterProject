@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
+from groundwater.config import HouseStyle
 from groundwater.plotting import figure_context, save_figure
 
 
@@ -141,3 +142,25 @@ def test_a_figure_closed_while_it_is_drawn_comes_out_the_same(draws, tmp_path, m
     draws(tmp_path / "disturbed.png")
     assert made
     assert (tmp_path / "disturbed.png").read_bytes() == (tmp_path / "alone.png").read_bytes()
+
+
+@pytest.mark.parametrize("hinting", ["default", "force_autohint", "none"])
+def test_a_label_is_as_wide_in_the_picture_as_where_it_was_measured(tmp_path, monkeypatch, hinting):
+    """A figure is laid out at one resolution and saved at another. As
+    matplotlib comes it fits letters to the pixels of each, and a line of a
+    drilling log measured 77 points and was saved 70 wide."""
+    saved_with = []
+    with plt.rc_context({"text.hinting": hinting}):
+        with figure_context():
+            widths = []
+            for dpi in (plt.rcParams["figure.dpi"], HouseStyle().figure_dpi):
+                fig = plt.figure(dpi=dpi)
+                label = fig.text(0.1, 0.1, "Light colour granite with", fontsize=5.78)
+                widths.append(label.get_window_extent().width / dpi)
+                plt.close(fig)
+        assert widths[0] == pytest.approx(widths[1], rel=0.01)
+        # also a figure that is saved after its context has ended
+        fig = plt.figure()
+        monkeypatch.setattr(fig, "savefig", lambda *a, **k: saved_with.append(plt.rcParams["text.hinting"]))
+        save_figure(fig, tmp_path / "figure.png")
+    assert saved_with == ["none"]

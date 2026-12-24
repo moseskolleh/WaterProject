@@ -31,6 +31,11 @@ _DEFAULT = HouseStyle()
 #: point on the paper.
 SMALLEST = 7.8
 
+#: Letters keep their own widths, at any size and on any machine. As matplotlib
+#: comes, it fits them to the pixels of the picture: small ones were up to a
+#: tenth wider where a label was measured than in the picture saved.
+LETTERS = {"font.family": "DejaVu Sans", "text.hinting": "none"}
+
 #: Held while a figure is drawn. matplotlib's settings, its registry of open
 #: figures and its reader of mathematical text are one set for the whole
 #: process, and the web app runs each visitor's page in a thread of its own:
@@ -85,7 +90,7 @@ def figure_context(style: HouseStyle | None = None):
         "legend.fontsize": 9,
         "legend.framealpha": 0.95,
         "legend.edgecolor": "#CCCCCC",
-        "font.family": "DejaVu Sans",
+        **LETTERS,
         "font.size": 10,
         "lines.linewidth": 1.6,
         "figure.dpi": 110,
@@ -297,7 +302,7 @@ def save_figure(fig, path: str | Path, style: HouseStyle | None = None, svg: boo
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # saving draws the whole figure, so it waits its turn as well
-    with DRAWING:
+    with DRAWING, plt.rc_context(LETTERS):
         bounds = "tight" if trim else None
         fig.savefig(path, dpi=style.figure_dpi, bbox_inches=bounds, metadata={"Software": None})
         if svg:
