@@ -10,26 +10,26 @@ the same readings, a step drawdown analysis where the test has steps, and a safe
 range over the assumptions it rests on. Test data dr_timbo_constant_test.xlsx Loaded — click to
 replace Remove Discharge per step Parsed constant discharge test with recovery with 1 pumping series
 and a recovery record. Discharge is often left off the field sheet. Enter the bucket-and-stopwatch
-figures here and every pending result is computed immediately — the value belongs to the project,
-not to the file, so it survives a re-upload. Step Readings Duration (min) Discharge (m³/h) Pumping
-phase 11 30 Data checks Check The test pumped for 30 minutes, below the 240 minutes needed to see
-late-time behaviour; the yield is extrapolated 4.2 log cycles of time to the 365-day design period
-and should be treated as indicative. Check The recovery line does not pass through the origin: it
-meets t/t' = 1 at 21.7 m of residual drawdown (66% of the 32.8 m the recovery started from), where
-Theis recovery requires zero. The residual drawdown is dominated by something the method does not
-model (casing storage, a changing static level or a wrong pumping time), so its transmissivity of
-1.4 m2/day is reported but not adopted. Check With a 5 inch casing and a specific capacity of 0.089
-m3/h per m, casing storage controls the drawdown for the first 117 minutes (Schafer's rule); this
-test pumped for 30 minutes, entirely inside it. The Cooper-Jacob and Theis fits see the borehole
-emptying rather than the aquifer. No fit outside that period can be adopted, so the Cooper-Jacob
-value is adopted only as the best available and the Theis value is reported but not adopted. Check
-The Theis fit returns a storativity of 0.18; no aquifer stores more than about 0.1 of its volume,
-and a value this size is the casing being emptied, not the aquifer draining. The fit is not adopted.
-Check No method fitted to standard (Theis recovery 1.4 m2/day, the recovery line meets t/t' = 1 at
-21.7 m of residual drawdown, 66% of the drawdown the recovery started from, where the method
-requires zero; Cooper-Jacob 0.536 m2/day, its fitted window 3-30 minutes lies inside the 117-minute
-casing-storage period; Theis curve fit 0.469 m2/day, the whole 30-minute test lies inside the
-117-minute casing-storage period). The Cooper-Jacob value of 0.536 m2/day is adopted as the best
+figures here and every pending result is computed immediately — the value is kept in the project for
+this test, not in the file, so it survives a re-upload. Step Readings Duration (min) Discharge
+(m³/h) Pumping phase 11 30 Data checks Check The test pumped for 30 minutes, below the 240 minutes
+needed to see late-time behaviour; the yield is extrapolated 4.2 log cycles of time to the 365-day
+design period and should be treated as indicative. Check The recovery line does not pass through the
+origin: it meets t/t' = 1 at 21.7 m of residual drawdown (66% of the 32.8 m the recovery started
+from), where Theis recovery requires zero. The residual drawdown is dominated by something the
+method does not model (casing storage, a changing static level or a wrong pumping time), so its
+transmissivity of 1.4 m2/day is reported but not adopted. Check With a 5 inch casing and a specific
+capacity of 0.089 m3/h per m, casing storage controls the drawdown for the first 117 minutes
+(Schafer's rule); this test pumped for 30 minutes, entirely inside it. The Cooper-Jacob and Theis
+fits see the borehole emptying rather than the aquifer. No fit outside that period can be adopted,
+so the Cooper-Jacob value is adopted only as the best available and the Theis value is reported but
+not adopted. Check The Theis fit returns a storativity of 0.18; no aquifer stores more than about
+0.1 of its volume, and a value this size is the casing being emptied, not the aquifer draining. The
+fit is not adopted. Check No method fitted to standard (Theis recovery 1.4 m2/day, the recovery line
+meets t/t' = 1 at 21.7 m of residual drawdown, 66% of the drawdown the recovery started from, where
+the method requires zero; Cooper-Jacob 0.536 m2/day, its fitted window 3-30 minutes lies inside the
+117-minute casing-storage period; Theis curve fit 0.469 m2/day, the whole 30-minute test lies inside
+the 117-minute casing-storage period). The Cooper-Jacob value of 0.536 m2/day is adopted as the best
 available, so the yield rests on a fit that does not meet it. Field data Pumping test overview Time
 since pumping started (min) Water level (m below datum) Pumping phase (2.93 m³/h) Recovery Static
 water level 9.44 m Test pump intake 67 m Borehole bottom 70 m Water level through the pumping and

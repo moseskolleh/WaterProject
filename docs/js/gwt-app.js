@@ -123,12 +123,18 @@
       reports: { queue: [], held: [] },
       sources: {},
       ves: { preferredOrder: [] },
+      /* manualDischarges: the discharges typed, by test and step: see takeTest */
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
       /* the hole the design, the signatures and the overburden typed are of
        * (C.holeKey of its log, '' before there is a log), and those put away
        * for other holes, by key: see takeHole */
       hole: '', holes: {},
+      /* the hole the site details are of, with its names as its log has them,
+       * those of the details that its sheets gave, the details put away for
+       * other holes, by key, and their tests and samples, by name: see
+       * takeSite and takeSheets */
+      siteOf: { hole: '', log: null, given: {}, others: {}, sheets: {} },
       costing: {
         /* overburden_m: null takes it from the drilling log or the sounding */
         overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,
@@ -155,9 +161,13 @@
       /* per report kind: { requirementKey: {reason, by} } */
       overrides: {},
       asset: null,
+      /* the hole the asset record and the documents issued are of, and those
+       * put away for other holes, by key: see takeRecords */
+      records: { hole: '', others: {} },
       seasonal: {},
-      /* due: the contract's completion date, for the contractor scorecards */
-      procurement: { contract: null, decision: null, measured: {}, variations: [],
+      /* site: the site details the contract was awarded for. due: the
+       * contract's completion date, for the contractor scorecards */
+      procurement: { contract: null, decision: null, site: null, measured: {}, variations: [],
         number: 1, date: '', previous: 0, due: '' },
       /* 'auto' follows the device's light or dark setting; the theme button
        * goes round auto, light, dark */
@@ -793,6 +803,10 @@
       throw e2;
     }
     if (seq !== recomputeSeq) return;
+    if (takeSheets(next)) {
+      await recomputeInner(seq);
+      return;
+    }
 
     next.analysis = null;
     next.analysisNote = null;
@@ -813,6 +827,7 @@
     derived.log = next.log;
     takeHole();
     derived.test = next.test;
+    takeTest();
     derived.analysis = next.analysis;
     derived.analysisNote = next.analysisNote;
     derived.sample = next.sample;
@@ -822,9 +837,13 @@
       notices.forEach(function (n) { if (n[0] === role) S.toast(n[1], n[2]); });
     });
 
+    takeSite();
     adoptSiteMetadata();
+    /* the top of the page names the project by them */
+    renderChrome();
     rebuildDesign();
     rebuildCosting();
+    takeRecords();
     /* the soundings the cache could not answer, inverted without holding up
      * the page, which is drawn again once they are in */
     if (inverting) inverting().then(refresh);
@@ -870,25 +889,137 @@
     rebuildCosting();
   }
 
+  function filled(value) { return value !== '' && value !== null && value !== undefined; }
+
   /* The first sheet that carries a header block seeds the project metadata,
    * and later sheets only fill blanks - a typo in one sheet must not overwrite
-   * a value the analyst has already corrected. */
+   * a value the analyst has already corrected.
+   *
+   * Once a second hole has been in hand, a test or a sample in its box may be
+   * the first one's. It then fills a blank only where it names this hole. */
   function adoptSiteMetadata() {
-    var site = store.get('site');
-    var candidates = [derived.log, derived.test, derived.sample]
-      .concat(derived.soundings || [])
-      .filter(Boolean).map(function (o) { return o.site; }).filter(Boolean);
+    var site = Object.assign({}, store.get('site')), held = store.get('siteOf') || {};
+    var several = severalHoles();
+    var sheets = [derived.log, derived.test, derived.sample].concat(derived.soundings || [])
+      .filter(function (sheet) {
+        return sheet && sheet.site && (!several || sheet === derived.log || sameHole(sheet, held.log));
+      });
     var changed = false;
-    candidates.forEach(function (source) {
+    sheets.forEach(function (sheet) {
       Object.keys(site).forEach(function (key) {
-        var value = source[key];
-        var empty = site[key] === '' || site[key] === null || site[key] === undefined;
-        if (empty && value !== '' && value !== null && value !== undefined) {
-          site[key] = value; changed = true;
-        }
+        if (!filled(site[key]) && filled(sheet.site[key])) { site[key] = sheet.site[key]; changed = true; }
       });
     });
     if (changed) store.set('site', site);
+    if (!derived.log || store.get('hole') !== held.hole) return;
+    /* what the sheets of this hole say, to be told later from what was typed */
+    var given = {};
+    Object.keys(site).forEach(function (key) {
+      if (sheets.some(function (sheet) { return sheet.site[key] === site[key]; })) given[key] = site[key];
+    });
+    store.set('siteOf', Object.assign({ others: {} }, held, { given: given }));
+  }
+
+  function severalHoles() {
+    return Object.keys((store.get('siteOf') || {}).others || {}).length > 0;
+  }
+
+  /* The site details of a sheet that names another hole than the one in hand,
+   * or null. With one hole they are the project's, however it is spelt. */
+  function placeOfAnother(sheet) {
+    return severalHoles() && derived.log && sheet && sheet.site && sheet.site.community &&
+      !sameHole(sheet, derived.log) ? Object.assign({}, blankState().site, sheet.site) : null;
+  }
+
+  /* The pumping test and the water sample go with the hole they name, before
+   * anything is worked out from what was `read`: a second borehole's reports
+   * gave the first one's yield, water level and verdict on its water as its
+   * own. A sheet that does not name the last hole, by community and reference,
+   * stays in its box. The first hole gets its own back with its log, into a
+   * box that is empty. True where a box changed. */
+  function takeSheets(read) {
+    var held = store.get('siteOf') || {}, log = read.log;
+    if (!log || !held.log || C.holeKey(log) === C.holeKey({ site: {} }) || sameHole(held.log, log)) return false;
+    var name = function (hole) {
+      return S.normaliseKey(hole.borehole_ref) + ' ' + S.normaliseKey((hole.site || {}).community);
+    };
+    var sources = Object.assign({}, store.get('sources')), away = Object.assign({}, held.sheets);
+    var left = {}, own = away[name(log)] || {}, back = {}, moved = false;
+    [['pumping', read.test], ['quality', read.sample]].forEach(function (pair) {
+      var role = pair[0], sheet = pair[1];
+      if (sources[role] && sheet && sameHole(sheet, held.log)) {
+        left[role] = sources[role];
+        delete sources[role];
+        moved = true;
+      }
+      if (!sources[role] && own[role]) {
+        sources[role] = own[role];
+        moved = true;
+      } else if (own[role]) back[role] = own[role];
+    });
+    if (!moved) return false;
+    if (Object.keys(left).length) away[name(held.log)] = Object.assign({}, away[name(held.log)], left);
+    if (Object.keys(back).length) away[name(log)] = back; else delete away[name(log)];
+    store.set('siteOf', Object.assign({}, held, { sheets: away }));
+    store.set('sources', sources);
+    if (Object.keys(left).length) {
+      S.toast((left.pumping && left.quality ? 'The pumping test and the water sample are'
+        : left.pumping ? 'The pumping test is' : 'The water sample is') + ' of ' + held.log.borehole_ref +
+        ' at ' + held.log.site.community + ', and will be back with its drilling log.', 'warn');
+    }
+    return true;
+  }
+
+  /* By name: one community and one reference, both written. */
+  function sameHole(a, b) {
+    var ref = S.normaliseKey(a.borehole_ref);
+    return !!ref && ref === S.normaliseKey(b.borehole_ref) &&
+      S.normaliseKey((a.site || {}).community) === S.normaliseKey((b.site || {}).community);
+  }
+
+  /* The site details that are one hole's own, and those it shares with its
+   * village. The others say whose project it is. */
+  var OF_THE_HOLE = ['easting', 'northing', 'utm_zone', 'elevation_m', 'date'];
+  var OF_THE_VILLAGE = ['community', 'chiefdom', 'district'];
+
+  /* The site details go with the hole, as its design does (takeHole): under
+   * another hole's log the reports went on naming the last one's village and
+   * mapping its position. What the last hole's sheets gave goes, and what was
+   * typed of where it is; what was typed of the project stays where the new
+   * log says nothing of it. So do the names of those who had its reports
+   * issued with something outstanding: they stand for that hole. The last hole
+   * gets its own back with its log. A log that is taken out, or a file with
+   * nothing of a hole in it, changes nothing here, and the same hole's log
+   * corrected leaves what was typed. */
+  function takeSite() {
+    var log = derived.log, hole = store.get('hole');
+    if (!log || !hole || hole === C.holeKey({ site: {} })) return;
+    var held = store.get('siteOf') || {}, others = Object.assign({}, held.others);
+    if (held.hole && held.hole !== hole) {
+      var site = store.get('site'), given = held.given || {}, blank = blankState().site;
+      var corrected = sameHole(held.log, log), waived = store.get('overrides') || {};
+      if (!corrected) others[held.hole] = { site: site, overrides: waived };
+      var own = Object.prototype.hasOwnProperty.call(others, hole) ? others[hole] : {};
+      delete others[hole];
+      var next = own.site || Object.assign({}, site);
+      var says = log.site || {}, village = S.normaliseKey(site.community) === S.normaliseKey(says.community);
+      if (!own.site) Object.keys(site).forEach(function (key) {
+        var typed = filled(site[key]) && site[key] !== given[key];
+        var stays = corrected ? typed
+          : OF_THE_VILLAGE.indexOf(key) >= 0 ? village && (typed || !filled(says[key]))
+            : OF_THE_HOLE.indexOf(key) < 0 && typed && !filled(says[key]);
+        if (!stays) next[key] = blank[key] === undefined ? null : blank[key];
+      });
+      store.set('site', next);
+      if (!corrected) {
+        /* the survey is of no one hole */
+        waived = Object.assign({}, waived);
+        C.BOREHOLE_KINDS.forEach(function (kind) { if (kind !== 'geophysical') delete waived[kind]; });
+        store.set('overrides', Object.assign({}, own.overrides, waived));
+      }
+    }
+    store.set('siteOf', { hole: hole, others: others, given: held.given || {}, sheets: held.sheets || {},
+      log: { borehole_ref: log.borehole_ref, site: { community: (log.site || {}).community } } });
   }
 
   /* The one pump intake depth every document prints (C.pumpIntakeDepth):
@@ -915,12 +1046,14 @@
       : (derived.log && derived.log.total_depth_m) || (interp && interp.max_drilling_depth_m);
     if (!S.isNum(totalDepth)) return;
     var rec = derived.analysis ? derived.analysis.yield_recommendation : null;
+    var advised = recommendedIntake()[0], intake = S.isNum(custom.pumpIntake) ? custom.pumpIntake : advised;
     try {
       derived.design = C.designBorehole({
         log: derived.log, interpretation: interp,
         staticWaterLevelM: swl === undefined ? null : swl,
-        pumpIntakeM: custom.pumpIntake !== null && custom.pumpIntake !== undefined
-          ? custom.pumpIntake : recommendedIntake()[0],
+        pumpIntakeM: intake,
+        pumpIntakeBy: intake !== advised ? 'analyst'
+          : (rec && advised !== rec.pump_installation_depth_m ? 'seasonal' : ''),
         /* the shallowest intake the test supports, whoever chose the depth:
          * the design moves an intake up out of a screen only as far as that */
         pumpIntakeFloorM: rec
@@ -975,6 +1108,28 @@
     store.set('costing.overburden_m', S.isNum(own.overburden_m) ? own.overburden_m : null);
   }
 
+  /* The discharges typed on the Pumping test page are kept by the test they
+   * were typed for (C.testKey), so that another borehole's sheet is analysed at
+   * its own. A project from before that has them by step alone: they are those
+   * of the test it came with. */
+  function takeTest() {
+    var typed = store.get('pumping.manualDischarges') || {}, held = {}, loose = {};
+    Object.keys(typed).forEach(function (key) {
+      (typed[key] && typeof typed[key] === 'object' ? held : loose)[key] = typed[key];
+    });
+    if (!derived.test || !Object.keys(loose).length) return;
+    held[C.testKey(derived.test)] = loose;
+    store.set('pumping.manualDischarges', held);
+  }
+
+  function typeDischarge(test, step, value) {
+    var typed = Object.assign({}, store.get('pumping.manualDischarges')), key = C.testKey(test);
+    var own = Object.assign({}, typed[key]);
+    own[step] = value;
+    typed[key] = own;
+    store.set('pumping.manualDischarges', typed);
+  }
+
   /* The rate catalogue with the analyst's edits applied. Used by the Costing
    * page and by the Depth Spine, which signs off the number it shows. */
   function costingRates() {
@@ -982,14 +1137,39 @@
     return C.loadRates().map(function (rate) {
       var override = overrides[rate.code];
       /* an edited rate keeps its relative spread, so the cost distribution
-       * is drawn around the rate typed */
-      return override === undefined || override === null || override === ''
+       * is drawn around the rate typed; nobody is paid for work done to them */
+      return override === undefined || override === null || override === '' || Number(override) < 0
         ? rate : C.rateWithLikely(rate, Number(override));
     });
   }
 
+  /* The least each box of the Costing page can hold, as on the desktop app's
+   * page, and those that count whole things. */
+  var COST_LEAST = { mobilisation_km: 0, wq_samples: 0, handpumps: 0, overheads: 0, margin: 0,
+    contingency: 0, vat: 0, programme_n: 1, success_rate: 1, inter_site_km: 0 };
+  var COST_COUNTS = ['wq_samples', 'handpumps', 'programme_n'];
+
+  /* What the Costing page's boxes hold, for every page that prices the hole.
+   * A box that was emptied counts as none of it, and an exchange or a success
+   * rate as the toolkit's own. An empty box was no number at all: the bill had
+   * no handpump where the Depth Spine, whose price is the one signed, had one,
+   * and a bill with no figure for its overheads could be neither signed nor
+   * awarded. Half a borehole stopped the page the same way, and a number below
+   * none took money off the price. */
+  function costingTyped() {
+    var costing = Object.assign({}, store.get('costing')), start = blankState().costing;
+    if (!S.isNum(costing.success_rate)) costing.success_rate = start.success_rate;
+    Object.keys(COST_LEAST).forEach(function (key) {
+      var value = S.isNum(costing[key]) ? costing[key] : 0;
+      costing[key] = Math.max(COST_COUNTS.indexOf(key) < 0 ? value : Math.round(value), COST_LEAST[key]);
+    });
+    costing.success_rate = Math.min(costing.success_rate, 100);
+    if (!(costing.exchange > 0)) costing.exchange = start.exchange;
+    return costing;
+  }
+
   function costingOptions() {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     return {
       overheadsPercent: costing.overheads, marginPercent: costing.margin,
       contingencyPercent: costing.contingency, vatPercent: costing.vat,
@@ -1004,7 +1184,7 @@
     derived.estimate = null; derived.programme = null;
     derived.costInputs = null; derived.costRates = null;
     derived.costNote = '';
-    var costing = store.get('costing');
+    var costing = costingTyped();
     var inputs;
     if (derived.design) {
       inputs = C.inputsFromDesign(derived.design, {
@@ -1319,6 +1499,13 @@
 
   /* --------------------------------------------------------------- uploading */
 
+  /* Whether the sheet of a box could be read. One that could not has said why,
+   * and was announced as loaded all the same. */
+  function sheetRead(role) {
+    return role === 'ves' ? !!(derived.soundings || []).length
+      : !!derived[{ drilling: 'log', pumping: 'test', quality: 'sample' }[role]];
+  }
+
   function uploadZone(role, label, hint, accept) {
     var sources = store.get('sources') || {};
     var loaded = sources[role];
@@ -1330,7 +1517,8 @@
       },
     }, [
       el('strong', loaded ? loaded.name : label),
-      el('span', loaded ? 'Loaded — click to replace' : (hint || 'Click or drop the file here')),
+      el('span', loaded ? (sheetRead(role) || recomputeState.running ? 'Loaded' : 'Not read') +
+        ' — click to replace' : (hint || 'Click or drop the file here')),
     ]);
 
     async function take(file) {
@@ -1342,7 +1530,7 @@
         if (role === 'ves') inversionsStopped = false;
         await S.withBusy($('#page-host'), 'Reading ' + file.name + '…', recompute);
         render();
-        S.toast(file.name + ' loaded.', 'ok');
+        if (sheetRead(role)) S.toast(file.name + ' loaded.', 'ok');
         await inversionsSettled();
       } catch (e) {
         S.toast('Could not read ' + file.name + ': ' + e.message, 'error');
@@ -1826,7 +2014,7 @@
     }
     var cfg = config();
     var depth = C.depthSpread(survey.range, cfg);
-    var costing = store.get('costing');
+    var costing = costingTyped();
     held = {
       range: survey.range, p: p, programmeEstimate: derived.programme,
       single: C.sampleCost(derived.costInputs, derived.costRates,
@@ -3859,7 +4047,10 @@
           custom.pumpIntake !== null && custom.pumpIntake !== undefined
             ? custom.pumpIntake : recommendedIntake()[0],
           function (v) { setDesign({ pumpIntake: v }); render(); }),
-          'from the yield recommendation unless overridden'),
+          S.isNum(custom.pumpIntake) && S.isNum(recommendedIntake()[0]) &&
+            custom.pumpIntake !== recommendedIntake()[0]
+            ? 'typed, the recommendation is ' + C.formatG(recommendedIntake()[0]) + ' m'
+            : 'from the yield recommendation unless overridden'),
       ]),
       uploadZone('drilling', 'Drilling log (.xlsx)',
         'Optional — screens follow the logged water strikes when present'),
@@ -3971,7 +4162,8 @@
         S.stat('Annular fill', C.formatG(design.gravel_pack[0]) + '–' +
           C.formatG(design.gravel_pack[1]) + ' m', design.annular_fill_label),
         hasIntake ? S.stat('Pump intake', C.formatG(design.pump_intake_m) + ' m',
-          'below the top of the casing') : null,
+          'below the top of the casing' +
+          (design.pump_intake_by === 'analyst' ? ', set by the analyst' : '')) : null,
       ].filter(Boolean)),
       /* every flag the design raised, warnings and errors included: the thin
        * annulus and the moved pump intake used to reach no page */
@@ -4122,6 +4314,13 @@
         S.toast('Enter who is signing first.', 'warn');
         return;
       }
+      /* the figures on the page are of the design before a screen that the
+       * keys have only just moved, and the signature would go with them */
+      if (leaveKeys()) {
+        S.toast('A screen was moved just now. The figures are those of the design with it: ' +
+          'look at them, then sign.', 'warn');
+        return;
+      }
       store.set('spine.overriding', null);
       spineDecide(spec.stage, Object.assign({
         stage: spec.stage, recommended: said.recommended, signatory: name,
@@ -4180,16 +4379,17 @@
   }
 
   /* Where a page prints the yield recommendation's pump intake and the
-   * borehole design has moved that depth out of a screen into plain casing,
-   * say so in the design's words: the design page, the drawing and the
+   * borehole design has another, moved out of a screen into plain casing or
+   * set by the analyst, say so: the design page, the drawing and the
    * completion and handover reports all print design.pump_intake_m. */
   function pumpIntakeMovedNote() {
     var design = derived.design;
     if (!design || !design.flags) return null;
     var moved = design.flags.filter(function (f) { return f.code === 'pump_intake_moved'; });
-    if (!moved.length) return null;
+    var typed = design.pump_intake_by === 'analyst';
+    if (!moved.length && !typed) return null;
     return el('div.callout', [
-      el('p', moved[0].message),
+      el('p', typed ? 'The analyst has set the pump intake on the Borehole design page.' : moved[0].message),
       el('p.muted', 'The borehole design and the completion and handover reports ' +
         'print the intake at ' + C.formatG(design.pump_intake_m) + ' m.'),
     ]);
@@ -4211,7 +4411,7 @@
   function commitSpineScreens(screens) {
     var held = handleInUse();
     /* a move that still waits for the keys to rest does not come after this one */
-    clearTimeout(keysResting);
+    restKeys(null);
     setDesign({ screens: screens && screens.length
       ? screens.map(function (s) { return [s.top, s.base]; }) : null });
     keepInPlace(function () {
@@ -4271,7 +4471,22 @@
 
   /* How long after the last key press the screens count as left where they
    * are, and the move that waits for it. */
-  var KEYS_REST_MS = 500, keysResting = 0;
+  var KEYS_REST_MS = 500, keysResting = 0, keysMove = null;
+
+  function restKeys(move) {
+    clearTimeout(keysResting);
+    keysMove = move;
+    if (move) keysResting = setTimeout(leaveKeys, KEYS_REST_MS);
+  }
+
+  /* Leave the screens where the keys have them, without waiting any longer.
+   * True where the design is another one by it. */
+  function leaveKeys() {
+    var move = keysMove, design = derived.design;
+    restKeys(null);
+    if (move) move();
+    return derived.design !== design;
+  }
 
   /* Direct manipulation of the screened intervals. Moving a screen moves the
    * drawing alone, because a pointer has to feel attached to what it is
@@ -4333,7 +4548,7 @@
        * with it: the pointer is held by the box, which stays */
       holder.setPointerCapture(event.pointerId);
       pointer = event.pointerId;
-      clearTimeout(keysResting);
+      restKeys(null);
       if (part.edge !== 'body') event.target.focus({ preventScroll: true });
 
       function move(e) {
@@ -4362,8 +4577,7 @@
       event.preventDefault();
       if (pointer !== null) return;
       show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
-      clearTimeout(keysResting);
-      keysResting = setTimeout(function () { leave(drawn); }, KEYS_REST_MS);
+      restKeys(function () { leave(drawn); });
     });
   }
 
@@ -4393,7 +4607,7 @@
       el('div.btn-row', [button('Borehole design', function () { goto('design'); })]))];
     }
 
-    var view;
+    var view, costing = costingTyped();
     try {
       view = C.buildSpineView({
         name: store.get('site.community') || 'Borehole',
@@ -4401,13 +4615,13 @@
         /* the project's design, the one every page and report draws */
         design: derived.design,
         assessment: derived.assessment, config: config(),
-        mobilisationDistanceKm: store.get('costing.mobilisation_km') || 0,
+        mobilisationDistanceKm: costing.mobilisation_km,
         /* the same rates and percentages the Costing page uses: the spine's
          * price is the one a named person signs */
         costing: Object.assign({
           rates: costingRates(),
-          wqSamples: store.get('costing.wq_samples'),
-          handpumps: store.get('costing.handpumps'),
+          wqSamples: costing.wq_samples,
+          handpumps: costing.handpumps,
           overburdenM: overburdenFromData(),
         }, costingOptions()),
       });
@@ -4521,7 +4735,9 @@
             y.safetyFactor),
           S.stat('Transmissivity', y.transmissivity + ' m²/day', 'preferred method'),
           S.stat('Pump intake', intakeM + ' m', 'below the top of the casing' +
-            (intakeMoved ? ', moved to plain casing from the ' + y.pumpDepthM +
+            (intakeMoved ? ', ' + ({ analyst: 'set by the analyst and not at',
+              seasonal: 'set for the drought-year low, deeper than' }[derived.design.pump_intake_by] ||
+              'moved to plain casing from') + ' the ' + y.pumpDepthM +
               ' m the yield recommendation asked for' : '')),
           S.stat('Specific capacity', y.specificCapacity + ' m³/h per m'),
         ]),
@@ -4821,8 +5037,8 @@
         ' and ' + (test.recovery_time_min ? 'a' : 'no') + ' recovery record.'),
       el('p.muted', 'Discharge is often left off the field sheet. Enter the ' +
         'bucket-and-stopwatch figures here and every pending result is computed ' +
-        'immediately — the value belongs to the project, not to the file, so it ' +
-        'survives a re-upload.'),
+        'immediately — the value is kept in the project for this test, not in the ' +
+        'file, so it survives a re-upload.'),
       S.table([
         { key: 'label', label: 'Step' },
         { key: 'n', label: 'Readings', align: 'right' },
@@ -4833,7 +5049,7 @@
           label: step.label, n: step.time_min.length,
           tmax: C.fmtNum(Math.max.apply(null, step.time_min)),
           q: S.numberInput(step.discharge_m3_per_h, function (value) {
-            store.set('pumping.manualDischarges.' + step.step_number, value);
+            typeDischarge(test, step.step_number, value);
             recompute().then(refresh);
           }, { step: 'any', class: 'input cell cell-narrow',
             'aria-label': 'Discharge (m³/h), ' + step.label }),
@@ -5111,7 +5327,7 @@
    * ---------------------------------------------------------------------- */
 
   function procurementState() {
-    return Object.assign({ contract: null, decision: null, measured: {}, variations: [],
+    return Object.assign({ contract: null, decision: null, site: null, measured: {}, variations: [],
       number: 1, date: '', previous: 0, due: '' }, store.get('procurement') || {});
   }
 
@@ -5169,6 +5385,9 @@
                     }),
                   /* the price signed for it, which the certificates print */
                   decision: spineLedger().costing || null,
+                  /* and where its works are: the site details follow the log
+                   * of the hole in hand, which may be the next one's by then */
+                  site: Object.assign({}, site),
                   measured: {}, variations: [], number: 1, previous: 0,
                 });
                 S.toast('Contract frozen.', 'ok');
@@ -5196,7 +5415,7 @@
     var due = String(state.due || '');
     nodes.push(card('Contract', [
       S.statRow([
-        S.stat('Reference', contract.ref),
+        S.stat('Reference', contract.ref, (state.site || {}).community ? 'works at ' + state.site.community : ''),
         S.stat('Contract sum', C.money0(certificate.contract_sum_usd)),
         S.stat('Revised sum', C.money0(certificate.revised_sum_usd),
           'contract plus variations'),
@@ -5214,7 +5433,7 @@
         ? el('div.callout.callout-warn', el('p', C.phrase('scorecards.page_due_unread'))) : null,
       el('div.btn-row', [
         button('Start again from the estimate', function () {
-          saveProcurement({ contract: null, decision: null, measured: {}, variations: [] });
+          saveProcurement({ contract: null, decision: null, site: null, measured: {}, variations: [] });
         }, { variant: 'ghost' }),
       ]),
     ].filter(Boolean)));
@@ -5349,14 +5568,16 @@
             /* the price signed for this contract, not the one on today's
              * estimate, which goes on moving after the award */
             var signed = C.contractDecision(state.decision, spineLedger().costing, contract);
-            var builder = await GWT.docx.paymentCertificate({
-              style: config().style, contract: contract, certificate: certificate,
-              signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
-              /* a certificate makes no claim about the water, so it is not
-               * held back by the costing gate's design requirements */
-              readiness: reportReadiness('procurement'),
-              areaNote: areaNote(), areaMaps: await areaFigures(false),
-              issue: issueFor('procurement'),
+            var builder = await withSite(state.site || {}, async function () {
+              return GWT.docx.paymentCertificate({
+                style: config().style, contract: contract, certificate: certificate,
+                signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
+                /* a certificate makes no claim about the water, so it is not
+                 * held back by the costing gate's design requirements */
+                readiness: reportReadiness('procurement'),
+                areaNote: areaNote(), areaMaps: await areaFigures(false),
+                issue: issueFor('procurement'),
+              });
             });
             var name = 'IPC_' + certificate.number + '.docx';
             var bytes = await builder.build();
@@ -5514,7 +5735,7 @@
   /* --- costing -------------------------------------------------------------- */
 
   PAGES.costing = function () {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     function bindCost(key, rebuild) {
       return function (value) {
         store.set('costing.' + key, value);
@@ -5661,9 +5882,7 @@
         return {
           code: rate.code, stage: rate.stage, item: rate.item, unit: rate.unit,
           min: S.thousands(working[0], 2), max: S.thousands(working[2], 2),
-          rate: S.numberInput(
-            (costing.rateOverrides || {})[rate.code] !== undefined
-              ? costing.rateOverrides[rate.code] : rate.unit_cost_usd,
+          rate: S.numberInput(workingRates[i].unit_cost_usd,
             function (value) {
               store.set('costing.rateOverrides.' + rate.code, value);
               rebuildCosting(); render();
@@ -9912,6 +10131,44 @@
     return record;
   }
 
+  /* The asset record, the documents issued and the identifier typed for the
+   * handover sheet are one borehole's. They stayed when another hole's log was
+   * loaded, whose handover sheet and record then had the last one's
+   * identifier. They are put away under their hole, as its design is
+   * (takeHole), and come back with its log. A log that puts the borehole where
+   * a record says it is, is of that borehole, corrected. The desktop app's
+   * take_records does the same. */
+  function takeRecords() {
+    var log = derived.log, hole = C.holeKey(log);
+    if (!log || hole === C.holeKey({ site: {} })) return;
+    var held = store.get('records') || {}, others = Object.assign({}, held.others);
+    var asset = store.get('asset') || null, handover = store.get('handover') || {}, id = '';
+    var placed = log.site && S.isNum(log.site.easting) && S.isNum(log.site.northing);
+    try { id = C.mintAssetId(placed ? log.site : store.get('site')); } catch (e) { /* no position: no identifier */ }
+    if (held.hole && held.hole !== hole && !(id && asset && asset.asset_id === id)) {
+      others[held.hole] = { asset: asset, issued: store.get('issued') || [], assetId: handover.assetId || '' };
+      var key = [hole].concat(Object.keys(others)).filter(function (k) {
+        var kept = Object.prototype.hasOwnProperty.call(others, k) ? others[k] : null;
+        return kept && (k === hole || (id && kept.asset && kept.asset.asset_id === id));
+      })[0];
+      var own = key === undefined ? {} : others[key];
+      delete others[key];
+      store.set('asset', own.asset || null);
+      store.set('issued', C.cleanIssueRecords(own.issued || []));
+      store.set('handover', Object.assign({}, handover, { assetId: own.assetId || '' }));
+    }
+    store.set('records', { hole: hole, others: others });
+  }
+
+  /* The issue records of every borehole of this project, for a document that
+   * is checked against them: those in hand, and those put away. */
+  function heldIssueRecords() {
+    var others = (store.get('records') || {}).others || {};
+    return Object.keys(others).reduce(function (all, hole) {
+      return all.concat(C.issueRecordsOf(others[hole]));
+    }, C.issueRecordsOf({ issued: store.get('issued') || [], asset: store.get('asset') }));
+  }
+
   function reportReadiness(kind) {
     var state = projectState();
     /* What the report's decision numbers are read from (PLAN.md step 3.6),
@@ -10255,8 +10512,25 @@
     ]);
   }
 
+  /* What a report is made of. A result worked out again is a new object, and
+   * what is typed is compared by what it says. */
+  function reportMadeOf() {
+    return [derived.log, derived.test, derived.analysis, derived.sample, derived.assessment,
+      derived.design, derived.estimate, derived.programme, derived.interpretations].concat(
+      ['site', 'config', 'spine.ledger', 'handover', 'supervision', 'seasonal', 'ves', 'overrides']
+        .map(function (key) { return JSON.stringify(store.get(key)); }));
+  }
+
+  /* A report takes some seconds, and the rest of the app is live meanwhile: a
+   * screen moved on another page was drawn in it above the signature of the
+   * design before. Such a report goes to nobody. It is made again of what
+   * there is now, or not at all where another project was opened. */
   async function buildReport(kind, extra, node) {
     var host = node ? node.closest('.card') : $('#page-host');
+    var project, madeOf, overtaken = false;
+    function changed() {
+      return reportMadeOf().some(function (part, i) { return part !== madeOf[i]; });
+    }
     /* the document writer, and the maps every report opens on; the page has
      * usually loaded the rest already, but a report can be asked for from
      * anywhere */
@@ -10272,6 +10546,8 @@
     charts.usePrintPalette(true);
     try {
       await S.withBusy(host, 'Building the report…', async function () {
+        project = store.state;
+        madeOf = reportMadeOf();
         var cfg = config();
         var context = {
           style: cfg.style, site: store.get('site'),
@@ -10281,10 +10557,18 @@
         };
         /* every report opens on where it is; the three reports that argue
          * from the ground carry the aquifer and geology setting too */
-        context.areaNote = areaNote();
-        context.areaMaps = await areaFigures(
-          kind === 'geophysical' || kind === 'completion' || kind === 'handover',
-          kind === 'geophysical' ? null : []);
+        var setting = async function () {
+          context.site = store.get('site');
+          context.areaNote = areaNote();
+          context.areaMaps = await areaFigures(
+            kind === 'geophysical' || kind === 'completion' || kind === 'handover',
+            kind === 'geophysical' ? null : []);
+        };
+        /* the report on a test or a sample is about the place its sheet names,
+         * which may be another hole's than the log in hand */
+        var elsewhere = kind === 'pumping' ? placeOfAnother(derived.test)
+          : kind === 'quality' ? placeOfAnother(derived.sample) : null;
+        await (elsewhere ? withSite(elsewhere, setting) : setting());
         if (kind === 'pumping' && derived.analysis) {
           context.seasonal = currentSeasonal(derived.analysis);
         }
@@ -10607,20 +10891,31 @@
           builder = await docx.handoverReport(context);
         }
 
+        var reportBytes = await builder.build();
+        if (store.state !== project || changed()) throw new Error('the project changed meanwhile.');
+
         var filename = S.slug(siteLabel()) + '_' + kind + '_report.docx';
-        /* saved first: the builder has no record until it has built the document */
-        var reportBytes = await builder.save(filename);
+        S.download(filename, reportBytes,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         recordIssue(builder.record, filename, reportBytes);
         /* what the report predicts goes into the ledger as it is issued */
         if (kind === 'geophysical') recordSurveyPredictions();
         S.toast(savedWords(filename, builder.record), 'ok');
       });
     } catch (e) {
-      S.toast('Could not build the report: ' + e.message, 'error');
-      console.error(e);
+      /* a design that is gone halfway fails in its own words */
+      if (madeOf && store.state !== project) {
+        S.toast('Could not build the report: another project was opened meanwhile.', 'error');
+      } else if (madeOf && changed()) {
+        overtaken = true;
+      } else {
+        S.toast('Could not build the report: ' + e.message, 'error');
+        console.error(e);
+      }
     } finally {
       charts.usePrintPalette(false);
     }
+    if (overtaken) await buildReport(kind, extra, node);
   }
 
   /* --- the desk study (PLAN.md step 4.4) ------------------------------------
@@ -10722,7 +11017,7 @@
     bundle: /** @type {Uint8Array|null} */ (null) };
 
   function verifyRecords() {
-    var held = C.issueRecordsOf({ issued: store.get('issued') || [], asset: store.get('asset') });
+    var held = heldIssueRecords();
     verifySession.files.forEach(function (file) { held = held.concat(file.records); });
     var records = C.cleanIssueRecords(held);
     /* none held and no file added: nothing was given to check against */

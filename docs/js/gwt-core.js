@@ -16521,9 +16521,11 @@
       add(fy(depth) - 1.4, x + casing - 1.6, [['bottom plug at ' + formatG(depth) + ' m', false]]);
     }
     if (intake !== null) {
-      /* the intake is always the recommended one: an as-built record carries
-       * the screens the crew set, but no record of a pump */
-      add(fy(intake), x + 3.4, [['pump intake ' + formatG(intake) + ' m (recommended)', false],
+      /* the intake is the recommended one or the analyst's: an as-built record
+       * carries the screens the crew set, but no record of a pump */
+      add(fy(intake), x + 3.4, [[design.pump_intake_by === 'analyst'
+        ? phrase('design.intake_analyst', { intake: formatG(intake) })
+        : 'pump intake ' + formatG(intake) + ' m (recommended)', false],
         [pump === 'submersible' ? named : '', true]], SHEET_COLOURS.pumping);
     }
     return calls.sort(function (a, b) { return a.y - b.y || a.order - b.order; });
@@ -17280,6 +17282,7 @@
      * recommendation cannot know where the screens are; the design can. */
     var intake = spec.pumpIntakeM === undefined ? null : spec.pumpIntakeM;
     var intakeFloor = spec.pumpIntakeFloorM === undefined ? null : spec.pumpIntakeFloorM;
+    var intakeBy = spec.pumpIntakeBy || '', typed = intakeBy === 'analyst';
     var inScreen = function (depth) {
       return screens.some(function (s) { return s[0] <= depth && depth <= s[1]; });
     };
@@ -17318,8 +17321,9 @@
           var direction = moved > intake ? 'below' : 'above';
           flags.push({
             level: 'info', code: 'pump_intake_moved',
-            message: 'The pump intake of ' + formatG(intake) + ' m from the yield ' +
-              'recommendation sits inside the ' + formatG(hit[0]) + '-' +
+            message: 'The pump intake of ' + formatG(intake) + ' m ' +
+              (typed ? 'set by the analyst' : 'from the yield recommendation') +
+              ' sits inside the ' + formatG(hit[0]) + '-' +
               formatG(hit[1]) + ' m screen; it is set at ' + formatG(moved) + ' m, ' +
               formatG(clearance) + ' m ' + direction + ' that screen in plain ' +
               'casing, so the inflow is not drawn across the pump.',
@@ -17327,8 +17331,9 @@
           basis.push('pump intake at ' + formatG(moved) + ' m, in plain casing ' +
             formatG(clearance) + ' m ' + direction + ' the ' + formatG(hit[0]) + '-' +
             formatG(hit[1]) + ' m screen rather than the ' + formatG(intake) +
-            ' m the yield recommendation asked for');
+            ' m the ' + (typed ? 'analyst' : 'yield recommendation') + ' asked for');
           intake = moved;
+          intakeBy = 'design';
         }
       }
     }
@@ -17365,6 +17370,11 @@
           message: 'The pump intake at ' + formatG(intake) + ' m is at or above the ' +
             'static water level of ' + formatG(swl) + ' m; the pump would run dry.',
         });
+      } else if (typed && intakeFloor !== null && intake < intakeFloor) {
+        flags.push({
+          level: 'warning', code: 'pump_intake_too_shallow',
+          message: phrase('design.intake_too_shallow', { intake: intake, floor: intakeFloor }),
+        });
       }
     }
 
@@ -17382,6 +17392,10 @@
       water_strikes_m: log && log.water_strikes_m ? log.water_strikes_m.slice() : [],
       static_water_level_m: swl === undefined ? null : swl,
       pump_intake_m: intake,
+      /* what set it where that is not the yield recommendation's own depth:
+       * 'seasonal', 'analyst', 'design' where it was moved out of a screen,
+       * and '' where nobody said */
+      pump_intake_by: intakeBy,
       design_basis: basis,
       flags: flags,
       /* "gravel pack" (a filter pack, 70 mm or more a side), "formation
@@ -17430,6 +17444,14 @@
     return 'gravel pack (' + material + ')';
   }
 
+  /** The intake's name in a table: the recommended one, or the analyst's.
+   * @param {Design} design
+   * @returns {string}
+   */
+  function pumpIntakeLabel(design) {
+    return design.pump_intake_by === 'analyst' ? phrase('design.intake_row_analyst') : 'Recommended pump intake';
+  }
+
   /** Depths print as written (14.5, not 14): the table used to round 14.5 m
    * to "14" beside a drawing that said 14.5.
    * @param {Design} design
@@ -17465,7 +17487,7 @@
       }).join(', ')]);
     }
     if (design.pump_intake_m !== null && design.pump_intake_m !== undefined) {
-      rows.push(['Recommended pump intake', formatG(design.pump_intake_m) + ' m']);
+      rows.push([pumpIntakeLabel(design), formatG(design.pump_intake_m) + ' m']);
     }
     return rows;
   }
@@ -17613,7 +17635,7 @@
   }
 
   /**
-   * @param {Rec} [options] rules, log, interpretation, totalDepthM, staticWaterLevelM, screensM, pumpIntakeM, pumpIntakeFloorM, quality (the water quality assessment the rising main is chosen from)
+   * @param {Rec} [options] rules, log, interpretation, totalDepthM, staticWaterLevelM, screensM, pumpIntakeM, pumpIntakeFloorM, pumpIntakeBy ('seasonal' or 'analyst', where the intake is not the yield recommendation's own depth), quality (the water quality assessment the rising main is chosen from)
    * @returns {Design}
    */
   function designBorehole(options) {
@@ -17653,7 +17675,7 @@
       return assembleDesign({
         screens: chosen.screens, basis: chosen.basis, flags: flags,
         totalDepthM: totalDepthM, swl: swl, pumpIntakeM: opts.pumpIntakeM,
-        pumpIntakeFloorM: intakeFloor, rules: rules, log: log,
+        pumpIntakeFloorM: intakeFloor, pumpIntakeBy: opts.pumpIntakeBy, rules: rules, log: log,
         placedBy: given[g][0], recorded: recorded, quality: opts.quality || null,
       });
     }
@@ -17731,7 +17753,7 @@
     return assembleDesign({
       screens: screens, basis: placementBasis(found, screens, rules).concat(fallback),
       flags: flags, totalDepthM: totalDepthM, swl: swl, pumpIntakeM: opts.pumpIntakeM,
-      pumpIntakeFloorM: intakeFloor, rules: rules, log: log,
+      pumpIntakeFloorM: intakeFloor, pumpIntakeBy: opts.pumpIntakeBy, rules: rules, log: log,
       placedBy: 'rules', recorded: recorded, quality: opts.quality || null,
     });
   }
@@ -18765,6 +18787,7 @@
 
   Object.assign(C, {
     designBorehole: designBorehole, designSummaryRows: designSummaryRows,
+    pumpIntakeLabel: pumpIntakeLabel,
     risingMainChoice: risingMainChoice, CHEMISTRY_STATES: CHEMISTRY_STATES,
     PH_CORROSIVE_BELOW: PH_CORROSIVE_BELOW, RISING_MAIN_BASES: RISING_MAIN_BASES,
     targetZones: targetZones, sealDepthFor: sealDepthFor,
@@ -32388,14 +32411,34 @@
     if (!log) return '';
     var site = log.site || {};
     return [site.community, log.borehole_ref,
-      log.total_depth_m ? formatG(log.total_depth_m) + ' m' : '',
-      isFiniteNum(site.easting) && isFiniteNum(site.northing)
-        ? pyFixed(site.easting, 0) + ' E, ' + pyFixed(site.northing, 0) + ' N' : '',
+      log.total_depth_m ? formatG(log.total_depth_m) + ' m' : '', recordedPosition(site),
       log.start_date].filter(Boolean).join('; ') || 'borehole';
   }
 
+  /** @param {Rec} site */
+  function recordedPosition(site) {
+    return isFiniteNum(site.easting) && isFiniteNum(site.northing)
+      ? pyFixed(site.easting, 0) + ' E, ' + pyFixed(site.northing, 0) + ' N' : '';
+  }
+
+  /** What one pumping test is told from another by, for the discharges typed
+   * for it. A sheet that is corrected and read again is the same test, so the
+   * level the water stood at counts only where nothing else is recorded.
+   * @param {Rec|null} test
+   * @returns {string} '' without a test
+   */
+  function testKey(test) {
+    if (!test) return '';
+    var site = test.site || {};
+    var named = [test.borehole_ref, recordedPosition(site), site.date].filter(Boolean);
+    if (!named.length && isFiniteNum(test.static_water_level_m)) {
+      named.push(formatG(test.static_water_level_m) + ' m');
+    }
+    return [site.community].concat(named, test.test_type).filter(Boolean).join('; ') || 'test';
+  }
+
   Object.assign(C, {
-    buildSpineView: buildSpineView, holeKey: holeKey, bindingLimit: bindingLimit,
+    buildSpineView: buildSpineView, holeKey: holeKey, testKey: testKey, bindingLimit: bindingLimit,
     spineQuality: spineQuality,
     looksLikeAquifer: looksLikeAquifer,
   });
