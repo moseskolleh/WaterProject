@@ -24,7 +24,7 @@
    * coverage gap along the Bullom shore reads as ocean. */
   var MAP_SEA = '#D9E6EF';
   var MAP_NOT_MAPPED = '#EDEBE7';
-  var MAP_FOREIGN_LAND = '#F2F0EC';
+  var MAP_FOREIGN_LAND = '#E0DDD7';
   var MAP_LAND = '#FBFAF8';
   /* INK, INK_MUTED, INK_FAINT, COAST and SITE there: the type, the frame, and
    * the one red that says where the site is. */

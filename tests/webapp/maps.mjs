@@ -128,6 +128,11 @@ async function faults({ width, print }) {
           said.push('the ' + kind + ' covers ' + (mark.textContent || 'a marker'));
         }
       });
+      /* the name of the country stands over its border on the thumbnail */
+      const small = plate.querySelector('[data-ground="country"]');
+      if (small && Number(plate.querySelector('text').getAttribute('y')) + 1 > small.getBBox().y) {
+        said.push('the name on the inset is written over the border');
+      }
     });
 
     const degrees = (map.getAttribute('data-box') || '').split(' ').map(Number);
@@ -515,6 +520,36 @@ async function places() {
   };
 }
 
+/* Runs in the page. The two tints of one map that are the nearest to each other,
+ * by how light they are, which is what a photocopy keeps. The ground abroad was
+ * hardly told from ground that is not mapped, or that has no figure. */
+function nearestTints() {
+  const { charts, core: C } = window.GWT, { sea, land, foreignLand, notMapped } = charts.mapTones;
+  const rocks = { sea, land, foreignLand, notMapped, ...charts.geologyColours };
+  const classes = Object.fromEntries(C.loadServiceClasses().map((band) => [band.label, band.colour]));
+  const least = (pairs) => pairs.map(([a, b, one, two]) =>
+    [Math.abs(charts.relativeLuminance(one) - charts.relativeLuminance(two)), a, b]).sort((a, b) => a[0] - b[0])[0];
+  const every = Object.entries(rocks);
+  return [least(every.flatMap(([a, one], i) => every.slice(i + 1).map(([b, two]) => [a, b, one, two]))),
+    least(Object.entries(classes).map(([a, one]) => [a, 'foreignLand', one, foreignLand]))];
+}
+
+/* Runs in the page. How far the names of the two small districts of the
+ * peninsula stand from them, as shares of the width of a location map. */
+function leaders({ width, print, site }) {
+  const { charts, core: C } = window.GWT;
+  if (print) charts.usePrintPalette(true);
+  const svg = charts.siteMap({ title: 'Location map', site, home: C.homeDistrict({ district: '' }, site), width });
+  if (print) charts.usePrintPalette(false);
+  const across = Number(svg.querySelector('[data-frame]').getAttribute('data-frame').split(' ')[0]);
+  return ['Rural', 'Urban'].map((name) => {
+    const line = svg.querySelector(`[data-leader="Western Area ${name}"] line`);
+    if (!line) return null;
+    const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => Number(line.getAttribute(k)));
+    return Math.hypot(x2 - x1, y2 - y1) / across;
+  });
+}
+
 await withPage(async (page, base, consoleErrors) => {
   await page.goto(base + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => window.GWT && window.GWT.app);
@@ -543,6 +578,11 @@ await withPage(async (page, base, consoleErrors) => {
         .filter((n) => !(districts[name] || []).includes(n));
       check(`${where}: ${name} names the districts`, missing.length === 0, 'missing: ' + missing.join(', '));
     });
+    const site = width < 500 ? { label: 'Bambara Town', lat: 8.4866, lon: -13.2282 } :
+      { label: 'Ricketts', lat: 8.1009, lon: -13.2362 };
+    const far = await page.evaluate(leaders, { width, print, site });
+    check(`${where}: the names of the districts of the peninsula stand near it`,
+      far.every((share) => share !== null && share < (width < 500 ? 0.22 : 0.16)), JSON.stringify(far));
     /* a reader finds a place by the main towns, which stood under the names.
      * The star of a site at Rokel stands on Waterloo, and on a phone that of
      * Yengema on Koidu */
@@ -567,6 +607,9 @@ await withPage(async (page, base, consoleErrors) => {
       names.filter((n) => !flat(n).includes(credit)).join(', '));
   }
 
+  const near = await page.evaluate(nearestTints);
+  check('the tints of a geology map, and the ground abroad on the coverage map, are told apart in grey',
+    near.every(([apart]) => apart >= 0.05), JSON.stringify(near));
   const light = await page.evaluate(places);
   check('the land goes on past the eastern border', light.east === 'land,land,land', light.east);
   check('Guinea has its own shore in the north west', light.west === 'land,land,sea', light.west);
@@ -697,6 +740,24 @@ await withPage(async (page, base, consoleErrors) => {
     Object.values(opens).every((one) => one[0] === 1 && one[1]), JSON.stringify(opens));
   check('a report with the maps in it is under four megabytes',
     Object.values(opens).every((one) => one[2] < 4), JSON.stringify(opens));
+
+  /* a sounding typed 100 km too far east has a position, and no star on the
+   * map of 40 km: the caption said that the star was the recommended point */
+  const astray = await page.evaluate(async () => {
+    const { app, support: S } = window.GWT, d = app.derived, kept = d.interpretations;
+    const real = S.download, first = kept.find((one) => one.rank === 1).sounding_id;
+    let file = null;
+    d.interpretations = kept.map((one) => (one.sounding_id === first ?
+      Object.assign({}, one, { site_easting: one.site_easting + 100000 }) : one));
+    S.download = (name, data) => { if (/docx$/.test(name)) file = data; };
+    try { await app.buildReport('geophysical'); } finally { S.download = real; d.interpretations = kept; }
+    const parts = await S.unzip(new Uint8Array(await new Response(file).arrayBuffer()));
+    const text = new TextDecoder().decode(parts['word/document.xml']).replace(/<[^>]+>/g, '');
+    const from = text.indexOf('Study area at Rokel');
+    return [text.slice(from, from + 330), 'The recommended drilling point, ' + first + ', is beyond the edge of the map.'];
+  });
+  check('the caption in a report says that the recommended point is off the map, and not that it is starred',
+    astray[0].includes(astray[1]) && !/The star is/.test(astray[0]), astray.join('\n     '));
 
   /* the soundings page draws the map the report prints. On ground five
    * kilometres wide, the least a map of points covers, the pegs of a survey

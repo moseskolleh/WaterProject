@@ -3322,7 +3322,7 @@
    * coverage gap along the Bullom shore reads as ocean. */
   var MAP_SEA = '#D9E6EF';
   var MAP_NOT_MAPPED = '#EDEBE7';
-  var MAP_FOREIGN_LAND = '#F2F0EC';
+  var MAP_FOREIGN_LAND = '#E0DDD7';
   var MAP_LAND = '#FBFAF8';
   /* INK, INK_MUTED, INK_FAINT, COAST and SITE there: the type, the frame, and
    * the one red that says where the site is. */
@@ -5115,41 +5115,44 @@
           if (insideLine(at[0], at[1], big)) starts.push(at);
         });
       });
-      return starts.some(function (at) { return nameFrom(toPoints(at[0], at[1]), text, size, colour); });
+      var spots = starts.map(function (at) { return toPoints(at[0], at[1]); });
+      /* the nearest place first, from whichever of these spots it is near: with
+       * all the places round the middle tried before the next spot, a name
+       * stood a quarter of the map away */
+      return [16, 26, 38, 52, 68, 86, 106].some(function (far) {
+        return spots.some(function (at) { return nameFrom(at, far * Math.min(1, wide / 400), text, size, colour); });
+      });
     }
 
     /* The outside name whose leader starts at this spot, if one has room. The
      * leader is shorter on a phone's map: a third of the map long, it leads
      * nowhere. */
-    function nameFrom(at, text, size, colour) {
+    function nameFrom(at, reach, text, size, colour) {
       if (!(at[0] > 6 && at[0] < wide - 6 && at[1] > 6 && at[1] < high - 6)) return false;
       var words = text.split(' ');
       var forms = words.length < 3 ? [[text]] : [[words.slice(0, -1).join(' '), words[words.length - 1]], words];
-      return [16, 26, 38, 52, 68, 86, 106].some(function (far) {
-        var reach = far * Math.min(1, wide / 400);
-        return forms.some(function (rows) {
-          var w = widestOf(rows, size, 'bold') + 2, h = size * 1.12 * rows.length;
-          return [200, 180, 225, 160, 240, 255, 140, 20, 340, 45, 315, 90, 270].some(function (turn) {
-            var cos = Math.cos(turn * RADIAN), sin = Math.sin(turn * RADIAN);
-            var cx = at[0] + cos * (reach + w / 2 * Math.abs(cos)), cy = at[1] + sin * (reach + h / 2 * Math.abs(sin));
-            cx = Math.min(Math.max(cx, 3.5 + w / 2), wide - 3.5 - w / 2);
-            var spot = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
-            if (!board.fits(spot, 1.5) || board.crossings(spot) > 3) return false;
-            var claimed = spread(spot[0], spot[2], 5).some(function (x) {
-              return spread(spot[1], spot[3], 3).some(function (y) { return lies('country', x, y); });
-            });
-            if (claimed) return false;
-            var line = [at[0], at[1], Math.min(Math.max(at[0], spot[0]), spot[2]),
-              Math.min(Math.max(at[1], spot[1]), spot[3])];
-            if (Math.hypot(line[2] - at[0], line[3] - at[1]) < 8 ||
-              board.taken.some(function (box_) { return lineMeets(line, box_); })) return false;
-            board.takeLeader(spot, line);
-            if (trying) return true;
-            leader(line, colour, text);
-            write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
-            bounded = true;
-            return true;
+      return forms.some(function (rows) {
+        var w = widestOf(rows, size, 'bold') + 2, h = size * 1.12 * rows.length;
+        return [200, 180, 225, 160, 240, 255, 140, 20, 340, 45, 315, 90, 270].some(function (turn) {
+          var cos = Math.cos(turn * RADIAN), sin = Math.sin(turn * RADIAN);
+          var cx = at[0] + cos * (reach + w / 2 * Math.abs(cos)), cy = at[1] + sin * (reach + h / 2 * Math.abs(sin));
+          cx = Math.min(Math.max(cx, 3.5 + w / 2), wide - 3.5 - w / 2);
+          var spot = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+          if (!board.fits(spot, 1.5) || board.crossings(spot) > 3) return false;
+          var claimed = spread(spot[0], spot[2], 5).some(function (x) {
+            return spread(spot[1], spot[3], 3).some(function (y) { return lies('country', x, y); });
           });
+          if (claimed) return false;
+          var line = [at[0], at[1], Math.min(Math.max(at[0], spot[0]), spot[2]),
+            Math.min(Math.max(at[1], spot[1]), spot[3])];
+          if (Math.hypot(line[2] - at[0], line[3] - at[1]) < 8 ||
+            board.taken.some(function (box_) { return lineMeets(line, box_); })) return false;
+          board.takeLeader(spot, line);
+          if (trying) return true;
+          leader(line, colour, text);
+          write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
+          bounded = true;
+          return true;
         });
       });
     }
@@ -5381,13 +5384,16 @@
       var shown = [Math.max(box[0], land[0]), Math.max(box[1], land[1]), Math.min(box[2], land[2]),
         Math.min(box[3], land[3])];
       if ((shown[2] - shown[0]) * (shown[3] - shown[1]) > 0.5 * (land[2] - land[0]) * (land[3] - land[1])) return;
+      var w = wide * 0.27, type = nameSize(spec.page, 6.4);
+      type = Math.min(type, type * (w - 6) / typeWidth('Sierra Leone', type, 'bold'));
+      /* a degree of latitude on it, in points */
+      var degree = w / ((land[2] - land[0] + 0.24) * Math.cos((land[1] + land[3]) / 2 * RADIAN));
       /* more room above, for the name of the country over its straight
        * northern border, and over this map's own ground where that reaches
        * past it; none past the ground that is known, which ends in Guinea and
        * was drawn there with a sea and a coast */
       var view = [land[0] - 0.12, land[1] - 0.12, land[2] + 0.12,
-        Math.min(Math.max(land[3] + 0.42, box[3] + 0.4), ground.window[3])];
-      var w = wide * 0.27;
+        Math.min(Math.max(land[3] + Math.max(0.42, (type + 3) / degree), box[3] + 0.4), ground.window[3])];
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = insetCorner(w + 10, h + 10, spots);
       if (!at) return;
@@ -5423,7 +5429,7 @@
         return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) > 0.05;
       }), true);
       body.appendChild(svgEl('path', { d: shore, fill: MAP_FOREIGN_LAND }));
-      body.appendChild(svgEl('path', { d: small(ground.country, true), fill: '#FFFFFF' }));
+      body.appendChild(svgEl('path', { d: small(ground.country, true), fill: '#FFFFFF', 'data-ground': 'country' }));
       body.appendChild(svgEl('path', { d: small(ground.borders.district), fill: 'none',
         stroke: colours.district, 'stroke-width': 0.35 }));
       body.appendChild(svgEl('path', { d: small(ground.borders.border), fill: 'none',
@@ -5438,9 +5444,8 @@
           cy: tenth((view[3] - (box[1] + box[3]) / 2) * sy), r: 2.5, fill: MAP_SITE, stroke: '#FFFFFF',
           'stroke-width': 0.9, 'data-here': 'dot' }));
       }
-      var size = Math.min(6.4, 6.4 * (w - 6) / typeWidth('Sierra Leone', 6.4, 'bold'));
-      body.appendChild(svgEl('text', { x: tenth(w / 2), y: tenth(h * 0.035 + size * 0.8), 'text-anchor': 'middle',
-        'font-size': tenth(size), 'font-weight': 700, fill: MAP_INK, stroke: '#FFFFFF', 'stroke-width': 1.6,
+      body.appendChild(svgEl('text', { x: tenth(w / 2), y: tenth(h * 0.035 + type * 0.8), 'text-anchor': 'middle',
+        'font-size': tenth(type), 'font-weight': 700, fill: MAP_INK, stroke: '#FFFFFF', 'stroke-width': 1.6,
         'paint-order': 'stroke', text: 'Sierra Leone' }));
       group.appendChild(svgEl('rect', { width: tenth(w), height: tenth(h), fill: 'none', stroke: '#7A7A7A',
         'stroke-width': 0.8 }));

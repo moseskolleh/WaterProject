@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
+from groundwater.coverage import load_service_classes  # noqa: E402
 from groundwater.geo import geographic_to_utm, utm_to_geographic  # noqa: E402
 from groundwater.mapping import cartography as carto  # noqa: E402
 from groundwater.mapping.regional import (  # noqa: E402
@@ -500,8 +501,13 @@ def test_a_graticule_line_stands_where_its_label_says():
 
 
 def test_the_tints_survive_a_photocopy():
+    """The ground abroad was hardly told from ground that is not mapped, or on
+    the coverage map from ground without a figure and from the best class."""
     tones = dict(carto.GEOLOGY_COLOURS, sea=carto.SEA, paper=carto.LAND,
-                 unmapped=carto.NOT_MAPPED)
+                 unmapped=carto.NOT_MAPPED, abroad=carto.FOREIGN_LAND)
+    abroad = carto.relative_luminance(carto.FOREIGN_LAND)
+    for band in load_service_classes():
+        assert abs(carto.relative_luminance(band.colour) - abroad) >= 0.05, band.label
     keys = list(tones)
     for i, a in enumerate(keys):
         for b in keys[i + 1:]:
@@ -726,6 +732,22 @@ def test_every_district_and_the_main_towns_are_named_on_a_map_of_the_country():
         text = " ".join(_texts(fig).split())
         plt.close(fig)
         assert [name for name in wanted if name not in text] == [], text[:60]
+
+
+def test_a_small_districts_name_stands_near_it():
+    """With all the places round the middle of the district tried before those
+    round another spot of it, the name of a district of the peninsula stood by
+    the border with Guinea, on the end of a line a quarter of the map long."""
+    for lat, lon, name in ((8.286, -13.179, "York"), (8.174, -13.16, "Kent")):
+        fig = plot_admin_map(_site(lat, lon, name))
+        ax, said = fig.axes[0], _texts(fig)
+        ends = [line.get_transform().transform(line.get_xydata()) for line in ax.lines
+                if len(line.get_xydata()) == 2]
+        shares = [float(np.hypot(*(b - a))) / ax.get_window_extent().width for a, b in ends]
+        plt.close(fig)
+        assert "Western" in said
+        # the lines of the graticule cross the whole of it
+        assert [share for share in shares if 0.16 < share < 0.9] == [], name
 
 
 def test_close_soundings_are_never_read_by_one_anothers_names():

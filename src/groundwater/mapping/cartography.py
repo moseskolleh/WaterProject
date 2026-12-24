@@ -45,7 +45,7 @@ from matplotlib.patches import Rectangle
 #: reads as a country floating in paper - and on the Freetown peninsula,
 #: which is most of what this toolkit maps, half the frame is ocean.
 SEA = "#D9E6EF"
-FOREIGN_LAND = "#F2F0EC"
+FOREIGN_LAND = "#E0DDD7"
 
 #: Ink, in four weights. Everything textual comes from here.
 INK = "#1A1A1A"
