@@ -841,30 +841,42 @@ def test_two_translations_of_one_name_are_told_apart_by_their_codes(sample_data,
         "community_sheet_zw.docx")
 
 
-def test_maps_flow(app):
+def _site_maps(at) -> list[Path]:
+    """The maps the Site maps page draws."""
+    goto(at, "Site maps")
+    at.button(key="run_maps").click()
+    at.run()
+    assert not at.exception
+    return at.session_state["map_paths"]
+
+
+def test_maps_flow(sample_data):
     """With no position and no area recorded, the national maps still draw."""
-    goto(app, "Site maps")
-    app.button(key="run_maps").click()
-    app.run()
-    assert not app.exception
-    paths = app.session_state["map_paths"]
+    # a session of its own: a drilling log in hand has a position
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    paths = _site_maps(at)
     assert len(paths) >= 3 and all(p.exists() for p in paths)
     # a study area needs somewhere to centre on, and the sidebar has
     # recorded neither a position nor a district, so it is skipped rather
     # than drawn over the whole country
     assert not any("study_area" in p.name for p in paths)
 
+    # the position in the drilling log is somewhere to centre on
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    study = [p for p in _site_maps(at) if "study_area" in p.name]
+    assert study and study[0].exists()
 
-def test_a_recorded_district_is_enough_for_a_study_area_map(app):
+
+def test_a_recorded_district_is_enough_for_a_study_area_map():
     """No GPS fix is not no map: the district is still an area worth drawing."""
-    app.session_state["meta_district"] = "Port Loko"
-    app.session_state["meta_community"] = "Kuntoloh"
-    goto(app, "Site maps")
-    app.button(key="run_maps").click()
-    app.run()
-    assert not app.exception
-    paths = app.session_state["map_paths"]
-    study = [p for p in paths if "study_area" in p.name]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["meta_district"] = "Port Loko"
+    at.session_state["meta_community"] = "Kuntoloh"
+    study = [p for p in _site_maps(at) if "study_area" in p.name]
     assert study and study[0].exists()
 
 
