@@ -62,6 +62,13 @@ note_off_the_map: >-
   Not on this map, because the coordinates are outside Sierra Leone: {names}.
   Check easting/northing and the UTM zone.
 
+# Under the map of a site's surroundings, for a sounding or a borehole whose
+# position is not on it. The map is centred on the site and reaches 40 km at
+# most, so a position beyond it is a slip more often than a survey.
+note_beyond_the_map: >-
+  Not on this map, because the recorded position is beyond its edge: {names}.
+  Check easting/northing and the UTM zone.
+
 # Why there is a tint in the country with no unit in it. The geology and the
 # aquifers have the same: units that end inland of the shore, and polygons of
 # water, wider than the rivers in them, over land that has a rock under it.

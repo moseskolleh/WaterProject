@@ -716,6 +716,26 @@ def test_the_key_of_the_study_area_names_only_the_points_on_it():
         plt.close(fig)
 
 
+def test_a_sounding_beyond_the_edge_of_the_map_is_named_under_it():
+    """The map reaches 40 km from its site at most, and a sounding farther off
+    was left out of it without a word: a digit too many in a northing took the
+    recommended point off the map, and the caption went on to show its star."""
+    points = _soundings([("VES 1", 714052, 931389), ("VES 2", 709146, 1026423)], "VES 2")
+    points.append({"lat": 9.6, "lon": -12.9, "kind": "water point", "label": "WP 7"})
+    drawn = {}
+    words = _written(plot_study_area_map(ROKEL, radius_km=25.0, points=points, drawn=drawn))
+    said = next(text for text in words if text.startswith("Not on this map"))
+    # not the neighbours' water point, which nobody looks for here
+    assert said.startswith(phrase("maps.note_beyond_the_map", names="VES 2"))
+    assert drawn["beyond"] == ["VES 2"]
+    assert "VES 1" in words and "VES 2" not in words
+    # nor is there an entry in the key for a star that is not on the map
+    assert "recommended point" not in words and "VES point" in words
+    near = {}
+    words = _written(plot_study_area_map(ROKEL, radius_km=25.0, points=points[:1], drawn=near))
+    assert near["beyond"] == [] and not any("Not on this map" in text for text in words)
+
+
 def test_no_point_lies_under_the_inset_the_scale_bar_or_the_arrow(monkeypatch):
     """Where every corner held a point the inset was drawn over one all the
     same, and nothing on the map said that a point was missing."""

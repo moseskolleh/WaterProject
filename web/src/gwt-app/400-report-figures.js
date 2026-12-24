@@ -74,14 +74,15 @@
     /* worded from what the map actually carries: the soundings with a
      * position, the star only where the ranking gives one and the point has
      * a position to draw it at */
+    var beyond = JSON.parse(node.getAttribute('data-beyond') || '[]');
     var marked = (interpretations || []).filter(function (interp) {
-      return !!soundingLatLon(interp);
+      return !!soundingLatLon(interp) && beyond.indexOf(interp.sounding_id) < 0;
     }).map(function (interp) { return interp.sounding_id; });
     var ves = config().ves;
     var leaders = C.assessSiting(interpretations || [], ves).slice(0, 2)
       .map(function (r) { return r.sounding_id; });
     var caption = C.studyAreaCaption(site.community || 'the project area', marked,
-      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node));
+      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node), beyond);
     var spread = surveySpreadKm(interpretations);
     if (spread > 5.0) {
       caption += ' The survey points are up to ' + C.pyFixed(spread, 1) +

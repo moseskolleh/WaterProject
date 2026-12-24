@@ -751,6 +751,29 @@ await withPage(async (page, base, consoleErrors) => {
       'Study area at Kuntolo, with the survey points. The star is the recommended drilling point, VES 1.',
     JSON.stringify(bare));
 
+  /* a sounding farther off than the map reaches was left out of it without a
+   * word, and the caption starred it all the same. A water point is not missed */
+  const past = await page.evaluate(() => {
+    const { charts, core: C } = window.GWT, at = { lon: -11.7383, lat: 7.9647, label: 'Bo' };
+    const map = charts.studyAreaMap({ site: at, window: Object.assign({ radiusKm: 25, exact: true }, at), points: [
+      { lon: -11.70, lat: 7.99, label: 'VES 1', kind: 'VES point' },
+      { lon: -11.0, lat: 9.9, label: 'VES 3', kind: 'recommended point' },
+      { lon: -11.1, lat: 9.8, label: 'WP 7', kind: 'water point' }] });
+    const words = Array.from(map.querySelectorAll('text')).map((t) => t.textContent).join(' ').replace(/\s+/g, ' ');
+    const caption = (marked, tie, inset, beyond) =>
+      C.studyAreaCaption('Kuntolo', marked, 'VES 3', ['VES 3', 'VES 1'], tie, inset, beyond);
+    return { said: words.includes(C.phrase('maps.note_beyond_the_map', { names: 'VES 3' })),
+      beyond: map.getAttribute('data-beyond'), keyed: !!map.querySelector('[data-key="recommended point"]'),
+      one: caption(['VES 1'], false, true, ['VES 3']), tie: caption(['VES 1'], true, true, ['VES 3']),
+      both: caption([], true, false, ['VES 1', 'VES 3']) };
+  });
+  check('a sounding beyond the edge of the map is named under it, and not starred in the caption',
+    past.said && past.beyond === '["VES 3"]' && !past.keyed && past.one === 'Study area at Kuntolo, with the ' +
+      'survey points and its location in Sierra Leone inset. The recommended drilling point, VES 3, is beyond ' +
+      'the edge of the map.' && past.tie.endsWith('so neither is starred. VES 3 is beyond the edge of the map.') &&
+      past.both.startsWith('Study area at Kuntolo. VES 3 and VES 1 cannot be told apart') &&
+      past.both.endsWith('VES 3 and VES 1 are beyond the edge of the map.'), JSON.stringify(past));
+
   /* a saved SVG is read by programs that paint an outline over its letters
    * whatever paint-order says; and a name pasted from Word can hold a
    * character that no XML file can */
