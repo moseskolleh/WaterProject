@@ -19,6 +19,49 @@ const PAGES = ['overview', 'guided', 'training', 'site', 'verify', 'ves', 'vesco
   'templates', 'extract',
   'waterpoints', 'coverage', 'portfolio', 'registry', 'report', 'settings', 'about'];
 
+/* The blocks of a card that touch the one above them, read from what is seen
+ * of each: its words, its boxes and its pictures. Two rows of buttons with no
+ * gap between them, or a label straight under a box, read as one thing. */
+function touchingBlocks() {
+  const seen = (block) => {
+    const parts = [];
+    (function look(node) {
+      if (node.nodeType === 3 && node.textContent.trim()) {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        parts.push(...words.getClientRects());
+      }
+      if (node.nodeType !== 1) return;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.position === 'absolute') return;
+      if (parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth) ||
+          !/, 0\)$/.test(style.backgroundColor) || node.matches('input, select, textarea, button, img, svg')) {
+        parts.push(node.getBoundingClientRect());
+      }
+      /* a closed box of details is laid out, and only its heading is seen */
+      if (node.matches('details:not([open])')) look(node.querySelector('summary'));
+      else if (!node.matches('svg')) node.childNodes.forEach(look);
+    })(block);
+    const shown = parts.filter((r) => r.width > 0 && r.height > 0);
+    return shown.length ? { block, top: Math.min(...shown.map((r) => r.top)),
+      bottom: Math.max(...shown.map((r) => r.bottom)), left: Math.min(...shown.map((r) => r.left)),
+      right: Math.max(...shown.map((r) => r.right)) } : null;
+  };
+  const out = [];
+  document.querySelectorAll('#page-host .card-body, #page-host .card-body div, #page-host .callout').forEach((box) => {
+    const blocks = [...box.children].filter((n) => !/^(inline|none)$/.test(getComputedStyle(n).display))
+      .map(seen).filter(Boolean);
+    blocks.slice(1).forEach((below, i) => {
+      const above = blocks[i];
+      const beside = below.left >= above.right || above.left >= below.right || below.bottom <= above.top;
+      if (!beside && below.top - above.bottom < 1) {
+        out.push([above, below].map((b) => `"${b.block.textContent.trim().slice(0, 40)}"`).join(' and '));
+      }
+    });
+  });
+  return out;
+}
+
 /* Keyboard walkthroughs (PLAN.md step 9.4): the app driven by the keys
  * alone, on a page freshly loaded with an empty project so that the first
  * Tab starts from the top of the document. tests/webapp/a11y.mjs runs
@@ -415,9 +458,11 @@ await withPage(async (page, base, consoleErrors) => {
     risingMain.back === 'aggressive', JSON.stringify(risingMain.none));
 
   // every page renders with a full project, and figures actually draw
+  const touching = [];
   for (const key of PAGES) {
     await page.evaluate((k) => window.GWT.app.goto(k), key);
     await page.waitForTimeout(120);
+    touching.push(...(await page.evaluate(touchingBlocks)).map((pair) => `${key}: ${pair}`));
     const info = await page.evaluate(() => ({
       html: document.querySelector('#page-host').innerHTML.length,
       svgs: document.querySelectorAll('#page-host svg').length,
@@ -428,6 +473,8 @@ await withPage(async (page, base, consoleErrors) => {
       info.html > 200 && info.badText !== 'Something went wrong drawing this page.',
       `${info.html} chars, ${info.svgs} svg, ${info.tables} tables, ${info.badText}`);
   }
+  check('loaded project: no block of a card touches the one above it', touching.length === 0,
+    touching.join('\n     '));
 
   // figures present where they must be
   for (const [key, minSvg] of [['pumping', 2], ['quality', 2], ['design', 1], ['costing', 2]]) {

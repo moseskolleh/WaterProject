@@ -235,11 +235,11 @@ hr { border: 0; border-top: 1px solid var(--line-strong); margin: 1.4rem 0; }
   line-height: 1.35; color: var(--ink-soft);
 }
 
-/* What follows a row of buttons, a list of checks, a table's foot or a
- * gallery's foot stands clear of it. None of them carries a margin of its
- * own, because most of them end the box they are in, and a note set straight
- * under a button read as part of the button. */
-.btn-row + *, .checks + *, .checks-clear + *, .table-foot + *,
+/* What follows a row of buttons, a list of checks, a table typed into, a
+ * table's foot or a gallery's foot stands clear of it. None of them carries a
+ * margin of its own, because most of them end the box they are in, and a note
+ * set straight under a button read as part of the button. */
+.btn-row + *, .checks + *, .checks-clear + *, .editable-host + *, .table-foot + *,
 .img-gallery + *, .img-grid + *, .chips + .btn-row,
 .card-body > .btn + :not(.btn), .card-body details + *,
 .card-body > div:has(> .btn-row:last-child) + * {
@@ -914,7 +914,7 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   transition: background-color var(--ease), border-color var(--ease);
 }
 .upload-zone:hover { border-color: var(--ink-faint); background: var(--hover); }
-.upload-zone + .field { margin-top: 0.9rem; }
+.upload-zone + .field, .upload-zone + .field-row { margin-top: 0.9rem; }
 /* a file held over it */
 .upload-zone.over { border-color: var(--brand); background: var(--brand-tint); }
 .upload-zone strong { display: block; font-family: var(--font); font-weight: 600;
