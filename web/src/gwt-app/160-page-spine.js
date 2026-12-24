@@ -228,7 +228,7 @@
    * `holder` is the box the drawing stands in, and `draw` makes the drawing in
    * it anew with the screens it is given. */
   function attachScreenDrag(holder, view, draw) {
-    var limits = view.section.screenLimits, hole = holeKey();
+    var limits = view.section.screenLimits, log = derived.log;
     var placed = view.design.screens, drawn = placed;
     var pointer = null;
 
@@ -247,7 +247,7 @@
      * slip of the hand and a step that was taken back change nothing. Nor
      * does a move left once another project is open: it was of another hole. */
     function leave(screens) {
-      if (holeKey() !== hole) return;
+      if (derived.log !== log) return;
       if (sameDepths(screens, placed)) show(placed); else commitSpineScreens(screens);
     }
 
