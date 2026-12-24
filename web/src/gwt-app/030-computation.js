@@ -109,7 +109,10 @@
       notices.forEach(function (n) { if (n[0] === role) S.toast(n[1], n[2]); });
     });
 
+    takeSite();
     adoptSiteMetadata();
+    /* the top of the page names the project by them */
+    renderChrome();
     rebuildDesign();
     rebuildCosting();
     /* the soundings the cache could not answer, inverted without holding up
@@ -157,25 +160,87 @@
     rebuildCosting();
   }
 
+  function filled(value) { return value !== '' && value !== null && value !== undefined; }
+
   /* The first sheet that carries a header block seeds the project metadata,
    * and later sheets only fill blanks - a typo in one sheet must not overwrite
-   * a value the analyst has already corrected. */
+   * a value the analyst has already corrected.
+   *
+   * Once a second hole has been in hand, a test or a sample in its box may be
+   * the first one's. It then fills a blank only where it names this hole. */
   function adoptSiteMetadata() {
-    var site = store.get('site');
-    var candidates = [derived.log, derived.test, derived.sample]
-      .concat(derived.soundings || [])
-      .filter(Boolean).map(function (o) { return o.site; }).filter(Boolean);
+    var site = Object.assign({}, store.get('site')), held = store.get('siteOf') || {};
+    var several = Object.keys(held.others || {}).length > 0;
+    var sheets = [derived.log, derived.test, derived.sample].concat(derived.soundings || [])
+      .filter(function (sheet) {
+        return sheet && sheet.site && (!several || sheet === derived.log || sameHole(sheet, held.log));
+      });
     var changed = false;
-    candidates.forEach(function (source) {
+    sheets.forEach(function (sheet) {
       Object.keys(site).forEach(function (key) {
-        var value = source[key];
-        var empty = site[key] === '' || site[key] === null || site[key] === undefined;
-        if (empty && value !== '' && value !== null && value !== undefined) {
-          site[key] = value; changed = true;
-        }
+        if (!filled(site[key]) && filled(sheet.site[key])) { site[key] = sheet.site[key]; changed = true; }
       });
     });
     if (changed) store.set('site', site);
+    if (!derived.log || store.get('hole') !== held.hole) return;
+    /* what the sheets of this hole say, to be told later from what was typed */
+    var given = {};
+    Object.keys(site).forEach(function (key) {
+      if (sheets.some(function (sheet) { return sheet.site[key] === site[key]; })) given[key] = site[key];
+    });
+    store.set('siteOf', Object.assign({ others: {} }, held, { given: given }));
+  }
+
+  /* By name: one community and one reference, both written. */
+  function sameHole(a, b) {
+    var ref = S.normaliseKey(a.borehole_ref);
+    return !!ref && ref === S.normaliseKey(b.borehole_ref) &&
+      S.normaliseKey((a.site || {}).community) === S.normaliseKey((b.site || {}).community);
+  }
+
+  /* The site details that are one hole's own, and those it shares with its
+   * village. The others say whose project it is. */
+  var OF_THE_HOLE = ['easting', 'northing', 'utm_zone', 'elevation_m', 'date'];
+  var OF_THE_VILLAGE = ['community', 'chiefdom', 'district'];
+
+  /* The site details go with the hole, as its design does (takeHole): under
+   * another hole's log the reports went on naming the last one's village and
+   * mapping its position. What the last hole's sheets gave goes, and what was
+   * typed of where it is; what was typed of the project stays where the new
+   * log says nothing of it. So do the names of those who had its reports
+   * issued with something outstanding: they stand for that hole. The last hole
+   * gets its own back with its log. A log that is taken out, or a file with
+   * nothing of a hole in it, changes nothing here, and the same hole's log
+   * corrected leaves what was typed. */
+  function takeSite() {
+    var log = derived.log, hole = store.get('hole');
+    if (!log || !hole || hole === C.holeKey({ site: {} })) return;
+    var held = store.get('siteOf') || {}, others = Object.assign({}, held.others);
+    if (held.hole && held.hole !== hole) {
+      var site = store.get('site'), given = held.given || {}, blank = blankState().site;
+      var corrected = sameHole(held.log, log), waived = store.get('overrides') || {};
+      if (!corrected) others[held.hole] = { site: site, overrides: waived };
+      var own = Object.prototype.hasOwnProperty.call(others, hole) ? others[hole] : {};
+      delete others[hole];
+      var next = own.site || Object.assign({}, site);
+      var says = log.site || {}, village = S.normaliseKey(site.community) === S.normaliseKey(says.community);
+      if (!own.site) Object.keys(site).forEach(function (key) {
+        var typed = filled(site[key]) && site[key] !== given[key];
+        var stays = corrected ? typed
+          : OF_THE_VILLAGE.indexOf(key) >= 0 ? village && (typed || !filled(says[key]))
+            : OF_THE_HOLE.indexOf(key) < 0 && typed && !filled(says[key]);
+        if (!stays) next[key] = blank[key] === undefined ? null : blank[key];
+      });
+      store.set('site', next);
+      if (!corrected) {
+        /* the survey is of no one hole */
+        waived = Object.assign({}, waived);
+        C.BOREHOLE_KINDS.forEach(function (kind) { if (kind !== 'geophysical') delete waived[kind]; });
+        store.set('overrides', Object.assign({}, own.overrides, waived));
+      }
+    }
+    store.set('siteOf', { hole: hole, others: others, given: held.given || {},
+      log: { borehole_ref: log.borehole_ref, site: { community: (log.site || {}).community } } });
   }
 
   /* The one pump intake depth every document prints (C.pumpIntakeDepth):

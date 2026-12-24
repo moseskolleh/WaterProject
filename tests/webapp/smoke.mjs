@@ -2290,6 +2290,72 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify(discharges) === JSON.stringify({ blank: ',,', typed: '3.2,,5.5', next: ['2.93', '2.93'],
       back: '3.2,,5.5', older: '3.2,,5.5', after: '2.93' }), JSON.stringify(discharges));
 
+  /* The site details go with the hole: its village, its position and the
+   * district in the reports are those of its own log or typed for it, and
+   * nobody's name stands under a report of a hole they never saw. */
+  const places = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const own = app.store.get('sources').drilling;
+    const write = async (cells) => {
+      const o = Object.assign({ community: 'Masiaka', ref: 'BH-2', depth: 62, district: '', client: '' }, cells);
+      const rows = [['BOREHOLE DRILLING LOG'], ['Community', o.community, 'Client', o.client],
+        ['Borehole Ref', o.ref, 'District', o.district], ['Easting', o.easting || '', 'Northing', o.northing || ''],
+        ['Total Depth', o.depth + ' m', 'BH Status', 'Successful'], [],
+        ['Depth Interval (m)', 'From', 'To', 'Penetration rate (m/min)', 'Sample description / lithology',
+          'Bit diameter (in)', 'Water strike (m)'],
+        ['0-20', '', '', '', 'highly weathered granite', 6.5, ''], ['20-' + o.depth, '', '', '', 'fractured granite', 6.5, 30]];
+      return { name: 'log.xlsx', b64: S.bytesToBase64(await S.writeXlsx([{ name: 'Drilling Log', rows }])) };
+    };
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), { drilling: file }));
+      await app.recompute();
+      const site = app.store.get('site');
+      return [site.community, site.district, site.easting, site.northing, site.client, site.supervisor,
+        Object.keys(app.store.get('overrides')).join()].join('|');
+    };
+    const type = (values) => app.store.set('site', Object.assign({}, app.store.get('site'), values));
+    const waiver = { field_data: { reason: 'agreed with the district', by: 'A. Kamara' } };
+    const out = {};
+    // the position, the supervisor and a waiver are typed for the first hole
+    type({ easting: 706500, northing: 937900, supervisor: 'S. Conteh' });
+    app.store.set('overrides', { completion: waiver, geophysical: waiver });
+    out.next = await load(await write({ district: 'Port Loko' }));
+    // the pumping test in its box is still the first hole's
+    out.test = app.derived.test.site.community;
+    app.goto('spine');
+    out.page = document.querySelector('#site-chip').textContent;
+    const download = S.download, got = [];
+    S.download = (name, data) => { got.push([name, data]); };
+    try { await app.buildReport('completion'); } finally { S.download = download; }
+    const text = await window.__docText(new Uint8Array(await new Blob([got[0][1]]).arrayBuffer()));
+    out.report = [got[0][0], text.includes('Timbo'), text.includes('A borehole was drilled at Masiaka to 62 m')];
+    out.unread = await load({ name: 'log.xlsx', b64: S.bytesToBase64(await S.writeXlsx([{ name: 'x', rows: [['nothing']] }])) });
+    out.back = await load(own);
+    // the second hole's log again, its position typed, then corrected in the sheet
+    await load(await write({ district: 'Port Loko' }));
+    type({ easting: 760100, northing: 930100 });
+    out.corrected = await load(await write({ depth: 64, district: 'Port Loko', client: 'Rural Water' }));
+    // a third in the same village has the district of the village, and no position
+    out.third = await load(await write({ ref: 'BH-3', depth: 50 }));
+    // what is typed before there is a log is that of the log that comes
+    app.store.replace(app.blankState());
+    await app.recompute();
+    type({ community: 'Masiaka school', easting: 760300, northing: 930300 });
+    out.first = await load(await write({ district: 'Port Loko' }));
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('hole: the site details and the waivers go with the hole, on the pages and in the reports',
+    JSON.stringify(places) === JSON.stringify({ next: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      test: "Dr. Timbo's Residence", page: 'MasiakaPort Loko', report: ['masiaka_completion_report.docx', false, true],
+      unread: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      back: "Dr. Timbo's Residence|Western Area Rural|706500|937900|Dr. Timbo|S. Conteh|completion,geophysical",
+      corrected: 'Masiaka|Port Loko|760100|930100|Rural Water|S. Conteh|geophysical',
+      third: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      first: 'Masiaka school|Port Loko|760300|930300|||' }), JSON.stringify(places));
+
   /* The total depth, and who placed the screens. Screens that are not in the
    * hole are left out with a sentence, a depth that no borehole has makes no
    * design and no bill, and every page and report says whose the screens are
