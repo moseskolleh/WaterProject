@@ -14,8 +14,8 @@
 # The template rules are in src/groundwater/text.py; CONTRIBUTING.md says how
 # to add an entry.
 
-# Why the relief that is bundled does not do for one, where the operator is
-# asked for files and in the browser app's list of sources.
+# Why the bundled relief does not stand in for an elevation model: beside the
+# request for files in both apps, and in the browser app's list of sources.
 relief_picture: >-
   The relief behind the maps is a coloured picture of about 1 km a cell, not
   an elevation model: nothing in the toolkit is calculated from it, and it is

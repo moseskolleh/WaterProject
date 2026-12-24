@@ -1762,12 +1762,12 @@ rock on the USGS layer. Two and a half per cent is in no polygon at all,
 all of it coastal: at 1:5,000,000 the units stop short of the shore,
 across the Bullom shore and the Sherbro estuaries. Half a per cent is in
 polygons the layer calls water, broad strips along the rivers of Bonthe,
-Pujehun and Kenema that are mostly dry land. Water is not a rock, so
-neither is given one, and the aquifer map has much the same gaps. That
-ground is drawn in its own tint and the key calls it "Not mapped at this
-scale" - it is not sea, and it is not a unit whose colour you have
-misread. The entry appears only when unmapped ground is actually in the
-window, so its absence means there is none, not that nobody checked.
+Pujehun and Kenema that are mostly dry land; water is not a rock. The
+aquifer map has much the same gaps. That ground is drawn in its own tint
+and the key calls it "Not mapped at this scale" - it is not sea, and it is
+not a unit whose colour you have misread. The entry appears only when
+unmapped ground is actually in the window, so its absence means there is
+none, not that nobody checked.
 
 **Topography** - no elevation model is bundled with this toolkit and
 none is downloaded, so the terrain is worked out from files you supply,
