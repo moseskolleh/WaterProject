@@ -152,10 +152,11 @@ def _theis_line_reference() -> list[dict]:
     out = []
     for name, s in records.items():
         line = theis_line(t, s, q_day, radius)
-        if line is not None and not math.isfinite(line[0]):
-            line = "does not rise"
+        given: list[float] | str | None = None
+        if line is not None:
+            given = list(line) if math.isfinite(line[0]) else "does not rise"
         out.append({"name": name, "t": t.tolist(), "s": np.asarray(s).tolist(),
-                    "q": q_day, "r": radius, "line": line})
+                    "q": q_day, "r": radius, "line": given})
     return out
 
 
