@@ -28,7 +28,9 @@
  * does. The page's text is taken one piece at a time for that, each cell of
  * a table by itself, or numbers standing side by side would run together
  * and read as one; the ticks along a figure's axes are left out, because
- * how many there are follows from a fitted range. The record keeps the
+ * how many there are follows from a fitted range. So are the names of places
+ * on a map: one is written where there is room for it, and CI's browser, which
+ * sets it a hair narrower, had room for one more. The record keeps the
  * numbers as they were seen, so that it reads as the page did.
  *
  * A number that moved, like a change only to how a page looks, is what
@@ -302,13 +304,17 @@ async function visit(browser, base, device, shots, take) {
        * of a figure's axes are left out: how many there are follows from
        * the range of what is plotted, which is a fitted number like any
        * other and may sit either side of a round value on another machine.
-       * A figure's words (its title, its axes' names, its key) stay in. */
+       * The names of places on a map are left out too, since how many of them
+       * there are follows from how wide a machine sets them, and those on a
+       * Piper diagram, which are broken in two where they need to be. A
+       * figure's words (its title, its axes' names, its key) stay in. */
       const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
       const pieces = [];
       while (walker.nextNode()) {
         const node = walker.currentNode, text = node.nodeValue.trim();
         const tick = /^[-−+]?[\d.,]+%?$/.test(text) && node.parentElement.closest('svg');
-        if (text && !tick) pieces.push(text);
+        const place = node.parentElement.closest('svg [data-name], svg [data-field]');
+        if (text && !tick && !place) pieces.push(text);
       }
       return pieces.join(' ');
     });
