@@ -981,8 +981,8 @@
             if (in_ !== x) { x = in_; y -= 10; }
             layer.appendChild(svgEl('text', {
               x: tenth(x), y: tenth(y + 2.5), 'text-anchor': east ? 'end' : 'start',
-              'font-size': tenth(size, 100), 'font-weight': 700, 'data-line-name': line.id, fill: PLAN_LINE, stroke: '#FFFFFF', 'stroke-width': 2.2,
-              'stroke-opacity': 0.9, 'paint-order': 'stroke', text: name,
+              'font-size': tenth(size, 100), 'font-weight': 700, 'data-line-name': line.id, fill: PLAN_LINE,
+              stroke: '#FFFFFF', 'stroke-width': 2.2, 'stroke-opacity': 0.9, 'paint-order': 'stroke', text: name,
             }));
             panel.keepClear(east ? x - w : x, y - 4, east ? x : x + w, y + 4);
           });
