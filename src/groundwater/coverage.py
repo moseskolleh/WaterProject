@@ -25,7 +25,10 @@ exactly, so a point inside the country is in one of them. A point just
 outside the country, on a jetty or a river bank, is placed on the chiefdom it
 is nearest to, within ``CHIEFDOM_EDGE_TOLERANCE_M``; a point further out than
 that is returned as ``unassigned`` - counted and surfaced, never silently
-dropped and never given the nearest name for want of a better one.
+dropped and never given the nearest name for want of a better one. So, in the
+view by chiefdom, is a point on one of the two pieces of ground that are in no
+chiefdom of today: the census counts nobody under their names, so no row of
+the ranking would show it.
 """
 
 from __future__ import annotations
@@ -35,7 +38,7 @@ import io
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 
 import numpy as np
 
@@ -345,14 +348,24 @@ def group_points_by_district(
 
 
 def group_points_by_chiefdom(
-    points: Iterable[WaterPoint], polys: list[ChiefdomPoly]
+    points: Iterable[WaterPoint],
+    polys: list[ChiefdomPoly],
+    counted: Container[str] | None = None,
 ) -> tuple[dict[str, list[WaterPoint]], list[WaterPoint]]:
-    """The points themselves per chiefdom polygon."""
+    """The points themselves per chiefdom polygon.
+
+    ``counted`` is the chiefdoms the ranking has a row for: the ones
+    :func:`chiefdom_population` has people in. The boundary file also names
+    two pieces of ground after chiefdoms divided in 2017, which are in no
+    chiefdom of today (``QUESTIONS.md`` item 7). A point on one of them is
+    returned with the unassigned ones, because grouped under a name no row
+    has it would be in neither place.
+    """
     points = list(points)
     grouped: dict[str, list[WaterPoint]] = {}
     unassigned: list[WaterPoint] = []
     for wp, chiefdom in zip(points, assign_chiefdoms(points, polys), strict=True):
-        if not chiefdom:
+        if not chiefdom or (counted is not None and chiefdom not in counted):
             unassigned.append(wp)
             continue
         grouped.setdefault(chiefdom, []).append(wp)
@@ -602,10 +615,15 @@ def chiefdom_of_point(
 
 
 def count_points_by_chiefdom(
-    points: Iterable[WaterPoint], polys: list[ChiefdomPoly]
+    points: Iterable[WaterPoint],
+    polys: list[ChiefdomPoly],
+    counted: Container[str] | None = None,
 ) -> tuple[dict[str, dict[str, int]], list[WaterPoint]]:
-    """Total and functional water-point counts per chiefdom polygon."""
-    grouped, unassigned = group_points_by_chiefdom(points, polys)
+    """Total and functional water-point counts per chiefdom polygon.
+
+    ``counted`` as in :func:`group_points_by_chiefdom`.
+    """
+    grouped, unassigned = group_points_by_chiefdom(points, polys, counted)
     return counts_from_groups(grouped), unassigned
 
 

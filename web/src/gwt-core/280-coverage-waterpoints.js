@@ -617,14 +617,31 @@
     return { population: population, members: members };
   }
 
+  /** The chiefdom a point is counted in, or "" for one the ranking has no
+   * row for. counted is the chiefdoms it has a row for, those
+   * chiefdomPopulation has people in. The boundary file also names two pieces
+   * of ground after chiefdoms divided in 2017, which are in no chiefdom of
+   * today (QUESTIONS.md item 7). A point on one of them goes with the
+   * unassigned ones, because grouped under a name no row has it would be in
+   * neither place. coverage.group_points_by_chiefdom.
+   * @param {WaterPoint} wp
+   * @param {Polygon[]} polys
+   * @param {Record<string, number>|null} [counted]
+   */
+  function countedChiefdom(wp, polys, counted) {
+    var chiefdom = chiefdomOfPoint(wp.lat, wp.lon, polys);
+    return counted && !Object.prototype.hasOwnProperty.call(counted, chiefdom) ? '' : chiefdom;
+  }
+
   /**
    * @param {WaterPoint[]} points
    * @param {Polygon[]} polys
+   * @param {Record<string, number>|null} [counted] the chiefdoms with a row: countedChiefdom
    */
-  function countPointsByChiefdom(points, polys) {
+  function countPointsByChiefdom(points, polys, counted) {
     var counts = {}, unassigned = [];
     points.forEach(function (wp) {
-      var chiefdom = chiefdomOfPoint(wp.lat, wp.lon, polys);
+      var chiefdom = countedChiefdom(wp, polys, counted);
       if (!chiefdom) { unassigned.push(wp); return; }
       var bucket = counts[chiefdom] || (counts[chiefdom] = { total: 0, functional: 0 });
       bucket.total += 1;
@@ -672,11 +689,12 @@
   /**
    * @param {WaterPoint[]} points
    * @param {Polygon[]} polys
+   * @param {Record<string, number>|null} [counted] the chiefdoms with a row: countedChiefdom
    */
-  function groupPointsByChiefdom(points, polys) {
+  function groupPointsByChiefdom(points, polys, counted) {
     var grouped = {}, unassigned = [];
     points.forEach(function (wp) {
-      var chiefdom = chiefdomOfPoint(wp.lat, wp.lon, polys);
+      var chiefdom = countedChiefdom(wp, polys, counted);
       if (!chiefdom) { unassigned.push(wp); return; }
       (grouped[chiefdom] || (grouped[chiefdom] = [])).push(wp);
     });

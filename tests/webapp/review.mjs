@@ -1119,7 +1119,7 @@ await withPage(async (page, base, consoleErrors) => {
   // --- a ranking that is cut short says so -----------------------------------
   // The coverage table is read to decide where to drill next, and it is sorted
   // worst first, so the rows that fall off the end are the ones already doing
-  // worst. Showing 60 of 209 without a word looks like the whole country. The
+  // worst. Showing 60 of 207 without a word looks like the whole country. The
   // same goes for the inventory it is built from: a record with no coordinates
   // is rightly dropped, but an export half full of them and a complete one
   // otherwise produce the same page.
@@ -1142,6 +1142,10 @@ await withPage(async (page, base, consoleErrors) => {
       { lat_deg: 6.9, lon_deg: -14.2, status_clean: 'Functional',
         report_date: '2019-01-01' },
     ];
+    /* and one on a piece of ground in Port Loko that is in no chiefdom of
+     * today, which was counted under a name no row of the ranking has */
+    offshore.push({ lat_deg: 8.8568, lon_deg: -12.8662, status_clean: 'Functional',
+      report_date: '2019-01-01' });
     /* one row with no position and one that is not a record at all */
     const skipped = [];
     app.derived.waterPoints = C.parseWpdxRecords(
@@ -1154,6 +1158,18 @@ await withPage(async (page, base, consoleErrors) => {
     await new Promise((r) => setTimeout(r, 400));
 
     const host = document.querySelector('#page-host');
+    const polys = C.loadPolygons();
+    const byChiefdom = C.chiefdomPopulation().population;
+    const left = C.countPointsByChiefdom(app.derived.waterPoints, polys, byChiefdom).unassigned;
+    const counted = C.chiefdomCoverageRows(byChiefdom, C.countPointsByChiefdom(
+      app.derived.waterPoints, polys, byChiefdom).counts, C.loadChiefdomDistrict())
+      .reduce((n, row) => n + row.water_points, 0);
+    const says = {
+      unplaced: C.phrase('coverage.unplaced_chiefdom', { points: String(left.length), n: left.length }),
+      ground: C.phrase('coverage.boundaries') + ' ' + C.phrase('coverage.chiefdoms_counted'),
+      piece: left.some((wp) => wp.lat === 8.8568),
+      everyPoint: counted + left.length === app.derived.waterPoints.length,
+    };
     const shown = host.querySelectorAll('table.data tbody tr').length;
     let exported = null;
     const realDownload = window.GWT.support.download;
@@ -1167,6 +1183,7 @@ await withPage(async (page, base, consoleErrors) => {
 
     return {
       text: host.textContent,
+      says,
       shown,
       buttons: buttons.length,
       exported,
@@ -1187,9 +1204,11 @@ await withPage(async (page, base, consoleErrors) => {
   // to rank worse than the data supports. Streamlit has always said how many
   // went; this page ranked the country without them and said nothing.
   check('coverage: the ranking says how many points it left out of every area',
-    /fell outside every chiefdom polygon/.test(coverage.text) &&
-    /not counted in any area above/.test(coverage.text),
-    coverage.text.slice(0, 400));
+    coverage.text.includes(coverage.says.unplaced) && coverage.says.piece && coverage.says.everyPoint,
+    JSON.stringify(coverage.says) + coverage.text.slice(0, 400));
+  check('coverage: the page says which boundaries it counts by, and what the census has no row for',
+    coverage.text.includes(coverage.says.ground) && !/boundary review/.test(coverage.text),
+    coverage.says.ground);
 
   check('coverage: the inventory says what it could not place',
     coverage.skippedCodes.includes('water_point_unplaced') &&

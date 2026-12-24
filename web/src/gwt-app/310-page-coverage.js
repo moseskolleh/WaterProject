@@ -97,13 +97,13 @@
         coverageYear + ')';
     } else {
       var pop = C.chiefdomPopulation();
-      var counts = C.countPointsByChiefdom(points, polys);
+      var counts = C.countPointsByChiefdom(points, polys, pop.population);
       censusPopulation = pop.population;
       var chiefdomProjection = C.projectPopulation(
         censusPopulation, coverageYear, { rate: coverageRate });
       areaPopulation = chiefdomProjection.projected;
       projection = chiefdomProjection.projection;
-      grouped = C.groupPointsByChiefdom(points, polys).grouped;
+      grouped = C.groupPointsByChiefdom(points, polys, pop.population).grouped;
       rows = C.chiefdomCoverageRows(areaPopulation, counts.counts, chiefdomDistrict);
       unplaced = counts.unassigned;
       var byChiefdom = {};
@@ -165,6 +165,7 @@
         } },
     ].filter(Boolean);
 
+    var leftOut = { points: S.thousands((unplaced || []).length), n: (unplaced || []).length };
     nodes.push(card('Ranked need', [
       S.table(rankedColumns, rows.slice(0, TABLE_ROWS_SHOWN), {
         rowClass: function (row) {
@@ -173,20 +174,17 @@
         },
       }),
       tableTail(rows, rankedColumns, 'coverage_' + level + '.csv'),
-      /* A point that lands inside no chiefdom is left out of every area's
-       * ratio, so the ranking above is computed as though it were not there,
-       * and the areas it belonged to rank worse than the data supports.
-       * Border and offshore points have always done this and the boundary
-       * review now holds geometry back on purpose, which makes more of them.
-       * The Streamlit app has always said how many went; this page ranked the
+      /* A point that lands in no area is left out of every area's ratio, so
+       * the ranking above is computed as though it were not there, and the
+       * areas it belonged to rank worse than the data supports. The
+       * Streamlit app has always said how many went; this page ranked the
        * country without them and said nothing, so the same inventory read as
        * more complete here than it was. */
-      unplaced && unplaced.length ? el('p.muted',
-        S.thousands(unplaced.length) + ' water ' +
-        S.plural(unplaced.length, 'point') + ' fell outside every chiefdom ' +
-        'polygon (border, offshore, or geometry held back by the boundary ' +
-        'review) and ' + (unplaced.length === 1 ? 'was' : 'were') +
-        ' not counted in any area above.') : null,
+      unplaced && unplaced.length ? el('p.muted', level === 'district'
+        ? C.phrase('coverage.unplaced_district', leftOut)
+        : C.phrase('coverage.unplaced_chiefdom', leftOut)) : null,
+      el('p.muted', C.phrase('coverage.boundaries') + (level === 'district' ? ''
+        : ' ' + C.phrase('coverage.chiefdoms_counted'))),
     ].filter(Boolean)));
     nodes.push(allocationCard(rows, level));
     return nodes;
@@ -288,7 +286,7 @@
 
   /* A long table is cut short on screen so the page stays readable, which is
    * fine until nobody says so. This is the ranking that decides where to drill
-   * next: 209 chiefdoms shown as 60 looks like the whole country, and the
+   * next: 207 chiefdoms shown as 60 looks like the whole country, and the
    * areas that fall off the end are by definition the ones already doing
    * worst. Say how many are not shown, and hand over the whole set as a file
    * so the cut is a display choice rather than a limit on the answer. */

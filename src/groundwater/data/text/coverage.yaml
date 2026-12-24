@@ -1,0 +1,33 @@
+# The Coverage gap page on the ground it counts on, in both apps: what its
+# boundaries are, and the water points no row of its ranking holds. Both pages
+# read this file: app/views/coverage_gap.py and the coverage page of the
+# browser app. The template rules are in src/groundwater/text.py;
+# CONTRIBUTING.md says how to add an entry.
+
+# Under the ranking of either view.
+boundaries: >-
+  The areas are the 16 districts and 209 chiefdoms of today, as OCHA publishes
+  them with Statistics Sierra Leone (COD-AB).
+
+# After it in the view by chiefdom, where the census and the boundary file do
+# not name quite the same chiefdoms. QUESTIONS.md item 7 asks for both to be
+# settled.
+chiefdoms_counted: >-
+  The 2015 census counts 207 of the 209. It also counts Port Loko City, which
+  the boundary file does not draw, so its people are counted in Maforki, the
+  chiefdom it lies in. The other two are pieces of ground of 20 and 12 square
+  kilometres that the file still calls Bureh Kasseh Maconteh and Gbendembu
+  Ngowahun, after chiefdoms divided in 2017. A water point on one of them is
+  counted in its district, and in no chiefdom of today.
+
+# The water points left out of every row, by view. {points} is their number,
+# with a comma at the thousands, and {n} the same number for its verb.
+unplaced_district: >-
+  {points} water {n:plural:point|points} could not be placed in a district (at
+  sea or over the border) and {n:plural:was|were} not counted in any area
+  above.
+unplaced_chiefdom: >-
+  {points} water {n:plural:point|points} could not be placed in a chiefdom of
+  today (at sea, over the border, or on one of two pieces of ground left over
+  from chiefdoms divided in 2017) and {n:plural:was|were} not counted in any
+  area above.
