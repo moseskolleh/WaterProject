@@ -309,7 +309,7 @@ async function wrongZone() {
       document.querySelector('#page-host').textContent.split(said).length - 1];
     await app.buildReport('supervision');
   } finally { S.download = real; app.store.set('site', held); }
-  const parts = await S.unzip(new Uint8Array(await file.arrayBuffer()));
+  const parts = await S.unzip(new Uint8Array(await new Response(file).arrayBuffer()));
   const text = new TextDecoder().decode(parts['word/document.xml']).replace(/<[^>]+>/g, '');
   out.report = [text.includes(said), text.includes('Location of Rokel'), text.includes('Study area at Rokel'),
     text.includes('Geological setting around'), text.includes('Aquifer type and productivity around')];
