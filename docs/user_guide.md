@@ -1757,14 +1757,13 @@ Tonkolili where the aquifer is fracture flow in indurated beds rather
 than a weathered zone. Where that matters, read the aquifer map beside
 it: the BGS layer separates the two where the USGS one does not.
 
-**Not everything is mapped.** Three per cent of the country's land has no
-rock on the USGS layer. Two and a half per cent is in no polygon at all,
-all of it coastal: at 1:5,000,000 the units stop short of the shore,
-across the Bullom shore and the Sherbro estuaries. Half a per cent is in
-polygons the layer calls water, broad strips along the rivers of Bonthe,
-Pujehun and Kenema that are mostly dry land; water is not a rock. The
-aquifer map has much the same gaps. That ground is drawn in its own tint
-and the key calls it "Not mapped at this scale" - it is not sea, and it is
+**Not everything is mapped.** Two and a half per cent of the country's
+land area falls in no USGS polygon at all, all of it coastal: at
+1:5,000,000 the coastal units stop short of the shore, across the Bullom
+shore and the Sherbro estuaries. Another half per cent the layer gives as
+open water, along the wide rivers and the estuaries, and most of that is
+dry land. All of this ground is drawn in its own tint and
+the key calls it "Not mapped at this scale" - it is not sea, and it is
 not a unit whose colour you have misread. The entry appears only when
 unmapped ground is actually in the window, so its absence means there is
 none, not that nobody checked.
