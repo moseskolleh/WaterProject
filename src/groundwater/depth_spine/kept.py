@@ -73,7 +73,8 @@ def _older_key(log) -> str:
 
 
 def take_hole(session: MutableMapping, log) -> None:
-    """Make ``log``'s hole the one in hand; None while no log has been read.
+    """Make ``log``'s hole the one in hand; None while there is no log: none
+    has been read yet, or the last one was removed.
 
     The screens and the signatures are kept by hole already; only what an
     older project file kept is brought under the hole's key of today. What
@@ -88,12 +89,13 @@ def take_hole(session: MutableMapping, log) -> None:
     A box with nothing typed in it holds 0, and is given that: a box on
     screen goes on showing, and using, what is only taken out of the session.
     """
-    if log is None:
-        session.setdefault(IN_HAND, "")
+    last = session.get(IN_HAND)
+    if log is None and not last:
+        session[IN_HAND] = ""
         return
-    hole, last = hole_key(log), session.get(IN_HAND)
+    hole = hole_key(log) if log is not None else ""
     kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
-    older = _older_key(log)
+    older = _older_key(log) if log is not None else ""
     if older in kept and hole not in kept:
         kept[hole] = kept.pop(older)
         session[KEPT] = kept

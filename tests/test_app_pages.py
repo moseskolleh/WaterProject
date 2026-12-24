@@ -514,6 +514,131 @@ def test_a_loaded_project_opens_on_the_pages_that_made_it(sample_data):
     assert "sample_wq" in [box.key for box in at.selectbox]
 
 
+def _samples_project() -> bytes:
+    """A project file with the Dr Timbo log, test and sample in it."""
+    import groundwater
+    from groundwater.project_io import serialize_project
+
+    return serialize_project({f"src_{role}": {"sample": f"dr_timbo/dr_timbo_{name}.xlsx"} for role, name in
+                              (("log", "drilling_log"), ("pump", "constant_test"), ("wq", "water_quality"))},
+                             groundwater.__version__)
+
+
+def _saves(monkeypatch) -> list[dict]:
+    """The data files in what Save project holds, one entry a run."""
+    import shared
+    import yaml
+
+    build, saved = shared.serialize_project, []
+
+    def keep(*args):
+        saved.append(yaml.safe_load(build(*args)).get("sources") or {})
+        return build(*args)
+
+    monkeypatch.setattr(shared, "serialize_project", keep)
+    return saved
+
+
+@pytest.mark.parametrize(("page", "role", "file", "result"), [
+    ("Borehole design", "log", "dr_timbo_drilling_log", "drilling_log"),
+    ("Pumping test", "pump", "dr_timbo_constant_test", "pump_analysis"),
+    ("Water quality", "wq", "dr_timbo_water_quality", "wq_assessment"),
+])
+def test_a_file_that_cannot_be_read_takes_no_others_place(sample_data, monkeypatch, page, role, file, result):
+    """Every page went on with the last file's results, and the project was
+    saved with the file that gave none: opened again, it had no log, no
+    design and no report."""
+    saved = _saves(monkeypatch)
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, page)
+    good = (sample_data / "dr_timbo" / f"{file}.xlsx").read_bytes()
+    at.file_uploader(key=f"upload_{role}").set_value(("good.xlsx", good, "application/octet-stream"))
+    at.run()
+    used = "Using good.xlsx, uploaded earlier in this session"
+    for name, wrong in (("notes.xlsx", b"no workbook"), ("empty.xlsx", b""), ("good.xlsx", good[:500])):
+        at.file_uploader(key=f"upload_{role}").set_value((name, wrong, "application/octet-stream"))
+        at.run()
+        assert not at.exception, at.exception
+        assert any(str(e.value).startswith(f"Could not read {name}") for e in at.error), name
+        # the page names the file it goes on with, and shows what it gives
+        assert [c.value for c in at.caption if str(c.value).startswith(used)], name
+        assert at.session_state[result] is not None and saved[-1][role]["name"] == "good.xlsx"
+        assert at.session_state[f"src_{role}"]["bytes"] == good, name
+    # on another page and back, the wrong file is forgotten and the right one is not
+    goto(at, "Overview")
+    goto(at, page)
+    assert not [e for e in at.error if "Could not read" in str(e.value)]
+    assert [c.value for c in at.caption if str(c.value).startswith(used)]
+
+
+def test_a_file_let_go_leaves_the_project(sample_data, monkeypatch):
+    """Remove emptied the page it stands on and nothing else: the Overview,
+    the Depth Spine, the bill, the handover and the saved project went on
+    with the file, and there was no way to take one out of a project."""
+    from groundwater.depth_spine.kept import hole_key
+
+    saved = _saves(monkeypatch)
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("timbo.yaml", _samples_project(), "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert sorted(saved[-1]) == ["log", "pump", "wq"]
+    log = at.session_state["drilling_log"]
+    # what is typed and placed for the hole, whose level the test gives
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_overburden").set_value(22.0)
+    at.run()
+    goto(at, "Depth Spine")
+    at.session_state[f"spine_workspace {hole_key(log)}"] = {"id": "1-1", "ledger": {}, "screens": [[27.0, 33.0]]}
+    at.run()
+    assert at.session_state["borehole_design"].static_water_level_m == 9.44
+
+    def let_go(page: str, role: str) -> None:
+        goto(at, page)
+        at.button(key=f"project_file_{role}_forget").click()
+        at.run()
+        assert not at.exception, at.exception
+        assert f"src_{role}" not in at.session_state and role not in saved[-1]
+
+    let_go("Water quality", "wq")
+    assert "wq_assessment" not in at.session_state
+    assert "No water quality analysis" in at.session_state["borehole_design"].rising_main["statement"]
+    # the level was the test's, and nobody typed it
+    let_go("Pumping test", "pump")
+    assert "pump_analysis" not in at.session_state
+    assert at.session_state["design_swl"] == 0.0
+    assert at.session_state["borehole_design"].static_water_level_m is None
+    let_go("Borehole design", "log")
+    assert saved[-1] == {}
+    assert "drilling_log" not in at.session_state and "borehole_design" not in at.session_state
+    assert at.session_state["cost_overburden"] == 0.0
+    goto(at, "Depth Spine")
+    assert at.button(key="spine_goto_design")
+
+    # uploaded and taken out of its box again, and a sample unpicked
+    goto(at, "Borehole design")
+    blob = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    at.file_uploader(key="upload_log").set_value(("timbo.xlsx", blob, "application/octet-stream"))
+    at.run()
+    # the hole has back what was typed and placed for it
+    assert at.session_state["cost_overburden"] == 22.0
+    assert at.session_state["borehole_design"].placed_by == "analyst"
+    at.file_uploader(key="upload_log").set_value(None)
+    at.run()
+    assert not at.exception, at.exception
+    assert saved[-1] == {} and "drilling_log" not in at.session_state
+    nothing = at.selectbox(key="sample_log").options[0]
+    for pick, left in (("dr_timbo/dr_timbo_drilling_log.xlsx", ["log"]), (nothing, [])):
+        at.selectbox(key="sample_log").select(pick)
+        at.run()
+        assert not at.exception, at.exception
+        assert sorted(saved[-1]) == left
+
+
 def test_the_pumping_page_goes_on_when_the_sheet_gives_no_reading(unread_sheets):
     """The page ended in a traceback where the results stood, because the
     figure had no level to set its axis by."""

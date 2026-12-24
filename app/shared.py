@@ -506,36 +506,95 @@ def _forget_upload(key: str, on_disk: bool) -> None:
         shutil.rmtree(_kept_folder(key), ignore_errors=True)
 
 
+#: What is read from a page's data file, or worked out from it, by the key of
+#: its uploader: it goes with the file.
+_READ_FROM = {
+    "ves": ("ves_results", "ves_ranges"),
+    "wiz_ves": ("ves_results", "ves_ranges"),
+    "pump": ("pump_analysis",),
+    "wq": ("wq_assessment",),
+    "log": ("drilling_log", "borehole_design"),
+}
+
+
 def choose_input(label: str, key: str, types: list[str], samples: list[str]) -> Path | None:
     """File uploader with an optional bundled-sample fallback.
 
-    Returns the path of the uploaded file, of the file the loaded project
-    carries, of the chosen sample, or None.
+    Returns the path of the file the page reads: the uploaded one, the one
+    in use already, the chosen sample, or None. A file that cannot be read
+    says so and takes no other's place: every page and the project file went
+    on with the last one's results, and the project was saved with a file
+    that gives none of them. A file that is removed leaves the project.
     """
+    session = st.session_state
+    last = session.get(f"upload_{key}_kept")
     upload = kept_upload(label, f"upload_{key}", type=types)
     if upload is not None:
-        _forget_project_file(key)
-        # remember the raw upload so it can be saved with the project and the
-        # analysis recomputed on load without re-uploading
-        st.session_state[f"src_{key}"] = {
-            "name": upload.name, "bytes": bytes(upload.getvalue())
-        }
-        return save_upload(upload)
-    from_project = _project_file(key)
-    if from_project is not None:
-        return from_project
+        path = save_upload(upload)
+        if _readable(key, path):
+            _forget_project_file(key)
+            # remember the raw upload so it can be saved with the project and the
+            # analysis recomputed on load without re-uploading
+            session[f"src_{key}"] = {
+                "name": upload.name, "bytes": bytes(upload.getvalue())
+            }
+            return path
+        _forget_upload(f"upload_{key}", False)
+    elif last:
+        # taken out of its box, or let go beside it
+        _remove_file(key)
+        st.rerun()
+    in_use = _file_in_use(key)
+    if in_use is not None:
+        return in_use
     root = sample_data_dir()
     if root is not None:
         available = [s for s in samples if (root / s).exists()]
         if available:
-            none_option = "(or pick a bundled sample to try)"
             pick = st.selectbox(
-                "Bundled sample", [none_option] + available, key=f"sample_{key}"
+                "Bundled sample", [_NO_SAMPLE] + available, key=f"sample_{key}",
+                on_change=_sample_picked, args=(key,),
             )
-            if pick != none_option:
-                st.session_state[f"src_{key}"] = {"sample": pick}
+            if pick != _NO_SAMPLE:
+                session[f"src_{key}"] = {"sample": pick}
                 return root / pick
     return None
+
+
+_NO_SAMPLE = "(or pick a bundled sample to try)"
+
+
+def _sample_picked(key: str) -> None:
+    """A picker set back to no sample lets the sample go."""
+    if st.session_state.get(f"sample_{key}") == _NO_SAMPLE:
+        _remove_file(key)
+
+
+def _readable(key: str, path: Path) -> bool:
+    """Whether an uploaded file gives its page anything to read. Where it
+    does not, the page says why."""
+    reading, set_aside = parse_source("ves" if key == "wiz_ves" else key, path)
+    if reading == []:
+        show_flags(set_aside)
+        st.error("No soundings found in the workbook.")
+    return bool(reading)
+
+
+def _remove_file(key: str) -> None:
+    """Take a page's data file out of the project, with what was read from it.
+
+    What was typed, placed and signed for a borehole is kept under that
+    borehole, and is there again when its log is (:func:`take_hole`).
+    """
+    session = st.session_state
+    _forget_project_file(key)
+    for name in (f"src_{key}", *_READ_FROM[key]):
+        session.pop(name, None)
+    told = session.get("recompute_diagnostics")
+    if told:
+        # nor does a file that is gone have anything left to be told of it
+        session["recompute_diagnostics"] = {
+            **told, "issues": [i for i in told.get("issues", []) if i.get("source") != key]}
 
 
 def _forget_project_file(key: str) -> None:
@@ -545,28 +604,32 @@ def _forget_project_file(key: str) -> None:
         st.session_state["_project_files"] = [k for k in held if k != key]
 
 
-def _project_file(key: str) -> Path | None:
-    """The file a loaded project carries for this page, or None.
+def _file_in_use(key: str) -> Path | None:
+    """The page's data file when its uploader holds none, or None.
 
     A project file brings back the data files its results were worked out
     from. The Overview listed those results, but the pages that show them and
     build their reports read a file from their uploader only, and opened
-    empty, asking for a workbook the project already held. As with a file
-    uploaded earlier (:func:`kept_upload`), a caption says which file is in
-    use, and a Remove button beside it lets it go.
+    empty, asking for a workbook the project already held. The file uploaded
+    before one that could not be read is in use still. As with a file
+    uploaded earlier (:func:`kept_upload`), a caption says which file it is,
+    and a Remove button beside it lets it go.
     """
     source = st.session_state.get(f"src_{key}")
-    if key not in (st.session_state.get("_project_files") or []) or not isinstance(source, dict):
+    loaded = key in (st.session_state.get("_project_files") or [])
+    if not isinstance(source, dict) or not (loaded or source.get("bytes") is not None):
+        # a sample picked on the page is named by its picker
         return None
     path, _ = source_file(source, sample_data_dir(), workdir())
     if path is None:
         # the file could not be read, which the load itself has reported
         return None
     note, remove = st.columns([5, 1])
-    note.caption(f"Using {path.name}, from the project loaded. Upload another file to replace it.")
+    came = "from the project loaded" if loaded else "uploaded earlier in this session"
+    note.caption(f"Using {path.name}, {came}. Upload another file to replace it.")
     if remove.button("Remove", key=f"project_file_{key}_forget"):
-        _forget_project_file(key)
-        return None
+        _remove_file(key)
+        st.rerun()
     return path
 
 
@@ -1843,13 +1906,13 @@ def take_log(log) -> None:
     # prefilled, has not been typed over and follows the test.
     analysis = session.get("pump_analysis")
     test_swl = analysis.test.static_water_level_m if analysis else None
-    if test_swl is not None:
-        prefill = round(float(test_swl), 2)
-        if session.get("design_swl") in (
-            None, 0.0, session.get("design_swl_prefilled"),
-        ):
-            session["design_swl"] = prefill
+    prefill = None if test_swl is None else round(float(test_swl), 2)
+    before = session.pop("design_swl_prefilled", None)
+    if prefill is not None:
         session["design_swl_prefilled"] = prefill
+    if (prefill, before) != (None, None) and session.get("design_swl") in (None, 0.0, before):
+        # and is empty again without a test, or with one that gives no level
+        session["design_swl"] = prefill or 0.0
 
 
 def refresh_derived(page: str | None = None) -> None:

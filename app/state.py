@@ -119,7 +119,9 @@ Files of a loaded project
     ``_project_files``: the upload roles ("log", "pump", "wq", "ves") whose
     file came with the project last loaded. The page that reads one opens it
     without an upload (``shared.choose_input``), until a file is uploaded, a
-    sample picked or the file removed there.
+    sample picked or the file removed there. A file that cannot be read never
+    becomes a ``src_`` entry, and one that is removed takes with it what was
+    read from it (``shared._READ_FROM``).
 
 Carried widget values
     ``carried(key)`` below says which widget values survive while their
