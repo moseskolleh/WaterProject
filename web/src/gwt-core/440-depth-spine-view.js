@@ -436,8 +436,7 @@
    * the same design. ``inputs.design`` is the project's design, preferred over
    * designing the hole here: the section, the Borehole design page and the
    * reports are then one design, with the depth and the pump intake set for
-   * the project. It has the screens, and ``screensM`` says only that the
-   * analyst put them there.
+   * the project. It has the screens, and who placed them.
    * @param {Rec} inputs config, analysis, log, design, assessment and the rest the workspace reads
    * @param {number[][]|null} [screensM] the analyst's screen placement
    */
@@ -506,7 +505,7 @@
       quality: null,
       /* what is signed at each stage, and the reports that print it */
       signOff: {},
-      edited: !!(screensM && screensM.length),
+      edited: design.placed_by === 'analyst',
     };
     var printedIn = phraseTable('signoff.printed_in');
     Object.keys(printedIn).forEach(function (stage) {
@@ -519,8 +518,22 @@
     return payload;
   }
 
+  /** What one hole is told from another by: hole_key in depth_spine/kept.py.
+   * @param {DrillingLog|null} log
+   * @returns {string} '' without a log, and "borehole" for one that names nothing
+   */
+  function holeKey(log) {
+    if (!log) return '';
+    var site = log.site || {};
+    return [site.community, log.borehole_ref,
+      log.total_depth_m ? formatG(log.total_depth_m) + ' m' : '',
+      isFiniteNum(site.easting) && isFiniteNum(site.northing)
+        ? pyFixed(site.easting, 0) + ' E, ' + pyFixed(site.northing, 0) + ' N' : '',
+      log.start_date].filter(Boolean).join('; ') || 'borehole';
+  }
+
   Object.assign(C, {
-    buildSpineView: buildSpineView, bindingLimit: bindingLimit,
+    buildSpineView: buildSpineView, holeKey: holeKey, bindingLimit: bindingLimit,
     spineQuality: spineQuality,
     looksLikeAquifer: looksLikeAquifer,
   });

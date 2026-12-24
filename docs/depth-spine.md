@@ -152,8 +152,10 @@ Three, all small and additive:
    placement. The rest of the string is assembled by the same rules and the same
    checks still run, so an analyst-placed screen is validated exactly like a
    generated one. Intervals that do not fit are clipped or dropped **with a
-   flag** rather than silently moved. The generated path is unchanged, and a
-   test asserts it.
+   flag** rather than silently moved, and where none fits the hole the design
+   is made without them, with a flag (`screens_left_out`). `placed_by` on the
+   design says whose screens it has: the rules', the analyst's or the log's.
+   The generated path is unchanged, and a test asserts it.
 
 2. **`web/build_demo.py`** inlines `.html` files from the package, so the static
    workspace travels into the demo bundle (about 520 KB). Importing the package

@@ -22,6 +22,7 @@ from groundwater.text import phrase
 
 from shared import (
     app_config,
+    cost_differs,
     issue_for,
     offer_document,
     plain,
@@ -30,6 +31,7 @@ from shared import (
     spine_decisions,
     table_height,
     workdir,
+    _goto,
     _working,
 )
 
@@ -67,8 +69,17 @@ def render() -> None:
                          help=phrase("scorecards.page_due_help"))
     if _due.strip() and iso_date(_due) is None:
         st.warning(phrase("scorecards.page_due_unread"))
+    # an estimate of an earlier design is not what the contract is for
+    _outdated = _estimate is not None and bool(cost_differs(_estimate))
+    if _outdated:
+        st.warning(
+            "The cost estimate is not of the design and the inputs the Costing & BoQ page "
+            "has now. Estimate the cost again there before it is awarded as a contract."
+        )
+        st.button("Go to Costing & BoQ", key="goto_costing",
+                  on_click=_goto, args=("Costing & BoQ",))
     if _estimate is not None and st.button("Award this estimate as the contract",
-                                           key="proc_award"):
+                                           key="proc_award", disabled=_outdated):
         _frozen = contract_from_estimate(
             _estimate, ref=_ref or "(unreferenced)",
             contractor=st.session_state.get("meta_contractor", ""),

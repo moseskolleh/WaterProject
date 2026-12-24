@@ -433,6 +433,50 @@ def test_the_site_details_are_there_on_the_next_page():
         _opened_at(at, url)
 
 
+def test_a_project_opened_after_another_starts_from_a_clean_slate():
+    """A project file leaves out what is empty: a village saved without a
+    position took the last village's, with its maps, its district and its
+    chiefdom. And a box on screen goes on showing what was typed in it, and
+    sends that back with the next thing typed, so forgetting it is not
+    enough: the sidebar's boxes are emptied, and the page's go with the page."""
+    import groundwater
+    import shared
+    from groundwater.project_io import serialize_project
+
+    inputs = {"number_input", "text_input", "text_area", "selectbox", "radio"}
+    site = {key for name, call in _calls(ast.parse((APP / "streamlit_app.py").read_text()), inputs)
+            if (key := _key_of(name, call)) and key.startswith(("meta_", "latlon_"))}
+    assert site == {*shared.BLANK_SITE, "meta_zone"}
+
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    at.text_input(key="meta_community").set_value("First Village")
+    at.text_input(key="meta_client").set_value("First Client")
+    at.selectbox(key="meta_zone").select("28N")
+    at.number_input(key="meta_easting").set_value(708958.0)
+    at.number_input(key="meta_northing").set_value(923456.0)
+    at.run()
+    assert at.session_state["meta_district"] == "Western Area Rural"
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_distance").set_value(88.0)
+    at.number_input(key="cost_overburden").set_value(12.0)
+    at.run()
+
+    saved = serialize_project({"meta_community": "Second Village", "meta_district": "Port Loko"},
+                              groundwater.__version__)
+    at.file_uploader(key="project_upload").set_value(("second.yaml", saved, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["nav"] == "Overview"
+    assert {key: at.session_state[key] for key in shared.BLANK_SITE} == {
+        **shared.BLANK_SITE, "meta_community": "Second Village", "meta_district": "Port Loko"}
+    goto(at, "Costing & BoQ")
+    assert at.number_input(key="cost_distance").value == shared.COSTING_DEFAULTS["cost_distance"]
+    assert at.number_input(key="cost_overburden").value == 0.0
+
+
 def test_a_loaded_project_opens_on_the_pages_that_made_it(sample_data):
     """The Overview listed the design, the test and the sample of a loaded
     project, while the pages that show them stood empty and asked for the

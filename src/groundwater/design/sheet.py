@@ -37,6 +37,7 @@ import re
 from collections.abc import Sequence
 
 from ..models import DrillingLog, LithologyInterval
+from ..text import phrase
 from .designer import BoreholeDesign, CasingSegment
 from .lithology import DrawnBand, drawn_bands
 from .patterns import ground_colours, mix, pattern
@@ -377,10 +378,11 @@ def design_sheet(
     if len(sections) == 1:
         drilled = f'{number(sections[0][2])}"'
     pairs.append(("Construction", f'{drilled} hole, {number(casing_in)}" {design.casing_material}'))
-    # what the drawing is: the log records no casing string, so a drawing
-    # built by the rules says so on its own face
-    pairs.append(("Drawing", "as built" if design.as_built else (
-        "design generated from the log" if intervals else "design, before drilling")))
+    # what the drawing is: unless the log records the screens as installed, it
+    # says on its own face that it is a design, and whose the screens are
+    pairs.append(("Drawing", "as built" if design.as_built
+                  else "design, " + phrase("design.by_analyst") if design.placed_by == "analyst"
+                  else "design generated from the log" if intervals else "design, before drilling"))
     cell_x = (12.0, 12.0 + (centre - 78.0) / 2)
     cell_w = (centre - 78.0) / 2 - 6.0
     y = rule_y + 4.0

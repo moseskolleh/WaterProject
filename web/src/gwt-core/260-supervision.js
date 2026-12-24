@@ -388,7 +388,7 @@
     pumpIntakeFloor: pumpIntakeFloor,
     loggedDiameterIn: loggedDiameterIn, drilledSections: drilledSections, intervalAt: intervalAt,
     annularFillLabel: annularFillLabel,
-    DESIGN_NOTE: DESIGN_NOTE, AS_BUILT_NOTE: AS_BUILT_NOTE,
+    designDepthLimits: designDepthLimits, MAX_TOTAL_DEPTH_M: MAX_TOTAL_DEPTH_M,
     ANNULUS_PACK_MIN_MM: ANNULUS_PACK_MIN_MM,
     ANNULUS_FILTER_MIN_MM: ANNULUS_FILTER_MIN_MM,
     LITHOLOGY_CLASSES: LITHOLOGY_CLASSES, LITHOLOGY_OTHER: LITHOLOGY_OTHER,

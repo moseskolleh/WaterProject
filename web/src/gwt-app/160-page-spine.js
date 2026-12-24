@@ -335,6 +335,12 @@
       ]))];
     }
 
+    if (!derived.design) {
+      return [head, S.empty('There is no design of this hole to draw. ' +
+        (derived.designNote || 'Its total depth is not known.'),
+      el('div.btn-row', [button('Borehole design', function () { goto('design'); })]))];
+    }
+
     var view;
     try {
       view = C.buildSpineView({
@@ -352,7 +358,7 @@
           handpumps: store.get('costing.handpumps'),
           overburdenM: overburdenFromData(),
         }, costingOptions()),
-      }, store.get('design.screens'));
+      });
     } catch (e) {
       return [head, el('div.callout.callout-bad', [
         el('p', el('strong', 'The spine could not be built.')),
@@ -382,7 +388,9 @@
       })),
       el('p.muted', signed + ' of ' + stages.length + ' stages signed. ' +
         (view.edited ? 'The design on this section is the analyst\'s, not the ' +
-          'automatic placement.' : 'Screens are the automatic placement.')),
+          'automatic placement.'
+          : derived.design.as_built ? 'The screens are those recorded as installed on the drilling log.'
+            : 'Screens are the automatic placement.')),
     ])];
 
     if (stage === 'design') nodes = nodes.concat(spineDesignStage(view));

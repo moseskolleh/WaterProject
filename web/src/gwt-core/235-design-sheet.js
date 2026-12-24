@@ -434,10 +434,11 @@
     var drilled = sections.length === 1 ? formatG(sections[0][2]) + '"'
       : sections.map(function (row) { return formatG(row[2]) + '" to ' + formatG(row[1]) + ' m'; }).join(', ');
     pairs.push(['Construction', drilled + ' hole, ' + formatG(casingIn) + '" ' + design.casing_material]);
-    /* what the drawing is: the log records no casing string, so a drawing
-     * built by the rules says so on its own face */
+    /* what the drawing is: unless the log records the screens as installed, it
+     * says on its own face that it is a design, and whose the screens are */
     pairs.push(['Drawing', design.as_built ? 'as built'
-      : (logged ? 'design generated from the log' : 'design, before drilling')]);
+      : (design.placed_by === 'analyst' ? 'design, ' + phrase('design.by_analyst')
+        : (logged ? 'design generated from the log' : 'design, before drilling'))]);
     var cellX = [12.0, 12.0 + (centre - 78.0) / 2];
     var cellW = (centre - 78.0) / 2 - 6.0;
     y = ruleY + 4.0;

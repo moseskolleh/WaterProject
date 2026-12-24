@@ -8,7 +8,6 @@ from groundwater.depth_spine.kept import (
     STAGES,
     TAKEN,
     hole_key,
-    placed_screens,
     signed_decisions,
     take_act,
 )
@@ -17,6 +16,7 @@ from shared import (
     build_spine_view,
     component_available,
     CONFIG,
+    current_cost_estimate,
     depth_spine,
     _goto,
     _next_step,
@@ -58,6 +58,15 @@ def render() -> None:
             "Go to Borehole design", key="spine_goto_design",
             on_click=_goto, args=("Borehole design",),
         )
+    elif st.session_state.get("borehole_design") is None:
+        st.info(
+            "The drilling log in this project makes no design, so there is no "
+            "section to draw. The Borehole design page says why."
+        )
+        st.button(
+            "Go to Borehole design", key="spine_goto_design",
+            on_click=_goto, args=("Borehole design",),
+        )
     else:
         # One instance of the workspace per hole, so what was done on one hole
         # is never read as another's. Its value is what the analyst last did,
@@ -67,7 +76,9 @@ def render() -> None:
         workspace = f"spine_workspace {hole}"
         if take_act(st.session_state, hole, st.session_state.get(workspace)):
             refresh_derived("Depth Spine")
-        placed = placed_screens(st.session_state, hole)
+        # the project's design, the one every page and report draws
+        design = st.session_state.borehole_design
+        placed = design.placed_by == "analyst"
 
         analysis = st.session_state.get("pump_analysis")
         assessment = st.session_state.get("wq_assessment")
@@ -79,13 +90,11 @@ def render() -> None:
                 log=spine_log,
                 analysis=analysis,
                 assessment=assessment,
-                # the project's design, the one every page and report draws
-                design=st.session_state.borehole_design,
+                design=design,
                 config=CONFIG,
                 mobilisation_distance_km=distance,
                 costing=money,
             ),
-            screens_m=placed,
         )
 
         missing = []
@@ -134,6 +143,8 @@ def render() -> None:
             st.success(
                 "Screens placed on the section. The Borehole design page, the "
                 "Costing & BoQ page and the completion report use this design."
+                + (" The cost was estimated before: estimate it again on the Costing & BoQ page."
+                   if st.session_state.get("cost_estimate") and not current_cost_estimate() else "")
             )
 
         _show_decisions(signed_decisions(st.session_state, hole), spine_view["signOff"])

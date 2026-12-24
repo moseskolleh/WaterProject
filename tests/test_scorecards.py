@@ -473,7 +473,7 @@ def test_a_file_without_them_loads_as_it_did_and_a_load_drops_the_outgoing_contr
     assert "works" not in back and "procurement" not in back
     outgoing = {"proc_contract_lines": [{}], "proc_measured": [], "proc_variations": [], "proc_ref": "X",
                 "proc_due": "2018-05-10", "proc_measure_editor": {}, "meta_community": "Rokel"}
-    assert set(stale_on_load(outgoing)) == set(outgoing) - {"meta_community"}
+    assert set(stale_on_load(outgoing)) == set(outgoing)
     assert "proc_due".startswith(PERSIST_PREFIXES)
 
 

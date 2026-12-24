@@ -73,3 +73,59 @@ screen_near_swl: >-
 screen_over_swl: >-
   top screen {distance:g} m above the static water level, where the design
   rules keep it {rule:g} m below
+
+# How the construction was arrived at, under the drawing and in the reports:
+# who placed the screens, then what the drilling log records of them. Where the
+# screens are the ones it records as installed, the string is as built and the
+# first sentence stands alone; before drilling there is no log to speak of.
+note_as_built: >-
+  As built: the screens are those recorded as installed on the drilling log;
+  the rest of the string follows the design rules.
+
+note_rules: >-
+  Construction generated from the drilling log by the design rules.
+
+note_analyst: >-
+  The screens are where the analyst placed them; the rest of the construction
+  follows the design rules.
+
+note_no_record: >-
+  The log records no casing string, so this is a design, not an as-built record.
+
+note_other_record: >-
+  The log records other screens as installed, at {screens}, so this is a
+  design, not an as-built record.
+
+note_no_log: >-
+  There is no drilling log yet, so this is a design, not an as-built record.
+
+# What the log records of the string, at the end of an item of the works done:
+# "... as designed in section 5; {one of these}."
+record_none: the drilling log records no casing string as installed
+
+record_other: the drilling log records other screens as installed, at {screens}
+
+record_no_log: there is no drilling log yet
+
+# In the drawing's title block and its caption: "design, {this}".
+by_analyst: the screens placed by the analyst
+
+# Screens given for the hole of which none is in it: the hole was made
+# shallower after they were placed, or the record does not belong to it.
+placed_left_out: >-
+  The screens placed by hand at {screens} do not fit above the {sump:g} m sump
+  of a hole {depth:g} m deep. The design is made without them.
+
+record_left_out: >-
+  The screens recorded as installed at {screens} do not fit above the
+  {sump:g} m sump of a hole {depth:g} m deep. The design is made without them.
+  Check the record against the hole.
+
+# Why no design is made. The page that asked for one prints it.
+no_depth: >-
+  A design needs the total depth of the hole, from the drilling log or from a
+  survey.
+
+depth_outside: >-
+  A hole {depth:num} m deep is outside the {low:g} to {high:g} m the design
+  rules cover. Check the total depth.

@@ -177,7 +177,8 @@
     if (state.extraction) delete state.extraction.apiKey;
     stopInversionsForNewProject();
     forgetTerrain();
-    store.replace(keepBrowserState(migrateLoadedState(Object.assign(blankState(), state))));
+    store.replace(keepBrowserState(migrateLoadedState(
+      Object.assign(blankState(), { hole: null }, state))));
     applyTheme();
     inversionsStopped = false;
     /* any inversion still needed is started in here, before the page is

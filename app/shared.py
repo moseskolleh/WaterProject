@@ -22,6 +22,7 @@ from groundwater.costing import (
     CostingInputs,
     depth_spread,
     estimate_borehole_cost,
+    inputs_from_design,
     load_rates,
     overburden_basis,
     plot_cost_breakdown,
@@ -47,7 +48,13 @@ from groundwater.ingestion import (
 from groundwater.waterpoints import parse_wpdx_csv, parse_wpdx_records
 from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
-from groundwater.depth_spine.kept import hole_key, place_screens, placed_screens, signed_decisions
+from groundwater.depth_spine.kept import (
+    hole_key,
+    place_screens,
+    placed_screens,
+    signed_decisions,
+    take_hole,
+)
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
 from groundwater.portfolio import classify_status, STATUS_LABELS, VERDICT_SCHEMA
@@ -148,6 +155,7 @@ def cached_rates():
 #: values, so the price signed on the spine is the one the Costing page
 #: shows, whether or not that page has been opened yet.
 COSTING_DEFAULTS = {
+    "cost_depth": 60.0,
     "cost_overburden": 0.0,
     "cost_distance": 100.0,
     "cost_overheads": 15.0,
@@ -846,7 +854,7 @@ def _project_summary() -> dict:
         # old one and translate the old vocabulary safely.
         summary["water_verdict"] = wq.verdict_state
         summary["verdict_schema"] = VERDICT_SCHEMA
-    cost = st.session_state.get("cost_estimate")
+    cost = current_cost_estimate()
     if cost is not None:
         summary["cost_per_meter_usd"] = cost.cost_per_meter_usd
     if "ves_results" in st.session_state and "status" not in summary:
@@ -1363,6 +1371,15 @@ def record_survey_predictions(soundings, interps, ranges, odds) -> list[str]:
     return kept
 
 
+#: The site boxes of the sidebar, empty (the UTM zone has a starting value of
+#: its own there).
+BLANK_SITE = {
+    **dict.fromkeys(("meta_community", "meta_province", "meta_district", "meta_chiefdom", "meta_client",
+                     "meta_project", "meta_contractor", "meta_supervisor", "meta_date", "latlon_paste"), ""),
+    **dict.fromkeys(("meta_easting", "meta_northing", "latlon_lat", "latlon_lon"), 0.0),
+}
+
+
 def _load_project() -> None:
     """Apply an uploaded project file (button callback, runs pre-render)."""
     upload = st.session_state.get("project_upload")
@@ -1406,6 +1423,13 @@ def _load_project() -> None:
         "geolibre_layers",
     ):
         st.session_state.pop(result_key, None)
+    # A box on screen shows what was typed in it until it is given another
+    # value, and sends that back with the next thing typed: forgetting it
+    # here is not enough. The sidebar's are emptied, and the page's go with
+    # the page, its file box and the outgoing borehole's log with them. So a
+    # project opens at its Overview.
+    st.session_state.update(BLANK_SITE)
+    _goto(DEFAULT_PAGE)
     overrides = updates.pop("rates_overrides", None)
     # a file saved in a newer project format says so instead of half-loading
     st.session_state["project_load_warnings"] = updates.pop("warnings", []) or []
@@ -1511,7 +1535,7 @@ def steps_done() -> dict[str, bool]:
         "Borehole design": session.get("borehole_design") is not None,
         "Pumping test": session.get("pump_analysis") is not None,
         "Water quality": session.get("wq_assessment") is not None,
-        "Costing & BoQ": session.get("cost_estimate") is not None,
+        "Costing & BoQ": current_cost_estimate() is not None,
         "Supervision": any(
             str(value) in ("Yes", "No", "N/A")
             for key, value in session.items() if str(key).startswith("chk_")
@@ -1746,24 +1770,16 @@ def project_design(log, analysis):
     Spine, where they placed any.
     """
     session = st.session_state
-    hole = hole_key(log)
-    given = {
-        "log": log,
-        "static_water_level_m": session.get("design_swl") or (analysis.test.static_water_level_m if analysis else None),
-        "pump_intake_m": reported_pump_intake(analysis),
-        "pump_intake_floor_m": _intake_floor(analysis),
-        "rules": CONFIG.design,
+    return design_borehole(
+        log=log,
+        static_water_level_m=session.get("design_swl") or (analysis.test.static_water_level_m if analysis else None),
+        pump_intake_m=reported_pump_intake(analysis),
+        pump_intake_floor_m=_intake_floor(analysis),
+        rules=CONFIG.design,
+        screens_m=placed_screens(session, hole_key(log)),
         # the rising main follows the Water quality page's sample
-        "quality": session.get("wq_assessment"),
-    }
-    try:
-        return design_borehole(**given, screens_m=placed_screens(session, hole))
-    except ValueError:
-        if not placed_screens(session, hole):
-            raise
-        # none of the screens fits the hole: a project file edited by hand
-        place_screens(session, hole, None)
-        return design_borehole(**given)
+        quality=session.get("wq_assessment"),
+    )
 
 
 def design_changed() -> None:
@@ -1813,6 +1829,29 @@ def fill_defaults() -> None:
             session.get("ho_committee_rows", DEFAULT_COMMITTEE))
 
 
+def take_log(log) -> None:
+    """Make ``log`` the project's drilling log, whichever way it came: the
+    file box of the Borehole design page, or a project file. What was typed
+    for another hole does not stay (:func:`take_hole`), and the static level
+    box shows the pumping test's again. Called before that box is drawn."""
+    session = st.session_state
+    take_hole(session, log)
+    if log is not None:
+        session["drilling_log"] = log
+    # The box shows the level the design uses: the test's, unless the
+    # analyst typed another. A box still at 0.0, or at the level last
+    # prefilled, has not been typed over and follows the test.
+    analysis = session.get("pump_analysis")
+    test_swl = analysis.test.static_water_level_m if analysis else None
+    if test_swl is not None:
+        prefill = round(float(test_swl), 2)
+        if session.get("design_swl") in (
+            None, 0.0, session.get("design_swl_prefilled"),
+        ):
+            session["design_swl"] = prefill
+        session["design_swl_prefilled"] = prefill
+
+
 def refresh_derived(page: str | None = None) -> None:
     """Bring up to date the results that follow from other results.
 
@@ -1826,25 +1865,20 @@ def refresh_derived(page: str | None = None) -> None:
     the step that page does itself is left to it.
     """
     session = st.session_state
-    analysis = session.get("pump_analysis")
-    # The box shows the level the design uses: the test's, unless the
-    # analyst typed another. A box still at 0.0, or at the level last
-    # prefilled, has not been typed over and follows the test.
-    test_swl = analysis.test.static_water_level_m if analysis else None
-    if test_swl is not None and page != "Borehole design":
-        prefill = round(float(test_swl), 2)
-        if session.get("design_swl") in (
-            None, 0.0, session.get("design_swl_prefilled"),
-        ):
-            session["design_swl"] = prefill
-        session["design_swl_prefilled"] = prefill
+    log = session.get("drilling_log")
+    if page != "Borehole design":
+        take_log(log)
 
     # The design rebuilt on loading a project is of the log alone. It used to
     # stay so until the design page was opened, with no pump intake, and the
     # bill of quantities priced a stainless rising main the depth of the hole.
-    log = session.get("drilling_log")
     if log is not None:
-        session["borehole_design"] = project_design(log, analysis)
+        try:
+            session["borehole_design"] = project_design(log, session.get("pump_analysis"))
+        except ValueError:
+            # a log that gives no depth is a hole with no design; the
+            # Borehole design page says why, and every other page works
+            session.pop("borehole_design", None)
     # The rising main follows the sample on the Water quality page, which can
     # change while no page that redesigns is on screen: a design restored
     # from a project, or kept from an earlier run, takes the current one.
@@ -1860,6 +1894,8 @@ def refresh_derived(page: str | None = None) -> None:
             session["cost_design_sig"] = sig
             if not session.get("project_just_loaded"):
                 session.pop("cost_depth", None)
+    if current_cost_estimate() is None:
+        _forget_cost_files()
 
 
 def run_ves_inversion(soundings) -> None:
@@ -2017,11 +2053,115 @@ def cost_spread_inputs() -> dict:
     }
 
 
+def manual_costing_inputs() -> CostingInputs:
+    """The borehole as typed on the Costing page, with no design: what the
+    page prices when it does not use one, and what a programme repeats."""
+    return CostingInputs(
+        total_depth_m=float(costing_setting("cost_depth")),
+        overburden_m=float(costing_setting("cost_overburden")) or None,
+        mobilisation_distance_km=float(costing_setting("cost_distance")),
+        **_costing_counts(), **_manual_costing_rules(),
+    )
+
+
+def _costing_counts() -> dict:
+    return {
+        "handpumps": int(costing_setting("cost_handpumps")),
+        "wq_samples": int(costing_setting("cost_samples")),
+        "development_hours": float(costing_setting("cost_dev_hours")),
+        "test_pumping_hours": float(costing_setting("cost_test_hours")),
+    }
+
+
+def costing_basis() -> tuple[CostingInputs, list, dict]:
+    """What the Costing page prices as it stands: the quantities, of the
+    design in hand unless the page is told not to use it, the rates and the
+    percentages, as :func:`compute_cost_estimate` takes them."""
+    design = st.session_state.get("borehole_design")
+    if design is not None and st.session_state.get("cost_use_design", True):
+        inputs = inputs_from_design(
+            design, mobilisation_distance_km=float(costing_setting("cost_distance")),
+            overburden_m=costing_overburden_m())
+        for name, value in _costing_counts().items():
+            setattr(inputs, name, value)
+    else:
+        inputs = manual_costing_inputs()
+    return inputs, working_rates(), {
+        "overheads_percent": float(costing_setting("cost_overheads")),
+        "margin_percent": float(costing_setting("cost_margin")),
+        "contingency_percent": float(costing_setting("cost_contingency")),
+        "vat_percent": float(costing_setting("cost_vat")),
+        "exchange_rate_sle_per_usd": float(costing_setting("cost_fx")),
+    }
+
+
+#: What an estimate is made from, in the Costing page's words, by the fields
+#: of the estimate and of its inputs that hold it.
+_COSTED_FROM = {
+    "total depth": ("total_depth_m",),
+    "overburden thickness": ("overburden_m",),
+    "screens": ("screen_m",),
+    "plain casing": ("casing_m",),
+    "borehole and casing diameters": ("borehole_diameter_in", "casing_diameter_in"),
+    "gravel pack": ("gravel_interval_m",),
+    "cement": ("cement_bags",),
+    "rising main": ("rising_main_material", "rising_main_m"),
+    "mobilisation distance": ("mobilisation_distance_km",),
+    "handpumps": ("handpumps",),
+    "water quality samples": ("wq_samples",),
+    "development hours": ("development_hours",),
+    "test pumping hours": ("test_pumping_hours",),
+    "overheads": ("overheads_percent",),
+    "margin": ("margin_percent",),
+    "contingency": ("contingency_percent",),
+    "VAT": ("vat_percent",),
+    "exchange rate": ("exchange_rate_sle_per_usd",),
+}
+
+
+def cost_differs(estimate, basis: tuple | None = None) -> list[str]:
+    """What an estimate was made from and the Costing page now has another
+    figure for, in that page's words: the design was changed or another
+    hole's taken, an input was typed over, a rate was edited. Empty while
+    the page, estimated again, would give the same estimate. ``basis`` is
+    what another page prices, as :func:`costing_basis` gives this one's.
+
+    An estimate is made when its button is pressed. After a screen was moved
+    on the Depth Spine the page went on showing the bill of the design
+    before, and handed it out as the workbook, the report and the contract.
+    """
+    inputs, rates, percentages = basis or costing_basis()
+    now = estimate_borehole_cost(inputs, rates, **percentages)
+    if now == estimate:
+        return []
+    was, is_ = ({**vars(e), **vars(e.inputs)} for e in (estimate, now))
+    differs = [name for name, fields in _COSTED_FROM.items()
+               if any(was[f] != is_[f] for f in fields)]
+    was, is_ = ({item.code: item.unit_cost_usd for item in e.items} for e in (estimate, now))
+    if any(was[code] != is_[code] for code in was.keys() & is_.keys()):
+        differs.append("unit rates")
+    return differs or ["assumptions"]
+
+
+def current_cost_estimate():
+    """The cost estimate in hand while it is of the design and the inputs the
+    Costing page has now; None once they differ, and before there is one."""
+    estimate = st.session_state.get("cost_estimate")
+    return None if estimate is None or cost_differs(estimate) else estimate
+
+
+def _forget_cost_files() -> None:
+    """Take the bill's workbook and the cost report off the Deliverables
+    list: the estimate they are of is replaced, or no longer holds."""
+    forget_artifacts([workdir() / "Bill_of_Quantities.xlsx", workdir() / "Cost_Estimate_Report.docx"])
+
+
 def compute_cost_estimate(inputs: CostingInputs, rates, **kwargs) -> None:
     """Estimate and build the shared artifacts (chart and BoQ workbook), and
     sample the planning figure beside it (PLAN.md step 3.4), kept with the
     estimate it belongs to."""
     estimate = estimate_borehole_cost(inputs, rates, **kwargs)
+    _forget_cost_files()
     st.session_state.cost_estimate = estimate
     chart_path = workdir() / "cost_breakdown.png"
     plot_cost_breakdown(estimate, chart_path, app_config().style)
@@ -2086,12 +2226,6 @@ def cost_spread_for(estimate):
 # ---------------------------------------------------------------------------
 # Overview - the project dashboard
 # ---------------------------------------------------------------------------
-
-# Upper bound of the guided start's depth fields. Streamlit raises on a
-# prefilled value outside a number_input's range, so anything derived from a
-# survey result has to be clamped into it before it is passed in.
-WIZ_MAX_DEPTH_M = 300.0
-
 
 def _clamp(value: float, low: float, high: float) -> float:
     return min(max(float(value), low), high)

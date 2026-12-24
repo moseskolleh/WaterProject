@@ -125,6 +125,10 @@
       ves: { preferredOrder: [] },
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
+      /* the hole the design, the signatures and the overburden typed are of
+       * (C.holeKey of its log, '' before there is a log), and those put away
+       * for other holes, by key: see takeHole */
+      hole: '', holes: {},
       costing: {
         /* overburden_m: null takes it from the drilling log or the sounding */
         overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,

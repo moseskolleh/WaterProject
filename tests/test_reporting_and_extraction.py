@@ -690,6 +690,44 @@ def test_the_works_lists_word_the_fill_the_design_places(sample_data, tmp_path):
 
 
 @pytest.mark.slow
+def test_both_reports_say_that_the_analyst_placed_the_screens(sample_data, tmp_path):
+    """With the crew's screens on the log and one of them moved on the Depth
+    Spine, both reports said that the drawing was generated from the log and
+    that the log records no casing string."""
+    log = read_drilling_workbook(sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx")
+    log.installed_screens_m = [(26.0, 34.0), (49.0, 53.0)]
+    design = design_borehole(log=log, static_water_level_m=9.44, screens_m=[(27.0, 35.0), (49.0, 53.0)])
+    said = ("The screens are where the analyst placed them; the rest of the construction follows the design "
+            "rules. The log records other screens as installed, at 26-34 m and 49-53 m, so this is a design, "
+            "not an as-built record.")
+    recorded = "; the drilling log records other screens as installed, at 26-34 m and 49-53 m."
+    completion = _document_text(build_completion_report(
+        CompletionReportInputs(log=log, design=design, figures_dir=tmp_path), tmp_path / "completion.docx"))
+    assert ("Borehole construction design, the screens placed by the analyst, with lithology and "
+            "construction columns.") in completion
+    handover = _document_text(build_handover_report(
+        HandoverReportInputs(site=log.site, log=log, design=design, figures_dir=tmp_path),
+        tmp_path / "handover.docx"))
+    for text in (completion, handover):
+        assert said in text and recorded in text
+        assert "generated from the drilling log" not in text and "no casing string" not in text
+        assert "As-built" not in text and "as installed)" not in text
+
+
+@pytest.mark.slow
+def test_a_hole_with_no_design_has_its_completion_report(sample_data, tmp_path):
+    """An abandoned hole of 7 m, or a log that gives no depth, has no design,
+    and it had no record to hand over either."""
+    log = read_drilling_workbook(sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx")
+    log.total_depth_m = None
+    text = _document_text(build_completion_report(
+        CompletionReportInputs(log=log, design=None, figures_dir=tmp_path), tmp_path / "completion.docx"))
+    assert "This report documents the drilling of the borehole at Dr. Timbo's Residence." in text
+    assert "Borehole Log Data" in text and "Borehole Construction" not in text
+    assert "Depth of borehole\nnot recorded" in text and "n/a m" not in text
+
+
+@pytest.mark.slow
 def test_the_intake_sentences_say_what_the_design_does(sample_data, tmp_path):
     """The pumping report promised that the design "sets it just below that
     screen" while the design lifted an intake above the level the test had

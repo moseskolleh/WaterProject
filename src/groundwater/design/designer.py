@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from ..config import DesignRules
 from ..models import DataFlag, DrillingLog
 from ..text import phrase
-from ..utils import sum_in_order
+from ..utils import and_join, sum_in_order
 from ..ves.interpret import SiteInterpretation
 from .lithology import affirmed, is_clayey, read_fractures
 from .materials import rising_main_choice
@@ -46,15 +46,25 @@ _NEGATION_PHRASES = ("no water", "not reached", "without water", "water table no
 ANNULUS_PACK_MIN_MM = 50.0
 ANNULUS_FILTER_MIN_MM = 70.0
 
-#: How construction was arrived at, printed under every drawing.
-DESIGN_NOTE = (
-    "Construction generated from the drilling log by the design rules. The "
-    "log records no casing string, so this is a design, not an as-built record."
-)
-AS_BUILT_NOTE = (
-    "As built: the screens are those recorded as installed on the drilling "
-    "log; the rest of the string follows the design rules."
-)
+#: The deepest hole designed or priced. No borehole for a rural supply is near
+#: it, and a depth typed with a digit too many is well past it.
+MAX_TOTAL_DEPTH_M = 300.0
+
+
+def design_depth_limits(rules: DesignRules) -> tuple[float, float]:
+    """The least and the greatest total depth a design is made for. The least
+    leaves 1 m for a screen between the seal and the sump: in a shallower
+    hole the rules have nowhere to put one but inside the grout."""
+    return rules.sanitary_seal_depth_m + 1.0 + rules.sump_length_m, MAX_TOTAL_DEPTH_M
+
+
+def _pairs(screens_m) -> list[tuple[float, float]]:
+    """Screens as (top, bottom) pairs of numbers, from the top down."""
+    return sorted((float(top), float(bottom)) for top, bottom in screens_m or [])
+
+
+def _screens_text(pairs: list[tuple[float, float]]) -> str:
+    return and_join([f"{top:g}-{bottom:g} m" for top, bottom in pairs])
 
 
 @dataclass
@@ -96,14 +106,51 @@ class BoreholeDesign:
     # the hole as it was drilled, (top, bottom, diameter) down it: more than
     # one where the log records a narrower bit further down
     drilled_sections: list[tuple[float, float, float]] = field(default_factory=list)
-    # True when the screens are the ones recorded as installed on the log
-    as_built: bool = False
-    construction_note: str = DESIGN_NOTE
+    # Who placed the screens: "rules", "analyst", or "log" where they are the
+    # ones recorded as installed on it; and the screens the log records, None
+    # before there is a log
+    placed_by: str = "rules"
+    recorded_screens_m: list[tuple[float, float]] | None = field(default_factory=list)
     # What the design specifies for the rising main and how often it is
     # inspected, from the water quality sample (design/materials.py,
     # rising_main_choice). None on a design not built by design_borehole;
     # the bill of quantities then prices the handpump line as it is.
     rising_main: dict | None = None
+
+    @property
+    def as_built(self) -> bool:
+        """The string is as built when the log records its screens as installed."""
+        return self.placed_by == "log"
+
+    @property
+    def construction_note(self) -> str:
+        """How the construction was arrived at, printed under every drawing.
+
+        Who placed the screens, and what the drilling log records of them.
+        "The log records no casing string" was printed under a design of
+        which the analyst had moved one of the screens it records.
+        """
+        if self.as_built:
+            return phrase("design.note_as_built")
+        recorded = self.recorded_screens_m
+        record = (phrase("design.note_no_log") if recorded is None
+                  else phrase("design.note_other_record", screens=_screens_text(recorded)) if recorded
+                  else phrase("design.note_no_record"))
+        if self.placed_by == "analyst":
+            return phrase("design.note_analyst") + " " + record
+        return record if recorded is None else phrase("design.note_rules") + " " + record
+
+    @property
+    def log_record(self) -> str:
+        """What the log records instead, as the end of an item of the works;
+        nothing where the string is the one it records."""
+        if self.as_built:
+            return ""
+        recorded = self.recorded_screens_m
+        if recorded is None:
+            return phrase("design.record_no_log")
+        return (phrase("design.record_other", screens=_screens_text(recorded)) if recorded
+                else phrase("design.record_none"))
 
     @property
     def screens(self) -> list[CasingSegment]:
@@ -517,7 +564,11 @@ def design_borehole(
     analyst has chosen. The rest of the string - plain casing, sump, gravel
     pack, backfill and seal - is still assembled by the same rules, and the
     same checks still run, so an analyst-placed screen is validated exactly
-    like a generated one rather than being taken on trust.
+    like a generated one rather than being taken on trust. Where none of them
+    is in the hole, it is designed without them and a warning says so.
+
+    A hole no design can be made for raises ``ValueError``: one with no total
+    depth, or with one outside :func:`design_depth_limits`.
 
     ``pump_intake_floor_m`` is the shallowest depth the pumping test supports
     for the intake (see :func:`pump_intake_floor`). An intake that falls in a
@@ -538,27 +589,27 @@ def design_borehole(
         elif interpretation is not None:
             total_depth_m = float(interpretation.max_drilling_depth_m)
         else:
-            raise ValueError("total depth is needed (drilling log or VES interpretation)")
+            raise ValueError(phrase("design.no_depth"))
+    low, high = design_depth_limits(rules)
+    if not low <= total_depth_m <= high:
+        raise ValueError(phrase("design.depth_outside", depth=total_depth_m, low=low, high=high))
 
     swl = static_water_level_m
 
-    as_built = False
-    if not screens_m and log is not None and log.installed_screens_m:
-        # the sheet records the screens the crew set: those are the screens,
-        # and the drawing is an as-built record rather than a design
-        screens_m = list(log.installed_screens_m)
-        as_built = True
-    if screens_m:
-        screens, basis = _analyst_screens(screens_m, total_depth_m, rules, flags,
-                                          as_built=as_built)
-        if as_built:
-            # the record as the crew wrote it: where the drawing has had to
-            # differ from it, a screen_clipped warning says how
-            basis = [
-                "screens as installed, recorded on the drilling log ("
-                + ", ".join(f"{float(t):g}-{float(b):g} m" for t, b in sorted(screens_m))
-                + ")"
-            ]
+    # The analyst's screens, or else those the sheet records the crew set, and
+    # then the drawing is an as-built record rather than a design. Screens put
+    # back to where the log records them are the record again.
+    recorded = _pairs(log.installed_screens_m) if log is not None else None
+    placed = _pairs(screens_m)
+    if placed == recorded:
+        placed = []
+    for placed_by, given in (("analyst", placed), ("log", recorded)):
+        if not given:
+            continue
+        screens, basis, said = _given_screens(given, total_depth_m, rules, as_built=placed_by == "log")
+        flags += said
+        if not screens:
+            continue
         return _assemble(
             screens=screens,
             basis=basis,
@@ -569,7 +620,8 @@ def design_borehole(
             pump_intake_floor_m=pump_intake_floor_m,
             rules=rules,
             log=log,
-            as_built=as_built,
+            placed_by=placed_by,
+            recorded=recorded,
             quality=quality,
         )
 
@@ -666,6 +718,8 @@ def design_borehole(
         pump_intake_floor_m=pump_intake_floor_m,
         rules=rules,
         log=log,
+        placed_by="rules",
+        recorded=recorded,
         quality=quality,
     )
 
@@ -683,19 +737,19 @@ def pump_intake_floor(recommendation, submergence_m: float) -> float | None:
     return float(deepest) + float(submergence_m)
 
 
-def _analyst_screens(
-    screens_m: list[tuple[float, float]],
+def _given_screens(
+    pairs: list[tuple[float, float]],
     total_depth_m: float,
     rules: DesignRules,
-    flags: list[DataFlag],
-    as_built: bool = False,
-) -> tuple[list[tuple[float, float]], list[str]]:
-    """Clean up analyst-supplied screen intervals without silently moving them.
+    as_built: bool,
+) -> tuple[list[tuple[float, float]], list[str], list[DataFlag]]:
+    """Clean up given screen intervals without silently moving them.
 
-    Intervals are ordered, clipped to the hole above the sump and merged where
-    they touch. Anything the clipping actually changed is flagged rather than
-    absorbed, because a screen that has quietly moved is worse than one that
-    was refused.
+    Intervals, from the top down, are clipped to the hole above the sump and
+    merged where they touch. Anything the clipping actually changed is flagged
+    rather than absorbed, because a screen that has quietly moved is worse
+    than one that was refused. None left means that none of them is in this
+    hole, and the design is made without them.
 
     Screens recorded as installed are a record, not a choice: two that meet
     stay two, and a clip is a warning that reaches the client documents. It
@@ -704,7 +758,8 @@ def _analyst_screens(
     """
     sump_top = total_depth_m - rules.sump_length_m
     cleaned: list[tuple[float, float]] = []
-    for top, bottom in sorted((float(t), float(b)) for t, b in screens_m):
+    flags: list[DataFlag] = []
+    for top, bottom in pairs:
         clipped_top = max(0.0, min(top, sump_top))
         clipped_bottom = max(clipped_top, min(bottom, sump_top))
         if clipped_bottom - clipped_top < 0.5:
@@ -748,14 +803,20 @@ def _analyst_screens(
             cleaned.append((clipped_top, clipped_bottom))
 
     if not cleaned:
-        raise ValueError("no usable screen interval was supplied")
-
+        flags = [DataFlag(
+            "warning", "screens_left_out",
+            phrase("design.record_left_out" if as_built else "design.placed_left_out",
+                   screens=_screens_text(pairs), sump=rules.sump_length_m, depth=total_depth_m),
+        )]
+    # the record as the crew wrote it: where the drawing has had to differ
+    # from it, a screen_clipped warning says how
     basis = [
-        "screen intervals set by the analyst on the borehole section ("
-        + ", ".join(f"{t:g}-{b:g} m" for t, b in cleaned)
+        ("screens as installed, recorded on the drilling log (" if as_built
+         else "screen intervals set by the analyst on the borehole section (")
+        + ", ".join(f"{t:g}-{b:g} m" for t, b in (pairs if as_built else cleaned))
         + ")"
     ]
-    return cleaned, basis
+    return cleaned, basis, flags
 
 
 def _assemble(
@@ -768,11 +829,13 @@ def _assemble(
     pump_intake_m: float | None,
     rules: DesignRules,
     log: DrillingLog | None,
-    as_built: bool = False,
+    placed_by: str,
+    recorded: list[tuple[float, float]] | None,
     pump_intake_floor_m: float | None = None,
     quality=None,
 ) -> BoreholeDesign:
     """Build the casing string and annulus around a set of screen intervals."""
+    as_built = placed_by == "log"
     segments: list[CasingSegment] = []
     cursor = 0.0
     sump_top = total_depth_m - rules.sump_length_m
@@ -1073,7 +1136,7 @@ def _assemble(
         annular_fill_material=material,
         annulus_mm=annulus_mm,
         drilled_sections=sections,
-        as_built=as_built,
-        construction_note=AS_BUILT_NOTE if as_built else DESIGN_NOTE,
+        placed_by=placed_by,
+        recorded_screens_m=recorded,
         rising_main=rising_main_choice(quality, rules),
     )

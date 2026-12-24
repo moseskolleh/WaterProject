@@ -284,8 +284,7 @@ def build_handover_report(
         rb.figure(
             design_fig,
             ("As-built borehole diagram." if inputs.design.as_built
-             else "Borehole construction design generated from the drilling log; "
-             "the log records no casing string, so this is not an as-built record."),
+             else "Borehole construction design. " + inputs.design.construction_note),
             width_cm=16.0,
         )
         notes = [str(f) for f in inputs.design.flags if f.level in ("warning", "error")]
@@ -521,13 +520,13 @@ def default_works(inputs: HandoverReportInputs) -> list[str]:
         fill = phrase_table("handover.annular_fill").get(design.annular_fill)
         if fill is None:
             fill = phrase("handover.fill_none", annulus_mm=design.annulus_mm)
-        works.append(phrase(
-            "handover.works_construction" if design.as_built
-            else "handover.works_construction_designed",
+        built = dict(
             casing_in=design.casing_diameter_in, material=design.casing_material,
             screen_m=design.total_screen_length_m, fill=fill,
             seal_m=design.sanitary_seal[1],
-        ))
+        )
+        works.append(phrase("handover.works_construction", **built) if design.as_built
+                     else phrase("handover.works_construction_designed", record=design.log_record, **built))
         works.append(phrase("handover.works_development"))
     if inputs.pumping is not None:
         works.append(phrase("handover.works_pumping_test"))

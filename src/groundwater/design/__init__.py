@@ -2,11 +2,11 @@
 
 from .._lazy import lazy_exports as _lazy_exports
 from .designer import (
-    AS_BUILT_NOTE,
-    DESIGN_NOTE,
+    MAX_TOTAL_DEPTH_M,
     BoreholeDesign,
     CasingSegment,
     design_borehole,
+    design_depth_limits,
     drilled_sections,
     logged_diameter_in,
     pump_intake_floor,
@@ -29,15 +29,15 @@ from .lithology import (
 )
 
 __all__ = [
-    "AS_BUILT_NOTE",
-    "DESIGN_NOTE",
     "LITHOLOGY_CLASSES",
+    "MAX_TOTAL_DEPTH_M",
     "BoreholeDesign",
     "CasingSegment",
     "LithologyClass",
     "LithologySymbol",
     "affirmed",
     "design_borehole",
+    "design_depth_limits",
     "draw_borehole_design",
     "drawn_bands",
     "drilled_sections",

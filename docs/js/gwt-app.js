@@ -125,6 +125,10 @@
       ves: { preferredOrder: [] },
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
+      /* the hole the design, the signatures and the overburden typed are of
+       * (C.holeKey of its log, '' before there is a log), and those put away
+       * for other holes, by key: see takeHole */
+      hole: '', holes: {},
       costing: {
         /* overburden_m: null takes it from the drilling log or the sounding */
         overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,
@@ -807,6 +811,7 @@
     if (next.skippedVesSheets) derived.skippedVesSheets = next.skippedVesSheets;
     var inverting = adoptInversions(cfg);
     derived.log = next.log;
+    takeHole();
     derived.test = next.test;
     derived.analysis = next.analysis;
     derived.analysisNote = next.analysisNote;
@@ -898,16 +903,17 @@
 
   function rebuildDesign() {
     derived.design = null;
+    /* why there is none, in the engine's words, for the pages that ask */
+    derived.designNote = '';
     var cfg = config();
     var interp = bestInterpretation();
     var swl = derived.test ? derived.test.static_water_level_m : null;
     var custom = store.get('design') || {};
-    var totalDepth = custom.totalDepth;
-    if (!totalDepth && derived.log && derived.log.total_depth_m) {
-      totalDepth = derived.log.total_depth_m;
-    }
-    if (!totalDepth && interp) totalDepth = interp.max_drilling_depth_m;
-    if (!totalDepth) return;
+    /* a depth that is typed is the depth, 0 included: the box went on showing
+     * 0 while the hole was designed at the log's 70 m */
+    var totalDepth = S.isNum(custom.totalDepth) ? custom.totalDepth
+      : (derived.log && derived.log.total_depth_m) || (interp && interp.max_drilling_depth_m);
+    if (!S.isNum(totalDepth)) return;
     var rec = derived.analysis ? derived.analysis.yield_recommendation : null;
     try {
       derived.design = C.designBorehole({
@@ -925,6 +931,7 @@
         quality: derived.assessment || null,
       });
     } catch (e) {
+      derived.designNote = e.message;
       S.toast('Borehole design: ' + e.message, 'warn');
     }
   }
@@ -941,18 +948,31 @@
     rebuildDesign(); rebuildCosting();
   }
 
-  /* What one hole is told from another by: hole_key in depth_spine/kept.py. */
-  function holeKey() {
-    var log = derived.log;
-    return log ? [(log.site || {}).community, log.borehole_ref, log.total_depth_m].join('|') : '';
-  }
-
-  /* A file was put into the project or taken out of it. What was set for a
-   * hole, and signed on its design, does not pass to another hole's log. */
-  async function sourceChanged(role) {
-    var hole = holeKey();
-    await recompute();
-    if (role === 'drilling' && hole && holeKey() !== hole) setDesign(blankState().design);
+  /* Make the hole of the log just read the one in hand. What the analyst set
+   * for the last one (the depth, the intake and the screens, the signatures,
+   * the overburden typed for its price) is put away under that hole's key,
+   * and what was set for this one comes back if it was in hand before. Every
+   * way a log can come or go (the file box and its Remove, the drilling
+   * co-pilot, a project, the session restored) is read by a recompute, which
+   * calls this: one hole's screens and signatures never pass to another's
+   * log, and a wrong file destroys nothing. What was typed before there was
+   * a log is a plan's, and gives way to the log in the same way. */
+  function takeHole() {
+    var hole = C.holeKey(derived.log), last = store.get('hole', null);
+    if (hole === last) return;
+    store.set('hole', hole);
+    /* null in a session or a project file from before this was recorded:
+     * what is set there belongs to the log that came with it */
+    if (last === null) return;
+    var holes = Object.assign({}, store.get('holes'));
+    holes[last] = { design: store.get('design'), ledger: spineLedger(),
+      overburden_m: store.get('costing.overburden_m') };
+    var own = Object.prototype.hasOwnProperty.call(holes, hole) ? holes[hole] : {};
+    delete holes[hole];
+    store.set('holes', holes);
+    store.set('design', Object.assign(blankState().design, own.design));
+    store.set('spine.ledger', own.ledger || {});
+    store.set('costing.overburden_m', S.isNum(own.overburden_m) ? own.overburden_m : null);
   }
 
   /* The rate catalogue with the analyst's edits applied. Used by the Costing
@@ -977,9 +997,13 @@
     };
   }
 
+  /* the least and the greatest depth a borehole is priced for with no design */
+  var COST_DEPTH_M = [1, C.MAX_TOTAL_DEPTH_M];
+
   function rebuildCosting() {
     derived.estimate = null; derived.programme = null;
     derived.costInputs = null; derived.costRates = null;
+    derived.costNote = '';
     var costing = store.get('costing');
     var inputs;
     if (derived.design) {
@@ -987,7 +1011,12 @@
         mobilisationDistanceKm: costing.mobilisation_km,
         overburdenM: overburdenFromData(),
       });
-    } else if (costing.total_depth_m) {
+    } else if (S.isNum(costing.total_depth_m)) {
+      if (costing.total_depth_m < COST_DEPTH_M[0] || costing.total_depth_m > COST_DEPTH_M[1]) {
+        derived.costNote = C.phrase('costing.depth_outside',
+          { depth: costing.total_depth_m, low: COST_DEPTH_M[0], high: COST_DEPTH_M[1] });
+        return;
+      }
       /* no drawing yet: the diameters and the seal come from the rules the
        * Settings page holds, not from the engine's own defaults */
       var rules = config().design;
@@ -1229,7 +1258,8 @@
     if (state.extraction) delete state.extraction.apiKey;
     stopInversionsForNewProject();
     forgetTerrain();
-    store.replace(keepBrowserState(migrateLoadedState(Object.assign(blankState(), state))));
+    store.replace(keepBrowserState(migrateLoadedState(
+      Object.assign(blankState(), { hole: null }, state))));
     applyTheme();
     inversionsStopped = false;
     /* any inversion still needed is started in here, before the page is
@@ -1310,8 +1340,7 @@
         var bytes = new Uint8Array(buffer);
         store.set('sources.' + role, { name: file.name, b64: S.bytesToBase64(bytes) });
         if (role === 'ves') inversionsStopped = false;
-        await S.withBusy($('#page-host'), 'Reading ' + file.name + '…',
-          function () { return sourceChanged(role); });
+        await S.withBusy($('#page-host'), 'Reading ' + file.name + '…', recompute);
         render();
         S.toast(file.name + ' loaded.', 'ok');
         await inversionsSettled();
@@ -1336,7 +1365,7 @@
       loaded ? el('div.btn-row.upload-actions', [
         button('Remove', async function () {
           store.remove('sources.' + role);
-          await sourceChanged(role);
+          await recompute();
           render();
         }, { variant: 'ghost' }),
       ]) : null,
@@ -3806,18 +3835,22 @@
         'record instead of a design.'),
     ];
 
-    var suggestedDepth = (derived.log && derived.log.total_depth_m) ||
-      (interp && interp.max_drilling_depth_m) || null;
+    var logged = derived.log && derived.log.total_depth_m;
+    var suggestedDepth = logged || (interp && interp.max_drilling_depth_m) || null;
+    var typedDepth = custom.totalDepth !== null && custom.totalDepth !== undefined;
+    var limits = C.designDepthLimits(config().design);
 
     nodes.push(card('Design inputs', [
       el('div.field-row', [
         field('Total depth (m)', S.numberInput(
-          custom.totalDepth !== null && custom.totalDepth !== undefined
-            ? custom.totalDepth : suggestedDepth,
-          function (v) { setDesign({ totalDepth: v }); render(); }),
-          derived.log && derived.log.total_depth_m
-            ? 'from the drilling log'
-            : (interp ? 'from the VES recommendation' : 'enter the drilled depth')),
+          typedDepth ? custom.totalDepth : suggestedDepth,
+          function (v) { setDesign({ totalDepth: v }); render(); },
+          { min: limits[0], max: limits[1] }),
+          typedDepth && suggestedDepth && custom.totalDepth !== suggestedDepth
+            ? 'typed, ' + (logged ? 'the drilling log says ' : 'the survey recommends ') +
+              C.formatG(suggestedDepth) + ' m'
+            : (logged ? 'from the drilling log'
+              : (interp ? 'from the VES recommendation' : 'enter the drilled depth'))),
         field('Static water level (m)', S.numberInput(
           derived.test ? derived.test.static_water_level_m : null,
           function () {}, { disabled: true }),
@@ -3833,8 +3866,10 @@
     ]));
 
     if (!derived.design) {
-      nodes.push(S.empty('A total depth is needed before a design can be ' +
+      nodes.push(S.empty(derived.designNote || 'A total depth is needed before a design can be ' +
         'assembled — from a drilling log, a VES interpretation, or typed above.'));
+      /* the hole has been drilled all the same, and its record is reported */
+      if (derived.log) nodes.push(completionCard(null));
       return nodes;
     }
 
@@ -3845,7 +3880,7 @@
     var drawn = el('div'), report = el('div');
     function drawDesign() {
       S.append(S.clear(drawn), constructionCards());
-      S.append(S.clear(report), completionCard());
+      S.append(S.clear(report), completionCard(derived.design));
     }
     drawDesign();
     nodes.push(drawn);
@@ -3859,7 +3894,7 @@
       S.editableTable([
         { key: 'top', label: 'Top (m)', type: 'number' },
         { key: 'bottom', label: 'Bottom (m)', type: 'number' },
-      ], (custom.screens
+      ], (custom.screens && design.placed_by === 'analyst'
         /* the store holds [top, bottom] pairs, which is what the engine and
          * the Depth Spine both write; the table reads named columns, and
          * feeding it the raw pairs rendered every edited screen blank and
@@ -3961,11 +3996,11 @@
     return nodes;
   }
 
-  function completionCard() {
+  function completionCard(design) {
     return reportCard('Borehole completion report', 'completion',
       'Introduction, methodology, drilling record, the borehole log table and ' +
-      (derived.design.as_built ? 'the as-built construction.'
-        : 'the borehole construction design generated from the drilling log.'));
+      (!design ? 'the recommendations. The construction is left out: no design is made of this hole.'
+        : design.as_built ? 'the as-built construction.' : 'the construction design.'));
   }
 
   /* The drawing, across the whole card: it is a sheet of a drilling report,
@@ -4248,7 +4283,7 @@
    * `holder` is the box the drawing stands in, and `draw` makes the drawing in
    * it anew with the screens it is given. */
   function attachScreenDrag(holder, view, draw) {
-    var limits = view.section.screenLimits, hole = holeKey();
+    var limits = view.section.screenLimits, log = derived.log;
     var placed = view.design.screens, drawn = placed;
     var pointer = null;
 
@@ -4267,7 +4302,7 @@
      * slip of the hand and a step that was taken back change nothing. Nor
      * does a move left once another project is open: it was of another hole. */
     function leave(screens) {
-      if (holeKey() !== hole) return;
+      if (derived.log !== log) return;
       if (sameDepths(screens, placed)) show(placed); else commitSpineScreens(screens);
     }
 
@@ -4352,6 +4387,12 @@
       ]))];
     }
 
+    if (!derived.design) {
+      return [head, S.empty('There is no design of this hole to draw. ' +
+        (derived.designNote || 'Its total depth is not known.'),
+      el('div.btn-row', [button('Borehole design', function () { goto('design'); })]))];
+    }
+
     var view;
     try {
       view = C.buildSpineView({
@@ -4369,7 +4410,7 @@
           handpumps: store.get('costing.handpumps'),
           overburdenM: overburdenFromData(),
         }, costingOptions()),
-      }, store.get('design.screens'));
+      });
     } catch (e) {
       return [head, el('div.callout.callout-bad', [
         el('p', el('strong', 'The spine could not be built.')),
@@ -4399,7 +4440,9 @@
       })),
       el('p.muted', signed + ' of ' + stages.length + ' stages signed. ' +
         (view.edited ? 'The design on this section is the analyst\'s, not the ' +
-          'automatic placement.' : 'Screens are the automatic placement.')),
+          'automatic placement.'
+          : derived.design.as_built ? 'The screens are those recorded as installed on the drilling log.'
+            : 'Screens are the automatic placement.')),
     ])];
 
     if (stage === 'design') nodes = nodes.concat(spineDesignStage(view));
@@ -5487,7 +5530,7 @@
         el('div.field-row', [
           field('Total depth (m)', S.numberInput(
             derived.design ? derived.design.total_depth_m : costing.total_depth_m,
-            bindCost('total_depth_m')),
+            bindCost('total_depth_m'), { min: COST_DEPTH_M[0], max: COST_DEPTH_M[1] }),
             derived.design ? 'from the borehole design' : 'no design yet'),
           field('Overburden (m)',
             S.numberInput(costing.overburden_m, bindCost('overburden_m')),
@@ -5512,7 +5555,7 @@
     ];
 
     if (!derived.estimate) {
-      nodes.push(S.empty('Enter a total depth (or produce a borehole design) to ' +
+      nodes.push(S.empty(derived.costNote || 'Enter a total depth (or produce a borehole design) to ' +
         'build the bill of quantities.'));
       return nodes;
     }
@@ -10379,19 +10422,19 @@
           builder = await docx.geophysicalReport(context);
 
         } else if (kind === 'completion') {
-          if (!derived.design) throw new Error('There is no borehole design yet.');
-          /* tagged design: true so the writer finds it whatever its caption;
-           * a drawing the rules generated is not captioned as-built */
-          figures.push({
-            image: await charts.toPng(designSheetFigure(context.site)),
-            caption: derived.design.as_built
-              ? 'As-built borehole record with lithology and construction columns.'
-              : 'Borehole construction design generated from the drilling log, ' +
-                'with lithology and construction columns.',
-            /* the width it is laid out at, which is what its lettering is
-             * sized for: at 12 cm the driller's words printed at 5 point */
-            widthCm: 16, design: true,
-          });
+          if (!derived.design && !derived.log) {
+            throw new Error('There is no drilling log and no borehole design yet.');
+          }
+          /* tagged design: true, so that the writer finds it and captions it
+           * by who placed the screens. The width is the one it is laid out
+           * at, which is what its lettering is sized for: at 12 cm the
+           * driller's words printed at 5 point */
+          if (derived.design) {
+            figures.push({
+              image: await charts.toPng(designSheetFigure(context.site)),
+              widthCm: 16, design: true,
+            });
+          }
           GWT.imageSlot.collect(store.get('photos.completion'), 'completion')
             .forEach(function (photo) {
               figures.push({ image: photo, caption: photo.caption, widthCm: 12 });
@@ -10531,14 +10574,9 @@
 
         } else if (kind === 'handover') {
           if (derived.design) {
-            /* an as-built diagram only when the log records the screens
-             * installed; otherwise the design the rules generated */
+            /* captioned by the writer, as in the completion report */
             figures.push({
               image: await charts.toPng(designSheetFigure(context.site)),
-              caption: derived.design.as_built
-                ? 'As-built borehole diagram.'
-                : 'Borehole construction design generated from the drilling log; ' +
-                  'the log records no casing string, so this is not an as-built record.',
               widthCm: 16, design: true,
             });
           }
@@ -11026,7 +11064,7 @@
     var strandedKey = '';
     if (from) {
       /* a mirrored session may predate a field being added */
-      var merged = Object.assign(blankState(), store.state);
+      var merged = Object.assign(blankState(), { hole: null }, store.state);
       /* An earlier build wrote the key into localStorage with the rest of the
        * session. Without this sweep it would be re-hydrated forever. */
       if (merged.extraction && merged.extraction.apiKey) {

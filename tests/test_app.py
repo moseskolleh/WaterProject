@@ -19,6 +19,7 @@ from conftest import goto  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 APP = str(REPO / "app" / "streamlit_app.py")
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 # Each AppTest executes the whole app script, several times over: this module
 # is a quarter of the suite's running time, so pull request CI runs it on one
@@ -622,6 +623,20 @@ def test_programme_flow(app):
     assert gantt_path.exists()
     assert spread.estimate_usd == pytest.approx(programme.price_with_vat_usd)
     assert spread.n_boreholes == programme.n_successful and spread_path.exists()
+
+    # estimated from other inputs than the page has now, it says so, and the
+    # cost report leaves it out
+    def outdated():
+        return [str(w.value) for w in app.warning if "programme below was estimated" in str(w.value)]
+
+    assert not outdated()
+    app.number_input(key="cost_prog_n").set_value(20)
+    app.run()
+    assert not app.exception and len(outdated()) == 1
+    assert app.session_state["programme_estimate"][0] is programme
+    app.button(key="run_programme").click()
+    app.run()
+    assert not outdated() and app.session_state["programme_estimate"][0].n_successful == 20
 
 
 def test_the_programme_figure_follows_the_range_as_the_borehole_figure_does(app):
@@ -1672,6 +1687,31 @@ def test_guided_wizard_flow(app):
     assert app.session_state["wiz_step"] == 3
 
 
+def test_the_costing_page_opens_with_what_the_guided_start_priced():
+    """The guided start's estimate is the one the Costing page shows, so that
+    page opens with the depth, the overburden and the distance it was made
+    from, and has its workbook and report to offer. Typed over on the guided
+    start afterwards, the estimate there says that it is of other figures."""
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["wiz_step"] = 2
+    goto(at, "Guided start")
+    for key, value in (("wiz_cost_depth", 45.0), ("wiz_cost_over", 12.0), ("wiz_cost_dist", 80.0)):
+        at.number_input(key=key).set_value(value)
+    at.button(key="wiz_cost_run").click()
+    at.run()
+    assert not at.exception and not at.warning, (at.exception, [w.value for w in at.warning])
+    at.number_input(key="wiz_cost_depth").set_value(50.0)
+    at.run()
+    assert any("made with other figures for the total depth" in str(w.value) for w in at.warning)
+    goto(at, "Costing & BoQ")
+    assert not at.exception, at.exception
+    assert [at.number_input(key=key).value for key in ("cost_depth", "cost_overburden", "cost_distance")] == [
+        45.0, 12.0, 80.0]
+    assert not [w for w in at.warning if "not of the design" in str(w.value)]
+    assert "build_cost_report" in {b.key for b in at.button}
+
+
 def test_wizard_unlocks_after_first_ves_run(sample_data):
     """Regression: the first siting run must enable Next immediately.
 
@@ -2361,6 +2401,7 @@ def test_the_project_file_carries_the_works_record_and_brings_the_contract_back(
     fresh.run()
     assert not fresh.exception, fresh.exception
     assert "proc_contract_lines" not in fresh.session_state
+    goto(fresh, "Procurement")
     assert not fresh.session_state["proc_due"]
 
 
@@ -2842,6 +2883,101 @@ def test_screens_placed_on_the_depth_spine_are_the_projects_design(sample_data):
     assert screens() == generated
     assert "spine_kept" not in at.session_state or not at.session_state["spine_kept"]
 
+    # a project file's screens that are not in the hole were taken out of the
+    # project without a word; they stay in it, and the design says it is made
+    # without them
+    hole = workspace.removeprefix("spine_workspace ")
+    at.session_state["spine_kept"] = {hole: {"screens": [(69.0, 75.0)]}}
+    at.run()
+    [drawn] = at.get("component_instance")
+    assert not json.loads(drawn.proto.json_args)["view"]["edited"] and screens() == generated
+    goto(at, "Borehole design")
+    assert any("The screens placed by hand at 69-75 m do not fit above the 2 m sump of a hole 70 m deep. "
+               "The design is made without them." in str(w.value) for w in at.warning)
+    assert at.session_state["spine_kept"][hole]["screens"] == [(69.0, 75.0)]
+
+
+def test_a_depth_that_no_borehole_has_is_not_priced():
+    """The Costing page priced whatever depth was typed. The box has limits
+    now, and one that a project file holds outside them is named, where
+    Streamlit puts the box back to its start without a word."""
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["cost_depth"] = 320.0
+    goto(at, "Costing & BoQ")
+    box = at.number_input(key="cost_depth")
+    assert (box.min, box.max, box.value) == (1.0, 300.0, 60.0)
+    assert [str(w.value) for w in at.warning] == [
+        "A hole 320 m deep is outside the 1 to 300 m a borehole is priced for here. Check the total depth."]
+
+
+def test_the_bill_of_an_earlier_design_is_held_back(sample_data):
+    """After a screen was moved on the Depth Spine the Costing page went on
+    showing the bill of the design before, and gave it out as the workbook,
+    the cost report and the contract. It says so now, names what differs, and
+    holds all three back until the cost is estimated again."""
+    from groundwater.depth_spine.kept import hole_key
+
+    workbook = "Download bill of quantities (.xlsx)"
+
+    def outdated():
+        return [str(w.value) for w in at.warning if "not of the design and the inputs above" in str(w.value)]
+
+    def offered():
+        return ("build_cost_report" in {b.key for b in at.button}, workbook in at.session_state["artifacts"])
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    assert not at.exception, at.exception
+    first = at.session_state["cost_estimate"]
+    assert not outdated() and offered() == (True, True)
+
+    goto(at, "Depth Spine")
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {}, "screens": [[25.0, 30.0], [48.0, 53.0]]}
+    at.run()
+    assert not at.exception, at.exception
+    assert any("estimate it again on the Costing & BoQ page" in str(s.value) for s in at.success)
+    [drawn] = at.get("component_instance")
+    price = json.loads(drawn.proto.json_args)["view"]["costing"]["price"]
+    assert workbook not in at.session_state["artifacts"]
+    goto(at, "Overview")
+    assert any("Made for another design or other inputs" in str(m.value) for m in at.markdown)
+    goto(at, "Procurement")
+    assert at.button(key="proc_award").disabled
+    at.button(key="goto_costing").click()
+    at.run()
+
+    assert at.session_state["nav"] == "Costing & BoQ" and at.session_state["cost_estimate"] is first
+    [said] = outdated()
+    assert "other figures for the screens and plain casing. Press Estimate cost" in said
+    assert offered() == (False, False)
+    at.button(key="run_cost").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["cost_estimate"].price_usd == pytest.approx(price, abs=0.005)
+    assert first.price_usd - price > 50.0, "the screens moved the price"
+    assert not outdated() and offered() == (True, True)
+
+    # an input typed over is the same, until it is put back
+    at.number_input(key="cost_margin").set_value(25.0)
+    at.run()
+    [said] = outdated()
+    assert "other figures for the margin." in said and offered() == (False, False)
+    at.number_input(key="cost_margin").set_value(20.0)
+    at.run()
+    assert not outdated() and offered() == (True, True)
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    assert at.session_state["proc_contract_lines"]
+
 
 def test_a_signed_decision_is_shown_and_saved_with_the_project(sample_data):
     """A decision is signed with the project's supervisor offered, not one
@@ -3151,6 +3287,70 @@ def test_the_static_level_box_shows_the_level_the_design_uses(sample_data):
     at.run()
     assert at.number_input(key="design_swl").value == 12.0
     assert at.session_state["borehole_design"].static_water_level_m == 12.0
+
+    # with this hole: another hole's log is designed for the test's level
+    # again, and the first one's, opened once more, for the level typed
+    timbo = (REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    for name, blob, used in (("masiaka.xlsx", _another_villages(timbo), round(level, 2)),
+                             ("timbo.xlsx", timbo, 12.0)):
+        at.file_uploader(key="upload_log").set_value((name, blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        assert at.number_input(key="design_swl").value == used, name
+        assert at.session_state["borehole_design"].static_water_level_m == used, name
+
+
+def _another_villages(log: bytes) -> bytes:
+    """The Dr Timbo drilling log as another village's: the same hole in the
+    ground, recorded for Masiaka."""
+    import io
+
+    import openpyxl
+
+    book = openpyxl.load_workbook(io.BytesIO(log))
+    [cell] = [row[1] for row in book.active.iter_rows() if row[0].value == "Community"]
+    cell.value = "Masiaka"
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_a_log_that_gives_no_depth_stops_no_page(tmp_path):
+    """The design is made before the sidebar is drawn, whichever page is on
+    screen. A project whose drilling log gave no depth (an unfilled template,
+    or another workbook in its box) was one error with no sidebar, from
+    which nothing could be opened, removed or saved."""
+    from groundwater.ingestion.templates import write_drilling_template
+
+    blank = write_drilling_template(tmp_path / "blank.xlsx")
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    pages = [page for group in at.sidebar.radio for page in group.options]
+    assert "Water quality" in pages
+    at.session_state["src_log"] = {"name": "blank.xlsx", "bytes": blank.read_bytes()}
+    at.session_state["_project_files"] = ["log"]
+    at.session_state["_recompute_pending"] = True
+    for page in pages:
+        goto(at, page)
+        assert at.sidebar.button(key="project_load"), page
+    assert at.session_state["drilling_log"].total_depth_m is None
+    goto(at, "Borehole design")
+    assert any("No design can be made from this drilling log." in str(e.value) for e in at.error)
+    # the hole has been drilled all the same, and its record can be handed over
+    at.button(key="build_completion_report").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert any(b.label == "Download borehole completion report (.docx)" for b in at.download_button)
+    goto(at, "Depth Spine")
+    assert at.button(key="spine_goto_design")
+    # and the right log puts it right
+    goto(at, "Borehole design")
+    log = REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx"
+    at.file_uploader(key="upload_log").set_value(("timbo.xlsx", log.read_bytes(), XLSX))
+    at.run()
+    assert not at.exception, at.exception
+    assert not any("No design" in str(e.value) for e in at.error)
+    assert at.session_state["borehole_design"].total_depth_m == 70.0
 
 
 def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data):

@@ -87,7 +87,7 @@ def cases(sample_data):
     return {
         "timbo": (timbo, log, {}),
         "gravel": (
-            replace(timbo, borehole_diameter_in=8.5, annular_fill="gravel pack", as_built=True,
+            replace(timbo, borehole_diameter_in=8.5, annular_fill="gravel pack", placed_by="log",
                     annular_fill_material="2-4 mm rounded siliceous gravel"),
             log,
             {"pump_type": "Solar submersible", "pumping_level_m": 31.2,
@@ -640,8 +640,8 @@ def browser(cases, tmp_path_factory):
     for name in CASES:
         design, log, options = cases[name]
         sheets.append({
-            "design": asdict(design), "log": asdict(log) if log is not None else None,
-            "options": options,
+            "design": {**asdict(design), "as_built": design.as_built},
+            "log": asdict(log) if log is not None else None, "options": options,
         })
     (work / "driver.mjs").write_text(DRIVER, encoding="utf-8")
     hard = [{"log": asdict(log), "swl": swl, "intake": intake} for log, swl, intake, _ in _hard_logs()]

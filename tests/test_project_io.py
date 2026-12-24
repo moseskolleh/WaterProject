@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from groundwater.project_io import (
+    PERSIST_PREFIXES,
     RESET_ON_LOAD_KEYS,
+    RESET_ON_LOAD_PREFIXES,
     committee_records,
     deserialize_project,
     serialize_project,
@@ -167,19 +169,37 @@ def test_loading_clears_the_outgoing_project_including_the_uploaders():
         "chkw_procurement-01": "Yes",
         "rmk_procurement-01": "late",
         "rmkw_procurement-01": "late",
+        "meta_community": "Rokel",
         # settings that belong to the user, not the project
         "org_name": "GeomentAqua",
-        "meta_community": "Rokel",
         "nav": "Supervision",
     }
     stale = set(stale_on_load(session))
     assert "upload_pump" in stale and "sample_ves" in stale
     assert {"src_pump", "q_1", "design_swl"} <= stale
     assert {"chk_procurement-01", "chkw_procurement-01"} <= stale
-    assert {"rmk_procurement-01", "rmkw_procurement-01"} <= stale
-    # the loaded file supplies these itself; the branding and nav are not the
-    # project's to clear
+    assert {"rmk_procurement-01", "rmkw_procurement-01", "meta_community"} <= stale
+    # the branding and nav are not the project's to clear
     assert not ({"org_name", "nav"} & stale)
+
+
+def test_nothing_typed_for_the_last_project_outlives_a_load():
+    """A project file leaves out what is empty. A village saved without a
+    position opened at the last village's, with its maps, its district and
+    its chiefdom, and nothing said so."""
+    # every input a project file saves but the user's own branding...
+    assert set(PERSIST_PREFIXES) - set(RESET_ON_LOAD_PREFIXES) == {"org_"}
+    # ...and what a file does not save, or saves under a name of its own
+    session = {
+        "latlon_lat": 8.35, "latlon_paste": "8.35, -13.10", "latlon_assumed": "read as west",
+        "seasonal_month": 3, "seasonal_range": 4.0,
+        "design_swl_prefilled": 9.44, "hole_in_hand": "Rokel; BH-1; 60 m",
+        "rates_overrides": {"DRL": 40.0}, "programme_estimate": (), "ho_committee_data": [{}],
+        # an override is somebody's name in place of the missing evidence
+        "_override_completion": {"pumping": {"by": "A. Bangura", "reason": "interim"}},
+        "ovr_by_completion": "A. Bangura",
+    }
+    assert set(stale_on_load(session)) == set(session)
 
 
 def test_an_elevation_model_and_its_terrain_do_not_outlive_a_project_load():

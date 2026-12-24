@@ -436,15 +436,28 @@ async function drillingPlayback() {
     back.photoRow[0] === 5 && back.photoRow[1] === 10 && back.photoRow[3] === back.sha &&
     JSON.stringify(back.daily) === '["Daily 2026-10-10"]', JSON.stringify(back));
   const used = await page.evaluate(async () => {
+    /* another hole is in hand, with a depth typed for it, screens placed and
+     * a signature on them: none of it is the new hole's */
+    const app = window.GWT.app;
+    await app.loadSample('dr_timbo');
+    app.store.set('design.totalDepth', 68);
+    app.commitSpineScreens([{ top: 27, base: 33 }, { top: 48, base: 53 }]);
+    app.spineDecide('design', { stage: 'design', status: 'accepted', value: '0.39 m3/h',
+      recommended: '0.39 m3/h', signatory: 'A. Bangura', at: '2026-01-15 09:30', clean: true });
+    const last = { depth: app.derived.design.total_depth_m, screens: app.derived.design.screens.length };
     await window.GWT.drillCopilot.useInProject();
-    const derived = window.GWT.app.derived;
-    return { source: (window.GWT.app.store.get('sources') || {}).drilling?.name,
-      nav: window.GWT.app.store.get('nav'),
-      depth: derived && derived.log ? derived.log.total_depth_m : null };
+    const derived = app.derived;
+    return { source: (app.store.get('sources') || {}).drilling?.name, last,
+      nav: app.store.get('nav'), depth: derived && derived.log ? derived.log.total_depth_m : null,
+      design: derived.design && derived.design.total_depth_m,
+      set: JSON.stringify([app.store.get('design'), app.store.get('spine.ledger')]) };
   });
   check('drilling: "use it as this project\'s drilling log" hands the sheet to the design',
     used.source === 'bh_1_drilling_log.xlsx' && used.nav === 'design' && used.depth === 10,
     JSON.stringify(used));
+  check('drilling: and the last hole\'s depth, screens and signature stay with the last hole',
+    used.last.depth === 68 && used.last.screens === 2 && used.design === 10 &&
+    used.set === '[{"screens":null,"totalDepth":null,"pumpIntake":null},{}]', JSON.stringify(used));
   await page.evaluate(() => window.GWT.drillCopilot.discard());
 }
 

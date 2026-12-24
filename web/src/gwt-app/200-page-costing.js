@@ -18,7 +18,7 @@
         el('div.field-row', [
           field('Total depth (m)', S.numberInput(
             derived.design ? derived.design.total_depth_m : costing.total_depth_m,
-            bindCost('total_depth_m')),
+            bindCost('total_depth_m'), { min: COST_DEPTH_M[0], max: COST_DEPTH_M[1] }),
             derived.design ? 'from the borehole design' : 'no design yet'),
           field('Overburden (m)',
             S.numberInput(costing.overburden_m, bindCost('overburden_m')),
@@ -43,7 +43,7 @@
     ];
 
     if (!derived.estimate) {
-      nodes.push(S.empty('Enter a total depth (or produce a borehole design) to ' +
+      nodes.push(S.empty(derived.costNote || 'Enter a total depth (or produce a borehole design) to ' +
         'build the bill of quantities.'));
       return nodes;
     }

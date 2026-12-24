@@ -12,6 +12,7 @@ from groundwater.ves.interpret import drilling_depth_text
 
 from shared import (
     _BAR_COLORS,
+    current_cost_estimate,
     _deliverables,
     _goto,
     _rows_html,
@@ -29,6 +30,7 @@ def render() -> None:
     _ov_wq = st.session_state.get("wq_assessment")
     _ov_design = st.session_state.get("borehole_design")
     _ov_cost = st.session_state.get("cost_estimate")
+    _cost_holds = current_cost_estimate() is not None
 
     _chip_label, _chip_css = _status_chip()
     _ov_title = _html.escape(_ov_site.community or "New project")
@@ -272,7 +274,10 @@ def render() -> None:
                     "<small>price</small></div>"
                     "<div class='gw-unit'>RWSN model · "
                     f"US$ {_ov_cost.cost_per_meter_usd:,.0f}/m</div>"
-                    f"<div class='gw-bar'>{_bar}</div>"
+                    + ("" if _cost_holds else
+                       "<div class='gw-unit'>Made for another design or other inputs: "
+                       "estimate the cost again on the Costing &amp; BoQ page.</div>")
+                    + f"<div class='gw-bar'>{_bar}</div>"
                     f"<div class='gw-legend'>{_legend}</div></div>",
                     unsafe_allow_html=True,
                 )
@@ -287,7 +292,7 @@ def render() -> None:
                 ("Borehole completion", _ov_log is not None),
                 ("Pumping test", _ov_pump is not None),
                 ("Water quality", _ov_wq is not None),
-                ("Cost estimate", _ov_cost is not None),
+                ("Cost estimate", _cost_holds),
                 ("Supervision record", _chk_done),
                 ("Handover", bool(st.session_state.get("handover_built"))),
             ]
