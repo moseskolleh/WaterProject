@@ -265,7 +265,8 @@ def test_a_survey_too_dense_for_ranks_and_scores_has_the_names_of_its_points():
 
 def test_the_long_name_of_a_sounding_stays_on_the_map():
     """A sounding named after the place it stands at ran out of the frame on
-    both sides, on the map of the scores and on the plain one."""
+    both sides, on the map of the scores and on the plain one. A title as long
+    made the saved picture twice as wide, and its type half as large in print."""
     import matplotlib.pyplot as plt
 
     from groundwater.mapping.maps import site_location_map
@@ -273,11 +274,13 @@ def test_the_long_name_of_a_sounding_stays_on_the_map():
     points = _grid_survey(3, 2, 80.0)
     points[0].label += " behind the Community Health Centre and Maternity Ward of Upper Kpanguma"
     for draw in (suitability_map, site_location_map):
-        fig = draw(points, zone=28)
+        fig = draw(points, zone=28, title="Drill-target suitability at " + points[0].label)
         try:
             labels, _, frame = _label_layout(fig)
+            title = fig.axes[0].title.get_window_extent()
         finally:
             plt.close(fig)
+        assert title.x0 >= 0 and title.x1 <= fig.bbox.width
         assert len(labels) == 6
         for box, text in labels:
             assert _shared(box, frame) == pytest.approx(box.width * box.height), text

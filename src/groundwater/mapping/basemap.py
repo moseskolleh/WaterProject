@@ -1055,7 +1055,7 @@ class MapSheet:
         columns = int((page - 0.3) * 72 / (_CREDIT_SIZE * 0.52))
         self._credits, self._credit_columns = [c for c in credits if c], columns
         credit = self._credit_text(self._credits)
-        self._notes = textwrap.fill("  ".join(n for n in notes if n),
+        self._notes = textwrap.fill(" ".join(n for n in notes if n),
                                     int((page - 0.2) * 72 / (_NOTE_SIZE * 0.50)))
         self._key, key_in = _key_rows(key, (page - 0.2) * 72)
         self._key_title = key_title if key else ""

@@ -818,6 +818,15 @@ def test_the_key_of_the_study_area_names_only_the_points_on_it():
         plt.close(fig)
 
 
+def test_the_notes_under_a_map_stand_one_space_apart():
+    """The geology map of the example survey had a gap after its first note."""
+    fig = plot_geological_map(ROKEL)
+    notes = next(t.get_text() for t in fig.findobj(match=matplotlib.text.Text)
+                 if "Freetown Layered Complex, Jurassic" in t.get_text())
+    plt.close(fig)
+    assert ". The not-mapped tint" in notes.replace("\n", " ") and "  " not in notes
+
+
 def test_a_sounding_beyond_the_edge_of_the_map_is_named_under_it():
     """The map reaches 40 km from its site at most, and a sounding farther off
     was left out of it without a word: a digit too many in a northing took the
