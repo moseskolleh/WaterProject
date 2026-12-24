@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
+from groundwater.coverage import load_service_classes  # noqa: E402
 from groundwater.geo import geographic_to_utm, utm_to_geographic  # noqa: E402
 from groundwater.mapping import cartography as carto  # noqa: E402
 from groundwater.mapping.regional import (  # noqa: E402
@@ -462,8 +463,13 @@ def test_a_graticule_line_stands_where_its_label_says():
 
 
 def test_the_tints_survive_a_photocopy():
+    """The ground abroad was hardly told from ground that is not mapped, or on
+    the coverage map from ground without a figure and from the best class."""
     tones = dict(carto.GEOLOGY_COLOURS, sea=carto.SEA, paper=carto.LAND,
-                 unmapped=carto.NOT_MAPPED)
+                 unmapped=carto.NOT_MAPPED, abroad=carto.FOREIGN_LAND)
+    abroad = carto.relative_luminance(carto.FOREIGN_LAND)
+    for band in load_service_classes():
+        assert abs(carto.relative_luminance(band.colour) - abroad) >= 0.05, band.label
     keys = list(tones)
     for i, a in enumerate(keys):
         for b in keys[i + 1:]:

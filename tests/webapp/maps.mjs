@@ -128,6 +128,11 @@ async function faults({ width, print }) {
           said.push('the ' + kind + ' covers ' + (mark.textContent || 'a marker'));
         }
       });
+      /* the name of the country stands over its border on the thumbnail */
+      const small = plate.querySelector('[data-ground="country"]');
+      if (small && Number(plate.querySelector('text').getAttribute('y')) + 1 > small.getBBox().y) {
+        said.push('the name on the inset is written over the border');
+      }
     });
 
     const degrees = (map.getAttribute('data-box') || '').split(' ').map(Number);
@@ -511,6 +516,20 @@ async function places() {
   };
 }
 
+/* Runs in the page. The two tints of one map that are the nearest to each other,
+ * by how light they are, which is what a photocopy keeps. The ground abroad was
+ * hardly told from ground that is not mapped, or that has no figure. */
+function nearestTints() {
+  const { charts, core: C } = window.GWT, { sea, land, foreignLand, notMapped } = charts.mapTones;
+  const rocks = { sea, land, foreignLand, notMapped, ...charts.geologyColours };
+  const classes = Object.fromEntries(C.loadServiceClasses().map((band) => [band.label, band.colour]));
+  const least = (pairs) => pairs.map(([a, b, one, two]) =>
+    [Math.abs(charts.relativeLuminance(one) - charts.relativeLuminance(two)), a, b]).sort((a, b) => a[0] - b[0])[0];
+  const every = Object.entries(rocks);
+  return [least(every.flatMap(([a, one], i) => every.slice(i + 1).map(([b, two]) => [a, b, one, two]))),
+    least(Object.entries(classes).map(([a, one]) => [a, 'foreignLand', one, foreignLand]))];
+}
+
 /* Runs in the page. How far the names of the two small districts of the
  * peninsula stand from them, as shares of the width of a location map. */
 function leaders({ width, print, site }) {
@@ -584,6 +603,9 @@ await withPage(async (page, base, consoleErrors) => {
       names.filter((n) => !flat(n).includes(credit)).join(', '));
   }
 
+  const near = await page.evaluate(nearestTints);
+  check('the tints of a geology map, and the ground abroad on the coverage map, are told apart in grey',
+    near.every(([apart]) => apart >= 0.05), JSON.stringify(near));
   const light = await page.evaluate(places);
   check('the land goes on past the eastern border', light.east === 'land,land,land', light.east);
   check('Guinea has its own shore in the north west', light.west === 'land,land,sea', light.west);
