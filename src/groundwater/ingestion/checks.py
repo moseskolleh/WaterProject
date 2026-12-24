@@ -43,17 +43,18 @@ _SL_BOUNDS = (-13.6, -10.0, 6.7, 10.2)  # lon_min, lon_max, lat_min, lat_max
 #: How far outside a stated district's drawn boundary a point may fall and
 #: still not be reported as a conflict with it, in metres.
 #:
-#: ``web/build_basemap.py`` thins the released chiefdom borders, and along
-#: 99.9 of every 100 kilometres of district border what is left is within 50 m
-#: of the line it came from (97 m at the worst place). A site 40 m over the
-#: drawn line can be on either side of the real one, and a sheet naming the
-#: neighbouring district there has not been shown to be wrong; flagging it
-#: makes the check wrong more often than the sheet. The tolerance is that
-#: drawing error and no more. A handheld fix is good to ten metres or so and
-#: does not come into it, and the 5.5 km of slack the bounding boxes allowed
-#: is what let one wrong-district statement in fourteen through them.
-#: Measured over one interior point per chiefdom, stated as each of the
-#: fifteen districts it is not in, 50 m lets none of the 3,135 through.
+#: ``web/build_basemap.py`` thins the released chiefdom borders. It measures
+#: the file it writes and refuses one with more than 0.5% of the length of its
+#: borders further than this from the release; ``data_provenance.yaml`` says
+#: how far the bundled ones are. A site 40 m over the drawn line can be on
+#: either side of the real one, and a sheet naming the neighbouring district
+#: there has not been shown to be wrong; flagging it makes the check wrong
+#: more often than the sheet. The tolerance is that drawing error and no more.
+#: A handheld fix is good to ten metres or so and does not come into it, and
+#: the 5.5 km of slack the bounding boxes allowed is what let one
+#: wrong-district statement in fourteen through them. Measured over one
+#: interior point per chiefdom, stated as each of the fifteen districts it is
+#: not in, 50 m lets none of the 3,135 through.
 #:
 #: It follows the thinning: rebuild the borders at another tolerance and this
 #: moves with them. The browser engine carries the same number.

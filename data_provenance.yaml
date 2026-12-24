@@ -16,7 +16,7 @@
 #        for f in sys.argv[1:]]" <paths>
 
 version: 1
-updated: "2026-12-23"
+updated: "2026-12-24"
 
 datasets:
   - id: bgs_hydrogeology
@@ -74,13 +74,15 @@ datasets:
     share_alike: false
     changes_made: >-
       16 districts and 209 chiefdoms, simplified together so that neighbours
-      still share their borders (99.9% of the district borders within 50 m of
-      the release, 97 m at the worst place) and stored with each border once
-      (web/build_basemap.py). Islets under about 1.5 hectares left out.
-      Eighteen names respelt, and the two pairs of chiefdoms that share a name
-      told apart by their district. Mara and Wollay Barawa placed in Bombali
-      and Falaba, where the 2015 census counts them, instead of Tonkolili and
-      Koinadugu.
+      still share their borders and stored with each border once
+      (web/build_basemap.py). 99.98% of the length of the borders is within
+      50 m of the release, and the worst place, on the shore of Sittia in
+      Bonthe, is 128 m off. The smallest islets, none over 5 hectares, and the
+      narrowest creeks and spits left out. Sixteen chiefdoms respelt, the two
+      districts of the Western Area written in full, and the two pairs of
+      chiefdoms that share a name told apart by their district. Mara and
+      Wollay Barawa placed in Bombali and Falaba, where the 2015 census counts
+      them, instead of Tonkolili and Koinadugu.
     files:
       - path: src/groundwater/data/sl_boundaries_cod_ab.topojson
         bytes: 320099

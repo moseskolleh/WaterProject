@@ -54,9 +54,10 @@ POPULATION_CREDIT = phrase("maps.credit_population")
 #:
 #: The bundled layer is one topology: two chiefdoms share the line between
 #: them, with no gap and no overlap, so inside the country this is never used.
-#: It is for the outline of the country, which is drawn to within 50 m of the
-#: released boundary along 99 of every 100 kilometres. A point that close
-#: outside it can be on either side of the real one.
+#: It is for the outline of the country, which is thinned as every border is,
+#: and is held by the build to this distance of the released one
+#: (``ingestion.checks.DISTRICT_EDGE_TOLERANCE_M``). A point that close outside
+#: it can be on either side of the real one.
 #:
 #: The number is metres and not kilometres on purpose. Beyond it a point is in
 #: the sea, on an island the boundary file leaves out, or in Guinea or

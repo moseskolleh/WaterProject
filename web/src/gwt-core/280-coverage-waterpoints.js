@@ -178,9 +178,10 @@
    *
    * The bundled layer is one topology: two chiefdoms share the line between
    * them, with no gap and no overlap, so inside the country this is never
-   * used. It is for the outline of the country, which is drawn to within 50 m
-   * of the released boundary along 99 of every 100 kilometres. A point that
-   * close outside it can be on either side of the real one.
+   * used. It is for the outline of the country, which is thinned as every
+   * border is, and is held by the build to this distance of the released one
+   * (DISTRICT_EDGE_TOLERANCE_M). A point that close outside it can be on
+   * either side of the real one.
    *
    * The number is metres and not kilometres on purpose. Beyond it a point is
    * in the sea, on an island the boundary file leaves out, or in Guinea or
@@ -320,9 +321,10 @@
   /* How far outside a stated district's drawn boundary a point may fall and
    * still not be reported as a conflict with it, in metres.
    *
-   * web/build_basemap.py thins the released chiefdom borders, and along 99.9
-   * of every 100 kilometres of district border what is left is within 50 m of
-   * the line it came from. A site 40 m over the drawn line can be on either
+   * web/build_basemap.py thins the released chiefdom borders. It measures the
+   * file it writes and refuses one with more than 0.5% of the length of its
+   * borders further than this from the release; data_provenance.yaml says how
+   * far the bundled ones are. A site 40 m over the drawn line can be on either
    * side of the real one, and a sheet naming the neighbouring district there
    * has not been shown to be wrong. The tolerance is that drawing error and no
    * more: the 5.5 km of slack the bounding boxes allowed is what let one

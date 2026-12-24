@@ -8,7 +8,7 @@ makes the files that hold it, from three public sources:
 ``src/groundwater/data/sl_boundaries_cod_ab.topojson``
     The country, its 16 districts and its 209 chiefdoms from the Common
     Operational Dataset for Sierra Leone (OCHA, from Statistics Sierra
-    Leone, revised by the World Food Programme), CC BY-IGO 3.0. TopoJSON,
+    Leone, revised by the World Food Programme), CC BY 3.0 IGO. TopoJSON,
     because a border between two chiefdoms is then stored once and is the
     same line for both: no seams, no overlaps, and a third of the weight.
 
@@ -25,9 +25,10 @@ makes the files that hold it, from three public sources:
 
 ``src/groundwater/data/sl_relief_shade.jpg`` and ``sl_relief_tint.jpg``
     Pictures of the relief, shaded and tinted from the SRTM heights in the
-    AWS Terrain Tiles. They are pictures: no height can be read back out of
-    them, nothing is calculated from them, and the toolkit still bundles no
-    elevation model.
+    AWS Terrain Tiles. The tint is a colour for each height on cells of about
+    1 km, so a rough height can be worked back out of it. It is still a
+    picture and not an elevation model: nothing in the toolkit is calculated
+    from it, and it is too coarse to site a borehole by.
 
 The raw inputs are not committed (about 60 MB). Fetch them and build with:
 
@@ -36,7 +37,9 @@ The raw inputs are not committed (about 60 MB). Fetch them and build with:
 
 ``--fetch`` is the only part that uses the network. Protomaps keeps a daily
 build for some weeks and then deletes it, so a later rebuild names a later
-day with ``--osm-build`` and says so in data_provenance.yaml.
+day with ``--osm-build`` and says so in data_provenance.yaml. ``--check``
+writes nothing: it measures the bundled boundaries against the release, which
+is where the figures on their accuracy in data_provenance.yaml come from.
 
 Needs ``shapely>=2.1``, ``pmtiles``, ``mapbox-vector-tile`` and ``scipy``
 beside the package's own dependencies; none of them is needed to use the
@@ -53,6 +56,7 @@ import io
 import json
 import math
 import re
+import sys
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -61,6 +65,7 @@ from pathlib import Path
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src"))
 OUT = REPO / "src" / "groundwater" / "data"
 
 #: The ground the basemap covers: the country and what a 40 km window at any
@@ -86,7 +91,7 @@ NEAR = 0.11  # degrees, about 12 km
 BOUNDARY_ATTRIBUTION = (
     "Administrative boundaries of Sierra Leone, Common Operational Dataset "
     "(COD-AB v01), OCHA from Statistics Sierra Leone, revised by the World "
-    "Food Programme. CC BY-IGO 3.0. Simplified; Mara and Wollay Barawa are "
+    "Food Programme. CC BY 3.0 IGO. Simplified; Mara and Wollay Barawa are "
     "placed in Bombali and Falaba, the districts the 2015 census counts them in."
 )
 OSM_ATTRIBUTION = (
@@ -640,32 +645,90 @@ def check(document: dict) -> None:
           "no gap and no overlap")
 
 
-def check_drift(raw: Path, rows: list[dict]) -> None:
+#: How far apart the points are that a border is measured at, in metres, and
+#: how far apart round the places that come out furthest from the release.
+DRIFT_STEP_M = 25.0
+DRIFT_FINE_M = 0.5
+
+
+def _metres_along(line) -> np.ndarray:
+    """How far along a line each of its points is, in metres."""
+    from groundwater.coverage import _M_PER_DEG_LAT, _M_PER_DEG_LON
+
+    east = np.diff(line[:, 0]) * _M_PER_DEG_LON * np.cos(np.radians(line[1:, 1]))
+    return np.concatenate([[0.0], np.cumsum(np.hypot(east, np.diff(line[:, 1]) * _M_PER_DEG_LAT))])
+
+
+def _metres_off(line, along, at, rings: list) -> np.ndarray:
+    """Metres to the nearest of these rings from the places ``at`` along a line,
+    measured as the lookups measure it."""
+    from groundwater.coverage import _ring_distances_m
+
+    points = np.column_stack([np.interp(at, along, line[:, 0]), np.interp(at, along, line[:, 1])])
+    return np.concatenate([
+        np.min([_ring_distances_m(points[i:i + 500], ring) for ring in rings], axis=0)
+        for i in range(0, len(points), 500)])
+
+
+def border_drift(raw: Path, document: dict, allowed: float) -> tuple[float, float]:
+    """How far the borders of a boundary file are drawn from the release.
+
+    The share of their length within ``allowed`` metres of it, and the metres
+    at the worst place. Every border is taken once, to the outline the
+    release gives the chiefdom it bounds. It is the file that is measured, and
+    not the shapes it is made from: laying a border on the storage grid moves
+    it, and taking out the point where it crosses itself moves it further.
+    """
+    released = {}
+    for feature in _read_cod(raw, 3):
+        shape = feature["geometry"]
+        parts = [shape["coordinates"]] if shape["type"] == "Polygon" else shape["coordinates"]
+        released[feature["properties"]["adm3_pcode"]] = [
+            np.asarray(ring, dtype=float)[:, :2] for part in parts for ring in part]
+    scale = document["transform"]["scale"][0]
+    arcs = [np.cumsum(np.asarray(arc), axis=0) * scale for arc in document["arcs"]]
+
+    measured, taken = [], set()
+    for item in document["objects"]["chiefdoms"]["geometries"]:
+        parts = [item["arcs"]] if item["type"] == "Polygon" else item["arcs"]
+        own = {n if n >= 0 else ~n for part in parts for ring in part for n in ring} - taken
+        taken |= own
+        rings = released[item["properties"]["pcode"]]
+        for number in sorted(own):
+            line, along = arcs[number], _metres_along(arcs[number])
+            count = max(1, math.ceil(along[-1] / DRIFT_STEP_M))
+            at = (np.arange(count) + 0.5) * along[-1] / count
+            measured.append((line, along, at, _metres_off(line, along, at, rings), rings))
+    length = sum(along[-1] for _, along, *_ in measured)
+    within = sum(np.mean(off <= allowed) * along[-1] for _, along, _, off, _ in measured)
+
+    # The furthest place of all can lie between two of those points. The
+    # distance changes by no more than a metre for each metre along the
+    # border, so it is beside one that is at most half a step short of it.
+    worst = furthest = max(off.max() for *_, off, _ in measured)
+    for line, along, at, off, rings in measured:
+        for place in at[off > furthest - DRIFT_STEP_M / 2]:
+            near = np.arange(max(0.0, place - DRIFT_STEP_M), min(along[-1], place + DRIFT_STEP_M),
+                             DRIFT_FINE_M)
+            worst = max(worst, _metres_off(line, along, near, rings).max())
+    return float(within / length), float(worst)
+
+
+def check_drift(raw: Path, document: dict) -> None:
     """Refuse borders drawn further from the release than the toolkit says.
 
     A district written on a field sheet is not called wrong within
     ``DISTRICT_EDGE_TOLERANCE_M`` of a border, because that is how far the
     border may be drawn from where it is. The number is only true while the
-    borders are thinned no further than this.
+    borders are thinned no further than this. How far they are drawn is said
+    in data_provenance.yaml, THIRD_PARTY_NOTICES.md and the changelog, in the
+    figures printed here.
     """
-    import shapely
-    from shapely.geometry import shape
+    from groundwater.ingestion.checks import DISTRICT_EDGE_TOLERANCE_M as allowed
 
-    checks = (REPO / "src/groundwater/ingestion/checks.py").read_text(encoding="utf-8")
-    allowed = float(re.search(r"^DISTRICT_EDGE_TOLERANCE_M = ([\d.]+)", checks, re.M)[1])
-    released = {f["properties"]["adm3_name"].strip(): shape(f["geometry"]).boundary
-                for f in _read_cod(raw, 3)}
-    metres = []
-    for row in rows:
-        edge = released[row["released"]]
-        shapely.prepare(edge)
-        for part in row["shape"]:
-            line = shapely.segmentize(part.exterior, 0.0005)
-            metres.append(shapely.distance(shapely.points(shapely.get_coordinates(line)), edge) * 111_000.0)
-    off = np.concatenate(metres)
-    share = float((off <= allowed).mean())
-    print(f"  checked: {100 * share:.2f}% of the borders within {allowed:g} m of the release, "
-          f"{off.max():.0f} m at the worst place")
+    share, worst = border_drift(raw, document, allowed)
+    print(f"  checked: {100 * share:.2f}% of the length of the borders is within {allowed:g} m of "
+          f"the release, and the worst place is {worst:.0f} m off")
     if share < 0.995:
         raise ValueError("the borders have moved further than DISTRICT_EDGE_TOLERANCE_M allows")
 
@@ -1222,7 +1285,14 @@ def main() -> None:
                         help="geoBoundaries SLE ADM3 GeoJSON, to read the names used before "
                              "2017 again; without it the table keeps the ones it has")
     parser.add_argument("--only", choices=("boundaries", "relief"), default=None)
+    parser.add_argument("--check", action="store_true",
+                        help="measure the bundled boundaries against the release and write nothing")
     args = parser.parse_args()
+    if args.check:
+        bundled = json.loads((OUT / "sl_boundaries_cod_ab.topojson").read_text(encoding="utf-8"))
+        check(bundled)
+        check_drift(args.raw, bundled)
+        return
     if args.fetch:
         fetch(args.raw, args.osm_build)
     if args.only != "relief":
@@ -1230,7 +1300,7 @@ def main() -> None:
         basemap, foreign = build_basemap(args.raw, rows, args.osm_build)
         boundaries = topology(rows, foreign)
         check(boundaries)
-        check_drift(args.raw, rows)
+        check_drift(args.raw, boundaries)
         _write_json(OUT / "sl_boundaries_cod_ab.topojson", boundaries)
         build_tables(rows, args.former)
         _write_json(OUT / "sl_basemap_osm.json", basemap)
