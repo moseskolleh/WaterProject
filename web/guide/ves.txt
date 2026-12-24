@@ -190,25 +190,29 @@ ratios allow give other values, larger or smaller, so the even spread is a choic
 The readings are taken as independent of each other and of the readings already made, given whether
 a borehole at the point would work; a sounding beside the first reads much of the same ground, so
 this overstates what it adds. The cost of each measurement is a provisional figure in field.yaml
-with no recorded source, and the likelihood ratios are provisional too. Drill-target suitability A
-(1) B (2) Sierra Leone 5 km N 13°06′W 13°03′W 13°W 12°57′W 8°15′N 8°18′N 8°21′N 8°24′N Very good
-Poor Secondary road Chiefdom border Good Trunk road Minor road Moderate Primary road District border
-Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers,
-roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Candidate points
-scored for drilling PNG SVG Predictions and outcomes What the survey predicts at each point, written
-down now, so it can be set beside what the borehole finds and the method can learn from the holes
-drilled with it. A prediction recorded before drilling is kept as it was made once the borehole is
-drilled. One recorded once a drilling log or a pumping test is loaded, once the point drilled is
-chosen, or once the ledger holds the borehole's outcome, is marked as recorded after drilling, and
-stays so when it is recorded again. Building the geophysical report records its predictions too. The
-ledger is saved in the project file, and the Portfolio page pools it across projects. Record the
-survey's predictions No prediction is recorded yet. Geophysical survey report Introduction, geology,
-field work, per-sounding interpretation, the ranked preference table, conclusions and the
-limitations of the method. Not ready to certify - outstanding: Field data, Decision bands. Error
-Field data — This project is built on the bundled example data (rokel_ves.xlsx), which was recorded
-at another site. The analysis is of that example, not of the borehole named on this report. Error
-Decision bands — Drilling depth at A (1) has no band: the range of models has not been sampled at A
-(1). The report will still be produced, stamped PROVISIONAL and listing these items. To issue it as
-an interim document instead, record who is issuing it and why. Issued by Reason Record override
-Build Geophysical survey report (.docx) With a target chosen, set out the borehole construction.
-Borehole design →
+with no recorded source, and the likelihood ratios are provisional too. Drill-target suitability
+Easting (m), UTM zone 28N / WGS84 Northing (m) 5 km N A (1) Rank 1, weighted 48 Good suitability E
+708958 N 926355 B (2) Rank 2, weighted 29 Good suitability Drilling suitability, confidence weighted
+(0-100) recommended drill target surveyed point The ground is drawn to about 40 m: it is there to
+find the survey by, not to measure from. Shore, rivers, roads and places: © OpenStreetMap
+contributors, ODbL. Relief: SRTM (NASA/USGS) Drill-target suitability of the surveyed points,
+coloured by the confidence-weighted score; greener is more suitable. Each point is labelled with its
+rank and weighted score, and, where the map has room, with the grade of its suitability before the
+confidence discount, as in the table above. The star is the recommended target, A (1), with its grid
+coordinates. PNG SVG Predictions and outcomes What the survey predicts at each point, written down
+now, so it can be set beside what the borehole finds and the method can learn from the holes drilled
+with it. A prediction recorded before drilling is kept as it was made once the borehole is drilled.
+One recorded once a drilling log or a pumping test is loaded, once the point drilled is chosen, or
+once the ledger holds the borehole's outcome, is marked as recorded after drilling, and stays so
+when it is recorded again. Building the geophysical report records its predictions too. The ledger
+is saved in the project file, and the Portfolio page pools it across projects. Record the survey's
+predictions No prediction is recorded yet. Geophysical survey report Introduction, geology, field
+work, per-sounding interpretation, the ranked preference table, conclusions and the limitations of
+the method. Not ready to certify - outstanding: Field data, Decision bands. Error Field data — This
+project is built on the bundled example data (rokel_ves.xlsx), which was recorded at another site.
+The analysis is of that example, not of the borehole named on this report. Error Decision bands —
+Drilling depth at A (1) has no band: the range of models has not been sampled at A (1). The report
+will still be produced, stamped PROVISIONAL and listing these items. To issue it as an interim
+document instead, record who is issuing it and why. Issued by Reason Record override Build
+Geophysical survey report (.docx) With a target chosen, set out the borehole construction. Borehole
+design →

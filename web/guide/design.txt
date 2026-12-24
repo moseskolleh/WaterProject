@@ -65,22 +65,21 @@ automatically against the water strikes in the drilling log, the aquifer interva
 or the low resistivity zones of the VES interpretation. Override them here when the driller's
 judgement on site differs; an analyst-placed screen is validated by exactly the same checks. Top (m)
 Bottom (m) Remove × × × + Add screen interval Reset to automatic placement Borehole completion
-report Introduction, methodology, drilling record, the borehole log table and the borehole
-construction design generated from the drilling log. Not ready to certify - outstanding: Field data,
-Site position, Yield established. Error Field data — Readings that were never measured are in this
-project: dr_timbo_water_quality.xlsx. The values in that file were invented to demonstrate the
-toolkit, so no result derived from them describes anything that was sampled. Error Site position —
-No GPS position is recorded on any sheet in this project. A borehole that cannot be found again on
-the ground cannot be certified, revisited or maintained. Error Yield established — The safe yield of
-0.39 m3/h (range over the assumptions, 0.22 to 0.71) is indicative, not established: the test pumped
-for 30 minutes, below the 240 needed to see late-time behaviour, so the yield is extrapolated 4.2
-log cycles of time; the whole test lies inside the 117-minute casing-storage period, so its drawdown
-is the borehole emptying rather than the aquifer responding; no transmissivity method fitted to
-standard and the Cooper-Jacob value is adopted as the best available. The report will still be
-produced, stamped PROVISIONAL and listing these items. To issue it as an interim document instead,
-record who is issuing it and why. Issued by Reason Record override Assumptions carried into this
-report: dr_timbo_drilling_log.xlsx: Intervals, times, penetration rates, water strikes, grouting
-depth and dates are transcribed from the WiNGiN completion report. The lithology descriptions are
-illustrative reconstructions guided by the borehole diagram annotations - the original log leaves
-the sample description column empty. Build Borehole completion report (.docx) Next, analyse the
-pumping test to get a yield. Pumping test →
+report Introduction, methodology, drilling record, the borehole log table and the construction
+design. Not ready to certify - outstanding: Field data, Site position, Yield established. Error
+Field data — Readings that were never measured are in this project: dr_timbo_water_quality.xlsx. The
+values in that file were invented to demonstrate the toolkit, so no result derived from them
+describes anything that was sampled. Error Site position — No GPS position is recorded on any sheet
+in this project. A borehole that cannot be found again on the ground cannot be certified, revisited
+or maintained. Error Yield established — The safe yield of 0.39 m3/h (range over the assumptions,
+0.22 to 0.71) is indicative, not established: the test pumped for 30 minutes, below the 240 needed
+to see late-time behaviour, so the yield is extrapolated 4.2 log cycles of time; the whole test lies
+inside the 117-minute casing-storage period, so its drawdown is the borehole emptying rather than
+the aquifer responding; no transmissivity method fitted to standard and the Cooper-Jacob value is
+adopted as the best available. The report will still be produced, stamped PROVISIONAL and listing
+these items. To issue it as an interim document instead, record who is issuing it and why. Issued by
+Reason Record override Assumptions carried into this report: dr_timbo_drilling_log.xlsx: Intervals,
+times, penetration rates, water strikes, grouting depth and dates are transcribed from the WiNGiN
+completion report. The lithology descriptions are illustrative reconstructions guided by the
+borehole diagram annotations - the original log leaves the sample description column empty. Build
+Borehole completion report (.docx) Next, analyse the pumping test to get a yield. Pumping test →

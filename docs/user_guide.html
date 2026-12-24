@@ -942,6 +942,12 @@ behind it: type a current price in the catalogue. A material the
 catalogue has no rate for (uPVC) is not priced, and the estimate says
 so in a warning. An estimate typed in without a design takes the
 rising main from the water quality sample in the same way.</li>
+<li>The browser app prices every change at once. The Streamlit page
+prices the design and the inputs as they are when the button is
+pressed. When either has changed since (a screen moved on the Depth
+Spine, another hole's log, an edited rate), the page names what
+differs, and the workbook, the cost report and the award on the
+Procurement page wait until you press &quot;Estimate cost&quot; again.</li>
 <li>Download the bill of quantities (<code>.xlsx</code>, with live formulas the
 contractor can edit) or the full cost estimate report (<code>.docx</code>).</li>
 <li>With an &quot;Expected success rate&quot; under 100 percent, the Streamlit
@@ -1086,6 +1092,16 @@ checks and the bill of quantities all come back recomputed. A screen
 moved here is a screen moved everywhere, including on the Borehole
 design page and in the completion report. The drawing can be saved as a
 picture from the buttons under it.</p>
+<p>The design says who placed its screens, on the page, on the drawing and
+in the completion and handover reports: the crew, where the drilling log
+records them as installed (&quot;as built&quot;); the design rules; or the
+analyst, with the screens the log records as installed named beside
+them where they are others. Where none of the screens placed by hand is
+in the hole, because another depth was typed or read, the design is made
+without them and says so. A design is made of a hole 9 to 300 m deep by
+the default rules: the seal, a metre of screen and the sump set the
+least depth, and a depth outside these is named on the page in place of
+a design.</p>
 <p>Three stages carry one professional opinion each - the design, the
 water quality verdict and the price to the client. Each is signed with
 a name and role, and the project's supervisor is offered. An empty name
@@ -1114,6 +1130,13 @@ price.</li>
 figure alone. A water quality verdict whose sample has been taken out of
 the project is printed with a sentence that says that the figures it was
 signed on are no longer there.</p>
+<p>The screens, the decisions, the overburden and the depth, water level or
+pump intake typed for the design belong to the hole. Another hole's log
+starts without them, whichever way it is loaded, and the same hole's log
+loaded again has its own back. A hole is told by its community, borehole
+reference, total depth, position and drilling start date, as far as its
+log records them. Two holes with none of these apart are taken for one,
+so give each a reference.</p>
 <p>The screens and the decisions are saved with the project in both apps,
 and the reports that carry a signed figure print the decision under
 <em>Professional Sign-off</em>:</p>
@@ -2316,15 +2339,15 @@ whatever order the soundings were entered in, so a few tens of
 centimetres of GPS scatter on a north-south line no longer turns the
 section round.</p>
 <p>On the interpreted section each sounding is a column of ground down to its
-own depth of investigation, where a red dashed line crosses it. Below that
-line it is a pale tint, because the sounding was too short to see further.
-A contact is joined to the top of the same layer under the next sounding:
-the same rock, with a resistivity no more than ten times the other. A layer
-that only one of the two found closes half way between them, or, where the
-other has different ground in its place, its contacts are left open and end
-in a question mark. No contact crosses a gap wider than ten times the depth
-of investigation of the longer of its two soundings, and the note under the
-figure names each such gap.</p>
+own depth of investigation. Where the figure goes deeper, a red dashed line
+crosses the column at that depth and a pale tint stands below it, because
+the sounding was too short to see further. A contact is joined to the top of
+the same layer under the next sounding: the same rock, with a resistivity no
+more than ten times the other. A layer that only one of the two found closes
+half way between them, or, where the other has different ground in its
+place, its contacts are left open and end in a question mark. No contact
+crosses a gap wider than ten times the depth of investigation of the longer
+of its two soundings, and the note under the figure names each such gap.</p>
 <p>Every interpolated surface is blanked outside the ground the soundings
 enclose. A contour past the last peg is the interpolator continuing a
 trend, and somebody will site a borehole on it. Where the soundings
