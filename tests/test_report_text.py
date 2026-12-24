@@ -547,6 +547,11 @@ def test_the_study_area_caption_says_what_the_map_carries():
     starred = _study_area_caption("Kuntolo", ["VES 1", "VES 2"], "VES 1",
                                   ["VES 1", "VES 2"], False)
     assert "The star is the recommended drilling point, VES 1." in starred
+    assert starred.startswith("Study area at Kuntolo, with the survey points and its location in "
+                              "Sierra Leone inset. ")
+    # soundings in every corner leave no room for the thumbnail of the country
+    bare = _study_area_caption("Kuntolo", ["VES 1", "VES 2"], "VES 1", ["VES 1", "VES 2"], False, False)
+    assert bare == starred.replace(" and its location in Sierra Leone inset", "")
 
 
 def test_subsurface_captions_are_written_from_the_figure():

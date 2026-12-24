@@ -349,13 +349,15 @@ def build_geophysical_report(
                   else "VES point")}
         for s in soundings if s.site.latlon is not None
     ]
+    drawn: dict[str, bool] = {}
     context_maps = context_map_figures(site, inputs.figures_dir, config.style,
-                                       points=survey_overlay, mark_site=False)
+                                       points=survey_overlay, mark_site=False, drawn=drawn)
     if context_maps:
         if "study_area" in context_maps:
             caption = _study_area_caption(
                 community, [p["label"] for p in survey_overlay],
                 preferred.sounding_id, [s.sounding_id for s in suit[:2]], bool(tie),
+                drawn.get("inset", True),
             )
             spread = _survey_spread_km(soundings)
             if spread > 5.0:
@@ -808,6 +810,7 @@ def _study_area_caption(
     preferred: str,
     leaders: list[str],
     tie: bool,
+    inset: bool = True,
 ) -> str:
     """The study-area caption, worded from what was overlaid on the map.
 
@@ -815,7 +818,8 @@ def _study_area_caption(
     point whatever the map held: over a map with no sounding on it, over
     a recommended point with no recorded position, and over two points the
     ranking calls indistinguishable, one of which carried the star.
-    ``marked`` are the soundings drawn on the map.
+    ``marked`` are the soundings drawn on the map, and ``inset`` whether
+    they left a corner for the thumbnail of the country.
     """
     if not marked:
         return (
@@ -823,10 +827,8 @@ def _study_area_caption(
             "inset. No sounding carries a recorded GPS position, so none is "
             "marked on it."
         )
-    caption = (
-        f"Study area at {community}, with the survey points and its location "
-        "in Sierra Leone inset."
-    )
+    caption = f"Study area at {community}, with the survey points" + (
+        " and its location in Sierra Leone inset." if inset else ".")
     if tie and len(leaders) >= 2:
         caption += (
             f" {leaders[0]} and {leaders[1]} cannot be told apart on geophysical "

@@ -36,6 +36,28 @@
     return faceRule;
   }
 
+  /* A figure as the text of a file. What is typed on a form is on it, and may
+   * hold a character that no SVG can. */
+  function sourceOf(svg) { return S.xmlText(new XMLSerializer().serializeToString(svg)); }
+
+  /* Each outlined name in two steps: its outline, then the letters over it. The
+   * pages paint one text in that order (paint-order), and LibreOffice does not:
+   * it drew the outline over the letters, so every name was a white blot. The
+   * outline is a use of the text, so a name is in the file once, to be found
+   * or changed there. */
+  function outlinesApart(svg) {
+    Array.prototype.forEach.call(svg.querySelectorAll('text[paint-order="stroke"]'), function (text, i) {
+      if (!text.id) text.id = 'outlined-' + (i + 1);
+      var outline = svgEl('use', { href: '#' + text.id });
+      ['stroke', 'stroke-width', 'stroke-opacity', 'stroke-linejoin'].forEach(function (name) {
+        if (text.hasAttribute(name)) outline.setAttribute(name, text.getAttribute(name));
+        text.removeAttribute(name);
+      });
+      text.removeAttribute('paint-order');
+      text.parentNode.insertBefore(outline, text);
+    });
+  }
+
   /* Rasterise an SVG to a PNG data URL for embedding in the .docx reports.
    * Elements marked data-export="skip" (the hover layer) are dropped first. A
    * map is waited for: the relief under it is a picture, and one that is still
@@ -59,8 +81,7 @@
     clone.setAttribute('width', w);
     clone.setAttribute('height', h);
     clone.setAttribute('xmlns', NS);
-    var source = new XMLSerializer().serializeToString(clone);
-    var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source);
+    var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sourceOf(clone));
 
     return new Promise(function (resolve, reject) {
       var img = new Image();
@@ -263,8 +284,8 @@
     return mapReady(svg).then(function () {
       var clone = exportCopy(svg);
       clone.setAttribute('xmlns', NS);
-      S.download(filename, new XMLSerializer().serializeToString(clone),
-        'image/svg+xml;charset=utf-8');
+      outlinesApart(clone);
+      S.download(filename, sourceOf(clone), 'image/svg+xml;charset=utf-8');
     });
   }
 

@@ -332,13 +332,18 @@
   }
 
   function escapeXml(text) {
-    return String(text === null || text === undefined ? '' : text)
+    return xmlText(String(text === null || text === undefined ? '' : text)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
-      /* control characters are illegal in XML 1.0 and crash Word, so this
-       * matches them on purpose */
-      // oxlint-disable-next-line no-control-regex
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+      .replace(/"/g, '&quot;').replace(/'/g, '&apos;'));
+  }
+
+  /* A text without the characters XML 1.0 does not allow, such as the vertical
+   * tab that text copied from Word has for a soft line break: with one of them
+   * in it a document does not open and a picture does not load. With the u flag
+   * half of a surrogate pair matches and a whole one does not. */
+  function xmlText(text) {
+    // oxlint-disable-next-line no-control-regex
+    return text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\u{d800}-\u{dfff}]/gu, '');
   }
 
   function plural(n, one, many) {
@@ -1882,7 +1887,7 @@
     sum: sum, range: range, linspace: linspace, logspace: logspace,
     parseDate: parseDate, formatDate: formatDate, formatDateLong: formatDateLong,
     excelSerialToDate: excelSerialToDate, today: today,
-    slug: slug, titleCase: titleCase, escapeHtml: escapeHtml, escapeXml: escapeXml,
+    slug: slug, titleCase: titleCase, escapeHtml: escapeHtml, escapeXml: escapeXml, xmlText: xmlText,
     plural: plural, joinList: joinList, normaliseKey: normaliseKey,
     utf8: utf8, concatBytes: concatBytes, bytesToBase64: bytesToBase64,
     base64ToBytes: base64ToBytes, crc32: crc32, zip: zip, unzip: unzip,

@@ -33,6 +33,7 @@
     map.reference({ thematic: true, relief: 0, roads: false, rivers: false,
       borders: spec.borders || ['chiefdom', 'district'] });
     map.scaleAndNorth();
+    map.keepHeadquarters();
     map.districtNames();
     map.places({ rank: 1, most: 12 });
     map.countryNames();

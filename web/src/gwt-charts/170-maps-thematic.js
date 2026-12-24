@@ -118,6 +118,7 @@
     markSite(map, spec.site);
     if (window_) map.inset(spots);
     map.scaleAndNorth(spots);
+    map.keepHeadquarters();
     nameSite(map, spec.site);
     map.districtNames();
     map.places({ most: Math.max(6, Math.floor(map.detail.places / 2)) });

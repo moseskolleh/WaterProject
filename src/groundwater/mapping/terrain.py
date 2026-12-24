@@ -80,6 +80,7 @@ from .basemap import (
     height_ramp,
     roads_shown,
     style_colour,
+    title_rows,
 )
 from .lineaments import ROSE_BANDS, LineamentAnalysis, lineament_lonlat
 from .regional import AreaWindow, _mark_sites, _name_sites, _own_lines, area_window
@@ -507,7 +508,7 @@ def plot_topographic_map(
         sheet.scale_and_north(spots)
         _name_sites(sheet, site)
         for lon, lat, label in levelled:
-            sheet.marker_name(lon, lat, label, 7.2, "#222222", weight="bold", gap=5.0, must=True)
+            sheet.marker_name(lon, lat, label, 7.2, "#222222", weight="bold", gap=5.0)
         if known:
             sheet.places(most=_PLACES)
             sheet.peaks()
@@ -811,7 +812,27 @@ def _laid_out(fig, ax, frame: tuple[float, float, float, float], credit: str, st
     ax.set_xlabel("")
     ax.set_ylabel("")
     fig.tight_layout()
+    ax.apply_aspect()
+    title, size = _title_over(ax.get_title(), ax.get_position().width * fig.get_figwidth())
+    if title != ax.get_title() or size != ax.title.get_fontsize():
+        ax.set_title(title, fontsize=size)
+        fig.tight_layout()
     return MapSheet.over(ax, (frame[0], frame[2], frame[1], frame[3]), style)
+
+
+def _title_over(title: str, room_in: float) -> tuple[str, float]:
+    """A figure's title in rows no wider than this, in inches, and its size.
+
+    On one row, a site's full name made the page wider than the map, and the
+    map on it half as large."""
+    rows, size = title_rows(title, room_in * 72.0)
+    return "\n".join(rows), min(size, 11.0)
+
+
+def _title_panels(fig, title: str) -> None:
+    """The title over a figure of several panels."""
+    title, size = _title_over(title, fig.get_figwidth() - 0.2)
+    fig.suptitle(title, fontsize=size, fontweight="bold")
 
 
 def _on_the_ground(sheet: MapSheet, site: SiteMetadata | None, places: int = _PLACES) -> None:
@@ -1025,7 +1046,7 @@ def plot_curvature(
                          fraction=0.05).set_label("Curvature (per km)", fontsize=7)
             _panel_frame(ax, frame)
             ax.set_title(name, fontsize=9)
-        fig.suptitle(captions["title_curvature"], fontsize=11, fontweight="bold")
+        _title_panels(fig, captions["title_curvature"])
         fig.tight_layout()
         for ax in axes:
             _panel_finish(fig, ax, frame, site, style)
@@ -1069,7 +1090,7 @@ def plot_hillshade_directions(
             _draw_raster(ax, _paint_ground(_coloured(layer, "gray", 0.0, 1.0), analysis, view), frame)
             _panel_frame(ax, frame)
             ax.set_title(captions[f"panel_{n}"], fontsize=9)
-        fig.suptitle(captions["title_directions"], fontsize=11, fontweight="bold")
+        _title_panels(fig, captions["title_directions"])
         fig.tight_layout()
         for ax in axes.ravel()[:count]:
             _panel_finish(fig, ax, frame, site, style)
@@ -1207,7 +1228,7 @@ def plot_lineament_rose(
             ax.set_xticklabels(["N", "E", "S", "W"], fontsize=8)
             ax.grid(color=carto.INK_FAINT, linewidth=0.4, alpha=0.6)
             ax.set_title(heading, fontsize=9, pad=12)
-        fig.suptitle(captions["title_rose"], fontsize=11, fontweight="bold")
+        _title_panels(fig, captions["title_rose"])
         fig.tight_layout()
         _small_print(fig, credit or _grid_credit(analysis.grid), _lineament_note(captions))
         return _finished(fig, path, style, svg)

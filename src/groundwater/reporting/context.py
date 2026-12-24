@@ -100,6 +100,7 @@ def context_map_figures(
     local_radius_km: float = 40.0,
     points: list[dict] | None = None,
     mark_site: bool = True,
+    drawn: dict[str, bool] | None = None,
 ) -> dict[str, Path]:
     """Generate the context maps for a site.
 
@@ -126,7 +127,8 @@ def context_map_figures(
 
     ``points`` are overlays for the study area map, as dicts
     ``{lat, lon, label, kind}``: the survey points, and any water points
-    already found nearby.
+    already found nearby. ``drawn`` is told whether that map has its
+    ``inset``, for the caption.
     """
     if site is None:
         return {}
@@ -144,7 +146,7 @@ def context_map_figures(
         plot_study_area_map(site, path=study, style=style,
                             radius_km=study_area_radius_km(
                                 site, points, ceiling_km=min(local_radius_km, 40.0)),
-                            points=points or [], mark_site=mark_site)
+                            points=points or [], mark_site=mark_site, drawn=drawn)
         out["study_area"] = study
     except ValueError:
         # area_window found a centre, so this should not happen; if the
@@ -230,19 +232,20 @@ def add_area_section(
     if heading:
         rb.heading(heading, level)
     rb.paragraph(area_map_note(site), align="justify")
+    drawn: dict[str, bool] = {}
     maps = context_map_figures(site, figures_dir, style,
                                local_radius_km=local_radius_km,
-                               points=points)
+                               points=points, drawn=drawn)
     if not maps:
         return {}
     window = area_window(site, local_radius_km)
     where = (window.label if window is not None
              else ((site.community if site is not None else "") or "the site"))
     if "study_area" in maps:
+        inset = ", with its location in Sierra Leone inset" if drawn.get("inset") else ""
         rb.figure(
             maps["study_area"],
-            f"Study area at {where}, with its location in Sierra Leone "
-            f"inset. {phrase('maps.caption_sources')}",
+            f"Study area at {where}{inset}. {phrase('maps.caption_sources')}",
             width_cm=14.0,
         )
     rb.figure(

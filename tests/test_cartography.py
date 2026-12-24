@@ -11,6 +11,8 @@ river, road or town. What they stand on now is held here too.
 
 from __future__ import annotations
 
+from itertools import combinations
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -18,7 +20,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+from groundwater.geo import geographic_to_utm, utm_to_geographic  # noqa: E402
 from groundwater.mapping import cartography as carto  # noqa: E402
+from groundwater.mapping import plot_portfolio_map, plot_study_area_map  # noqa: E402
 from groundwater.mapping.regional import (  # noqa: E402
     _home_district,
     _unit_district,
@@ -26,6 +30,7 @@ from groundwater.mapping.regional import (  # noqa: E402
     load_admin,
     load_geology,
     plot_admin_map,
+    plot_coverage_choropleth,
     plot_geological_map,
 )
 from groundwater.models import SiteMetadata  # noqa: E402
@@ -33,8 +38,64 @@ from groundwater.reporting.context import study_area_radius_km  # noqa: E402
 from groundwater.text import phrase  # noqa: E402
 
 
+ROKEL = SiteMetadata(community="Rokel", easting=708958, northing=926355, utm_zone=28)
+LONG = ("Saint Augustine Agricultural Secondary School and Community Health Post, "
+        "Upper Makonkonde Section")
+
+
 def _texts(fig) -> str:
     return " ".join(t.get_text() for t in fig.findobj(match=matplotlib.text.Text))
+
+
+def _site(lat: float, lon: float, name: str) -> SiteMetadata:
+    at = geographic_to_utm(lat, lon)
+    return SiteMetadata(community=name, easting=at.easting, northing=at.northing, utm_zone=at.zone)
+
+
+def _soundings(pegs, recommended: str = "") -> list[dict]:
+    """Overlays of the study area map, from pegs in metres in zone 28."""
+    rows = []
+    for name, easting, northing in pegs:
+        lat, lon = utm_to_geographic(easting, northing, 28)
+        rows.append({"lat": lat, "lon": lon, "label": name,
+                     "kind": "recommended point" if name == recommended else "VES point"})
+    return rows
+
+
+def _water_points(lat: float, lon: float, count: int, km: float, seed: int) -> list[dict]:
+    """Water points spread evenly within so many kilometres of a spot."""
+    rng = np.random.default_rng(seed)
+    away, turn = km * np.sqrt(rng.random(count)), rng.random(count) * 2 * np.pi
+    return [{"lat": lat + y / 111.32, "lon": lon + x / (111.32 * np.cos(np.radians(lat))),
+             "kind": "water point"} for x, y in zip(away * np.cos(turn), away * np.sin(turn), strict=True)]
+
+
+def _names_on(fig, points):
+    """Of these points, by label: the box of each name that is written, where
+    each marker stands, and the names a leader line ties to their markers. In
+    points from the lower left of the page."""
+    fig.draw_without_rendering()
+    ax, unit = fig.axes[0], 72.0 / fig.dpi
+    spots = {p["label"]: ax.transData.transform((p["lon"], p["lat"])) * unit for p in points}
+    boxes = {name: text.get_window_extent().extents * unit for text in ax.texts
+             if (name := " ".join(text.get_text().split())) in spots}
+    lines = [line.get_transform().transform(line.get_xydata()) * unit for line in ax.lines
+             if len(line.get_xydata()) == 2]
+    tied = {name for name, box in boxes.items()
+            if any(np.hypot(*(start - spots[name])) < 9.0 and _off(box, end) < 2.0
+                   for start, end in lines)}
+    return boxes, spots, tied
+
+
+def _off(box, spot) -> float:
+    """How far a spot is from a box."""
+    return float(np.hypot(max(box[0] - spot[0], spot[0] - box[2], 0.0),
+                          max(box[1] - spot[1], spot[1] - box[3], 0.0)))
+
+
+def _over(a, b) -> bool:
+    """Whether two boxes share more than the spare room round their letters."""
+    return bool(min(a[2], b[2]) - max(a[0], b[0]) > 1.0 and min(a[3], b[3]) - max(a[1], b[1]) > 1.5)
 
 
 def test_the_caveat_describes_the_window_that_was_drawn():
@@ -294,6 +355,23 @@ def test_a_survey_map_has_one_scale_both_ways_and_stands_on_the_ground():
     assert abs(ratio - 1.0) < 1e-3 and "OpenStreetMap" not in text
 
 
+def test_the_scale_bar_of_a_survey_map_is_as_long_as_it_says(monkeypatch):
+    """It was measured on the frame's box in degrees, which is wider than the
+    frame wherever the grid is turned from north: 2 per cent short on a tall
+    survey at 12 W, on the edge of a zone."""
+    from groundwater.mapping.maps import MapPoint, site_location_map
+
+    bars, plate = [], carto.scale_plate
+    monkeypatch.setattr(carto, "scale_plate", lambda *args: (bars.append(args[-2:]), plate(*args)))
+    at = geographic_to_utm(9.4, -12.02, 28)
+    pegs = [(at.easting + east, at.northing + north) for east, north in ((0, 0), (300, 900), (0, 2000))]
+    fig = site_location_map([MapPoint(f"VES {k}", *peg) for k, peg in enumerate(pegs, 1)], zone=28)
+    (share, km), = bars
+    drawn = share * np.ptp(fig.axes[0].get_xlim()) / 1000.0
+    plt.close(fig)
+    assert abs(drawn / km - 1.0) < 1e-3
+
+
 def test_the_location_map_highlights_the_district_the_position_resolves_to():
     name, names = _home_district(
         SiteMetadata(community="Rokel", district="Western Area",
@@ -310,17 +388,132 @@ def test_the_location_map_highlights_the_district_the_position_resolves_to():
     assert phrase("maps.key_no_position") in text
 
 
-def test_every_district_is_named_on_the_location_map():
+def test_every_district_and_the_main_towns_are_named_on_a_map_of_the_country():
     """Bonthe and Pujehun had no name on it, and Bonthe's was "Republic of
-    Sierra Leone"."""
-    fig = plot_admin_map(SiteMetadata(community="Rokel", easting=708958, northing=926355, utm_zone=28))
-    text = _texts(fig).replace("\n", " ").upper()
-    plt.close(fig)
+    Sierra Leone". "Kono" was then written over Koidu, so the main town of the
+    district was on no map, and on the peninsula the names of its two
+    districts took the ground of its two towns, or found no room themselves."""
     _, districts = load_admin()
-    missing = [d.name for d in districts
-               if d.name.upper() not in text and not d.name.startswith("Western Area")]
-    assert missing == []
-    assert "WESTERN AREA" in text
+    wanted = [d.name for d in districts] + ["Freetown", "Waterloo", "Koidu", "Kabala", "Bo"]
+    for draw in (lambda: plot_admin_map(ROKEL), lambda: plot_admin_map(_site(8.61, -11.04, "Yengema")),
+                 lambda: plot_coverage_choropleth({})):
+        fig = draw()
+        text = " ".join(_texts(fig).split())
+        plt.close(fig)
+        assert [name for name in wanted if name not in text] == [], text[:60]
+
+
+def test_close_soundings_are_never_read_by_one_anothers_names():
+    """On a map 20 km across two soundings 100 m apart stand two points apart.
+    Every name was written, whatever stood there already: one on top of
+    another, and the only one that could be read beside the star was not
+    always the star's."""
+    surveys = ([("A (1)", 708958, 926355), ("B (2)", 709052, 926389), ("C (3)", 709146, 926423)],
+               [("VES 1", 710000, 926000), ("VES 2", 710094, 926034)],
+               [(f"VES {k + 1}", 710000 + 98.5 * k, 926000 + 17.4 * k) for k in range(12)])
+    for pegs in surveys:
+        points = _soundings(pegs, recommended=pegs[0][0])
+        fig = plot_study_area_map(ROKEL, radius_km=10.0, points=points, mark_site=False)
+        boxes, spots, tied = _names_on(fig, points)
+        plt.close(fig)
+        assert pegs[0][0] in boxes, "the recommended point is always named"
+        for name, box in boxes.items():
+            assert name in tied or min(spots, key=lambda peg: _off(box, spots[peg])) == name, name
+        assert not [pair for pair in combinations(boxes, 2) if _over(*(boxes[name] for name in pair))]
+
+
+def test_the_sites_star_stands_over_the_points_round_it():
+    """The points were drawn after the star and at its height, so forty water
+    points round a site left a sliver of it. Where a sounding stands on the
+    site itself the sounding is what is there, and the key has no star."""
+    bo = _site(7.9647, -11.7383, "Bo")
+    fig = plot_study_area_map(bo, radius_km=10.0, points=_water_points(7.9647, -11.7383, 40, 1.2, 3))
+    marks = [line for line in fig.axes[0].lines if line.get_marker() in ("*", "s")]
+    plt.close(fig)
+    assert len(marks) >= 41
+    assert max(marks, key=lambda mark: (mark.get_zorder(), marks.index(mark))).get_marker() == "*"
+
+    fig = plot_study_area_map(ROKEL, radius_km=10.0, points=_soundings([("A (1)", 708958, 926355)]))
+    marks = [line.get_marker() for line in fig.axes[0].lines]
+    text = " ".join(_texts(fig).split())
+    plt.close(fig)
+    assert "*" not in marks and "VES point" in text and "Site" not in text
+
+
+def test_a_name_wider_than_its_map_is_broken_and_keeps_off_its_own_marker():
+    """A name of 96 characters began outside the frame, over the latitudes,
+    and covered the star of the site it names; its title was wider than the page."""
+    site = _site(8.90, -12.03, LONG)
+    lat, lon = site.latlon
+    for draw in (plot_study_area_map, plot_admin_map):
+        fig = draw(site)
+        boxes, spots, _ = _names_on(fig, [{"label": LONG, "lat": lat, "lon": lon}])
+        unit = 72.0 / fig.dpi
+        frame, page = (box.extents * unit for box in (fig.axes[0].get_window_extent(), fig.bbox))
+        titles = [(text.get_window_extent().extents * unit, text.get_fontsize())
+                  for text in fig.findobj(match=matplotlib.text.Text)
+                  if text not in fig.axes[0].texts and LONG in " ".join(text.get_text().split())]
+        plt.close(fig)
+        box = boxes[LONG]
+        assert (box[:2] >= frame[:2]).all() and (box[2:] <= frame[2:]).all()
+        assert _off(box, spots[LONG]) > 6.0, "the star is 14 points across"
+        assert titles
+        for title, size in titles:
+            assert title[0] >= 0.0 and title[2] <= page[2] and size >= 9.0
+
+
+def test_the_key_of_the_study_area_names_only_the_points_on_it():
+    """A sounding 20 km off the map was in its key, and nowhere on it."""
+    far = _soundings([("B (2)", 727012, 916125)])
+    for radius_km, keyed in ((5.0, False), (30.0, True)):
+        fig = plot_study_area_map(ROKEL, radius_km=radius_km, points=far)
+        assert ("VES point" in _texts(fig)) is keyed, radius_km
+        plt.close(fig)
+
+
+def test_no_point_lies_under_the_inset_the_scale_bar_or_the_arrow(monkeypatch):
+    """Where every corner held a point the inset was drawn over one all the
+    same, and nothing on the map said that a point was missing."""
+    from groundwater.mapping.basemap import MapSheet
+
+    plates, reserve = [], MapSheet.reserve
+
+    def noted(sheet, corner, wide, high):
+        x, y = reserve(sheet, corner, wide, high)
+        plates.append((x, y, x + wide, y + high))
+        return x, y
+
+    monkeypatch.setattr(MapSheet, "reserve", noted)
+    bo, insets = _site(7.9647, -11.7383, "Bo"), []
+    for seed in range(4):
+        points, drawn = _water_points(7.9647, -11.7383, 40, 5.0, seed), {}
+        plates.clear()
+        fig = plot_study_area_map(bo, radius_km=5.0, points=points, drawn=drawn)
+        ax = fig.axes[0]
+        spots = ax.transLimits.transform([(p["lon"], p["lat"]) for p in points])
+        plt.close(fig)
+        insets.append(drawn["inset"])
+        assert len(plates) == 2 + drawn["inset"]
+        for x0, y0, x1, y1 in plates:
+            under = (spots > (x0, y0)).all(axis=1) & (spots < (x1, y1)).all(axis=1)
+            assert not under.any(), seed
+    assert False in insets, "no layout of these fills the corners, so nothing was tried"
+    fig = plot_study_area_map(bo, radius_km=5.0, drawn=drawn)
+    plt.close(fig)
+    assert drawn["inset"]
+
+
+def test_every_borehole_of_the_portfolio_map_is_named():
+    """The map was four dots, and nothing said which borehole each was."""
+    points = [{"label": name, "lat": lat, "lon": lon, "status": status} for name, lat, lon, status in (
+        ("Kandeh Town", 8.36, -13.05, "successful"), ("Tawopaneh", 9.0, -12.4, "dry"),
+        ("Mabang", 8.5, -12.2, "successful"), ("Komende", 8.0, -11.3, "successful"))]
+    fig = plot_portfolio_map(points)
+    boxes, spots, tied = _names_on(fig, points)
+    plt.close(fig)
+    assert set(boxes) == set(spots)
+    for name, box in boxes.items():
+        assert name in tied or min(spots, key=lambda other: _off(box, spots[other])) == name
 
 
 def test_a_district_is_read_the_way_the_consistency_check_reads_it():

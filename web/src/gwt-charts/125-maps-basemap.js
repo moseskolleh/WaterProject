@@ -427,12 +427,63 @@
 
   /* Text broken into lines no wider than `room` points. */
   function typeLines(text, room, size) {
-    var lines = [], line = '';
-    String(text || '').split(/\s+/).filter(Boolean).forEach(function (word) {
-      var longer = line ? line + ' ' + word : word;
-      if (line && typeWidth(longer, size) > room) { lines.push(line); line = word; } else line = longer;
+    return rowsOf(String(text || '').split(/\s+/).filter(Boolean), size, null, room);
+  }
+
+  /* Words set in rows no wider than `room`, as many to a row as it holds. */
+  function rowsOf(words, size, weight, room) {
+    var rows = [];
+    words.forEach(function (word) {
+      var longer = rows.length ? rows[rows.length - 1] + ' ' + word : word;
+      if (rows.length && typeWidth(longer, size, weight) <= room) rows[rows.length - 1] = longer;
+      else rows.push(word);
     });
-    return line ? lines.concat(line) : lines;
+    return rows;
+  }
+
+  /* The most rows a name or a title is broken into. An ellipsis says that the
+   * rest of a longer one is left out. */
+  var MOST_ROWS = 5;
+
+  /* The words of a line of type, one wider than `widest` cut in pieces, and no
+   * more of them than the most rows can hold. */
+  function wordsOf(text, size, weight, widest) {
+    var words = [], length = 0;
+    String(text || '').split(/\s+/).filter(Boolean).every(function (word) {
+      var across = typeWidth(word, size, weight), letters = Array.from(word);
+      var step = Math.ceil(letters.length / Math.max(1, Math.ceil(across / widest)));
+      for (var i = 0; i < letters.length; i += step) words.push(letters.slice(i, i + step).join(''));
+      length += across;
+      return length <= MOST_ROWS * widest;
+    });
+    return words;
+  }
+
+  /* The fewest rows no wider than `room`, none much shorter than another. */
+  function evenRows(words, size, weight, room) {
+    var rows = rowsOf(words, size, weight, room);
+    while (rows.length > 1 && room > 12) {
+      room -= 4;
+      var closer = rowsOf(words, size, weight, room);
+      if (closer.length > rows.length) break;
+      rows = closer;
+    }
+    if (rows.length > MOST_ROWS) {
+      rows = rows.slice(0, MOST_ROWS);
+      rows[MOST_ROWS - 1] += '\u2026';
+    }
+    return rows;
+  }
+
+  /* A marker's name on one row, or on the fewest that suit a map `wide` points
+   * across. A name written right across a map hides what the map is of. One
+   * wider than two fifths of the frame is broken over two rows or three, and
+   * over more only where three would still be wider than the frame. */
+  function nameRows(text, size, weight, wide) {
+    var widest = wide - 12, words = wordsOf(text, size, weight, widest);
+    var room = Math.min(Math.max(0.4 * wide, 90), widest);
+    while (room < widest && rowsOf(words, size, weight, room).length > 3) room = Math.min(room + 4, widest);
+    return evenRows(words, size, weight, room);
   }
 
   function widestOf(rows, size, weight, slant) {
@@ -448,14 +499,89 @@
     return out;
   }
 
-  /* Where names go on one map, so that no two of them share the ground:
-   * NameBoard in the Python engine, with its costs. `taken` holds what a name
-   * may not touch: other names, markers, the inset, the scale bar. `dots` are
-   * the lines it should keep off but may break. */
+  /* A name is told to be its own marker's when it is this much nearer to it, in
+   * points, than to any other. */
+  var TOLD_APART = 1;
+  /* A leader is drawn to a marker only where no other lies this near its
+   * middle: of two markers nearly on one spot nobody can say which it ends at. */
+  var LEADER_TELLS = 5;
+  /* How far off its marker a name with a leader is tried, in points from the
+   * marker's edge, and in which directions. */
+  var LEADER_REACHES = [10, 17, 26, 38, 52, 70];
+  var LEADER_TURNS = [30, -30, 150, -150, 0, 180, 60, -60, 120, -120, 90, -90];
+  /* A plate this near the middle of a marker, in points, covers part of it. */
+  var MARKER_REACH = 7;
+  /* A town's dot by its rank, in points across. */
+  var TOWN_DOTS = [4.6, 3.6, 2.8, 1.9];
+
+  /* The lower left of a name on each side of its marker, the best first. */
+  function placesBeside(x, y, w, h, gap) {
+    var d = gap * 0.72;
+    return [[x + gap, y - h * 0.42], [x + d, y + d * 0.7], [x + d, y - h - d * 0.5],
+      [x - gap - w, y - h * 0.42], [x - w - d, y + d * 0.7], [x - w - d, y - h - d * 0.5],
+      [x - w / 2, y + gap], [x - w / 2, y - h - gap]];
+  }
+
+  /* How far a spot lies from the nearest side of a box. */
+  function offBox(box, x, y) {
+    return Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - y, 0, y - box[3]));
+  }
+
+  /* Whether a name in this box is as near to another marker as to its own. */
+  function goesAstray(box, x, y, middles) {
+    var own = offBox(box, x, y) + TOLD_APART;
+    return middles.some(function (at) { return offBox(box, at[0], at[1]) < own; });
+  }
+
+  /* The ground two boxes share. */
+  function sharedGround(a, b) {
+    var w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+
+  /* The shortest line from a marker's edge to a name's box: its two ends. */
+  function leaderTo(box, x, y, radius) {
+    var ex = Math.min(Math.max(x, box[0]), box[2]), ey = Math.min(Math.max(y, box[1]), box[3]);
+    var far = Math.hypot(ex - x, ey - y), start = far > 0 ? Math.min(1, (radius + 0.5) / far) : 1;
+    return [x + (ex - x) * start, y + (ey - y) * start, ex, ey];
+  }
+
+  /* Whether a line, [x0, y0, x1, y1], runs through a box. */
+  function lineMeets(line, box) {
+    var enters = 0, leaves = 1;
+    [0, 1].forEach(function (axis) {
+      var run = line[axis + 2] - line[axis] || 1e-12;
+      var one = (box[axis] - line[axis]) / run, two = (box[axis + 2] - line[axis]) / run;
+      enters = Math.max(enters, Math.min(one, two));
+      leaves = Math.min(leaves, Math.max(one, two));
+    });
+    return enters <= leaves;
+  }
+
+  /* The ground a thin line covers, as small boxes end to end. */
+  function boxesAlong(line) {
+    var steps = Math.max(2, Math.ceil(Math.hypot(line[2] - line[0], line[3] - line[1]) / 2));
+    return spread(0, 1, steps).map(function (t) {
+      var x = line[0] + (line[2] - line[0]) * t, y = line[1] + (line[3] - line[1]) * t;
+      return [x - 1, y - 1, x + 1, y + 1];
+    });
+  }
+
+  /* Where names go on one map, so that no two of them share the ground and
+   * each is read as its own marker's: NameBoard in the Python engine, with its
+   * costs. `taken` holds what a name may not touch: other names, their leaders,
+   * the inset, the scale bar. `marks` holds the ground under each marker, which
+   * it may not touch either, and may not stand nearer to than to its own.
+   * `dots` are the lines it should keep off but may break. */
   function nameBoard(wide, high, toPoints) {
-    var taken = [], dots = {}, CELL = 16;
+    var taken = [], marks = [], dots = {}, CELL = 16;
+    /* the names with no leader, and how far each is from its own marker */
+    var besideOwn = [];
 
     function take(x0, y0, x1, y1) { taken.push([x0, y0, x1, y1]); }
+
+    /* A marker, and the ground under it. */
+    function mark(x, y, radius) { marks.push([x - radius, y - radius, x + radius, y + radius]); }
 
     /* A line of the ground as it lies on the map, points closer than `apart`
      * left out. */
@@ -488,10 +614,32 @@
 
     function fits(box, margin, among) {
       if (box[0] < 3 || box[1] < 3 || box[2] > wide - 3 || box[3] > high - 3) return false;
-      return !(among || taken).some(function (b) {
+      return !(among || taken.concat(marks)).some(function (b) {
         return box[0] - margin < b[2] && box[2] + margin > b[0] &&
           box[1] - margin < b[3] && box[3] + margin > b[1];
       });
+    }
+
+    /* Whether a town's dot has room here: on no name and no plate, off the
+     * other markers by `beside_` of their size, and not where it would take
+     * another's name. */
+    function dotFits(x, y, radius, beside_) {
+      return fits([x - radius, y - radius, x + radius, y + radius], 0, taken) &&
+        marks.every(function (b) {
+          return Math.hypot((b[0] + b[2]) / 2 - x, (b[1] + b[3]) / 2 - y) >=
+            (b[2] - b[0]) / 2 * (beside_ || 1) + radius;
+        }) && besideOwn.every(function (name) { return offBox(name.box, x, y) >= name.own + TOLD_APART; });
+    }
+
+    /* All the ground that is taken but that of the marker here, and the middles
+     * of the other markers. */
+    function othersThan(x, y) {
+      function isOther(b) {
+        return Math.abs(b[0] + b[2] - 2 * x) + Math.abs(b[1] + b[3] - 2 * y) > 0.01;
+      }
+      var there = marks.filter(isOther);
+      return { ground: taken.filter(isOther).concat(there),
+        middles: there.map(function (b) { return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; }) };
     }
 
     function crossings(box) {
@@ -508,23 +656,108 @@
       return count;
     }
 
-    /* The lower left of a name beside a marker, or null for no room. */
+    /* The lower left of a name beside a marker, or null for no room. The
+     * marker's own ground does not keep its own name away. A place that is as
+     * near to another marker is no room: the name would be read as that one's. */
     function beside(x, y, w, h, gap) {
-      var d = gap * 0.72, best = null, least = Infinity;
-      /* the marker's own ground does not keep its own name away */
-      var others = taken.filter(function (b) {
-        return Math.abs(b[0] + b[2] - 2 * x) + Math.abs(b[1] + b[3] - 2 * y) > 0.01;
-      });
-      [[x + gap, y - h * 0.42], [x + d, y + d * 0.7], [x + d, y - h - d * 0.5],
-        [x - gap - w, y - h * 0.42], [x - w - d, y + d * 0.7], [x - w - d, y - h - d * 0.5],
-        [x - w / 2, y + gap], [x - w / 2, y - h - gap]].forEach(function (at, order) {
+      var others = othersThan(x, y), best = null, least = Infinity;
+      placesBeside(x, y, w, h, gap).forEach(function (at, order) {
         var box = [at[0], at[1], at[0] + w, at[1] + h];
-        if (!fits(box, 1, others)) return;
+        if (!fits(box, 1, others.ground) || goesAstray(box, x, y, others.middles)) return;
         var cost = order * 0.8 + crossings(box) * 1.5;
-        if (cost < least) { best = at; least = cost; }
+        if (cost < least) { best = box; least = cost; }
       });
-      if (best) take(best[0], best[1], best[0] + w, best[1] + h);
+      if (best) takeName(best, null, x, y);
       return best;
+    }
+
+    /* The ground of a name and of its leader. */
+    function takeLeader(box, line) { [box].concat(boxesAlong(line)).forEach(function (b) { taken.push(b); }); }
+
+    /* The ground of a marker's name, and of its leader where it has one. */
+    function takeName(box, line, x, y) {
+      if (line) { takeLeader(box, line); return; }
+      taken.push(box);
+      besideOwn.push({ box: box, own: offBox(box, x, y) });
+    }
+
+    /* What takes everything placed from now on off the board again. */
+    function held() {
+      var rows = [taken, marks, besideOwn], counts = rows.map(function (row) { return row.length; });
+      return function () { rows.forEach(function (row, i) { row.length = counts[i]; }); };
+    }
+
+    /* How much ground a ring covers on this map, in square points. */
+    function groundOf(line) {
+      return lineArea(lineOf(drawn(line, 0))) / 2;
+    }
+
+    /* The lower left of a name a little way off a marker, ring by ring. On a
+     * phone's map the rings are closer in: a leader a third of the map long
+     * leads nowhere. */
+    function placesOff(x, y, w, h, radius) {
+      return LEADER_REACHES.map(function (off) {
+        var reach = radius + Math.max(off * Math.min(1, wide / 400), 8);
+        /* the leader meets the name at its nearest corner, or at the middle of
+         * its nearest side */
+        return LEADER_TURNS.map(function (turn) {
+          var dx = reach * Math.cos(turn * RADIAN), dy = reach * Math.sin(turn * RADIAN);
+          return [x + dx - w * (dx > 1 ? 0 : dx < -1 ? 1 : 0.5), y + dy - h * (dy > 1 ? 0 : dy < -1 ? 1 : 0.5)];
+        });
+      });
+    }
+
+    /* A name a little way off its marker and the leader that ties the two,
+     * { box, line }, or null for no room. The leader runs over no name, no
+     * plate and no other marker. */
+    function withLeader(x, y, w, h, radius) {
+      var others = othersThan(x, y);
+      /** @type {any} */
+      var found = null;
+      if (others.middles.some(function (at) { return Math.hypot(at[0] - x, at[1] - y) < LEADER_TELLS; })) return null;
+      placesOff(x, y, w, h, radius).some(function (ring) {
+        var least = Infinity;
+        ring.forEach(function (at, order) {
+          var box = [at[0], at[1], at[0] + w, at[1] + h];
+          if (!fits(box, 1)) return;
+          var line = leaderTo(box, x, y, radius);
+          var cost = order * 0.8 + crossings(box) * 1.5 + (goesAstray(box, x, y, others.middles) ? 4 : 0);
+          if (cost < least && !others.ground.some(function (b) { return lineMeets(line, b); })) {
+            found = { box: box, line: line };
+            least = cost;
+          }
+        });
+        return !!found;
+      });
+      if (found) takeName(found.box, found.line, x, y);
+      return found;
+    }
+
+    /* Where a name that has to be written covers least, on a map with no room
+     * for it: inside the frame and off its own marker, with a leader where it
+     * is not beside it or another marker is as near. */
+    function leastCovering(x, y, w, h, gap, radius) {
+      var others = othersThan(x, y), own = [x - radius, y - radius, x + radius, y + radius];
+      var near = placesBeside(x, y, w, h, gap), least = Infinity;
+      /** @type {any} */
+      var found = null;
+      [].concat.apply(near, placesOff(x, y, w, h, radius)).forEach(function (at, order) {
+        var px = Math.min(Math.max(at[0], 3), Math.max(wide - 3 - w, 3));
+        var py = Math.min(Math.max(at[1], 3), Math.max(high - 3 - h, 3));
+        var box = [px, py, px + w, py + h], line = null;
+        if (sharedGround(box, own) > 0) return;
+        var cost = others.ground.reduce(function (sum, b) { return sum + sharedGround(box, b); }, 0) * 4 + order * 0.01;
+        if (order >= near.length || goesAstray(box, x, y, others.middles)) {
+          line = leaderTo(box, x, y, radius);
+          cost += Math.hypot(line[2] - line[0], line[3] - line[1]) * 0.2 +
+            others.ground.filter(function (b) { return lineMeets(line, b); }).length * 3 +
+            /* one too short to see says nothing */
+            (order < near.length ? 40 : 0);
+        }
+        if (cost < least) { found = { box: box, line: line }; least = cost; }
+      });
+      if (found) takeName(found.box, found.line, x, y);
+      return found;
     }
 
     /* The middle of a name on an area: well inside it, clear of its edge. */
@@ -628,8 +861,9 @@
       };
     }
 
-    return { wide: wide, high: high, taken: taken, take: take, avoid: avoid, fits: fits,
-      crossings: crossings, beside: beside, inside: inside, along: along };
+    return { wide: wide, high: high, taken: taken, marks: marks, take: take, mark: mark, avoid: avoid, fits: fits,
+      dotFits: dotFits, takeLeader: takeLeader, withLeader: withLeader, leastCovering: leastCovering,
+      crossings: crossings, beside: beside, inside: inside, along: along, groundOf: groundOf, held: held };
   }
 
   function mean(points, k) {
@@ -698,8 +932,9 @@
    * page. `spec`: `host`, a group whose units are points and whose origin is
    * the frame's upper left corner; `wide` and `high`, the frame in points;
    * `box`, the ground it shows, in degrees; for a map in a UTM zone's metres
-   * `zone` and `extent`, the frame's limits in them; and `plain`, for a map
-   * that carries nothing of the region. */
+   * `zone` and `extent`, the frame's limits in them; `right`, the points of
+   * page to the right of the frame; and `plain`, for a map that carries nothing
+   * of the region. */
   function mapFrame(spec) {
     var box = spec.box, wide = spec.wide, high = spec.high, zone = spec.zone || null;
     var extent = spec.extent || box;
@@ -709,6 +944,10 @@
     var ground = !spec.plain && groundCovers(box) ? theGround() : null;
     var kx = wide / (extent[2] - extent[0]), ky = high / (extent[3] - extent[1]);
     var waits = [], cornersTaken = [];
+    /* the towns whose dot has its ground already, and those with a name */
+    var townsKept = [], townsNamed = [];
+    /* whether names are only being tried on the board: see onTrial */
+    var trying = false;
 
     /* longitude and latitude to points from the frame's lower left */
     function toPoints(lon, lat) {
@@ -1009,35 +1248,65 @@
       (o.host || layer.names).appendChild(line);
     }
 
-    /* A marker, and the ground under it kept clear of names. */
+    /* A marker, and the ground under it kept clear of names. One with a title
+     * answers the pointer, so that it says its name under it. */
     function marker_(lon, lat, shape, size, colour, options) {
       var at = toPoints(lon, lat), o = options || {};
       var node = mapMarker(at[0], high - at[1], shape, size, colour, o.edge || '#FFFFFF', 1);
-      if (o.title) node.appendChild(svgEl('title', { text: o.title }));
+      if (o.title) {
+        node.appendChild(svgEl('title', { text: o.title }));
+        node.setAttribute('pointer-events', 'all');
+      }
       if (o.kind) node.setAttribute('data-marker', o.kind);
       layer.marks.appendChild(node);
       keepClear(lon, lat, size / 2);
     }
 
+    /* No name within `radius` points of a marker drawn here, and none that
+     * would be read as this marker's when it is another's. */
     function keepClear(lon, lat, radius) {
       var at = toPoints(lon, lat);
-      board.take(at[0] - radius, at[1] - radius, at[0] + radius, at[1] + radius);
+      board.mark(at[0], at[1], radius);
     }
 
-    /* A name beside a marker, where there is room for it. `must` writes it to
-     * the right of the marker when there is none: the name of the site itself
-     * is not one to leave out. */
+    /* A name beside its marker, or a little way off with a leader line. It is
+     * left out where there is room for neither, and always where it could only
+     * be read as another marker's. `must` writes it all the same, where it
+     * covers least: the names of the site and of the recommended point are not
+     * ones to leave out. With `leader` false it is beside the marker or
+     * nowhere. */
     function markerName(lon, lat, text, size, colour, options) {
-      var o = options || {}, gap = o.gap || 5, at = toPoints(lon, lat);
-      var w = typeWidth(text, size, o.weight) + 2, h = size * 1.05;
-      var spot = board.beside(at[0], at[1], w, h, gap);
-      if (!spot) {
-        if (!o.must || at[0] < 0 || at[0] > wide || at[1] < 0 || at[1] > high) return false;
-        spot = [Math.min(at[0] + gap, wide - w - 2), at[1] - h * 0.42];
-        board.take(spot[0], spot[1], spot[0] + w, spot[1] + h);
+      var o = options || {}, gap = o.gap || 5, at = toPoints(lon, lat), x = at[0], y = at[1];
+      var rows = nameRows(text, size, o.weight, wide);
+      if (!rows.length || x < 0 || x > wide || y < 0 || y > high) return false;
+      var w = widestOf(rows, size, o.weight) + 2, h = size * (1.05 + 1.12 * (rows.length - 1));
+      var box = board.beside(x, y, w, h, gap), line = null;
+      if (!box && (o.leader !== false || o.must)) {
+        var here = board.marks.filter(function (b) {
+          return Math.abs(b[0] + b[2] - 2 * x) + Math.abs(b[1] + b[3] - 2 * y) <= 0.01;
+        });
+        var radius = here.length ? Math.max.apply(null, here.map(function (b) { return (b[2] - b[0]) / 2; })) :
+          Math.max(gap - 2.6, 1);
+        var found = board.withLeader(x, y, w, h, radius) ||
+          (o.must ? board.leastCovering(x, y, w, h, gap, radius) : null);
+        if (found) { box = found.box; line = found.line; }
       }
-      write(spot[0] + w / 2, spot[1] + h / 2, [text], size, colour, o);
+      if (!box) return false;
+      if (trying) return true;
+      if (line) leader(line, colour, text);
+      write(box[0] + w / 2, box[1] + h / 2, rows, size, colour, Object.assign({}, o, { name: text }));
       return true;
+    }
+
+    /* The thin line from a marker to a name that stands off it, edged in white
+     * so that it can be followed over what it crosses. It lies under every
+     * name. */
+    function leader(line, colour, name) {
+      var ends = { x1: tenth(line[0], 100), y1: tenth(high - line[1], 100),
+        x2: tenth(line[2], 100), y2: tenth(high - line[3], 100) };
+      layer.names.insertBefore(svgEl('g', { 'data-leader': name }, [
+        svgEl('line', Object.assign({ stroke: '#FFFFFF', 'stroke-opacity': 0.8, 'stroke-width': 1.7 }, ends)),
+        svgEl('line', Object.assign({ stroke: colour, 'stroke-width': 0.7 }, ends))]), layer.names.firstChild);
     }
 
     /* A name on an area, on one line or two, where it fits inside. */
@@ -1061,28 +1330,53 @@
       });
     }
 
+    /* The towns to this rank on this map, largest first, and where. */
+    function townsHere(rank) {
+      return ground.places.filter(function (place) {
+        return place.rank <= rank && (place.home || place.rank <= 1) && place.lon > box[0] && place.lon < box[2] &&
+          place.lat > box[1] && place.lat < box[3];
+      }).map(function (place) { return { place: place, at: toPoints(place.lon, place.lat) }; });
+    }
+
+    /* The ground of the capital's and the district headquarters' dots, before
+     * any name is written. A reader finds a place by them. A town stands on one
+     * spot, while the name of a site or of a district can go to any side of it.
+     * One is left out only where the site's star, which fills about six tenths
+     * of its ground, would hide it. */
+    function keepHeadquarters() {
+      if (!ground) return;
+      townsHere(1).forEach(function (town) {
+        var radius = TOWN_DOTS[town.place.rank] / 2;
+        if (!town.place.home || !board.dotFits(town.at[0], town.at[1], radius, 0.6)) return;
+        board.mark(town.at[0], town.at[1], radius);
+        townsKept.push(town.place);
+      });
+    }
+
     /* The towns and villages, largest first, as many as can be read. */
     function places(options) {
       if (!ground) return;
-      var o = options || {}, shown = 0;
-      var rank = o.rank === undefined ? detail.place_rank : o.rank;
-      var most = o.most === undefined ? detail.places : o.most;
-      for (var i = 0; i < ground.places.length && shown < most; i++) {
-        var place = ground.places[i];
-        if (place.rank > rank) break;
-        if (!(place.lon > box[0] && place.lon < box[2] && place.lat > box[1] && place.lat < box[3])) continue;
-        if (!place.home && place.rank > 1) continue;
-        var at = toPoints(place.lon, place.lat), dot = [4.6, 3.6, 2.8, 1.9][place.rank], r = dot / 2;
-        if (!board.fits([at[0] - r, at[1] - r, at[0] + r, at[1] + r], 0)) continue;
-        var tone = !place.home ? colours.country_name : place.rank < 3 ? colours.town : colours.village;
-        var size = [sizes.capital, sizes.city, sizes.town, sizes.village][place.rank];
-        if (!markerName(place.lon, place.lat, place.name, size, tone,
-          { weight: place.rank ? null : 'bold', gap: r + 2.6, kind: 'place' })) continue;
-        board.take(at[0] - r, at[1] - r, at[0] + r, at[1] + r);
-        layer.marks.appendChild(mapMarker(at[0], high - at[1], place.rank ? 'o' : 's', dot,
-          place.rank === 1 || place.rank === 2 ? '#FFFFFF' : tone, place.rank < 3 ? tone : null, 0.9));
-        shown += 1;
-      }
+      var o = options || {}, most = o.most === undefined ? detail.places : o.most, shown = 0;
+      townsHere(o.rank === undefined ? detail.place_rank : o.rank).forEach(function (town) {
+        if (shown < most && nameTown(town)) shown += 1;
+      });
+    }
+
+    /* One town, its dot and its name, if there is room for both. */
+    function nameTown(town) {
+      var place = town.place, at = town.at, dot = TOWN_DOTS[place.rank], kept = townsKept.indexOf(place) >= 0;
+      if (townsNamed.indexOf(place) >= 0) return true;
+      if (!kept && !board.dotFits(at[0], at[1], dot / 2)) return false;
+      var tone = !place.home ? colours.country_name : place.rank < 3 ? colours.town : colours.village;
+      var size = [sizes.capital, sizes.city, sizes.town, sizes.village][place.rank];
+      if (!markerName(place.lon, place.lat, place.name, size, tone,
+        { weight: place.rank ? null : 'bold', gap: dot / 2 + 2.6, kind: 'place', leader: kept })) return false;
+      if (!kept) board.mark(at[0], at[1], dot / 2);
+      townsNamed.push(place);
+      if (trying) return true;
+      layer.marks.appendChild(mapMarker(at[0], high - at[1], place.rank ? 'o' : 's', dot,
+        place.rank === 1 || place.rank === 2 ? '#FFFFFF' : tone, place.rank < 3 ? tone : null, 0.9));
+      return true;
     }
 
     function riverNames(options) {
@@ -1121,20 +1415,62 @@
       return here > 1 ? lineKm(line) * here / (line.at.length / 2) : 0;
     }
 
-    /* The districts, the lit ones first and in the site's red. */
+    /* The districts, the lit ones first and in the site's red, and the
+     * headquarters' names. A district with little more ground than its name
+     * covers is named beside it, and those and the headquarters come first: few
+     * places will do for them. The other names have a whole district to stand
+     * in. */
     function districtNames(home) {
       if (!ground) return;
-      var lit = home || [], rows = ground.districts.map(function (district) {
-        return { name: district.name, rings: district.rings,
-          home: lit.indexOf(district.name.toLowerCase()) >= 0, size: lineArea(largestLine(district.rings)) };
+      var lit = home || [], size = sizes.district, rows = ground.districts.map(function (district) {
+        var isHome = lit.indexOf(district.name.toLowerCase()) >= 0, big = largestLine(district.rings);
+        var colour = isHome ? MAP_SITE : colours.district_name;
+        return { home: isHome, size: lineArea(big),
+          small: board.groundOf(big) <= 3 * typeWidth(district.name, size, 'bold') * size * 1.12,
+          inside: function () {
+            return areaName(district.rings, district.name, size, colour,
+              { weight: 'bold', need: 0.7, kind: 'district' });
+          },
+          beside: function () { return outsideName(district.rings, district.name, size, colour); } };
       });
-      rows.sort(function (a, b) { return a.home !== b.home ? (a.home ? -1 : 1) : b.size - a.size; });
-      rows.forEach(function (row) {
-        var colour = row.home ? MAP_SITE : colours.district_name;
-        if (!areaName(row.rings, row.name, sizes.district, colour, { weight: 'bold', need: 0.7, kind: 'district' })) {
-          outsideName(row.rings, row.name, sizes.district, colour);
-        }
+      crowdedNames(rows.filter(function (row) { return row.small; })
+        .sort(function (a, b) { return a.size - b.size; }).map(function (row) { return row.beside; }));
+      rows.filter(function (row) { return !row.small; })
+        .sort(function (a, b) { return a.home !== b.home ? (a.home ? -1 : 1) : b.size - a.size; })
+        .forEach(function (row) { if (!row.inside()) row.beside(); });
+    }
+
+    /* The headquarters' names, and those of the `small` districts, given as what
+     * names each, the smallest first. On the Freetown peninsula they all want
+     * the same ground, and which of them find room turns on which goes first. So
+     * a few orders are tried, and the one that leaves out least is drawn. A
+     * headquarters weighs more than a district: a reader finds a place by it. */
+    function crowdedNames(small) {
+      var towns = townsHere(1).filter(function (town) { return townsKept.indexOf(town.place) >= 0; })
+        .map(function (town) { return { weight: 2, name: function () { return nameTown(town); } }; });
+      var areas = small.map(function (name) { return { weight: 1, name: name }; });
+      var best = towns, least = Infinity;
+      [towns.slice(0, 1).concat(areas, towns.slice(1)), areas.slice(0, 1).concat(towns, areas.slice(1)),
+        towns.concat(areas)].some(function (order) {
+        var lost = onTrial(function () {
+          return order.reduce(function (sum, one) { return sum + (one.name() ? 0 : one.weight); }, 0);
+        });
+        if (lost < least) { best = order; least = lost; }
+        return !lost;
       });
+      best.forEach(function (one) { one.name(); });
+    }
+
+    /* What `place` returns. The names it places are tried on the board, and not
+     * drawn. */
+    function onTrial(place) {
+      var back = board.held(), named = townsNamed.length;
+      trying = true;
+      var got = place();
+      trying = false;
+      townsNamed.length = named;
+      back();
+      return got;
     }
 
     /* The chiefdoms of a local map, largest first, each only where its name
@@ -1151,32 +1487,53 @@
       });
     }
 
-    /* A name an area is too small for, set beside it with a leader, which is
-     * shorter on a phone's map: a third of the map long, it leads nowhere. */
+    /* A name an area is too small for, set beside it with a leader. On ground
+     * of the country it would say that ground is its own, so it stands at sea or
+     * abroad, in two rows or in three, and its leader runs over no other name.
+     * The leader starts in the middle of the area, or elsewhere on it where the
+     * site's own marker or name stands in the way. */
     function outsideName(lines, text, size, colour) {
-      var middle = middleOf(largestLine(lines)), at = toPoints(middle[0], middle[1]);
-      if (!(at[0] > 6 && at[0] < wide - 6 && at[1] > 6 && at[1] < high - 6)) return;
+      var big = largestLine(lines), b = big.box, starts = [middleOf(big)];
+      [0.5, 0.25, 0.75].forEach(function (u) {
+        [0.5, 0.25, 0.75].forEach(function (v) {
+          var at = [b[0] + (b[2] - b[0]) * u, b[1] + (b[3] - b[1]) * v];
+          if (insideLine(at[0], at[1], big)) starts.push(at);
+        });
+      });
+      return starts.some(function (at) { return nameFrom(toPoints(at[0], at[1]), text, size, colour); });
+    }
+
+    /* The outside name whose leader starts at this spot, if one has room. The
+     * leader is shorter on a phone's map: a third of the map long, it leads
+     * nowhere. */
+    function nameFrom(at, text, size, colour) {
+      if (!(at[0] > 6 && at[0] < wide - 6 && at[1] > 6 && at[1] < high - 6)) return false;
       var words = text.split(' ');
-      var rows = words.length < 3 ? [text] : [words.slice(0, -1).join(' '), words[words.length - 1]];
-      var w = widestOf(rows, size, 'bold') + 2, h = size * 1.12 * rows.length;
-      [16, 26, 38, 52, 68, 86].some(function (far) {
+      var forms = words.length < 3 ? [[text]] : [[words.slice(0, -1).join(' '), words[words.length - 1]], words];
+      return [16, 26, 38, 52, 68, 86, 106].some(function (far) {
         var reach = far * Math.min(1, wide / 400);
-        return [200, 180, 225, 160, 250, 140, 20, 340, 45, 315, 90, 270].some(function (turn) {
-          var cos = Math.cos(turn * RADIAN), sin = Math.sin(turn * RADIAN);
-          var cx = at[0] + cos * (reach + w / 2 * Math.abs(cos)), cy = at[1] + sin * (reach + h / 2 * Math.abs(sin));
-          var spot = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
-          if (!board.fits(spot, 1.5) || board.crossings(spot) > 3) return false;
-          /* on a neighbour's ground a name says that ground is its own */
-          var claimed = spread(spot[0], spot[2], 5).some(function (x) {
-            return spread(spot[1], spot[3], 3).some(function (y) { return lies('country', x, y); });
+        return forms.some(function (rows) {
+          var w = widestOf(rows, size, 'bold') + 2, h = size * 1.12 * rows.length;
+          return [200, 180, 225, 160, 240, 255, 140, 20, 340, 45, 315, 90, 270].some(function (turn) {
+            var cos = Math.cos(turn * RADIAN), sin = Math.sin(turn * RADIAN);
+            var cx = at[0] + cos * (reach + w / 2 * Math.abs(cos)), cy = at[1] + sin * (reach + h / 2 * Math.abs(sin));
+            cx = Math.min(Math.max(cx, 3.5 + w / 2), wide - 3.5 - w / 2);
+            var spot = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+            if (!board.fits(spot, 1.5) || board.crossings(spot) > 3) return false;
+            var claimed = spread(spot[0], spot[2], 5).some(function (x) {
+              return spread(spot[1], spot[3], 3).some(function (y) { return lies('country', x, y); });
+            });
+            if (claimed) return false;
+            var line = [at[0], at[1], Math.min(Math.max(at[0], spot[0]), spot[2]),
+              Math.min(Math.max(at[1], spot[1]), spot[3])];
+            if (Math.hypot(line[2] - at[0], line[3] - at[1]) < 8 ||
+              board.taken.some(function (box_) { return lineMeets(line, box_); })) return false;
+            board.takeLeader(spot, line);
+            if (trying) return true;
+            leader(line, colour, text);
+            write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
+            return true;
           });
-          if (claimed) return false;
-          board.take(spot[0], spot[1], spot[2], spot[3]);
-          layer.names.appendChild(svgEl('line', { x1: tenth(at[0]), y1: tenth(high - at[1]),
-            x2: tenth(cx - cos * w / 2 * Math.abs(cos)), y2: tenth(high - cy + sin * h / 2 * Math.abs(sin)),
-            stroke: colour, 'stroke-width': 0.6, 'stroke-opacity': 0.8 }));
-          write(cx, cy, rows, size, colour, { weight: 'bold', name: text, kind: 'district' });
-          return true;
         });
       });
     }
@@ -1270,16 +1627,15 @@
 
     /* --- the furniture --- */
 
-    /* The corner where a box this size, in points, hides least. A marker under
-     * it is the worst thing it can hide, then the room for a marker's name
-     * beside it, then land: a corner of open sea is where a reader loses
-     * nothing. The corner is taken, and kept clear of names; its lower left is
-     * returned. */
-    function corner(w, h, spots, among) {
+    /* The corner where a box this size, in points, hides least, its lower left,
+     * and how many markers it covers there. A marker under it is the worst
+     * thing it can hide, then the room for a marker's name beside it, then
+     * land: a corner of open sea is where a reader loses nothing. */
+    function bestCorner(w, h, spots, among, gone) {
       var least = Infinity;
       /** @type {any} */
       var best = null;
-      among.filter(function (name) { return cornersTaken.indexOf(name) < 0; }).forEach(function (name, order) {
+      among.filter(function (name) { return gone.indexOf(name) < 0; }).forEach(function (name, order) {
         var x = /left/.test(name) ? 0 : wide - w, y = /lower/.test(name) ? 0 : high - h;
         /* how far each marker is outside the box, in fractions of the map */
         var off = (spots || []).map(function (spot) {
@@ -1287,6 +1643,10 @@
           return Math.max((x - at[0]) / wide, (at[0] - x - w) / wide, (y - at[1]) / high, (at[1] - y - h) / high);
         });
         var hidden = off.filter(function (far) { return far < 0.04; }).length;
+        var under = (spots || []).filter(function (spot) {
+          var at = toPoints(spot[0], spot[1]);
+          return Math.max(x - at[0], at[0] - x - w, y - at[1], at[1] - y - h) < MARKER_REACH;
+        }).length;
         var close = off.some(function (far) { return far < 0.2; });
         var land = 0;
         if (ground) {
@@ -1294,13 +1654,35 @@
             spread(y, y + h, 12).forEach(function (py) { if (lies('land', px, py)) land += 1; });
           });
         }
-        var cost = hidden * 100 + (close ? 12 : 0) + land / 14.4 + order * 0.1;
-        if (cost < least) { least = cost; best = { name: name, x: x, y: y }; }
+        var cost = under * 1000 + hidden * 100 + (close ? 12 : 0) + land / 14.4 + order * 0.1;
+        if (cost < least) { least = cost; best = { name: name, x: x, y: y, under: under }; }
       });
-      if (!best) return { x: 0, y: 0 };
-      cornersTaken.push(best.name);
-      board.take(best.x, best.y, best.x + w, best.y + h);
-      return best;
+      return best || { name: among[0], x: 0, y: 0, under: 0 };
+    }
+
+    /* A corner that is taken from here on, and kept clear of names. */
+    function reserve(at, w, h) {
+      cornersTaken.push(at.name);
+      board.take(at.x, at.y, at.x + w, at.y + h);
+      return at;
+    }
+
+    /* The scale bar's plate and the arrow's: their size, and the corners each
+     * may take, the usual one first. */
+    function plates() {
+      return [
+        { w: scaleLength(widthKm) / widthKm * wide + 34, h: 23,
+          among: ['lower left', 'lower right', 'upper left', 'upper right'] },
+        { w: 22, h: 34, among: ['upper right', 'upper left', 'lower right', 'lower left'] }];
+    }
+
+    /* How many markers the bar and the arrow cover with these corners gone. */
+    function platesCover(spots, gone) {
+      return plates().reduce(function (covered, one) {
+        var at = bestCorner(one.w, one.h, spots, one.among, gone);
+        gone = gone.concat(at.name);
+        return covered + at.under;
+      }, 0);
     }
 
     function plate(at, w, h, name) {
@@ -1316,8 +1698,9 @@
      * more line among them. The bar is cut in four, so that a distance can be
      * counted off it. */
     function scaleAndNorth(spots) {
-      var km = scaleLength(widthKm), bar = km / widthKm * wide, w = bar + 34, h = 23;
-      var group = plate(corner(w, h, spots, ['lower left', 'lower right', 'upper left']), w, h, 'scale');
+      var km = scaleLength(widthKm), bar = km / widthKm * wide, two = plates(), w = two[0].w, h = two[0].h;
+      function placed(one) { return reserve(bestCorner(one.w, one.h, spots, one.among, cornersTaken), one.w, one.h); }
+      var group = plate(placed(two[0]), w, h, 'scale');
       var left = (w - bar) / 2 - bar * 0.02, foot = h * 0.76, thick = h * 0.17;
       for (var i = 0; i < 4; i++) {
         group.appendChild(svgEl('rect', { x: tenth(left + bar * i / 4, 100), y: tenth(foot - thick, 100),
@@ -1331,7 +1714,7 @@
             'text-anchor': 'middle', 'font-size': 6.2, fill: MAP_INK, text: mark[1] }));
         });
 
-      var arrow = plate(corner(22, 34, spots, ['upper right', 'upper left', 'lower right']), 22, 34, 'north');
+      var arrow = plate(placed(two[1]), 22, 34, 'north');
       var base = 34 * 0.88, tip = 34 * 0.32, notch = base - (base - tip) * 0.22;
       [1, -1].forEach(function (side) {
         arrow.appendChild(svgEl('path', { d: 'M11 ' + tenth(tip) + 'L' + tenth(11 + side * 5.28) + ' ' + tenth(base) +
@@ -1342,7 +1725,23 @@
         'font-weight': 700, fill: MAP_INK, text: 'N' }));
     }
 
-    /* A thumbnail of the country with this map's ground marked on it. */
+    /* The corner where a thumbnail covers no marker, and leaves the bar and the
+     * arrow a corner where they cover no more than without it; or null. */
+    function insetCorner(w, h, spots) {
+      var corners = ['lower right', 'upper left', 'lower left', 'upper right'];
+      var without = platesCover(spots, cornersTaken);
+      while (corners.length) {
+        var at = bestCorner(w, h, spots, corners, cornersTaken);
+        if (at.under) return null;
+        if (platesCover(spots, cornersTaken.concat(at.name)) <= without) return at;
+        corners.splice(corners.indexOf(at.name), 1);
+      }
+      return null;
+    }
+
+    /* A thumbnail of the country with this map's ground marked on it. It is
+     * left out where it would cover a marker or push the scale bar or the arrow
+     * onto one: a covered point is gone, and nothing on the map would say so. */
     function inset(spots) {
       if (!ground) return;
       var land = boxOfLines(ground.country);
@@ -1353,7 +1752,9 @@
         Math.max(land[3] + 0.42, box[3] + 0.4)];
       var w = wide * 0.27;
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
-      var at = corner(w + 10, h + 10, spots, ['lower right', 'upper left', 'lower left', 'upper right']);
+      var at = insetCorner(w + 10, h + 10, spots);
+      if (!at) return;
+      reserve(at, w + 10, h + 10);
       var group = svgEl('g', { 'data-furniture': 'inset',
         transform: 'translate(' + tenth(at.x + 5) + ' ' + tenth(high - at.y - 5 - h) + ')' });
       layer.top.appendChild(group);
@@ -1427,7 +1828,12 @@
         var x = tenth((lon - extent[0]) * kx, 100);
         gridLine({ x1: x, y1: 0, x2: x, y2: tenth(high, 100) },
           { x1: x, y1: tenth(high, 100), x2: x, y2: tenth(high + 3, 100) });
-        if (i || !corner || lats.length > lons.length) gridLabel(degreeLabel(lon, 'lon'), x, high + 10, null);
+        if (!i && corner && lats.length <= lons.length) return;
+        /* the last number is moved in from the edge of the page, or left out
+         * where it would then run into the one before it */
+        var at = spec.right === undefined ? x : Math.min(x, tenth(wide + spec.right - half(lon, 'lon') - 1, 100));
+        var clear = !i || at - half(lon, 'lon') > (lons[i - 1] - extent[0]) * kx + half(lons[i - 1], 'lon') + 3;
+        if (at === x || clear) gridLabel(degreeLabel(lon, 'lon'), at, high + 10, null);
       });
       lats.forEach(function (lat, i) {
         var y = tenth(high - (lat - extent[1]) * ky, 100);
@@ -1459,6 +1865,7 @@
       reliefShows: !!ground && reliefFades() > 0,
       toPoints: toPoints, drawGround: drawGround, reference: reference, outline: outline, area: area, lines: lines,
       marker: marker_, markerName: markerName, write: write, places: places, riverNames: riverNames,
+      keepHeadquarters: keepHeadquarters,
       districtNames: districtNames, chiefdomNames: chiefdomNames, countryNames: countryNames, peaks: peaks,
       scaleAndNorth: scaleAndNorth, inset: inset, graticule: graticule, neatline: neatline,
     };
@@ -1667,22 +2074,23 @@
    * units. Draw on `.frame`, then call `.finish()` for the <svg>. */
   function mapSheet(spec) {
     var page = mapPage(spec.width), box = spec.box, paper = mapPaper(page, spec.title), sheet = paper.sheet;
-    var LEFT = 23, RIGHT = 5.8, TOP = 24.5, BOTTOM = 17.3, EDGE = 7.2;
+    var LEFT = 23, RIGHT = 5.8, BOTTOM = 17.3, EDGE = 7.2;
     var shape = (box[3] - box[1]) / ((box[2] - box[0]) * Math.cos((box[1] + box[3]) / 2 * RADIAN));
     /* a frame as wide as the page allows, shaped like the ground it shows */
     var wide = Math.min(page.points - LEFT - RIGHT, 460.8 / shape), high = wide * shape;
-    var room = page.points - 2 * EDGE;
+    var room = page.points - 2 * EDGE, title = titleRows(spec.title, room), TOP = 24.5 + title.more;
     var credit = typeLines(creditLine(spec.credits || []), room, 5.8);
     var notes = typeLines((spec.notes || []).filter(Boolean).join('  '), room, 6.4);
     var key = mapKeyRows(spec.key || [], room), keyTitle = key.rows.length ? spec.keyTitle : '';
     var keyTop = TOP + high + BOTTOM, noteTop = keyTop + key.high + (keyTitle ? 11.5 : 0);
     var creditTop = noteTop + (notes.length ? notes.length * 8.8 + 3.6 : 0);
 
-    if (spec.title) mapTitle(paper, spec.title, page.points / 2, room);
+    mapTitle(paper, title, page.points / 2);
+    var slack = (page.points - LEFT - RIGHT - wide) / 2;
     var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high), 'data-box': box.join(' '),
-      transform: 'translate(' + tenth(LEFT + (page.points - LEFT - RIGHT - wide) / 2) + ' ' + TOP + ')' });
+      transform: 'translate(' + tenth(LEFT + slack) + ' ' + tenth(TOP) + ')' });
     sheet.appendChild(host);
-    var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high });
+    var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high, right: RIGHT + slack });
 
     return {
       frame: frame_, svg: paper.svg,
@@ -1698,10 +2106,32 @@
     };
   }
 
-  /* A map's title, in the middle over its frame, smaller where it is longer
-   * than the page is wide. */
-  function mapTitle(paper, title, middle, room) {
-    var size = Math.min(11.5, 11.5 * room / typeWidth(title, 11.5, 'bold'));
-    paper.sheet.appendChild(svgEl('text', { x: tenth(middle), y: tenth(6.5 + size * 0.75), 'text-anchor': 'middle',
-      'font-size': tenth(size, 100), 'font-weight': 700, fill: MAP_INK, 'data-title': 'map', text: title }));
+  /* A map's title: its rows, the size it is set in, and the room it needs over
+   * the frame past that of one row. On one line while it can be read there, then
+   * over as many as it needs, as large as those lines let it be. */
+  function titleRows(title, room) {
+    var SIZE = 11.5, LEAST = 9, text = String(title || ''), across = typeWidth(text, SIZE, 'bold');
+    if (!text) return { rows: [], size: SIZE, more: 0 };
+    if (across * LEAST / SIZE <= room) return { rows: [text], size: Math.min(SIZE, SIZE * room / across), more: 0 };
+    var words = wordsOf(text, LEAST, 'bold', room), lines = rowsOf(words, LEAST, 'bold', room).length, size = SIZE;
+    while (size > LEAST && (rowsOf(words, size, 'bold', room).length > lines || widestOf(words, size, 'bold') > room)) {
+      size -= 0.5;
+    }
+    var rows = evenRows(words, size, 'bold', room);
+    return { rows: rows, size: size, more: (rows.length - 1) * size * 1.2 };
+  }
+
+  /* A map's title, in the middle over its frame. */
+  function mapTitle(paper, title, middle) {
+    if (!title.rows.length) return;
+    var text = svgEl('text', { x: tenth(middle), y: tenth(6.5 + title.size * 0.75), 'text-anchor': 'middle',
+      'font-size': tenth(title.size, 100), 'font-weight': 700, fill: MAP_INK, 'data-title': 'map' });
+    if (title.rows.length === 1) text.textContent = title.rows[0];
+    else {
+      title.rows.forEach(function (row, i) {
+        text.appendChild(svgEl('tspan',
+          { x: tenth(middle), y: tenth(6.5 + title.size * (0.75 + 1.2 * i)), text: row }));
+      });
+    }
+    paper.sheet.appendChild(text);
   }

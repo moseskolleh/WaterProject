@@ -398,7 +398,8 @@ def render() -> None:
             "boundaries around the site, the survey points and any water "
             "points found nearby, at a scale where the distances between "
             "them can be read off the scale bar, with a thumbnail of the "
-            "country showing where in it this is."
+            "country showing where in it this is. The thumbnail is left out "
+            "where points lie in every corner of the map."
         )
         _area_geology = st.checkbox(
             "Tint the study area with the geological units",

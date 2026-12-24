@@ -806,6 +806,7 @@ def _plot_units_map(
         if window is not None:
             sheet.inset(spots)
         sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
         _name_sites(sheet, site)
         sheet.district_names()
         sheet.places(most=max(6, sheet.detail["places"] // 2))
@@ -899,6 +900,8 @@ def plot_portfolio_map(
             sheet.marker(lon, lat, "o", 7.5, colours[point.get("status", "other")])
             spots.append((lon, lat))
         sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
+        _name_points(sheet, points)
         sheet.district_names()
         sheet.peaks()
         sheet.places()
@@ -955,6 +958,7 @@ def plot_admin_map(
         sheet.reference(borders=("district",), own=_own_lines(admin_path))
         spots = _mark_sites(sheet, site)
         sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
         _name_sites(sheet, site)
         sheet.district_names(home=home_names)
         sheet.peaks()
@@ -1000,11 +1004,12 @@ def _own_lines(admin_path: str | Path | None) -> dict[str, tuple[Line, ...]] | N
 
 
 def _mark_sites(sheet: MapSheet, site: SiteMetadata | None) -> list[tuple[float, float]]:
-    """The site's star, and where it is for the furniture to stay clear of."""
+    """The site's star, over every other mark, and where it is for the
+    furniture to stay clear of."""
     lonlat = _site_lonlat(site) if site is not None else None
     if lonlat is None:
         return []
-    sheet.marker(*lonlat, "*", 14.0, carto.SITE)
+    sheet.marker(*lonlat, "*", 14.0, carto.SITE, zorder=7.9)
     return [lonlat]
 
 
@@ -1066,6 +1071,7 @@ def plot_coverage_choropleth(
             own=_own_lines(admin_path),
         )
         sheet.scale_and_north()
+        sheet.keep_headquarters()
         sheet.district_names()
         sheet.places(rank=1, most=12)
         sheet.country_names()
@@ -1133,6 +1139,7 @@ def plot_study_area_map(
     show_geology: bool = False,
     geology_path: str | Path | None = None,
     mark_site: bool = True,
+    drawn: dict[str, bool] | None = None,
 ):
     """The study area at a readable scale, with a locator inset.
 
@@ -1157,7 +1164,11 @@ def plot_study_area_map(
     survey's "site" is the first sounding's position, and the star drawn
     over it read as "drill here" on the runner-up peg while the recommended
     one was an undistinguished triangle 20 km away; such a report passes
-    False and marks the recommended sounding among ``points`` instead.
+    False and marks the recommended sounding among ``points`` instead. A
+    sounding on the site's own position is drawn in place of the star.
+
+    ``drawn`` is told, for the caption, whether the map has its ``inset``: it
+    is left out where points lie in every corner.
     """
     style = style or HouseStyle()
     window = area_window(site, radius_km, admin_path, chiefdom_path)
@@ -1172,8 +1183,14 @@ def plot_study_area_map(
         title = f"Study area - {window.label}"
         if not window.exact:
             title += " (no site position recorded)"
-    placed = [p for p in points or [] if p.get("lon") is not None and p.get("lat") is not None]
-    starred = site is not None and window.exact and site.latlon is not None and mark_site
+    # only what the window holds: a key that names a sounding 20 km off the map
+    # sends its reader looking for it
+    placed = [p for p in points or [] if p.get("lon") is not None and p.get("lat") is not None
+              and box[0] <= p["lon"] <= box[2] and box[1] <= p["lat"] <= box[3]]
+    lonlat = _site_lonlat(site) if site is not None and window.exact and mark_site else None
+    starred = lonlat is not None and not any(
+        p.get("kind") in ("VES point", "recommended point")
+        and abs(p["lon"] - lonlat[0]) < 1e-6 and abs(p["lat"] - lonlat[1]) < 1e-6 for p in placed)
 
     keys: list[Key] = []
     if starred:
@@ -1205,18 +1222,19 @@ def plot_study_area_map(
                 edgecolor="none", alpha=0.75, zorder=2))
         # the chiefdom borders are the ones a community is found by
         sheet.reference(own=_own_lines(admin_path))
-        spots = _mark_sites(sheet, site) if starred else []
         _plot_area_points(sheet, placed, style)
-        spots += [(p["lon"], p["lat"]) for p in placed]
-        sheet.inset(spots)
+        spots = [(p["lon"], p["lat"]) for p in placed]
+        # the site last: forty water points round it would bury its star
+        if starred:
+            spots += _mark_sites(sheet, site)
+        inset = sheet.inset(spots)
+        if drawn is not None:
+            drawn["inset"] = inset
         sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
         if starred:
             _name_sites(sheet, site)
-        for point in sorted(placed, key=lambda p: p.get("kind") != "recommended point"):
-            if point.get("label"):
-                size = marker_style(str(point.get("kind") or "point"))[2]
-                sheet.marker_name(point["lon"], point["lat"], str(point["label"]), 7.2,
-                                  "#222222", weight="bold", gap=max(6.0, size / 2 + 1.5), must=True)
+        _name_points(sheet, placed)
         sheet.places(most=8, rank=2)
         shown = [area for area in load_chiefdoms(chiefdom_path)
                  if any(_ring_in_box(ring, box) for ring in area.rings)]
@@ -1237,6 +1255,17 @@ def _plot_area_points(sheet: MapSheet, points: list[dict], style: HouseStyle) ->
         shape, colour, size = marker_style(str(point.get("kind") or "point"))
         sheet.marker(point["lon"], point["lat"], shape, size, colour,
                      zorder=7.8 if shape == "*" else 7.4)
+
+
+def _name_points(sheet: MapSheet, points: list[dict]) -> None:
+    """The names of the points. The recommended one has its choice of place,
+    and is always named."""
+    for point in sorted(points, key=lambda p: p.get("kind") != "recommended point"):
+        if point.get("label"):
+            size = marker_style(str(point.get("kind") or "point"))[2]
+            sheet.marker_name(point["lon"], point["lat"], str(point["label"]), 7.2, "#222222",
+                              weight="bold", gap=max(6.0, size / 2 + 1.5),
+                              must=point.get("kind") == "recommended point")
 
 
 def _ring_in_box(ring: np.ndarray, box: tuple[float, float, float, float]) -> bool:

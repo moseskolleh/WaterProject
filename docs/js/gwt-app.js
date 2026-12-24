@@ -2396,9 +2396,11 @@
           'points already found' + ((derived.waterPoints || []).length > WATER_POINTS_MARKED
             ? ' (the ' + WATER_POINTS_MARKED + ' nearest of the ' +
               S.thousands(derived.waterPoints.length) + ' loaded)' : '') +
-          ', with a thumbnail of the country showing where in it this is. It ' +
+          ', with a thumbnail of the country showing where in it this is. The ' +
+          'thumbnail is left out where points lie in every corner of the map. It ' +
           'is the map the reports open on.'),
-        charts.figure(areaNode, 'Study area with its location in Sierra Leone inset. ' +
+        charts.figure(areaNode, 'Study area' + (hasInset(areaNode)
+          ? ' with its location in Sierra Leone inset. ' : '. ') +
           C.phrase('maps.caption_sources'), { filename: 'study_area_map' }),
       ]) : null,
 
@@ -3296,6 +3298,10 @@
     return charts.studyAreaMap({ window: window_, points: points, site: mark });
   }
 
+  /* Whether a map carries the thumbnail of the country, for its caption: it is
+   * left out where points lie in every corner. */
+  function hasInset(map) { return !!map.querySelector('[data-furniture="inset"]'); }
+
   /* The water points the Water points page loaded, as the study area map marks
    * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The
    * first of the file were marked, and a file for the whole country begins
@@ -3353,10 +3359,12 @@
     if (!geo.adminBoundaries || !window_) return [];
     var out = [];
     if (marks !== null) {
+      var study = charts.studyAreaMap({
+        window: window_, points: marks || [], site: window_.exact ? siteMark() : null });
       out.push({
-        image: await charts.toPng(charts.studyAreaMap({
-          window: window_, points: marks || [], site: window_.exact ? siteMark() : null })),
-        caption: 'Study area at ' + window_.label + ', with its location in Sierra Leone inset. ' +
+        image: await charts.toPng(study),
+        caption: 'Study area at ' + window_.label +
+          (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
           C.phrase('maps.caption_sources'),
         widthCm: 14,
       });
@@ -3723,9 +3731,8 @@
       return Object.assign({}, s, { odds: odds[s.index] ? C.oddsShort(odds[s.index]) : '' });
     });
     var best = suitability[0];
-    var located = suitability.filter(function (s) {
-      return s.easting && s.northing;
-    });
+    /* the map the report prints, framed on the survey's own points */
+    var target = suitabilityMapNode(derived.interpretations);
     if (best) nodes.push(card('Drill-target suitability', [
       el('p.muted', 'A transparent 0-100 score per point, combining the ' +
         'interpreted aquifer thickness, how central the water-zone resistivity ' +
@@ -3770,28 +3777,7 @@
           : [el('p.muted', [C.phrase('measurement.lead'),
             C.phrase('measurement.no_cost')].join(' '))];
       })()),
-      located.length ? charts.figure(charts.siteMap({
-        title: 'Drill-target suitability', fit: 'points', named: true,
-        points: located.map(function (s) {
-          var ll = utmToLatLon(s.easting, s.northing,
-            store.get('site.utm_zone') || C.inferZoneForSierraLeone(s.easting));
-          if (!ll) return null;
-          return {
-            lon: ll.lon, lat: ll.lat, label: s.sounding_id, shape: 'o',
-            size: 7 + s.suitability / 20,
-            colour: s.suitability >= 75 ? charts.mapPalette().good
-              : (s.suitability >= 55 ? charts.mapPalette().cat[2]
-                : (s.suitability >= 35 ? charts.mapPalette().warning
-                  : charts.mapPalette().critical)),
-          };
-        }).filter(Boolean),
-        key: [
-          { label: 'Very good', kind: 'point', colour: charts.mapPalette().good },
-          { label: 'Good', kind: 'point', colour: charts.mapPalette().cat[2] },
-          { label: 'Moderate', kind: 'point', colour: charts.mapPalette().warning },
-          { label: 'Poor', kind: 'point', colour: charts.mapPalette().critical },
-        ],
-      }), 'Candidate points scored for drilling', { filename: 'suitability_map' })
+      target ? charts.figure(target.svg, target.caption, { filename: 'suitability_map' })
         : el('p.muted', 'Add GPS coordinates to the VES points to draw the ' +
           'drill-target map.'),
     ]));
@@ -8657,7 +8643,7 @@
     var points = C.portfolioPoints(summaries);
     nodes.push(card('Where they are', [
       points.length ? charts.figure(charts.siteMap({
-        title: 'Borehole portfolio',
+        title: 'Borehole portfolio', named: true,
         points: points.map(function (p) {
           return { lon: p.lon, lat: p.lat, label: p.label, shape: 'o', size: 7.5,
             colour: C.STATUS_COLORS[p.status] };
@@ -10057,7 +10043,7 @@
     var leaders = C.assessSiting(interpretations || [], ves).slice(0, 2)
       .map(function (r) { return r.sounding_id; });
     var caption = C.studyAreaCaption(site.community || 'the project area', marked,
-      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations));
+      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node));
     var spread = surveySpreadKm(interpretations);
     if (spread > 5.0) {
       caption += ' The survey points are up to ' + C.pyFixed(spread, 1) +
@@ -10167,6 +10153,12 @@
    * no wording for that here which would not read as a refusal the survey
    * earned. */
   async function suitabilityMapFigure(interpretations) {
+    var map = suitabilityMapNode(interpretations);
+    return map && { image: await charts.toPng(map.svg), caption: map.caption };
+  }
+
+  /* The map itself, {svg, caption}, which the soundings page shows too. */
+  function suitabilityMapNode(interpretations) {
     var site = store.get('site') || {};
     var data = C.suitabilityMapData(interpretations, {
       ves: config().ves,
@@ -10182,7 +10174,7 @@
     /* the caption travels with the figure because it is a claim about this
      * figure: whether a star marks the target, and whether the colour between
      * the pegs is interpolated ground or no ground at all */
-    return { image: await charts.toPng(svg), caption: data.caption };
+    return { svg: svg, caption: data.caption };
   }
 
   /* The ground surface along the traverse, from the level the crew recorded

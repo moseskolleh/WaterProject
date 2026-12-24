@@ -208,9 +208,8 @@
       return Object.assign({}, s, { odds: odds[s.index] ? C.oddsShort(odds[s.index]) : '' });
     });
     var best = suitability[0];
-    var located = suitability.filter(function (s) {
-      return s.easting && s.northing;
-    });
+    /* the map the report prints, framed on the survey's own points */
+    var target = suitabilityMapNode(derived.interpretations);
     if (best) nodes.push(card('Drill-target suitability', [
       el('p.muted', 'A transparent 0-100 score per point, combining the ' +
         'interpreted aquifer thickness, how central the water-zone resistivity ' +
@@ -255,28 +254,7 @@
           : [el('p.muted', [C.phrase('measurement.lead'),
             C.phrase('measurement.no_cost')].join(' '))];
       })()),
-      located.length ? charts.figure(charts.siteMap({
-        title: 'Drill-target suitability', fit: 'points', named: true,
-        points: located.map(function (s) {
-          var ll = utmToLatLon(s.easting, s.northing,
-            store.get('site.utm_zone') || C.inferZoneForSierraLeone(s.easting));
-          if (!ll) return null;
-          return {
-            lon: ll.lon, lat: ll.lat, label: s.sounding_id, shape: 'o',
-            size: 7 + s.suitability / 20,
-            colour: s.suitability >= 75 ? charts.mapPalette().good
-              : (s.suitability >= 55 ? charts.mapPalette().cat[2]
-                : (s.suitability >= 35 ? charts.mapPalette().warning
-                  : charts.mapPalette().critical)),
-          };
-        }).filter(Boolean),
-        key: [
-          { label: 'Very good', kind: 'point', colour: charts.mapPalette().good },
-          { label: 'Good', kind: 'point', colour: charts.mapPalette().cat[2] },
-          { label: 'Moderate', kind: 'point', colour: charts.mapPalette().warning },
-          { label: 'Poor', kind: 'point', colour: charts.mapPalette().critical },
-        ],
-      }), 'Candidate points scored for drilling', { filename: 'suitability_map' })
+      target ? charts.figure(target.svg, target.caption, { filename: 'suitability_map' })
         : el('p.muted', 'Add GPS coordinates to the VES points to draw the ' +
           'drill-target map.'),
     ]));

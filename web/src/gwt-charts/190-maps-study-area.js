@@ -42,9 +42,9 @@
 
   /* The study area at a readable scale: the chiefdom borders around the
    * site, the survey points and any water points found nearby, with a
-   * thumbnail of the country showing where in it this is. `spec`: `window`, an
-   * area window of the engine; `points`, each {lon, lat, label, kind}; `site`,
-   * {lon, lat, label}, drawn as the red star. */
+   * thumbnail of the country showing where in it this is, unless points lie in
+   * every corner. `spec`: `window`, an area window of the engine; `points`, each
+   * {lon, lat, label, kind}; `site`, {lon, lat, label}, drawn as the red star. */
   function studyAreaMap(spec) {
     var window_ = spec.window, points = (spec.points || []).filter(isPlaced);
     var site = window_.exact && isPlaced(spec.site) ? spec.site : null;
@@ -55,12 +55,17 @@
      * it is centred on and is left alone. */
     var radius = window_.exact ? studyAreaRadiusKm(window_, points,
       Math.min(window_.radiusKm, STUDY_AREA_CEILING_KM)) : window_.radiusKm;
-    var kinds = [];
+    var box = windowBox(window_.lon, window_.lat, radius), kinds = [];
+    /* only what the window holds: a key that names a sounding 20 km off the map
+     * sends its reader looking for it */
+    points = points.filter(function (point) {
+      return point.lon >= box[0] && point.lon <= box[2] && point.lat >= box[1] && point.lat <= box[3];
+    });
     points.forEach(function (point) {
       if (kinds.indexOf(point.kind) < 0) kinds.push(point.kind);
     });
     return localMap({
-      box: windowBox(window_.lon, window_.lat, radius), width: spec.width, points: points, site: site, named: true,
+      box: box, width: spec.width, points: points, site: site, named: true,
       title: 'Study area - ' + window_.label + (window_.exact ? '' : ' (no site position recorded)'),
       key: siteKey(site).concat(kinds.map(function (kind) {
         var look = pointLook({ kind: kind });
