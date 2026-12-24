@@ -15,6 +15,8 @@ export interface ScreenDrag {
   claim: React.RefCallback<SVGSVGElement>;
   start: (index: number, edge: Edge) => (e: React.PointerEvent<SVGElement>) => void;
   keyDown: (index: number, edge: Edge) => (e: React.KeyboardEvent) => void;
+  /** Drops a move that still waits for the keys to rest. */
+  forget: () => void;
 }
 
 interface Options {
@@ -70,7 +72,8 @@ export function useScreenDrag({ screens, placed, limits, onPreview, onCommit }: 
    * scrolls the page. A browser does not heed touch-action on the parts of a
    * drawing and would take the drag for a scroll after a few pixels, so the
    * touch is claimed as it starts. React listens for touches passively, and a
-   * passive listener cannot claim one. */
+   * passive listener cannot claim one. Two fingers zoom, and are left to the
+   * browser. */
   const claim = useCallback((drawing: SVGSVGElement | null) => {
     if (!drawing) return undefined;
     const onTouch = (e: TouchEvent) => {
@@ -83,6 +86,10 @@ export function useScreenDrag({ screens, placed, limits, onPreview, onCommit }: 
 
   /** The screens where the keys have them, until the keys rest. */
   const resting = useRef<{ timer: number; screens: Interval[] } | null>(null);
+  const forget = () => {
+    window.clearTimeout(resting.current?.timer);
+    resting.current = null;
+  };
 
   const move = (from: Interval[], index: number, edge: Edge, by: number): Interval[] =>
     from.map((s, i) => {
@@ -114,8 +121,7 @@ export function useScreenDrag({ screens, placed, limits, onPreview, onCommit }: 
     if (edge !== 'body') handle.focus({ preventScroll: true });
     setHeld({ index, edge });
     /* what the keys moved goes on in the hand, and is left with it */
-    window.clearTimeout(resting.current?.timer);
-    resting.current = null;
+    forget();
 
     const onMove = (event: PointerEvent) => {
       if (event.pointerId !== pointerId) return;
@@ -158,5 +164,5 @@ export function useScreenDrag({ screens, placed, limits, onPreview, onCommit }: 
     onPreview(at);
   };
 
-  return { held, claim, start, keyDown };
+  return { held, claim, start, keyDown, forget };
 }

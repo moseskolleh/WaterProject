@@ -34,6 +34,13 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
     },
   });
 
+  /* A move that still waits for the keys to rest does not come after this. */
+  const back = () => {
+    drag.forget();
+    setPreview(null);
+    onPlace(null);
+  };
+
   /* The section as it is printed: the same drawing on white paper. */
   const save = () => {
     const holder = document.createElement('div');
@@ -72,7 +79,7 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
         <div className="actions">
           <span role="status">{signOff.busy ? 'working the design out again…' : ''}</span>
           {view.edited && !readOnly && (
-            <button type="button" onClick={() => onPlace(null)}>Back to the generated design</button>
+            <button type="button" onClick={back}>Back to the generated design</button>
           )}
           <button type="button" onClick={save}>Save the drawing (SVG)</button>
         </div>
