@@ -189,16 +189,17 @@
 
   function rebuildDesign() {
     derived.design = null;
+    /* why there is none, in the engine's words, for the pages that ask */
+    derived.designNote = '';
     var cfg = config();
     var interp = bestInterpretation();
     var swl = derived.test ? derived.test.static_water_level_m : null;
     var custom = store.get('design') || {};
-    var totalDepth = custom.totalDepth;
-    if (!totalDepth && derived.log && derived.log.total_depth_m) {
-      totalDepth = derived.log.total_depth_m;
-    }
-    if (!totalDepth && interp) totalDepth = interp.max_drilling_depth_m;
-    if (!totalDepth) return;
+    /* a depth that is typed is the depth, 0 included: the box went on showing
+     * 0 while the hole was designed at the log's 70 m */
+    var totalDepth = S.isNum(custom.totalDepth) ? custom.totalDepth
+      : (derived.log && derived.log.total_depth_m) || (interp && interp.max_drilling_depth_m);
+    if (!S.isNum(totalDepth)) return;
     var rec = derived.analysis ? derived.analysis.yield_recommendation : null;
     try {
       derived.design = C.designBorehole({
@@ -216,6 +217,7 @@
         quality: derived.assessment || null,
       });
     } catch (e) {
+      derived.designNote = e.message;
       S.toast('Borehole design: ' + e.message, 'warn');
     }
   }
@@ -281,9 +283,13 @@
     };
   }
 
+  /* the least and the greatest depth a borehole is priced for with no design */
+  var COST_DEPTH_M = [1, C.MAX_TOTAL_DEPTH_M];
+
   function rebuildCosting() {
     derived.estimate = null; derived.programme = null;
     derived.costInputs = null; derived.costRates = null;
+    derived.costNote = '';
     var costing = store.get('costing');
     var inputs;
     if (derived.design) {
@@ -291,7 +297,12 @@
         mobilisationDistanceKm: costing.mobilisation_km,
         overburdenM: overburdenFromData(),
       });
-    } else if (costing.total_depth_m) {
+    } else if (S.isNum(costing.total_depth_m)) {
+      if (costing.total_depth_m < COST_DEPTH_M[0] || costing.total_depth_m > COST_DEPTH_M[1]) {
+        derived.costNote = C.phrase('costing.depth_outside',
+          { depth: costing.total_depth_m, low: COST_DEPTH_M[0], high: COST_DEPTH_M[1] });
+        return;
+      }
       /* no drawing yet: the diameters and the seal come from the rules the
        * Settings page holds, not from the engine's own defaults */
       var rules = config().design;

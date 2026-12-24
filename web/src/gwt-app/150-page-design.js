@@ -15,12 +15,14 @@
     var logged = derived.log && derived.log.total_depth_m;
     var suggestedDepth = logged || (interp && interp.max_drilling_depth_m) || null;
     var typedDepth = custom.totalDepth !== null && custom.totalDepth !== undefined;
+    var limits = C.designDepthLimits(config().design);
 
     nodes.push(card('Design inputs', [
       el('div.field-row', [
         field('Total depth (m)', S.numberInput(
           typedDepth ? custom.totalDepth : suggestedDepth,
-          function (v) { setDesign({ totalDepth: v }); render(); }),
+          function (v) { setDesign({ totalDepth: v }); render(); },
+          { min: limits[0], max: limits[1] }),
           typedDepth && suggestedDepth && custom.totalDepth !== suggestedDepth
             ? 'typed, ' + (logged ? 'the drilling log says ' : 'the survey recommends ') +
               C.formatG(suggestedDepth) + ' m'
@@ -41,8 +43,10 @@
     ]));
 
     if (!derived.design) {
-      nodes.push(S.empty('A total depth is needed before a design can be ' +
+      nodes.push(S.empty(derived.designNote || 'A total depth is needed before a design can be ' +
         'assembled — from a drilling log, a VES interpretation, or typed above.'));
+      /* the hole has been drilled all the same, and its record is reported */
+      if (derived.log) nodes.push(completionCard(null));
       return nodes;
     }
 
@@ -106,7 +110,7 @@
       S.editableTable([
         { key: 'top', label: 'Top (m)', type: 'number' },
         { key: 'bottom', label: 'Bottom (m)', type: 'number' },
-      ], (custom.screens
+      ], (custom.screens && design.placed_by === 'analyst'
         /* the store holds [top, bottom] pairs, which is what the engine and
          * the Depth Spine both write; the table reads named columns, and
          * feeding it the raw pairs rendered every edited screen blank and
@@ -127,14 +131,18 @@
       }, { variant: 'ghost' }),
     ]));
 
-    nodes.push(reportCard('Borehole completion report', 'completion',
-      'Introduction, methodology, drilling record, the borehole log table and ' +
-      (design.as_built ? 'the as-built construction.'
-        : 'the borehole construction design generated from the drilling log.')));
+    nodes.push(completionCard(design));
     nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
       'Pumping test', 'pumping'));
     return nodes;
   };
+
+  function completionCard(design) {
+    return reportCard('Borehole completion report', 'completion',
+      'Introduction, methodology, drilling record, the borehole log table and ' +
+      (!design ? 'the recommendations. The construction is left out: no design is made of this hole.'
+        : design.as_built ? 'the as-built construction.' : 'the construction design.'));
+  }
 
   /* The drawing, across the whole card: it is a sheet of a drilling report,
    * and in half a card its words could not be read. A phone shows it at a

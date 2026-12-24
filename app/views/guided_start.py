@@ -5,6 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from groundwater.costing import CostingInputs
+from groundwater.design import MAX_TOTAL_DEPTH_M
 from groundwater.text import phrase
 from groundwater.utils import and_join
 from groundwater.ves.interpret import drilling_depth_text
@@ -20,7 +21,6 @@ from shared import (
     run_ves_inversion,
     show_flags,
     site_from_state,
-    WIZ_MAX_DEPTH_M,
 )
 
 def render() -> None:
@@ -119,7 +119,7 @@ def render() -> None:
             )
         with st.expander("No VES data? Enter the planned depth directly"):
             st.number_input(
-                "Planned drilling depth (m)", 0.0, 300.0, 0.0, 5.0,
+                "Planned drilling depth (m)", 0.0, MAX_TOTAL_DEPTH_M, 0.0, 5.0,
                 key="wiz_manual_depth",
                 on_change=lambda: st.session_state.pop("_wiz_load_grace", None),
             )
@@ -166,23 +166,23 @@ def render() -> None:
         # investigated depth (max AB/2), which on a deep survey can exceed
         # these bounds. Streamlit raises on a value outside them, so clamp:
         # an unusable prefill must not take the whole page down.
-        wiz_depth = c1.number_input("Total depth (m)", 1.0, WIZ_MAX_DEPTH_M,
+        wiz_depth = c1.number_input("Total depth (m)", 1.0, MAX_TOTAL_DEPTH_M,
                                     _clamp(default_depth or 60.0,
-                                           1.0, WIZ_MAX_DEPTH_M), 1.0,
+                                           1.0, MAX_TOTAL_DEPTH_M), 1.0,
                                     key="wiz_cost_depth")
         wiz_over = c2.number_input(
-            "Overburden (m)", 0.0, WIZ_MAX_DEPTH_M,
-            _clamp(default_over, 0.0, WIZ_MAX_DEPTH_M), 1.0,
+            "Overburden (m)", 0.0, MAX_TOTAL_DEPTH_M,
+            _clamp(default_over, 0.0, MAX_TOTAL_DEPTH_M), 1.0,
             key="wiz_cost_over",
             help="0 applies the rule of thumb (half the depth, up to 30 m).",
         )
-        if default_depth > WIZ_MAX_DEPTH_M:
+        if default_depth > MAX_TOTAL_DEPTH_M:
             st.warning(
                 f"The siting result recommends {default_depth:.0f} m, beyond "
-                f"the {WIZ_MAX_DEPTH_M:.0f} m this step accepts - it is the "
+                f"the {MAX_TOTAL_DEPTH_M:.0f} m this step accepts - it is the "
                 "depth the sounding investigated, not a target zone. Check "
-                "the interpretation on the Geophysics page, or cost the "
-                "planned depth on the Costing & BoQ page, which is unbounded."
+                "the interpretation on the Geophysics page, and type the depth "
+                "planned for the hole."
             )
         wiz_dist = c3.number_input(
             "Distance from contractor base, one way (km)", 0.0, 1000.0,

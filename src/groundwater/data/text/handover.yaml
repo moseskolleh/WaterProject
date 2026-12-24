@@ -23,15 +23,16 @@ works_drilling_by: >-
 # The construction says "designed" unless the drilling log records the casing
 # string as installed: it once certified 19 m of screen as completed work
 # above a drawing captioned "not an as-built record". {fill} is an entry of
-# annular_fill, or fill_none.
+# annular_fill, or fill_none; {record} is what the log does record, a
+# design.record_* sentence.
 works_construction: >-
   Construction with {casing_in:g} inch {material} casing, {screen_m:num} m of
   screen as installed, {fill} and sanitary seal to {seal_m:num} m.
 
 works_construction_designed: >-
   Construction designed with {casing_in:g} inch {material} casing,
-  {screen_m:num} m of screen, {fill} and sanitary seal to {seal_m:num} m; the
-  drilling log records no casing string as installed.
+  {screen_m:num} m of screen, {fill} and sanitary seal to {seal_m:num} m;
+  {record}.
 
 # The design's own annular fill, by the value the designer records.
 annular_fill:

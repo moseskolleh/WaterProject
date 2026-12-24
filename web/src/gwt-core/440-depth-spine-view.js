@@ -434,8 +434,7 @@
    * the same design. ``inputs.design`` is the project's design, preferred over
    * designing the hole here: the section, the Borehole design page and the
    * reports are then one design, with the depth and the pump intake set for
-   * the project. It has the screens, and ``screensM`` says only that the
-   * analyst put them there.
+   * the project. It has the screens, and who placed them.
    * @param {Rec} inputs config, analysis, log, design, assessment and the rest the workspace reads
    * @param {number[][]|null} [screensM] the analyst's screen placement
    */
@@ -504,7 +503,7 @@
       quality: null,
       /* what is signed at each stage, and the reports that print it */
       signOff: {},
-      edited: !!(screensM && screensM.length),
+      edited: design.placed_by === 'analyst',
     };
     var printedIn = phraseTable('signoff.printed_in');
     Object.keys(printedIn).forEach(function (stage) {

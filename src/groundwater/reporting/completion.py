@@ -31,7 +31,8 @@ from ..quality.assess import (
     suitability_sentence,
     unquantified_text,
 )
-from ..utils import fmt_num, safe_slug
+from ..text import phrase
+from ..utils import and_join, fmt_num, safe_slug
 from .citations import GLOSSARY, references_for
 from .docx_utils import ReportBuilder
 from ..quality.standards import PROVISIONAL_NATIONAL_NOTE
@@ -112,10 +113,9 @@ def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[
     quality = inputs.quality
     status = (log.status or "").strip()
 
-    bits = [
-        ("This report documents the drilling, construction and testing of the "
-        f"borehole at {community}.")
-    ]
+    covered = and_join(["drilling", *(["construction"] if inputs.design else []),
+                        *(["testing"] if analysis else [])])
+    bits = [f"This report documents the {covered} of the borehole at {community}."]
     if log.total_depth_m:
         s = f"The borehole was drilled to {fmt_num(log.total_depth_m)} m"
         if log.drilling_method:
@@ -186,22 +186,26 @@ def _record_span(record) -> str:
             f"to {last // 60:02d}:{last % 60:02d}).")
 
 
+def _depth_text(log) -> str:
+    return fmt_num(log.total_depth_m) + " m" if log.total_depth_m else "not recorded"
+
+
 def _construction_works(design) -> list[str]:
     """The casing and annulus bullets, worded from what the design places.
 
     "Gravel packing of the annulus." was listed as work done beside a design
     that places no pack in a 19 mm annulus, and a string the rules generated
     was listed as installed although the log records no casing. The fill
-    comes from the design, and the casing is "as designed" unless the log
-    records the screens as installed.
+    comes from the design, and the casing is "as designed" unless the screens
+    are the ones the log records as installed; where it records others, it is
+    said which.
     """
     done = "" if design.as_built else ", as designed"
     works = [
         "Supply and installation of casings (plain and screen)"
         + (", with the screens recorded as installed on the drilling log."
            if design.as_built
-           else " as designed in section 5; the drilling log records no casing "
-           "string as installed.")
+           else f" as designed in section 5; {design.log_record}.")
     ]
     if design.annular_fill == "gravel pack":
         works.append(f"Gravel packing of the annulus{done}.")
@@ -312,7 +316,7 @@ def build_completion_report(
     rb.header_block_table(
         [
             ("Contractor", site.contractor or ""), ("Client", site.client),
-            ("Location", site.community), ("Depth of borehole", fmt_num(log.total_depth_m) + " m"),
+            ("Location", site.community), ("Depth of borehole", _depth_text(log)),
             ("Start date", log.start_date), ("Completion date", log.completion_date),
             ("Drilling method", log.drilling_method), ("BH status", log.status),
         ]
@@ -359,8 +363,8 @@ def build_completion_report(
         )
         # The drilling template records the grout depth and, when the crew
         # fills it in, the screens installed; without those the drawing is a
-        # design the rules generated from the log, and it used to be
-        # captioned "as-built" all the same.
+        # design, of the rules or of the analyst who placed its screens, and
+        # it used to be captioned "as-built" all the same.
         rb.paragraph(design.construction_note, align="justify", italic=True)
         rb.table(
             [[k, v] for k, v in design.summary_rows()],
@@ -372,8 +376,10 @@ def build_completion_report(
             design_fig,
             ("As-built borehole record with lithology and construction columns."
              if design.as_built
-             else "Borehole construction design generated from the drilling log, "
-             "with lithology and construction columns."),
+             else "Borehole construction design"
+             + (", " + phrase("design.by_analyst") if design.placed_by == "analyst"
+                else " generated from the drilling log")
+             + ", with lithology and construction columns."),
             # the width it is laid out at, which is what its lettering is
             # sized for: at 13.5 cm the driller's words printed at 5 point
             width_cm=16.0,
@@ -472,7 +478,7 @@ def build_completion_report(
         q = inputs.pumping.test.steps[-1].discharge_m3_per_h
     yr = inputs.pumping.yield_recommendation if inputs.pumping else None
     pairs = [
-        ("Borehole depth", fmt_num(log.total_depth_m) + " m"),
+        ("Borehole depth", _depth_text(log)),
         ("Borehole diameter", f'{inputs.design.borehole_diameter_in:g}"' if inputs.design else ""),
         ("Static water level", fmt_num(swl) + " m" if swl is not None else ""),
         ("Dynamic water level at the end of the test",

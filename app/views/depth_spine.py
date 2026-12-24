@@ -8,7 +8,6 @@ from groundwater.depth_spine.kept import (
     STAGES,
     TAKEN,
     hole_key,
-    placed_screens,
     signed_decisions,
     take_act,
 )
@@ -76,7 +75,9 @@ def render() -> None:
         workspace = f"spine_workspace {hole}"
         if take_act(st.session_state, hole, st.session_state.get(workspace)):
             refresh_derived("Depth Spine")
-        placed = placed_screens(st.session_state, hole)
+        # the project's design, the one every page and report draws
+        design = st.session_state.borehole_design
+        placed = design.placed_by == "analyst"
 
         analysis = st.session_state.get("pump_analysis")
         assessment = st.session_state.get("wq_assessment")
@@ -88,13 +89,11 @@ def render() -> None:
                 log=spine_log,
                 analysis=analysis,
                 assessment=assessment,
-                # the project's design, the one every page and report draws
-                design=st.session_state.borehole_design,
+                design=design,
                 config=CONFIG,
                 mobilisation_distance_km=distance,
                 costing=money,
             ),
-            screens_m=placed,
         )
 
         missing = []

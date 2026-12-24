@@ -410,19 +410,19 @@
           builder = await docx.geophysicalReport(context);
 
         } else if (kind === 'completion') {
-          if (!derived.design) throw new Error('There is no borehole design yet.');
-          /* tagged design: true so the writer finds it whatever its caption;
-           * a drawing the rules generated is not captioned as-built */
-          figures.push({
-            image: await charts.toPng(designSheetFigure(context.site)),
-            caption: derived.design.as_built
-              ? 'As-built borehole record with lithology and construction columns.'
-              : 'Borehole construction design generated from the drilling log, ' +
-                'with lithology and construction columns.',
-            /* the width it is laid out at, which is what its lettering is
-             * sized for: at 12 cm the driller's words printed at 5 point */
-            widthCm: 16, design: true,
-          });
+          if (!derived.design && !derived.log) {
+            throw new Error('There is no drilling log and no borehole design yet.');
+          }
+          /* tagged design: true, so that the writer finds it and captions it
+           * by who placed the screens. The width is the one it is laid out
+           * at, which is what its lettering is sized for: at 12 cm the
+           * driller's words printed at 5 point */
+          if (derived.design) {
+            figures.push({
+              image: await charts.toPng(designSheetFigure(context.site)),
+              widthCm: 16, design: true,
+            });
+          }
           GWT.imageSlot.collect(store.get('photos.completion'), 'completion')
             .forEach(function (photo) {
               figures.push({ image: photo, caption: photo.caption, widthCm: 12 });
@@ -562,14 +562,9 @@
 
         } else if (kind === 'handover') {
           if (derived.design) {
-            /* an as-built diagram only when the log records the screens
-             * installed; otherwise the design the rules generated */
+            /* captioned by the writer, as in the completion report */
             figures.push({
               image: await charts.toPng(designSheetFigure(context.site)),
-              caption: derived.design.as_built
-                ? 'As-built borehole diagram.'
-                : 'Borehole construction design generated from the drilling log; ' +
-                  'the log records no casing string, so this is not an as-built record.',
               widthCm: 16, design: true,
             });
           }

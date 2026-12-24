@@ -565,8 +565,8 @@ def build_view(
     ``screens_m`` is the analyst's screen placement from the section. Passing
     it re-runs the design and everything downstream of it - the annulus, the
     checks and the bill of quantities - so the drawing and the BoQ are always
-    the same design. With ``inputs.design`` given, that design has the screens
-    and ``screens_m`` says only that the analyst put them there.
+    the same design. With ``inputs.design`` given, that design has the
+    screens, and who placed them.
     """
     config = inputs.config or Config()
     analysis = inputs.analysis
@@ -616,7 +616,7 @@ def build_view(
             }
             for stage, printed_in in phrase_table("signoff.printed_in").items()
         },
-        "edited": screens_m is not None,
+        "edited": design.placed_by == "analyst",
     }
 
     if assessment is not None:

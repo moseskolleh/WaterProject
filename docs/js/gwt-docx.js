@@ -1604,8 +1604,8 @@
     b.heading('1. Introduction', 1);
     b.paragraph('This report records the drilling and construction of borehole ' +
       (log.borehole_ref || '') + ' at ' + (site.community || 'the project site') +
-      '. It presents the drilling log, the construction details and the ' +
-      (design && design.as_built ? 'as-built construction.' : 'construction design.'),
+      '. It presents the drilling log' + (!design ? '.' : ', the construction details and the ' +
+        (design.as_built ? 'as-built construction.' : 'construction design.')),
       { align: 'justify' });
 
     areaSection(b, context, '1.1 Location and setting');
@@ -1648,8 +1648,8 @@
       b.heading('5. Borehole Construction' + (design.as_built ? '' : ' Design'), 1);
       /* The drilling template records the grout depth and, when the crew
        * fills it in, the screens installed; without those the drawing is a
-       * design the rules generated from the log, and it used to be
-       * captioned "as-built" all the same. */
+       * design, of the rules or of the analyst who placed its screens, and
+       * it used to be captioned "as-built" all the same. */
       b.paragraph(design.construction_note, { align: 'justify', italic: true });
       b.table(C.designSummaryRows(design), {
         header: ['Item', 'Detail'],
@@ -1660,8 +1660,9 @@
       if (designFig) {
         b.figure(designFig.image, design.as_built
           ? 'As-built borehole record with lithology and construction columns.'
-          : 'Borehole construction design generated from the drilling log, ' +
-            'with lithology and construction columns.',
+          : 'Borehole construction design' + (design.placed_by === 'analyst'
+            ? ', ' + C.phrase('design.by_analyst') : ' generated from the drilling log') +
+            ', with lithology and construction columns.',
           designFig.widthCm || 13);
       }
       if (design.design_basis && design.design_basis.length) {
@@ -2831,12 +2832,14 @@
       var fill = Object.prototype.hasOwnProperty.call(fills, design.annular_fill)
         ? fills[design.annular_fill]
         : C.phrase('handover.fill_none', { annulus_mm: design.annulus_mm || 0 });
-      works.push(C.phrase(design.as_built ? 'handover.works_construction'
-        : 'handover.works_construction_designed', {
+      var built = {
         casing_in: design.casing_diameter_in, material: design.casing_material,
         screen_m: design.total_screen_length_m, fill: fill,
         seal_m: design.sanitary_seal[1],
-      }));
+      };
+      works.push(design.as_built ? C.phrase('handover.works_construction', built)
+        : C.phrase('handover.works_construction_designed',
+          Object.assign({ record: design.log_record }, built)));
       works.push(C.phrase('handover.works_development'));
     }
     if (context.analysis) works.push(C.phrase('handover.works_pumping_test'));
@@ -2956,8 +2959,7 @@
     if (design && designFig) {
       b.figure(designFig.image, design.as_built
         ? 'As-built borehole diagram.'
-        : 'Borehole construction design generated from the drilling log; ' +
-          'the log records no casing string, so this is not an as-built record.',
+        : 'Borehole construction design. ' + design.construction_note,
         designFig.widthCm || 14);
     }
     if (design) designNotes(b, design);

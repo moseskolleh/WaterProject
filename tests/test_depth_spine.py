@@ -342,13 +342,16 @@ def test_the_view_draws_the_design_it_is_given(dr_timbo):
     rested = dr_timbo.analysis.test.static_water_level_m
     design = design_borehole(log=dr_timbo.log, static_water_level_m=15.0, pump_intake_m=57.0,
                              screens_m=[(28.0, 36.0)])
-    view = build_view(replace(dr_timbo, design=design), screens_m=[(28.0, 36.0)])
+    view = build_view(replace(dr_timbo, design=design))
     levels = view["section"]["levels"]
     assert (levels["restLevel"], levels["pumpIntake"]) == (15.0, 57.0)
     # the drawdown is still from the level the test began at
     assert levels["pumpingLevel"] == pytest.approx(rested + dr_timbo.analysis.max_drawdown_m, abs=0.01)
     assert view["design"]["screens"] == [{"top": 28.0, "base": 36.0}]
     assert view["edited"] and view["costing"]["quantityBasis"]["screenM"] == 8.0
+    # and screens that are not in the hole are nobody's: the design is made
+    # without them, and is not the analyst's
+    assert build_view(dr_timbo, screens_m=[(69.0, 75.0)])["edited"] is False
 
 
 def _signed(value="0.39 m3/h", **more):

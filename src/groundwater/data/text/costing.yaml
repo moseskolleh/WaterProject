@@ -27,3 +27,9 @@ split_sounding_deep: >-
   Drilling is priced as {depth:num} m of overburden: the hole is {depth:num} m
   deep and the sounding ranked first puts the basement at {over:num} m. The
   drilling log takes over once the hole is drilled.
+
+# A total depth, typed or read from a project file, that no borehole has. Said
+# on the Costing page of both apps, which make no estimate of it.
+depth_outside: >-
+  A hole {depth:num} m deep is outside the {low:g} to {high:g} m a borehole is
+  priced for here. Check the total depth.

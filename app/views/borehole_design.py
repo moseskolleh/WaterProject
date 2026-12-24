@@ -64,6 +64,43 @@ def _show_rising_main(design) -> None:
                    "the design follows it.")
 
 
+def _offer_report(log, design) -> None:
+    """The completion report: the document the client is handed for the
+    borehole itself. Until this page offered it, it was the one report the
+    desktop app could not produce - it had to be written from a script."""
+    st.subheader("Borehole completion report")
+    construction = "" if design is None else (
+        "the as-built construction, " if design.as_built else "the construction design, ")
+    st.caption(
+        "Introduction, methodology, the drilling record, the borehole log "
+        f"table, {construction}the pumping test, the "
+        "installation, the water quality summary and the recommendations."
+        + ("" if design is not None else
+           " The construction is left out: no design is made of this hole.")
+    )
+    _completion_gate = report_gate("completion")
+    if st.button("Build borehole completion report",
+                 key="build_completion_report"):
+        with _working("Building the borehole completion report..."):
+            report_path = build_completion_report(
+                CompletionReportInputs(
+                    log=log,
+                    design=design,
+                    pumping=st.session_state.get("pump_analysis"),
+                    quality=st.session_state.get("wq_assessment"),
+                    pump_type=st.session_state.get("ho_pump_type") or "",
+                    figures_dir=workdir(),
+                    readiness=_completion_gate,
+                    decisions=spine_decisions(),
+                ),
+                workdir() / "Borehole_Completion_Report.docx",
+                app_config(),
+                issue=issue_for("completion"),
+            )
+        offer_document(report_path,
+                       "Download borehole completion report (.docx)")
+
+
 def render() -> None:
     st.header("Borehole design")
     st.caption(
@@ -110,6 +147,8 @@ def render() -> None:
         except ValueError as exc:
             st.session_state.pop("borehole_design", None)
             st.error(plain(f"No design can be made from this drilling log. {exc}"))
+            # the hole has been drilled all the same, and its record is reported
+            _offer_report(log, None)
             return
         st.session_state.borehole_design = design
         # the annulus rule and the pump-intake checks are on the design
@@ -138,34 +177,4 @@ def render() -> None:
             "The Costing & BoQ page can price this design: casing, screen, "
             "gravel and rising main quantities carry over automatically."
         )
-
-        # The completion report is the document the client is handed for the
-        # borehole itself, and until now it was the one report the desktop app
-        # could not produce - it had to be written from a script.
-        st.subheader("Borehole completion report")
-        st.caption(
-            "Introduction, methodology, the drilling record, the borehole log "
-            "table, the as-built construction, the pumping test, the "
-            "installation, the water quality summary and the recommendations."
-        )
-        _completion_gate = report_gate("completion")
-        if st.button("Build borehole completion report",
-                     key="build_completion_report"):
-          with _working("Building the borehole completion report..."):
-            report_path = build_completion_report(
-                CompletionReportInputs(
-                    log=log,
-                    design=design,
-                    pumping=st.session_state.get("pump_analysis"),
-                    quality=st.session_state.get("wq_assessment"),
-                    pump_type=st.session_state.get("ho_pump_type") or "",
-                    figures_dir=workdir(),
-                    readiness=_completion_gate,
-                    decisions=spine_decisions(),
-                ),
-                workdir() / "Borehole_Completion_Report.docx",
-                app_config(),
-                issue=issue_for("completion"),
-            )
-          offer_document(report_path,
-                         "Download borehole completion report (.docx)")
+        _offer_report(log, design)

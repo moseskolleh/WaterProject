@@ -12,12 +12,51 @@
   var ANNULUS_PACK_MIN_MM = 50.0;
   var ANNULUS_FILTER_MIN_MM = 70.0;
 
-  /* How construction was arrived at, printed under every drawing. */
-  var DESIGN_NOTE = 'Construction generated from the drilling log by the design ' +
-    'rules. The log records no casing string, so this is a design, not an ' +
-    'as-built record.';
-  var AS_BUILT_NOTE = 'As built: the screens are those recorded as installed on ' +
-    'the drilling log; the rest of the string follows the design rules.';
+  /* The deepest hole designed or priced. No borehole for a rural supply is
+   * near it, and a depth typed with a digit too many is well past it. */
+  var MAX_TOTAL_DEPTH_M = 300.0;
+
+  /** The least and the greatest total depth a design is made for. The least
+   * leaves 1 m for a screen between the seal and the sump: in a shallower
+   * hole the rules have nowhere to put one but inside the grout.
+   * @param {DesignConfig} rules
+   * @returns {number[]}
+   */
+  function designDepthLimits(rules) {
+    return [rules.sanitary_seal_depth_m + 1.0 + rules.sump_length_m, MAX_TOTAL_DEPTH_M];
+  }
+
+  /* Screens as [top, bottom] pairs of numbers, from the top down. */
+  function screenPairs(screensM) {
+    return (screensM || []).map(function (s) { return [Number(s[0]), Number(s[1])]; })
+      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+  }
+
+  function screensText(pairs) {
+    return andJoin(pairs.map(function (s) { return formatG(s[0]) + '-' + formatG(s[1]) + ' m'; }));
+  }
+
+  /* How the construction was arrived at, printed under every drawing: who
+   * placed the screens ('rules', 'analyst' or 'log'), and what the drilling
+   * log records of them. "The log records no casing string" was printed under
+   * a design of which the analyst had moved one of the screens it records. */
+  function constructionNote(placedBy, log, recorded) {
+    if (placedBy === 'log') return phrase('design.note_as_built');
+    var record = !log ? phrase('design.note_no_log')
+      : (recorded.length ? phrase('design.note_other_record', { screens: screensText(recorded) })
+        : phrase('design.note_no_record'));
+    if (placedBy === 'analyst') return phrase('design.note_analyst') + ' ' + record;
+    return log ? phrase('design.note_rules') + ' ' + record : record;
+  }
+
+  /* What the log records instead, as the end of an item of the works;
+   * nothing where the string is the one it records. */
+  function logRecord(placedBy, log, recorded) {
+    if (placedBy === 'log') return '';
+    if (!log) return phrase('design.record_no_log');
+    return recorded.length ? phrase('design.record_other', { screens: screensText(recorded) })
+      : phrase('design.record_none');
+  }
 
   /** The cement seal: the recorded grout depth, never less than the rule. Dr
    * Timbo's log records grouting to 20 m; the drawing showed a 6 m seal
@@ -368,75 +407,81 @@
     return basis.concat(partial, found.excluded, dropped, found.ves);
   }
 
-  /* Clean up analyst-supplied screen intervals without silently moving them:
-   * anything the clipping actually changed is flagged rather than absorbed,
-   * because a screen that has quietly moved is worse than one refused.
+  /* Clean up given screen intervals without silently moving them: anything
+   * the clipping actually changed is flagged rather than absorbed, because a
+   * screen that has quietly moved is worse than one refused. None left means
+   * that none of them is in this hole, and the design is made without them.
    *
    * Screens recorded as installed are a record, not a choice: two that meet
    * stay two, and a clip is a warning that reaches the client documents. It
    * used to be an info flag, so "48-54; 54-60 m" in a 60 m hole was printed
    * "Screens (as installed) 48-58 m" without a word. */
-  function analystScreens(screensM, totalDepthM, rules, flags, asBuilt) {
+  function givenScreens(pairs, totalDepthM, rules, asBuilt) {
     var sumpTop = totalDepthM - rules.sump_length_m;
-    var cleaned = [];
-    screensM.map(function (s) { return [Number(s[0]), Number(s[1])]; })
-      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; })
-      .forEach(function (pair) {
-        var top = pair[0], bottom = pair[1];
-        var clippedTop = Math.max(0.0, Math.min(top, sumpTop));
-        var clippedBottom = Math.max(clippedTop, Math.min(bottom, sumpTop));
-        if (clippedBottom - clippedTop < 0.5) {
+    var cleaned = [], flags = [];
+    pairs.forEach(function (pair) {
+      var top = pair[0], bottom = pair[1];
+      var clippedTop = Math.max(0.0, Math.min(top, sumpTop));
+      var clippedBottom = Math.max(clippedTop, Math.min(bottom, sumpTop));
+      if (clippedBottom - clippedTop < 0.5) {
+        flags.push({
+          level: 'warning', code: 'screen_dropped',
+          message: 'A screen interval at ' + formatG(top) + '-' + formatG(bottom) +
+            ' m does not fit above the ' + formatG(rules.sump_length_m) +
+            ' m sump and was dropped.',
+        });
+        return;
+      }
+      if (clippedTop !== top || clippedBottom !== bottom) {
+        if (asBuilt) {
           flags.push({
-            level: 'warning', code: 'screen_dropped',
-            message: 'A screen interval at ' + formatG(top) + '-' + formatG(bottom) +
-              ' m does not fit above the ' + formatG(rules.sump_length_m) +
-              ' m sump and was dropped.',
+            level: 'warning', code: 'screen_clipped',
+            message: 'The screen recorded as installed at ' + formatG(top) + '-' +
+              formatG(bottom) + ' m runs below the top of the ' +
+              formatG(rules.sump_length_m) + ' m sump the design rules place at ' +
+              formatG(sumpTop) + ' m in this ' + formatG(totalDepthM) +
+              ' m hole; it is drawn as ' + formatG(clippedTop) + '-' +
+              formatG(clippedBottom) + ' m. Check the record against the hole.',
           });
-          return;
-        }
-        if (clippedTop !== top || clippedBottom !== bottom) {
-          if (asBuilt) {
-            flags.push({
-              level: 'warning', code: 'screen_clipped',
-              message: 'The screen recorded as installed at ' + formatG(top) + '-' +
-                formatG(bottom) + ' m runs below the top of the ' +
-                formatG(rules.sump_length_m) + ' m sump the design rules place at ' +
-                formatG(sumpTop) + ' m in this ' + formatG(totalDepthM) +
-                ' m hole; it is drawn as ' + formatG(clippedTop) + '-' +
-                formatG(clippedBottom) + ' m. Check the record against the hole.',
-            });
-          } else {
-            flags.push({
-              level: 'info', code: 'screen_clipped',
-              message: 'Screen ' + formatG(top) + '-' + formatG(bottom) +
-                ' m was clipped to ' + formatG(clippedTop) + '-' +
-                formatG(clippedBottom) + ' m to stay inside the hole and above ' +
-                'the sump.',
-            });
-          }
-        }
-        var last = cleaned[cleaned.length - 1];
-        if (last && (clippedTop < last[1] || (clippedTop === last[1] && !asBuilt))) {
-          last[1] = Math.max(last[1], clippedBottom);
         } else {
-          cleaned.push([clippedTop, clippedBottom]);
+          flags.push({
+            level: 'info', code: 'screen_clipped',
+            message: 'Screen ' + formatG(top) + '-' + formatG(bottom) +
+              ' m was clipped to ' + formatG(clippedTop) + '-' +
+              formatG(clippedBottom) + ' m to stay inside the hole and above ' +
+              'the sump.',
+          });
         }
-      });
-    if (!cleaned.length) throw new Error('no usable screen interval was supplied');
-    return {
-      screens: cleaned,
-      basis: ['screen intervals set by the analyst on the borehole section (' +
-        cleaned.map(function (s) {
+      }
+      var last = cleaned[cleaned.length - 1];
+      if (last && (clippedTop < last[1] || (clippedTop === last[1] && !asBuilt))) {
+        last[1] = Math.max(last[1], clippedBottom);
+      } else {
+        cleaned.push([clippedTop, clippedBottom]);
+      }
+    });
+    if (!cleaned.length) {
+      flags = [{
+        level: 'warning', code: 'screens_left_out',
+        message: phrase(asBuilt ? 'design.record_left_out' : 'design.placed_left_out',
+          { screens: screensText(pairs), sump: rules.sump_length_m, depth: totalDepthM }),
+      }];
+    }
+    /* the record as the crew wrote it: where the drawing has had to differ
+     * from it, a screen_clipped warning says how */
+    return { screens: cleaned, flags: flags,
+      basis: [(asBuilt ? 'screens as installed, recorded on the drilling log ('
+        : 'screen intervals set by the analyst on the borehole section (') +
+        (asBuilt ? pairs : cleaned).map(function (s) {
           return formatG(s[0]) + '-' + formatG(s[1]) + ' m';
-        }).join(', ') + ')'],
-    };
+        }).join(', ') + ')'] };
   }
 
   /* Build the casing string and annulus around a set of screen intervals. */
   function assembleDesign(spec) {
     var screens = spec.screens, rules = spec.rules, log = spec.log || null;
     var totalDepthM = spec.totalDepthM, swl = spec.swl;
-    var asBuilt = !!spec.asBuilt;
+    var asBuilt = spec.placedBy === 'log';
     /** @type {Rec[]} */
     var segments = [], cursor = 0.0;
     var sumpTop = totalDepthM - rules.sump_length_m;
@@ -729,9 +774,12 @@
       /* the hole as it was drilled, [top, bottom, diameter] down it: more
        * than one where the log records a narrower bit further down */
       drilled_sections: sections,
-      /* true when the screens are the ones recorded as installed on the log */
+      /* who placed the screens: 'rules', 'analyst', or 'log' where they are
+       * the ones recorded as installed on it, and the string is as built */
+      placed_by: spec.placedBy,
       as_built: asBuilt,
-      construction_note: asBuilt ? AS_BUILT_NOTE : DESIGN_NOTE,
+      construction_note: constructionNote(spec.placedBy, log, spec.recorded),
+      log_record: logRecord(spec.placedBy, log, spec.recorded),
       /* the rising main and its inspection, from the water (step 7.2) */
       rising_main: risingMainChoice(spec.quality || null, rules),
     };
@@ -958,39 +1006,34 @@
     if (totalDepthM === null || totalDepthM === undefined) {
       if (log && log.total_depth_m) totalDepthM = Number(log.total_depth_m);
       else if (interpretation) totalDepthM = Number(interpretation.max_drilling_depth_m);
-      else throw new Error('total depth is needed (drilling log or VES interpretation)');
+      else throw new Error(phrase('design.no_depth'));
+    }
+    var limits = designDepthLimits(rules);
+    if (!(totalDepthM >= limits[0] && totalDepthM <= limits[1])) {
+      throw new Error(phrase('design.depth_outside',
+        { depth: totalDepthM, low: limits[0], high: limits[1] }));
     }
     var swl = opts.staticWaterLevelM;
     if (swl === undefined) swl = null;
 
-    var asBuilt = false;
-    var screensM = opts.screensM;
-    if (!(screensM && screensM.length) && log && log.installed_screens_m &&
-        log.installed_screens_m.length) {
-      /* the sheet records the screens the crew set: those are the screens,
-       * and the drawing is an as-built record rather than a design */
-      screensM = log.installed_screens_m.map(function (s) { return [s[0], s[1]]; });
-      asBuilt = true;
-    }
     var intakeFloor = opts.pumpIntakeFloorM === undefined ? null : opts.pumpIntakeFloorM;
-    if (screensM && screensM.length) {
-      var chosen = analystScreens(screensM, totalDepthM, rules, flags, asBuilt);
-      var chosenBasis = chosen.basis;
-      if (asBuilt) {
-        /* the record as the crew wrote it: where the drawing has had to
-         * differ from it, a screen_clipped warning says how */
-        chosenBasis = ['screens as installed, recorded on the drilling log (' +
-          screensM.map(function (s) { return [Number(s[0]), Number(s[1])]; })
-            .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; })
-            .map(function (s) {
-              return formatG(s[0]) + '-' + formatG(s[1]) + ' m';
-            }).join(', ') + ')'];
-      }
+    /* The analyst's screens, or else those the sheet records the crew set,
+     * and then the drawing is an as-built record rather than a design. Screens
+     * put back to where the log records them are the record again. */
+    var recorded = screenPairs(log && log.installed_screens_m);
+    var placed = screenPairs(opts.screensM);
+    if (String(placed) === String(recorded)) placed = [];
+    var given = [['analyst', placed], ['log', recorded]];
+    for (var g = 0; g < given.length; g++) {
+      if (!given[g][1].length) continue;
+      var chosen = givenScreens(given[g][1], totalDepthM, rules, given[g][0] === 'log');
+      flags = flags.concat(chosen.flags);
+      if (!chosen.screens.length) continue;
       return assembleDesign({
-        screens: chosen.screens, basis: chosenBasis, flags: flags,
+        screens: chosen.screens, basis: chosen.basis, flags: flags,
         totalDepthM: totalDepthM, swl: swl, pumpIntakeM: opts.pumpIntakeM,
-        pumpIntakeFloorM: intakeFloor, rules: rules, log: log, asBuilt: asBuilt,
-        quality: opts.quality || null,
+        pumpIntakeFloorM: intakeFloor, rules: rules, log: log,
+        placedBy: given[g][0], recorded: recorded, quality: opts.quality || null,
       });
     }
 
@@ -1068,6 +1111,6 @@
       screens: screens, basis: placementBasis(found, screens, rules).concat(fallback),
       flags: flags, totalDepthM: totalDepthM, swl: swl, pumpIntakeM: opts.pumpIntakeM,
       pumpIntakeFloorM: intakeFloor, rules: rules, log: log,
-      quality: opts.quality || null,
+      placedBy: 'rules', recorded: recorded, quality: opts.quality || null,
     });
   }

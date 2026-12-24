@@ -2000,9 +2000,10 @@ await withPage(async (page, base, consoleErrors) => {
   const perHole = await page.evaluate(async () => {
     const app = window.GWT.app, S = window.GWT.support, C = window.GWT.core;
     const project = JSON.stringify(app.store.state);
-    const log = async (start) => {
+    const log = window.__drillingLog = async (start, installed) => {
       const rows = [['BOREHOLE DRILLING LOG'], ['Community', 'Masiaka', 'Client', ''],
-        ['Start Date', start, 'Completion Date', ''], ['Total Depth', '70 m', 'BH Status', 'Successful'], [],
+        ['Start Date', start, 'Completion Date', ''], ['Total Depth', '70 m', 'BH Status', 'Successful'],
+        ['Screens installed (m)', installed || ''], [],
         ['Depth Interval (m)', 'From', 'To', 'Penetration rate (m/min)', 'Sample description / lithology',
           'Bit diameter (in)', 'Water strike (m)']];
       [[0, 20, 'highly weathered granite'], [20, 35, 'fractured granite'], [35, 70, 'fresh granite']]
@@ -2079,6 +2080,106 @@ await withPage(async (page, base, consoleErrors) => {
   check('hole: the key is the desktop app\'s',
     perHole.key === 'Masiaka; BH-2; 62.5 m; 750123 E, 921877 N; 2018-05-14' &&
     JSON.stringify(perHole.bare) === '["borehole",""]', JSON.stringify([perHole.key, perHole.bare]));
+
+  /* The total depth, and who placed the screens. Screens that are not in the
+   * hole are left out with a sentence, a depth that no borehole has makes no
+   * design and no bill, and every page and report says whose the screens are
+   * and what the log records. */
+  const strings = await page.evaluate(async () => {
+    const app = window.GWT.app, docx = window.GWT.docx, charts = window.GWT.charts;
+    const project = JSON.stringify(app.store.state), derived = app.derived, out = {};
+    const said = (name) => {
+      app.goto(name);
+      return document.querySelector('#page-host').textContent.replace(/\s+/g, ' ');
+    };
+    const type = (name, depth) => {
+      app.goto(name);
+      const box = () => Array.from(document.querySelectorAll('#page-host .field'))
+        .find((f) => f.textContent.startsWith('Total depth')).querySelector('input');
+      box().value = String(depth);
+      box().dispatchEvent(new Event('change', { bubbles: true }));
+      return [derived.design, derived.estimate, box().value];
+    };
+    const screens = () => derived.design.screens.map((s) => [s.top_m, s.bottom_m].join('-')).join();
+    const reports = async () => {
+      const context = { style: app.config().style, site: app.store.get('site'), log: derived.log,
+        design: derived.design, committee: [], figures: derived.design ? [{ design: true, widthCm: 16,
+          image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log, {})) }] : [] };
+      const text = async (builder) => (await window.__docText(await (await builder).build())).replace(/\s+/g, ' ');
+      return [await text(docx.completionReport(context)), await text(docx.handoverReport(context))];
+    };
+
+    app.commitSpineScreens([{ top: 48, base: 53 }, { top: 59, base: 63 }]);
+    type('design', 45);
+    out.shallow = { screens: screens(), priced: derived.costInputs.total_depth_m, page: said('design'),
+      spine: said('spine') };
+    out.outside = [-5, 0, 1000000000].map((depth) => type('design', depth)
+      .concat(said('design'), said('spine')));
+    out.undesigned = (await reports())[0];
+
+    const load = async (installed) => {
+      app.store.replace(app.blankState());
+      app.store.set('sources', { drilling: { name: 'log.xlsx',
+        b64: await window.__drillingLog('2026-01-10', installed) } });
+      await app.recompute();
+    };
+    const whose = async () => [derived.design.as_built, said('design'), said('spine')].concat(await reports());
+    await load('26-34; 49-53');
+    out.record = await whose();
+    app.commitSpineScreens([{ top: 27, base: 35 }, { top: 49, base: 53 }]);
+    out.moved = await whose();
+    app.commitSpineScreens([{ top: 26, base: 34 }, { top: 49, base: 53 }]);
+    out.putBack = derived.design.as_built;
+    await load('');
+    app.commitSpineScreens([{ top: 27, base: 35 }]);
+    out.placed = await whose();
+
+    app.store.replace(app.blankState());
+    await app.recompute();
+    out.priced = [-5, 0, 1000000000, 45].map((depth) => type('costing', depth).concat(said('costing')));
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  const brief = (value) => JSON.stringify(value, (key, v) => (typeof v === 'string' ? v.slice(0, 400) : v));
+  check('design: a hole made shallower than its hand-placed screens is designed without them, and says so',
+    strings.shallow.screens === '25-35' && strings.shallow.priced === 45 &&
+    strings.shallow.page.includes('The screens placed by hand at 48-53 m and 59-63 m do not fit above the ' +
+      '2 m sump of a hole 45 m deep. The design is made without them.') &&
+    strings.shallow.spine.includes('Drilled45.0 m') &&
+    strings.shallow.spine.includes('Screens are the automatic placement.'), brief(strings.shallow));
+  check('design: a depth that no borehole has makes no design and no bill, and the pages say why',
+    strings.outside.every(([design, estimate, box, page, spine], i) => {
+      const why = 'A hole ' + ['-5', '0', '1,000,000,000'][i] +
+        ' m deep is outside the 9 to 300 m the design rules cover. Check the total depth.';
+      return !design && !estimate && box === ['-5', '0', '1000000000'][i] && page.includes(why) &&
+        spine.includes(why) && page.includes('Borehole completion report');
+    }) && strings.undesigned.includes('It presents the drilling log.') &&
+    !strings.undesigned.includes('Borehole Construction'), brief(strings.outside));
+  check('design: the record of the screens installed is as built on every page and in both reports',
+    strings.record[0] && strings.putBack && strings.record[2].includes('The screens are those recorded as ' +
+      'installed on the drilling log.') && [1, 3].every((i) => strings.record[i].includes('As built: the ' +
+      'screens are those recorded as installed on the drilling log')) &&
+    strings.record[4].includes('As-built borehole diagram.'), brief(strings.record));
+  check('design: screens the analyst placed are said to be the analyst\'s, beside what the log records',
+    [[strings.moved, 'other screens as installed, at 26-34 m and 49-53 m'],
+      [strings.placed, 'no casing string']].every(([texts, recorded]) => !texts[0] &&
+      [1, 3, 4].every((i) => texts[i].includes('The screens are where the analyst placed them; the rest of ' +
+        'the construction follows the design rules. The log records ' + recorded + ', so this is a design, ' +
+        'not an as-built record.')) &&
+      texts[2].includes('The design on this section is the analyst\'s') &&
+      texts[3].includes('Borehole construction design, the screens placed by the analyst, with lithology') &&
+      texts.slice(1).every((t) => !t.includes('generated from the drilling log'))) &&
+    strings.moved[4].includes('; the drilling log records other screens as installed, at 26-34 m and 49-53 m') &&
+    strings.moved.slice(1).every((t) => !t.includes('records no casing string')),
+    brief([strings.moved, strings.placed]));
+  check('costing: a typed depth that no borehole has is not priced, and the page says why',
+    strings.priced.slice(0, 3).every(([, estimate, box, page], i) => !estimate &&
+      box === ['-5', '0', '1000000000'][i] && page.includes('A hole ' + ['-5', '0', '1,000,000,000'][i] +
+      ' m deep is outside the 1 to 300 m a borehole is priced for here. Check the total depth.')) &&
+    !!strings.priced[3][1] && strings.priced[3][1].price_usd > 0 && !strings.priced[3][3].includes('is outside'),
+    brief(strings.priced));
 
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {

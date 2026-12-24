@@ -2876,6 +2876,33 @@ def test_screens_placed_on_the_depth_spine_are_the_projects_design(sample_data):
     assert screens() == generated
     assert "spine_kept" not in at.session_state or not at.session_state["spine_kept"]
 
+    # a project file's screens that are not in the hole were taken out of the
+    # project without a word; they stay in it, and the design says it is made
+    # without them
+    hole = workspace.removeprefix("spine_workspace ")
+    at.session_state["spine_kept"] = {hole: {"screens": [(69.0, 75.0)]}}
+    at.run()
+    [drawn] = at.get("component_instance")
+    assert not json.loads(drawn.proto.json_args)["view"]["edited"] and screens() == generated
+    goto(at, "Borehole design")
+    assert any("The screens placed by hand at 69-75 m do not fit above the 2 m sump of a hole 70 m deep. "
+               "The design is made without them." in str(w.value) for w in at.warning)
+    assert at.session_state["spine_kept"][hole]["screens"] == [(69.0, 75.0)]
+
+
+def test_a_depth_that_no_borehole_has_is_not_priced():
+    """The Costing page priced whatever depth was typed. The box has limits
+    now, and one that a project file holds outside them is named, where
+    Streamlit puts the box back to its start without a word."""
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["cost_depth"] = 320.0
+    goto(at, "Costing & BoQ")
+    box = at.number_input(key="cost_depth")
+    assert (box.min, box.max, box.value) == (1.0, 300.0, 60.0)
+    assert [str(w.value) for w in at.warning] == [
+        "A hole 320 m deep is outside the 1 to 300 m a borehole is priced for here. Check the total depth."]
+
 
 def test_the_bill_of_an_earlier_design_is_held_back(sample_data):
     """After a screen was moved on the Depth Spine the Costing page went on
@@ -3147,6 +3174,11 @@ def test_a_log_that_gives_no_depth_stops_no_page(tmp_path):
     assert at.session_state["drilling_log"].total_depth_m is None
     goto(at, "Borehole design")
     assert any("No design can be made from this drilling log." in str(e.value) for e in at.error)
+    # the hole has been drilled all the same, and its record can be handed over
+    at.button(key="build_completion_report").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert any(b.label == "Download borehole completion report (.docx)" for b in at.download_button)
     goto(at, "Depth Spine")
     assert at.button(key="spine_goto_design")
     # and the right log puts it right

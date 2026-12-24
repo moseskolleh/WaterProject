@@ -1769,24 +1769,16 @@ def project_design(log, analysis):
     Spine, where they placed any.
     """
     session = st.session_state
-    hole = hole_key(log)
-    given = {
-        "log": log,
-        "static_water_level_m": session.get("design_swl") or (analysis.test.static_water_level_m if analysis else None),
-        "pump_intake_m": reported_pump_intake(analysis),
-        "pump_intake_floor_m": _intake_floor(analysis),
-        "rules": CONFIG.design,
+    return design_borehole(
+        log=log,
+        static_water_level_m=session.get("design_swl") or (analysis.test.static_water_level_m if analysis else None),
+        pump_intake_m=reported_pump_intake(analysis),
+        pump_intake_floor_m=_intake_floor(analysis),
+        rules=CONFIG.design,
+        screens_m=placed_screens(session, hole_key(log)),
         # the rising main follows the Water quality page's sample
-        "quality": session.get("wq_assessment"),
-    }
-    try:
-        return design_borehole(**given, screens_m=placed_screens(session, hole))
-    except ValueError:
-        if not placed_screens(session, hole):
-            raise
-        # none of the screens fits the hole: a project file edited by hand
-        place_screens(session, hole, None)
-        return design_borehole(**given)
+        quality=session.get("wq_assessment"),
+    )
 
 
 def design_changed() -> None:
@@ -2233,12 +2225,6 @@ def cost_spread_for(estimate):
 # ---------------------------------------------------------------------------
 # Overview - the project dashboard
 # ---------------------------------------------------------------------------
-
-# Upper bound of the guided start's depth fields. Streamlit raises on a
-# prefilled value outside a number_input's range, so anything derived from a
-# survey result has to be clamped into it before it is passed in.
-WIZ_MAX_DEPTH_M = 300.0
-
 
 def _clamp(value: float, low: float, high: float) -> float:
     return min(max(float(value), low), high)

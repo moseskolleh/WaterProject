@@ -1055,6 +1055,17 @@ moved here is a screen moved everywhere, including on the Borehole
 design page and in the completion report. The drawing can be saved as a
 picture from the buttons under it.
 
+The design says who placed its screens, on the page, on the drawing and
+in the completion and handover reports: the crew, where the drilling log
+records them as installed ("as built"); the design rules; or the
+analyst, with the screens the log records as installed named beside
+them where they are others. Where none of the screens placed by hand is
+in the hole, because another depth was typed or read, the design is made
+without them and says so. A design is made of a hole 9 to 300 m deep by
+the default rules: the seal, a metre of screen and the sump set the
+least depth, and a depth outside these is named on the page in place of
+a design.
+
 Three stages carry one professional opinion each - the design, the
 water quality verdict and the price to the client. Each is signed with
 a name and role, and the project's supervisor is offered. Accepting is
@@ -1067,6 +1078,14 @@ front of the person at the time. Where a new test, sample or unit rate
 changes what the toolkit recommends, the decision stays, and the page
 and the reports both say that the figures have changed since and that
 it needs to be signed again.
+
+The screens, the decisions, the overburden and the depth, water level or
+pump intake typed for the design belong to the hole. Another hole's log
+starts without them, whichever way it is loaded, and the same hole's log
+loaded again has its own back. A hole is told by its community, borehole
+reference, total depth, position and drilling start date, as far as its
+log records them. Two holes with none of these apart are taken for one,
+so give each a reference.
 
 The screens and the decisions are saved with the project in both apps,
 and the reports that carry a signed figure print the decision under

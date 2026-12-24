@@ -19,6 +19,7 @@ from groundwater.costing.distribution import (
     programme_range_rows,
     programme_range_text,
 )
+from groundwater.design import MAX_TOTAL_DEPTH_M
 from groundwater.reporting.costing import build_cost_report, CostReportInputs
 from groundwater.siting.odds import programme_offer, programme_rate
 from groundwater.text import phrase, phrase_table
@@ -69,6 +70,9 @@ def _show_spread(text: list[str], rows: list[list[str]], chart, caption: str) ->
     st.table([dict(zip(header, row, strict=True)) for row in rows])
     st.image(str(chart), caption=caption)
 
+
+#: The least depth a borehole is priced for with no design.
+MIN_DEPTH_M = 1.0
 
 #: The programme's own inputs and the value each starts at.
 _PROGRAMME = {"cost_prog_n": 10, "cost_prog_km": 15.0, "cost_prog_success": 80.0}
@@ -189,10 +193,16 @@ def render() -> None:
     # design can change while this page is not on screen, so that is done by
     # shared.refresh_derived, before any page runs (cost_design_sig).
 
+    # a project file can hold a depth the box does not take, and Streamlit
+    # puts the box back to its start without a word
+    held = st.session_state.get("cost_depth")
+    if held is not None and not MIN_DEPTH_M <= held <= MAX_TOTAL_DEPTH_M:
+        st.warning(plain(phrase("costing.depth_outside", depth=held, low=MIN_DEPTH_M, high=MAX_TOTAL_DEPTH_M)))
+
     col1, col2, col3 = st.columns(3)
     with col1:
         st.number_input(
-            "Total depth (m)", min_value=1.0,
+            "Total depth (m)", min_value=MIN_DEPTH_M, max_value=MAX_TOTAL_DEPTH_M,
             value=float(design.total_depth_m) if use_design else COSTING_DEFAULTS["cost_depth"],
             step=1.0, key="cost_depth", disabled=use_design,
         )
