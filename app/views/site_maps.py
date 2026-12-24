@@ -72,6 +72,7 @@ from groundwater.waterpoints import DEFAULT_SEARCH_RADIUS_M
 from shared import (
     app_config,
     as_typed,
+    borehole_site,
     discard_terrain_result,
     _file_stem,
     kept_portfolio,
@@ -83,7 +84,6 @@ from shared import (
     _working,
     _offer_raster,
     save_upload,
-    site_from_state,
     workdir,
 )
 
@@ -367,7 +367,7 @@ def render() -> None:
         "this survey's own soundings. The area maps embed automatically "
         "into the geophysical survey and handover reports."
     )
-    site = site_from_state()
+    site = borehole_site()
     if site.latlon is None:
         st.info(
             "Enter the GPS coordinates (UTM East, North and zone) in the "

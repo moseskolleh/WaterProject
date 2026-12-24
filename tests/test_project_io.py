@@ -369,6 +369,29 @@ def test_a_hand_edited_project_file_fails_as_a_message_not_a_traceback():
     assert b"format: groundwater-toolkit-project" in saved
 
 
+def test_the_sheets_that_went_with_their_hole_are_saved():
+    """A pumping test and a water sample go with the hole they name when
+    another hole's log is loaded, and are promised back with its log: a
+    project saved then has them, and the discharges typed for the test."""
+    session = {
+        "meta_community": "Masiaka",
+        "sheets_away": {("rokel", "bh-9"): {"pump": {"name": "test.xlsx", "bytes": b"PK 1"},
+                                            "wq": {"sample": "dr_timbo/dr_timbo_water_quality.xlsx"}}},
+        "pump_discharges": {"Rokel; BH-9; step": {"q_1": 1.5, "q_2": 0.0}},
+    }
+    saved = serialize_project(session, "0.3.0")
+    updates = deserialize_project(saved)
+    assert updates["sheets_away"] == session["sheets_away"]
+    assert updates["pump_discharges"] == {"Rokel; BH-9; step": {"q_1": 1.5}}
+    assert {"sheets_away", "pump_discharges"} <= set(stale_on_load(session))
+    # none is a project without either key, and a damaged one is left out
+    assert not {"sheets_away", "pump_discharges"} & set(deserialize_project(serialize_project({}, "0.3.0")))
+    odd = saved.replace(b"UEsgMQ==", b"[]").replace(b"q_1: 1.5", b"q_1: many")
+    assert odd != saved
+    back = deserialize_project(odd)
+    assert back["sheets_away"][("rokel", "bh-9")].keys() <= {"pump", "wq"} and "pump_discharges" not in back
+
+
 def test_a_browser_app_project_file_yields_its_summary():
     """The browser app saves .gwt.json; JSON is YAML, and its summary block
     has the same schema, so the Streamlit portfolio page can pool it."""

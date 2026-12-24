@@ -131,8 +131,8 @@
        * for other holes, by key: see takeHole */
       hole: '', holes: {},
       /* the hole the site details are of, with its names as its log has them,
-       * those of the details that its sheets gave, the details put away for
-       * other holes, by key, and their tests and samples, by name: see
+       * what its sheets say of each detail, the details put away for other
+       * holes, by key, and their tests and samples, by name: see
        * takeSite and takeSheets */
       siteOf: { hole: '', log: null, given: {}, others: {}, sheets: {} },
       costing: {

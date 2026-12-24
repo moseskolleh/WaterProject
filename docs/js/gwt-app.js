@@ -131,8 +131,8 @@
        * for other holes, by key: see takeHole */
       hole: '', holes: {},
       /* the hole the site details are of, with its names as its log has them,
-       * those of the details that its sheets gave, the details put away for
-       * other holes, by key, and their tests and samples, by name: see
+       * what its sheets say of each detail, the details put away for other
+       * holes, by key, and their tests and samples, by name: see
        * takeSite and takeSheets */
       siteOf: { hole: '', log: null, given: {}, others: {}, sheets: {} },
       costing: {
@@ -912,10 +912,13 @@
     });
     if (changed) store.set('site', site);
     if (!derived.log || store.get('hole') !== held.hole) return;
-    /* what the sheets of this hole say, to be told later from what was typed */
+    /* What the sheets of this hole say, to tell from it later what was typed.
+     * It is kept as they say it, whatever stands in the box now, so that a
+     * project opened again is the one that was saved. */
     var given = {};
     Object.keys(site).forEach(function (key) {
-      if (sheets.some(function (sheet) { return sheet.site[key] === site[key]; })) given[key] = site[key];
+      var said = sheets.map(function (sheet) { return sheet.site[key]; }).filter(filled);
+      if (said.length) given[key] = said;
     });
     store.set('siteOf', Object.assign({ others: {} }, held, { given: given }));
   }
@@ -1004,7 +1007,7 @@
       var next = own.site || Object.assign({}, site);
       var says = log.site || {}, village = S.normaliseKey(site.community) === S.normaliseKey(says.community);
       if (!own.site) Object.keys(site).forEach(function (key) {
-        var typed = filled(site[key]) && site[key] !== given[key];
+        var typed = filled(site[key]) && (given[key] || []).indexOf(site[key]) < 0;
         var stays = corrected ? typed
           : OF_THE_VILLAGE.indexOf(key) >= 0 ? village && (typed || !filled(says[key]))
             : OF_THE_HOLE.indexOf(key) < 0 && typed && !filled(says[key]);
@@ -1423,8 +1426,13 @@
    * did. Resolves once any inversion it needed is in. */
   async function loadProject(text) {
     var payload = JSON.parse(text);
-    var state = payload.state || payload;
-    if (!state || typeof state !== 'object') throw new Error('not a project file');
+    var state = payload && (payload.state || payload);
+    /* Every project has its site details. Any other JSON file, a map's or a
+     * list of reports, opened as an empty project in the place of the one in
+     * hand. */
+    if (!state || !state.site || typeof state.site !== 'object') {
+      throw new Error('there are no site details in it. The project in hand is as it was.');
+    }
     var schema = payload.state ? C.payloadSchema(payload) : 1;
     /* a file of a later schema says so instead of half-loading in silence */
     var newer = schema > C.PROJECT_SCHEMA;

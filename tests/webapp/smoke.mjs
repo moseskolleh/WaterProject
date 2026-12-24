@@ -1895,6 +1895,19 @@ await withPage(async (page, base, consoleErrors) => {
   check('photo evidence: an older project opens and says its photographs have no recorded provenance',
     old.shows && old.held && old.report && !old.invented, JSON.stringify(old));
 
+  // a JSON file that is no project, such as a map the app itself exports,
+  // opened as an empty one in the place of the project in hand
+  const noProject = await page.evaluate(async () => {
+    const app = window.GWT.app, before = JSON.stringify(app.store.state), refused = [];
+    for (const text of ['{"type":"FeatureCollection","features":[]}', '{"state":{"meta_community":"Rokel"}}',
+      '{"reports":[]}', '[1,2]', 'null']) {
+      await app.loadProject(text).then(() => refused.push(false), () => refused.push(true));
+    }
+    return { refused: refused.join(), same: JSON.stringify(app.store.state) === before };
+  });
+  check('project: a JSON file that is no project is refused, and the project in hand stays',
+    noProject.refused === 'true,true,true,true,true' && noProject.same, JSON.stringify(noProject));
+
   // the ledger of predictions and outcomes (PLAN.md step 5.1): saved at the
   // top of the project file, where the Python app writes it, with its
   // identity, under schema 4;
@@ -2622,6 +2635,8 @@ await withPage(async (page, base, consoleErrors) => {
       return [document.querySelector('#page-host .upload-zone').textContent].concat(toasts());
     };
     const wrong = await drop('readme.txt', 'not a sheet');
+    // without the first hole's test and sample, which go with it and are told of on their own
+    app.store.set('sources', { drilling: app.store.get('sources').drilling });
     const right = await drop('log.xlsx', window.GWT.support.base64ToBytes(await window.__drillingLog('2026-01-10', '')));
     document.querySelectorAll('.toast').forEach((t) => t.remove());
     app.store.replace(JSON.parse(project));

@@ -96,6 +96,13 @@ def _named(log) -> tuple[str, str, str]:
     return log.site.community, log.borehole_ref, f"{log.total_depth_m:g} m" if log.total_depth_m else ""
 
 
+def hole_names(sheet) -> tuple[str, str]:
+    """The community and the reference a sheet names its hole by, to be
+    compared with another's: two sheets with both, and both the same, are of
+    one hole."""
+    return sheet.site.community.strip().casefold(), sheet.borehole_ref.strip().casefold()
+
+
 def key_among(kept, log) -> str:
     """The key ``log``'s hole has among those of ``kept``: its own, or that
     of another reading of its log, which names the same community and the same
@@ -178,7 +185,7 @@ def take_site(session: MutableMapping, log, blank: dict) -> bool:
     same reference is the same hole's, corrected.
     """
     held, hole, same = session.get(SITE_OF) or ("", "", ""), hole_key(log), same_place(session, log)
-    named = tuple(name.strip().casefold() for name in _named(log)[:2])
+    named = hole_names(log)
     if hole != "borehole":
         session[SITE_OF] = (hole, *named)
     if same or (all(named) and tuple(held[1:]) == named):
@@ -247,7 +254,8 @@ def take_test(session: MutableMapping, test) -> None:
     thing typed, so that a second borehole was analysed at the discharges of
     the first."""
     key = pump_test_key(test)
-    last, session[TEST_IN_HAND] = session.get(TEST_IN_HAND, ""), key
+    last = session.get(TEST_IN_HAND, "")
+    session[TEST_IN_HAND] = key
     if last in (None, key):
         return
     others = dict(session.get(DISCHARGES) or {})

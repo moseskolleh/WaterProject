@@ -26,6 +26,7 @@ from groundwater.text import phrase, phrase_table
 from groundwater.utils import and_join, fmt_usd
 
 from shared import (
+    borehole_site,
     COSTING_DEFAULTS,
     app_config,
     cached_rates,
@@ -45,7 +46,6 @@ from shared import (
     report_gate,
     show_flags,
     show_measurements,
-    site_from_state,
     spine_decisions,
     survey_measurements,
     table_height,
@@ -154,7 +154,7 @@ def _offer_files(estimate, boq_path, kept_spread, measurements) -> None:
             report_path = build_cost_report(
                 CostReportInputs(
                     estimate=estimate,
-                    site=site_from_state(),
+                    site=borehole_site(),
                     figures_dir=workdir(),
                     readiness=_cost_gate,
                     programme=programme[0] if programme else None,

@@ -27,8 +27,10 @@ page's contractor scorecards (:func:`groundwater.scorecards.works_record`),
 which both apps write alike; and ``depth_spine``: where the analyst moved
 the screens on the Depth Spine and the decisions signed there, by borehole,
 with what was typed for a borehole that is no longer the one in hand
-(:mod:`groundwater.depth_spine.kept`). Like the cache, each is a key a
-toolkit that predates it ignores.
+(:mod:`groundwater.depth_spine.kept`); and ``sheets_away`` and
+``pump_discharges``: the pumping tests and the water samples that went with
+such a borehole, and the discharges typed for its test. Like the cache, each
+is a key a toolkit that predates it ignores.
 """
 
 from __future__ import annotations
@@ -102,7 +104,7 @@ RESET_ON_LOAD_KEYS = (
     "issued_documents",
     "ledger_drilled_pick",
     "hole_in_hand", "site_hole", "asset_hole", "asset_draft",
-    "pump_test_in_hand", "pump_discharges",
+    "pump_test_in_hand", "pump_discharges", "sheets_away",
     "rates_overrides", "programme_estimate",
     "topo_path", "topo_source", "topo_report", "topo_inputs", "terrain_result", "profile_path",
     "map_paths", "subsurface_paths", "section_path", "pseudosection_path",
@@ -170,6 +172,45 @@ def _decode_source(stored: dict) -> dict | None:
     if stored.get("sample"):
         return {"sample": str(stored["sample"])}
     return None
+
+
+def _save_sheets(away) -> list[dict]:
+    """The pumping tests and the water samples that went with the hole they
+    name, by its community and its reference, as the project file has them."""
+    out = []
+    for (community, ref), held in (away or {}).items():
+        files = {str(key): encoded for key, source in held.items() if (encoded := _encode_source(source))}
+        if files:
+            out.append({"community": community, "ref": ref, "files": files})
+    return out
+
+
+def _load_sheets(stored) -> dict[tuple[str, str], dict]:
+    """:func:`_save_sheets` read back. What is damaged is left out."""
+    out: dict[tuple[str, str], dict] = {}
+    for entry in stored if isinstance(stored, list) else []:
+        files = entry.get("files") if isinstance(entry, dict) else None
+        if not isinstance(files, dict):
+            continue
+        held = {key: source for key in ("pump", "wq") if (source := _decode_source(files.get(key) or {}))}
+        if held:
+            out[str(entry.get("community") or ""), str(entry.get("ref") or "")] = held
+    return out
+
+
+def _discharges(held) -> dict[str, dict[str, float]]:
+    """The discharges typed for the pumping tests that are not the one in
+    hand, by test; the one in hand has its own under ``q_*``."""
+    out: dict[str, dict[str, float]] = {}
+    for test, boxes in held.items() if isinstance(held, dict) else ():
+        typed = {
+            str(box): float(q) for box, q in (boxes.items() if isinstance(boxes, dict) else ())
+            if str(box).startswith("q_") and isinstance(q, (int, float)) and not isinstance(q, bool)
+            and math.isfinite(q) and q > 0
+        }
+        if typed:
+            out[str(test)] = typed
+    return out
 
 
 def committee_records(data) -> list[dict]:
@@ -338,6 +379,12 @@ def serialize_project(session: dict, version: str) -> bytes:
     kept = clean_kept(session.get(KEPT))
     if kept:
         payload["depth_spine"] = kept
+    away = _save_sheets(session.get("sheets_away"))
+    if away:
+        payload["sheets_away"] = away
+    discharges = _discharges(session.get("pump_discharges"))
+    if discharges:
+        payload["pump_discharges"] = discharges
     return yaml.safe_dump(payload, sort_keys=True).encode("utf-8")
 
 
@@ -428,7 +475,8 @@ def deserialize_project(raw: bytes) -> dict:
 
     Raises ValueError if the bytes are not a valid project file. The returned
     dict may include ``rates_overrides`` (dict) and ``committee`` (list of
-    dict rows) alongside the scalar input keys.
+    dict rows) alongside the scalar input keys, and has ``unread`` where the
+    file holds inputs and none of them is this app's.
     """
     try:
         payload = yaml.safe_load(raw.decode("utf-8"))
@@ -462,11 +510,18 @@ def _updates_from_payload(payload: dict) -> dict:
             value, (str, int, float, bool)
         ):
             updates[str(key)] = value
+    # The browser app keeps the inputs and the data files in a form of its
+    # own, under the same key. Its file is read for the tables that pool
+    # projects; as the project in hand it would be an empty one.
+    unread = bool(payload["state"]) and not updates and not payload.get("sources")
+
     # supervision answers saved before the checklist CSV carried stable ids
     # are keyed by position; carry them onto the questions they answered
     from .supervision.checklists import migrate_response_keys
 
     updates = migrate_response_keys(updates)
+    if unread:
+        updates["unread"] = True
     if warnings:
         updates["warnings"] = warnings
 
@@ -528,6 +583,12 @@ def _updates_from_payload(payload: dict) -> dict:
     kept = clean_kept(payload.get("depth_spine"))
     if kept:
         updates[KEPT] = kept
+    away = _load_sheets(payload.get("sheets_away"))
+    if away:
+        updates["sheets_away"] = away
+    discharges = _discharges(payload.get("pump_discharges"))
+    if discharges:
+        updates["pump_discharges"] = discharges
 
     # always, so a loaded project never keeps the outgoing one's ledger; a
     # hand-edited entry is dropped or blanked, not raised
