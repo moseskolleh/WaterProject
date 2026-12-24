@@ -435,8 +435,9 @@ def test_a_section_carries_the_ground_its_layers_are_read_as(walked):
         assert [layer["text"] for layer in layers] == [fmt_num(rho, 4) for rho in model.resistivities]
         # the half-space goes on below the figure, and no other layer does
         assert [layer["continues"] for layer in layers] == [False] * (model.n_layers - 1) + [True]
-    # each symbol once, from the top of the section down, then the dashes
-    assert ground["key"] == ["topsoil", "weathered rock, fractured", "basement rock",
+    # each symbol once, from the top of the section down, then the dashes; the
+    # dry crust on the first two is laterite, the soil on the others is soil
+    assert ground["key"] == ["laterite", "topsoil", "weathered rock, fractured", "basement rock",
                              "basement rock, fractured", "Inferred contact"]
 
 
