@@ -457,6 +457,23 @@ await withPage(async (page, base, consoleErrors) => {
     risingMain.none.card.includes('rests on no chemistry') && risingMain.none.line === null &&
     risingMain.back === 'aggressive', JSON.stringify(risingMain.none));
 
+  /* the Overview said that the project and its location were recorded, whatever was */
+  const recorded = await page.evaluate(() => {
+    const app = window.GWT.app, kept = app.store.get('site');
+    const said = (site) => {
+      app.store.set('site', Object.assign({}, kept, site));
+      app.goto('overview');
+      return document.querySelector('.stat-link .stat-note').textContent;
+    };
+    const out = [said({}), said({ easting: 708958, northing: 926355, utm_zone: '28N' }), said({ community: '' })];
+    app.store.set('site', kept);
+    app.goto('overview');
+    return out;
+  });
+  check('overview: what is recorded of the site is said, with a position, without one and with no name',
+    recorded.join() === 'Community named, no GPS position yet,Project and location recorded,No community named yet',
+    JSON.stringify(recorded));
+
   // every page renders with a full project, and figures actually draw
   const touching = [];
   for (const key of PAGES) {

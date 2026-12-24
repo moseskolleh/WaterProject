@@ -107,11 +107,10 @@
           'including the Depth Spine, the Portfolio and the scanned-sheet ' +
           'reader — and its engine is held to the Python package\'s own ' +
           'numbers by a parity check that runs on the real sample workbooks.']),
-        el('p', ['Two things read differently rather than less. The PDF ' +
+        el('p', ['One thing reads differently rather than less. The PDF ' +
           'text-layer reader here works from the layout of the words on the ' +
           'page; the server version uses pdfplumber, which finds a table from ' +
-          'the rules drawn around it. And the sign-off ledger on the Depth ' +
-          'Spine is kept in the project file rather than in a session.']),
+          'the rules drawn around it.']),
         /* and what of the terrain is not here, which "every page" would hide */
         el('p', C.phrase('terrain.python_only')),
         el('p', C.phrase('terrain.not_in_reports')),

@@ -4,7 +4,8 @@
   PAGES.overview = function () {
     var samples = GWT.data.samples || {};
     var stages = [
-      ['Site', 'site', !!store.get('site.community'), 'Project and location recorded'],
+      ['Site', 'site', !!store.get('site.community'), !store.get('site.community') ? 'No community named yet'
+        : C.sitePosition(store.get('site')) ? 'Project and location recorded' : 'Community named, no GPS position yet'],
       ['Geophysics', 'ves', pageDone('ves'),
         derived.interpretations ? derived.interpretations.length + ' soundings interpreted'
           : 'No sounding loaded'],
