@@ -726,6 +726,40 @@ def _stepped(test, pumped: list[tuple[float, float]]):
     return dataclasses.replace(test, test_type="step", steps=steps, recovery_time_min=None, recovery_level_m=None)
 
 
+def _losing(steps: int, loss: float) -> list[tuple[float, float]]:
+    return [(q, 0.9 * q + loss * q * q) for q in (1 + 0.8 * k for k in range(steps))]
+
+
+STEP_TESTS = {
+    "four and little loss": _losing(4, 0.02), "eight and little loss": _losing(8, 0.02), "eight": _losing(8, 0.3),
+    "three off the line": [(1.0, 0.8), (2.0, 2.2), (3.0, 3.0)],
+    "four off the line": [(1.0, 0.95), (1.8, 1.62), (2.6, 2.75), (3.4, 3.3)],
+    "three close together": [(1.0, 0.95), (1.2, 1.16), (1.4, 1.38), (5.0, 6.0)],
+}
+
+
+@pytest.mark.parametrize("pumped", STEP_TESTS.values(), ids=STEP_TESTS)
+def test_the_name_of_a_step_is_by_its_own_mark_and_clear_of_the_line(timbo, pumped):
+    """The line ran through the name of a step that is off it, and the names
+    of steps on a level line ran into one another."""
+    test = _stepped(timbo, pumped)
+    fig = hydraulics_plots.plot_step_test(test, analyse_pumping_test(test, PumpingConfig()).step_test)
+    assert not _collisions(fig)
+    ax = fig.axes[1]
+    frame, (line, *marks) = ax.get_window_extent(), ax.get_lines()
+    path, spots = line.get_transform().transform_path(line.get_path()), [
+        ax.transData.transform(mark.get_xydata()[0]) for mark in marks]
+    names = [text for text in ax.texts if re.fullmatch(r"(step )?\d+", text.get_text())]
+    assert [int(name.get_text().split()[-1]) for name in names] == list(range(1, len(pumped) + 1))
+    for k, name in enumerate(names):
+        box = name.get_window_extent()
+        box = box.padded(0.0, -0.15 * box.height)  # the letters, which do not fill their line
+        assert frame.x0 < box.x0 and box.x1 < frame.x1 and frame.y0 < box.y0 and box.y1 < frame.y1
+        assert not path.intersects_bbox(box, filled=False), name.get_text()
+        apart = [math.hypot(max(box.x0 - x, x - box.x1, 0), max(box.y0 - y, y - box.y1, 0)) for x, y in spots]
+        assert min(apart) == apart[k] > marks[k].get_markersize() / 2 * fig.dpi / 72, name.get_text()
+
+
 def test_more_curves_than_there_are_colours_can_be_told_apart(monkeypatch, timbo, tmp_path):
     """The seventh contractor was drawn as the first one, and the sixth step
     as the first step."""
