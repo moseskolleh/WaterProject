@@ -273,8 +273,8 @@ def _lay_out(fig, ax, points: list[MapPoint], zone: int, style: HouseStyle, titl
         foot += 9.6 * (text.get_text().count("\n") + 1) + 2.0
     if ground:
         credits = [phrase("maps.note_generalised"), *credits_for_ground(box, ())]
-        ax.text(0.5, 0.0, textwrap.fill(". ".join(c.rstrip(". ") for c in credits), 124),
-                transform=_below(fig, ax, foot), ha="center", va="top", fontsize=5.6,
+        ax.text(0.5, 0.0, textwrap.fill(". ".join(c.rstrip(". ") for c in credits), 120),
+                transform=_below(fig, ax, foot), ha="center", va="top", fontsize=5.8,
                 color=carto.INK_FAINT, linespacing=1.36)
     fig.tight_layout()
     sheet = MapSheet.over(ax, box, style, zone)

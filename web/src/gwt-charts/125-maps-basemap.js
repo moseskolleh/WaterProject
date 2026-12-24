@@ -1022,7 +1022,8 @@
 
   /* The map inside one frame: MapSheet in the Python engine, without its
    * page. `spec`: `host`, a group whose units are points and whose origin is
-   * the frame's upper left corner; `wide` and `high`, the frame in points;
+   * the frame's upper left corner; `page`, the page of mapPage or reportPage
+   * it lies on; `wide` and `high`, the frame in points;
    * `box`, the ground it shows, in degrees; for a map in a UTM zone's metres
    * `zone` and `extent`, the frame's limits in them; `right`, the points of
    * page to the right of the frame; and `plain`, for a map that carries nothing

@@ -111,6 +111,10 @@ async function faults({ width, print }) {
     });
     /* the scale, the north arrow and the inset, and what they may not cover */
     const plates = Array.from(svg.querySelectorAll('[data-furniture]'));
+    /* "25" beside "50 km" was read as 2550 km */
+    const numbers = Array.from(svg.querySelectorAll('[data-furniture="scale"] text')).map((t) => t.getBoundingClientRect())
+      .sort((a, b) => a.left - b.left);
+    if (numbers.some((box, k) => k && box.left - numbers[k - 1].right < 3)) said.push('the numbers of the scale run together');
     ['scale', 'north'].forEach((kind) => {
       if (!plates.some((plate) => plate.getAttribute('data-furniture') === kind)) said.push('no ' + kind);
     });
