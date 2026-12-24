@@ -13,64 +13,53 @@ Mountain Rural Waterloo Rural York Rural Field supervisor Drilling contractor GP
 GPS northing (UTM m) UTM zone infer from the easting 28N 29N Elevation (m) Date or paste "lat, lon"
 from a phone or handheld GPS Convert to UTM Interpreted position: 8.37587° N, 13.10237° W (converted
 from UTM zone 28) — inside Waterloo Rural chiefdom, Western Area Rural district Where the site sits
-Location map - Rokel, Western Area Rural District Rokel Rokel Western Area Rural Falaba Moyamba
-Kenema Tonkolili Karene Bo Kono Koinadugu Port Loko Pujehun Kailahun Bombali Kambia Bonthe Mount
-Bintumani 1,945 m Freetown Bendugu Bo Bonthe Kabala Kailahun Kamakwie Kambia Kenema Magburaka Makeni
-Moyamba Port Loko Pujehun Faranah Kindia Kissidougou Rokel Waanje Loffa River Mongo Jong Mafou River
-Teye G U I N E A L I B E R I A Atlantic Ocean 50 km N 13°30′W 13°W 12°30′W 12°W 11°30′W 11°W 10°30′W
-7°N 7°30′N 8°N 8°30′N 9°N 9°30′N 10°N Site Primary road District border Western Area Rural District
-River Trunk road National border Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP),
-CC BY 3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM
-(NASA/USGS) Project location within Sierra Leone PNG SVG Study area The study area at a scale where
-the distances can be read off the scale bar: the chiefdom borders, the rivers, the roads and the
-villages around the site, the survey points and any water points already found, with a thumbnail of
-the country showing where in it this is. It is the map the reports open on. Study area - Rokel B (2)
-A (1) A (1) B (2) Freetown Waterloo Pepel Koya Ribbi Maforki Kamasondo York Rural Koya Rural
-Waterloo Rural Kaffu Bullom Mountain Rural East III West III West II Adonkia Village Angola Town
-Bambara Town Community Bathurst Black Johnson During Town Fakai Futa Gbabai Gbonko-Mabuya Gloucester
-Grafton Hamilton Hastings Ibo Town Jabama John Obey Jui Kai Kent Kent Junction Kerry Town Kissi Town
-Kobbanka Lakka Ma-kimba Atlantic Ocean Sierra Leone 10 km N 13°20′W 13°15′W 13°10′W 13°05′W 13°W
-12°55′W 8°10′N 8°15′N 8°20′N 8°25′N 8°30′N 8°35′N Recommended point Primary road River VES point
-Secondary road District border Trunk road Minor road Chiefdom border Boundaries: OCHA COD-AB
-(Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and places: ©
-OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Study area with its location in Sierra
-Leone inset. Boundaries from OCHA COD-AB (CC BY 3.0 IGO); shore, rivers, roads and places ©
-OpenStreetMap contributors (ODbL). PNG SVG Geology and aquifers Report-ready context from freely
-licensed datasets: geology from the USGS Geologic Map of Africa, and aquifer type and productivity
-from the BGS Africa Groundwater Atlas. These are the same layers the geophysical survey and handover
-reports carry. Local map window (km around the site) Local hydrogeological setting - Rokel
-Unconsolidated intergranular aquifer - moderate to high productivity Basement aquifer - low
+Location map - Rokel, Western Area Rural District Rokel 50 km N 13°30′W 13°W 12°30′W 12°W 11°30′W
+11°W 10°30′W 7°N 7°30′N 8°N 8°30′N 9°N 9°30′N 10°N Site Primary road District border Western Area
+Rural District River Trunk road National border Boundaries: OCHA COD-AB (Statistics Sierra Leone,
+revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL.
+Relief: SRTM (NASA/USGS) Project location within Sierra Leone PNG SVG Study area The study area at a
+scale where the distances can be read off the scale bar: the chiefdom borders, the rivers, the roads
+and the villages around the site, the survey points and any water points already found, with a
+thumbnail of the country showing where in it this is. It is the map the reports open on. Study area
+- Rokel B (2) A (1) Sierra Leone 10 km N 13°20′W 13°15′W 13°10′W 13°05′W 13°W 12°55′W 8°10′N 8°15′N
+8°20′N 8°25′N 8°30′N 8°35′N Recommended point Primary road River VES point Secondary road District
+border Trunk road Minor road Chiefdom border Boundaries: OCHA COD-AB (Statistics Sierra Leone,
+revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL.
+Relief: SRTM (NASA/USGS) Study area with its location in Sierra Leone inset. Boundaries from OCHA
+COD-AB (CC BY 3.0 IGO); shore, rivers, roads and places © OpenStreetMap contributors (ODbL). PNG SVG
+Geology and aquifers Report-ready context from freely licensed datasets: geology from the USGS
+Geologic Map of Africa, and aquifer type and productivity from the BGS Africa Groundwater Atlas.
+These are the same layers the geophysical survey and handover reports carry. Local map window (km
+around the site) Local hydrogeological setting - Rokel Unconsolidated intergranular aquifer -
+moderate to high productivity Basement aquifer - low productivity Unconsolidated intergranular
+aquifer - moderate to high productivity Igneous intrusive aquifer - low productivity Igneous
+intrusive aquifer - low productivity Unconsolidated intergranular aquifer - moderate to high
+productivity Basement aquifer - low productivity Rokel Sierra Leone 20 km N 13°20′W 13°10′W 13°W
+12°50′W 8°10′N 8°20′N 8°30′N 8°40′N Aquifer type and productivity (BGS) Basement aquifer - low
 productivity Unconsolidated intergranular aquifer - moderate to high productivity Igneous intrusive
-aquifer - low productivity Igneous intrusive aquifer - low productivity Unconsolidated intergranular
-aquifer - moderate to high productivity Basement aquifer - low productivity Rokel Rokel Moyamba Port
-Loko Western Area Rural Western Area Urban Waterloo Lungi-Town Pepel Tintafor Rokel Atlantic Ocean
-Sierra Leone 20 km N 13°20′W 13°10′W 13°W 12°50′W 8°10′N 8°20′N 8°30′N 8°40′N Aquifer type and
-productivity (BGS) Basement aquifer - low productivity Unconsolidated intergranular aquifer -
-moderate to high productivity Igneous intrusive aquifer - low productivity Not mapped at this scale
-The not-mapped tint is land inside Sierra Leone that the source layer draws no polygon for; at this
-scale its coastal units stop short of the shore. Drawn from a 1:5,000,000 dataset: a boundary on
-this map is placed to roughly 2.5 km, which is 3% of this 80 km window. Read the contacts as
-regional context, not as mapped ground. Its publisher states these maps are "not suitable for
-providing detailed information on geology and hydrogeology at a sub-national (e.g. catchment)
-scale". Hydrogeology: BGS Africa Groundwater Atlas (OR/21/063), CC BY-SA 4.0. Boundaries: OCHA
-COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and places: ©
-OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Aquifer type and productivity (BGS Africa
-Groundwater Atlas, CC BY-SA 4.0) PNG SVG Local geological setting - Rokel Precambrian basement,
-chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Bullom Group (Q, Tb; USGS Qe)
-Bullom Group (Q, Tb; USGS Qe) Freetown Layered Complex (Jf; USGS Pi) Precambrian basement, chiefly
-Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Rokel Rokel Moyamba Port Loko Western Area
-Rural Western Area Urban Waterloo Lungi-Town Pepel Tintafor Rokel Atlantic Ocean Sierra Leone 20 km
-N 13°20′W 13°10′W 13°W 12°50′W 8°10′N 8°20′N 8°30′N 8°40′N Geological units (USGS) Bullom Group (Q,
-Tb; USGS Qe) Precambrian basement, chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm)
-Freetown Layered Complex (Jf; USGS Pi) Not mapped at this scale The source layer dates this polygon
-as Paleozoic Igneous; it is the Freetown Layered Complex, Jurassic (about 193 Ma). The boundary is
-the 1:5,000,000 one either way. The not-mapped tint is land inside Sierra Leone that the source
-layer draws no polygon for; at this scale its coastal units stop short of the shore. Drawn from a
-1:5,000,000 dataset: a boundary on this map is placed to roughly 2.5 km, which is 3% of this 80 km
-window. Read the contacts as regional context, not as mapped ground. Geology: USGS Geologic Map of
-Africa (1:5M), public domain. Lithology: Geology of Sierra Leone (Fileccia et al. 2017,
-MoWR/SALWACO, 1:600,000). Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY
-3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM
+aquifer - low productivity Not mapped at this scale The not-mapped tint is land inside Sierra Leone
+that the source layer draws no polygon for; at this scale its coastal units stop short of the shore.
+Drawn from a 1:5,000,000 dataset: a boundary on this map is placed to roughly 2.5 km, which is 3% of
+this 80 km window. Read the contacts as regional context, not as mapped ground. Its publisher states
+these maps are "not suitable for providing detailed information on geology and hydrogeology at a
+sub-national (e.g. catchment) scale". Hydrogeology: BGS Africa Groundwater Atlas (OR/21/063), CC
+BY-SA 4.0. Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO. Shore,
+rivers, roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Aquifer type
+and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0) PNG SVG Local geological setting -
+Rokel Precambrian basement, chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Bullom
+Group (Q, Tb; USGS Qe) Bullom Group (Q, Tb; USGS Qe) Freetown Layered Complex (Jf; USGS Pi)
+Precambrian basement, chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Rokel Sierra
+Leone 20 km N 13°20′W 13°10′W 13°W 12°50′W 8°10′N 8°20′N 8°30′N 8°40′N Geological units (USGS)
+Bullom Group (Q, Tb; USGS Qe) Precambrian basement, chiefly Leonean granite (LG, Lg, PLg, LM, Er,
+Lkm, Lkt; USGS pCm) Freetown Layered Complex (Jf; USGS Pi) Not mapped at this scale The source layer
+dates this polygon as Paleozoic Igneous; it is the Freetown Layered Complex, Jurassic (about 193
+Ma). The boundary is the 1:5,000,000 one either way. The not-mapped tint is land inside Sierra Leone
+that the source layer draws no polygon for; at this scale its coastal units stop short of the shore.
+Drawn from a 1:5,000,000 dataset: a boundary on this map is placed to roughly 2.5 km, which is 3% of
+this 80 km window. Read the contacts as regional context, not as mapped ground. Geology: USGS
+Geologic Map of Africa (1:5M), public domain. Lithology: Geology of Sierra Leone (Fileccia et al.
+2017, MoWR/SALWACO, 1:600,000). Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP),
+CC BY 3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM
 (NASA/USGS) Geology (USGS Geologic Map of Africa) PNG SVG Topography and terrain No elevation model
 is bundled with this app and none is downloaded (the relief behind the other maps is a picture, with
 no heights in it), so the terrain is worked out from tiles you supply: GeoTIFF tiles (.tif) in
