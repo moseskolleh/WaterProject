@@ -14,89 +14,95 @@ GPS northing (UTM m) UTM zone infer from the easting 28N 29N Elevation (m) Date 
 from a phone or handheld GPS Convert to UTM Interpreted position: 8.37587° N, 13.10237° W (converted
 from UTM zone 28) — inside Waterloo Rural chiefdom, Western Area Rural district Where the site sits
 Location map - Rokel, Western Area Rural District Rokel 50 km N 13°30′W 13°W 12°30′W 12°W 11°30′W
-11°W 10°30′W 7°N 7°30′N 8°N 8°30′N 9°N 9°30′N 10°N Site Primary road District border Western Area
-Rural District River Trunk road National border Boundaries: OCHA COD-AB (Statistics Sierra Leone,
-revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL.
-Relief: SRTM (NASA/USGS) Project location within Sierra Leone PNG SVG Study area The study area at a
-scale where the distances can be read off the scale bar: the chiefdom borders, the rivers, the roads
-and the villages around the site, the survey points and any water points already found, with a
-thumbnail of the country showing where in it this is. The thumbnail is left out where points lie in
-every corner of the map. It is the map the reports open on. Study area - Rokel B (2) A (1) Sierra
-Leone 10 km N 13°20′W 13°15′W 13°10′W 13°05′W 13°W 12°55′W 8°10′N 8°15′N 8°20′N 8°25′N 8°30′N 8°35′N
-Recommended point Primary road River VES point Secondary road District border Trunk road Minor road
-Chiefdom border Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO.
-Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Study
-area with its location in Sierra Leone inset. Boundaries from OCHA COD-AB (CC BY 3.0 IGO); shore,
-rivers, roads and places © OpenStreetMap contributors (ODbL). PNG SVG Geology and aquifers
-Report-ready context from freely licensed datasets: geology from the USGS Geologic Map of Africa,
-and aquifer type and productivity from the BGS Africa Groundwater Atlas. These are the same layers
-the geophysical survey and handover reports carry. Local map window (km around the site) Local
-hydrogeological setting - Rokel Unconsolidated intergranular aquifer - moderate to high productivity
-Basement aquifer - low productivity Unconsolidated intergranular aquifer - moderate to high
-productivity Igneous intrusive aquifer - low productivity Igneous intrusive aquifer - low
+11°W 10°30′W 7°N 7°30′N 8°N 8°30′N 9°N 9°30′N 10°N Site Wide river, creek or lake River Western Area
+Rural District Trunk road National border Sea or estuary Primary road District border Boundaries:
+OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and
+places: © OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Project location within Sierra
+Leone PNG SVG Study area The study area at a scale where the distances can be read off the scale
+bar: the chiefdom borders, the rivers, the roads and the villages around the site, the survey points
+and any water points already found, with a thumbnail of the country showing where in it this is. The
+thumbnail is left out where points lie in every corner of the map. It is the map the reports open
+on. Study area - Rokel B (2) A (1) Sierra Leone 10 km N 13°20′W 13°15′W 13°10′W 13°05′W 13°W 12°55′W
+8°10′N 8°15′N 8°20′N 8°25′N 8°30′N 8°35′N Recommended point Wide river, creek or lake Secondary road
+District border VES point Trunk road Minor road Chiefdom border Sea or estuary Primary road River
+Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers,
+roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Study area with its
+location in Sierra Leone inset. Boundaries from OCHA COD-AB (CC BY 3.0 IGO); shore, rivers, roads
+and places © OpenStreetMap contributors (ODbL); relief from SRTM (NASA/USGS). PNG SVG Geology and
+aquifers Report-ready context from freely licensed datasets: geology from the USGS Geologic Map of
+Africa, and aquifer type and productivity from the BGS Africa Groundwater Atlas. These are the same
+layers the geophysical survey and handover reports carry. Local map window (km around the site)
+Local hydrogeological setting - Rokel Unconsolidated intergranular aquifer - moderate to high
+productivity Basement aquifer - low productivity Unconsolidated intergranular aquifer - moderate to
+high productivity Igneous intrusive aquifer - low productivity Igneous intrusive aquifer - low
 productivity Unconsolidated intergranular aquifer - moderate to high productivity Basement aquifer -
 low productivity Rokel Sierra Leone 20 km N 13°20′W 13°10′W 13°W 12°50′W 8°10′N 8°20′N 8°30′N 8°40′N
-Aquifer type and productivity (BGS) Basement aquifer - low productivity Unconsolidated intergranular
-aquifer - moderate to high productivity Igneous intrusive aquifer - low productivity Not mapped at
-this scale The not-mapped tint is land inside Sierra Leone that the source layer draws no polygon
-for; at this scale its coastal units stop short of the shore. Drawn from a 1:5,000,000 dataset: a
-boundary on this map is placed to roughly 2.5 km, which is 3% of this 80 km window. Read the
-contacts as regional context, not as mapped ground. Its publisher states these maps are "not
-suitable for providing detailed information on geology and hydrogeology at a sub-national (e.g.
-catchment) scale". Hydrogeology: BGS Africa Groundwater Atlas (OR/21/063), CC BY-SA 4.0. Boundaries:
-OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and
-places: © OpenStreetMap contributors, ODbL. Relief: SRTM (NASA/USGS) Aquifer type and productivity
-(BGS Africa Groundwater Atlas, CC BY-SA 4.0) PNG SVG Local geological setting - Rokel Precambrian
-basement, chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Bullom Group (Q, Tb;
-USGS Qe) Bullom Group (Q, Tb; USGS Qe) Freetown Layered Complex (Jf; USGS Pi) Precambrian basement,
-chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Rokel Sierra Leone 20 km N 13°20′W
-13°10′W 13°W 12°50′W 8°10′N 8°20′N 8°30′N 8°40′N Geological units (USGS) Bullom Group (Q, Tb; USGS
-Qe) Precambrian basement, chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Freetown
-Layered Complex (Jf; USGS Pi) Not mapped at this scale The source layer dates this polygon as
-Paleozoic Igneous; it is the Freetown Layered Complex, Jurassic (about 193 Ma). The boundary is the
-1:5,000,000 one either way. The not-mapped tint is land inside Sierra Leone that the source layer
-draws no polygon for; at this scale its coastal units stop short of the shore. Drawn from a
-1:5,000,000 dataset: a boundary on this map is placed to roughly 2.5 km, which is 3% of this 80 km
-window. Read the contacts as regional context, not as mapped ground. Geology: USGS Geologic Map of
-Africa (1:5M), public domain. Lithology: Geology of Sierra Leone (Fileccia et al. 2017,
-MoWR/SALWACO, 1:600,000). Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY
-3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL. Relief: SRTM
-(NASA/USGS) Geology (USGS Geologic Map of Africa) PNG SVG Topography and terrain No elevation model
-is bundled with this app and none is downloaded (the relief behind the other maps is a picture, with
-no heights in it), so the terrain is worked out from tiles you supply: GeoTIFF tiles (.tif) in
-longitude and latitude, as Copernicus GLO-30 and USGS EarthExplorer SRTM tiles are published and as
-QGIS saves a clip, and SRTM-format tiles (.hgt), several tiles joined into one model. Keep the names
-the tiles came with: an .hgt tile is placed by its name alone. Copernicus GLO-30 tiles can be
-downloaded by hand from the copernicus-dem-30m bucket of the Registry of Open Data on AWS, and NASA
-SRTM and NASADEM tiles from NASA Earthdata or USGS EarthExplorer. The tiles on viewfinderpanoramas
-are void-filled compilations of several sources: declare them as Another source. The files are read
-in this browser, only the parts the window needs, and nothing is uploaded. The browser app reads
-GeoTIFF and .hgt elevation models; ESRI ASCII and XYZ grids, the topographic map over the wider map
-radius and the ground profile on the Site maps page are in the Python app. The relief, the lineament
-candidates and the survey plan go into the desk study; the topographic map and the terrain figures
-are not carried into the other reports yet. Elevation model tiles Click or drop GeoTIFF (.tif) or
-SRTM-format (.hgt) tiles here Source of the elevation model Detect from the file names Copernicus
-GLO-30 SRTM Another source Detected, a tile is credited as Copernicus GLO-30 or SRTM only when its
-name and its georeferencing agree; a source stated here wins. Radius of the square shown (km)
-Drainage threshold (km²) A drainage line starts where more than this drains to a cell. A new
-threshold redraws the lines without analysing the ground again. Analyse the terrain Interactive map
-The maps above are pictures, which is what a report needs. This writes the same survey as a GeoLibre
-project file — an open, plain-JSON map format — so it can be panned, zoomed, clicked and put over
-satellite imagery instead. GeoLibre is free and open source, and the file opens in its web app, its
-desktop app, its phone apps and in a Jupyter notebook. Nothing is uploaded: the project is assembled
-in this page and saved to this machine. With a GPS fix it also draws the separation distances as
-rings round the wellhead: the ground a latrine, a burial ground or another well has to stay out of.
-The Python app also keeps each continuous surface clipped to the surveyed ground, and the
-drill-target score, as a GeoTIFF for a GIS; this page draws the surfaces only as pictures. Save
-GeoLibre project Open GeoLibre Open GeoLibre and use Project → Open on the saved file, or drag it
-onto the map. A file on this machine has no address, so there is no link that can carry it; publish
-the project somewhere and it opens directly from a link. The project opens on a blank background
-rather than a basemap: switching one on is the first request it makes to the network, and that is
-your decision rather than this app's. Layer attributions travel inside the file — the aquifer layer
-is CC BY-SA 4.0, so a project carrying it inherits ShareAlike. Desk study The eleventh document, put
-together before anyone goes to the site: the geology and aquifer class under it, the terrain, its
-lineament candidates and the survey plan from the terrain analysis above, the water points the Water
-points page holds, the earlier projects the Portfolio page holds within 5 km, and the odds of a
-working borehole from the ground alone. Every copy is stamped as a pre-field document. Build the
-desk study (.docx) With the site recorded, upload the geophysical survey to choose the drilling
-point. Geophysics →
+Aquifer type and productivity (BGS) Basement aquifer - low productivity Trunk road Igneous intrusive
+aquifer - low productivity Primary road Unconsolidated intergranular aquifer - moderate to high
+productivity Secondary road Not mapped at this scale River Sea or estuary District border Wide
+river, creek or lake The not-mapped tint is land inside Sierra Leone for which the source layer
+gives no rock or aquifer: at this scale its units stop short of the shore, and some valleys and
+estuaries are drawn as open water. Drawn from a 1:5,000,000 dataset: a boundary on this map is
+placed to roughly 2.5 km, which is 3% of this 80 km window. Read the contacts as regional context,
+not as mapped ground. Its publisher states these maps are "not suitable for providing detailed
+information on geology and hydrogeology at a sub-national (e.g. catchment) scale". Hydrogeology: BGS
+Africa Groundwater Atlas (OR/21/063), CC BY-SA 4.0. Boundaries: OCHA COD-AB (Statistics Sierra
+Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap
+contributors, ODbL. Relief: SRTM (NASA/USGS) Aquifer type and productivity (BGS Africa Groundwater
+Atlas, CC BY-SA 4.0) PNG SVG Local geological setting - Rokel Precambrian basement, chiefly Leonean
+granite (LG, Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Bullom Group (Q, Tb; USGS Qe) Bullom Group (Q, Tb;
+USGS Qe) Freetown Layered Complex (Jf; USGS Pi) Precambrian basement, chiefly Leonean granite (LG,
+Lg, PLg, LM, Er, Lkm, Lkt; USGS pCm) Rokel Sierra Leone 20 km N 13°20′W 13°10′W 13°W 12°50′W 8°10′N
+8°20′N 8°30′N 8°40′N Geological units (USGS) Bullom Group (Q, Tb; USGS Qe) Trunk road Freetown
+Layered Complex (Jf; USGS Pi) Primary road Precambrian basement, chiefly Leonean granite (LG, Lg,
+PLg, LM, Er, Lkm, Lkt; USGS pCm) Secondary road Not mapped at this scale River Sea or estuary
+District border Wide river, creek or lake The source layer dates this polygon as Paleozoic Igneous;
+it is the Freetown Layered Complex, Jurassic (about 193 Ma). The boundary is the 1:5,000,000 one
+either way. The not-mapped tint is land inside Sierra Leone for which the source layer gives no rock
+or aquifer: at this scale its units stop short of the shore, and some valleys and estuaries are
+drawn as open water. Drawn from a 1:5,000,000 dataset: a boundary on this map is placed to roughly
+2.5 km, which is 3% of this 80 km window. Read the contacts as regional context, not as mapped
+ground. Geology: USGS Geologic Map of Africa (1:5M), public domain. Lithology: Geology of Sierra
+Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000). Boundaries: OCHA COD-AB (Statistics Sierra
+Leone, revised by WFP), CC BY 3.0 IGO. Shore, rivers, roads and places: © OpenStreetMap
+contributors, ODbL. Relief: SRTM (NASA/USGS) Geology (USGS Geologic Map of Africa) PNG SVG
+Topography and terrain No elevation model is bundled with this app and none is downloaded. The
+relief behind the maps is a coloured picture of about 1 km a cell, not an elevation model: nothing
+in the toolkit is calculated from it, and it is too coarse to site a borehole by. The terrain is
+worked out from tiles you supply: GeoTIFF tiles (.tif) in longitude and latitude, as Copernicus
+GLO-30 and USGS EarthExplorer SRTM tiles are published and as QGIS saves a clip, and SRTM-format
+tiles (.hgt), several tiles joined into one model. Keep the names the tiles came with: an .hgt tile
+is placed by its name alone. Copernicus GLO-30 tiles can be downloaded by hand from the
+copernicus-dem-30m bucket of the Registry of Open Data on AWS, and NASA SRTM and NASADEM tiles from
+NASA Earthdata or USGS EarthExplorer. The tiles on viewfinderpanoramas are void-filled compilations
+of several sources: declare them as Another source. The files are read in this browser, only the
+parts the window needs, and nothing is uploaded. The browser app reads GeoTIFF and .hgt elevation
+models; ESRI ASCII and XYZ grids, the topographic map over the wider map radius and the ground
+profile on the Site maps page are in the Python app. The relief, the lineament candidates and the
+survey plan go into the desk study; the topographic map and the terrain figures are not carried into
+the other reports yet. Elevation model tiles Click or drop GeoTIFF (.tif) or SRTM-format (.hgt)
+tiles here Source of the elevation model Detect from the file names Copernicus GLO-30 SRTM Another
+source Detected, a tile is credited as Copernicus GLO-30 or SRTM only when its name and its
+georeferencing agree; a source stated here wins. Radius of the square shown (km) Drainage threshold
+(km²) A drainage line starts where more than this drains to a cell. A new threshold redraws the
+lines without analysing the ground again. Analyse the terrain Interactive map The maps above are
+pictures, which is what a report needs. This writes the same survey as a GeoLibre project file — an
+open, plain-JSON map format — so it can be panned, zoomed, clicked and put over satellite imagery
+instead. GeoLibre is free and open source, and the file opens in its web app, its desktop app, its
+phone apps and in a Jupyter notebook. Nothing is uploaded: the project is assembled in this page and
+saved to this machine. With a GPS fix it also draws the separation distances as rings round the
+wellhead: the ground a latrine, a burial ground or another well has to stay out of. The Python app
+also keeps each continuous surface clipped to the surveyed ground, and the drill-target score, as a
+GeoTIFF for a GIS; this page draws the surfaces only as pictures. Save GeoLibre project Open
+GeoLibre Open GeoLibre and use Project → Open on the saved file, or drag it onto the map. A file on
+this machine has no address, so there is no link that can carry it; publish the project somewhere
+and it opens directly from a link. The project opens on a blank background rather than a basemap:
+switching one on is the first request it makes to the network, and that is your decision rather than
+this app's. Layer attributions travel inside the file — the aquifer layer is CC BY-SA 4.0, so a
+project carrying it inherits ShareAlike. Desk study The eleventh document, put together before
+anyone goes to the site: the geology and aquifer class under it, the terrain, its lineament
+candidates and the survey plan from the terrain analysis above, the water points the Water points
+page holds, the earlier projects the Portfolio page holds within 5 km, and the odds of a working
+borehole from the ground alone. Every copy is stamped as a pre-field document. Build the desk study
+(.docx) With the site recorded, upload the geophysical survey to choose the drilling point.
+Geophysics →

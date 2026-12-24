@@ -193,12 +193,13 @@ this overstates what it adds. The cost of each measurement is a provisional figu
 with no recorded source, and the likelihood ratios are provisional too. Drill-target suitability
 Easting (m), UTM zone 28N / WGS84 Northing (m) 5 km N A (1) Rank 1, weighted 48 Good suitability E
 708958 N 926355 B (2) Rank 2, weighted 29 Good suitability Drilling suitability, confidence weighted
-(0-100) recommended drill target surveyed point The ground is drawn to about 40 m: it is there to
-find the survey by, not to measure from. Shore, rivers, roads and places: © OpenStreetMap
-contributors, ODbL. Relief: SRTM (NASA/USGS) Drill-target suitability of the surveyed points,
-coloured by the confidence-weighted score; greener is more suitable. Each point is labelled with its
-rank and weighted score, and, where the map has room, with the grade of its suitability before the
-confidence discount, as in the table above. The star is the recommended target, A (1), with its grid
+(0-100) recommended drill target surveyed point Sea or estuary Wide river, creek or lake Trunk road
+Primary road Secondary road Minor road River The ground is drawn to about 40 m: it is there to find
+the survey by, not to measure from. Shore, rivers, roads and places: © OpenStreetMap contributors,
+ODbL. Relief: SRTM (NASA/USGS) Drill-target suitability of the surveyed points, coloured by the
+confidence-weighted score; greener is more suitable. Each point is labelled with its rank and
+weighted score, and, where the map has room, with the grade of its suitability before the confidence
+discount, as in the table above. The star is the recommended target, A (1), with its grid
 coordinates. PNG SVG Predictions and outcomes What the survey predicts at each point, written down
 now, so it can be set beside what the borehole finds and the method can learn from the holes drilled
 with it. A prediction recorded before drilling is kept as it was made once the borehole is drilled.
