@@ -3134,6 +3134,51 @@ await withPage(async (page, base, consoleErrors) => {
     seasonal.doc.includes('the pump is fitted once'),
     seasonal.doc.length + ' chars');
 
+  /* The asset record, the documents issued and the identifier on the plate are
+   * one borehole's: another hole's log does not inherit them, and they are
+   * there again with their own. */
+  const recordsOf = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, C = window.GWT.core;
+    const project = JSON.stringify(app.store.state);
+    const load = async (community, ref, easting, northing) => {
+      const rows = [['BOREHOLE DRILLING LOG'], ['Community', community, 'Borehole Ref. No.', ref],
+        ['GPS Coordinate East', easting, 'GPS Coordinate North', northing],
+        ['UTM Zone (28N or 29N)', '28N', 'Total depth (m)', 70], [],
+        ['Depth interval (m)', 'From time', 'To time', 'Penetration rate (m/min)',
+          'Sample / lithology description', 'Drilling diameter (in)', 'Water strike depth (m)'],
+        ['0-30', '', '', '', 'highly weathered granite', 6.5, ''],
+        ['30-70', '', '', '', 'fractured granite', 6.5, 40]];
+      const b64 = S.bytesToBase64(await S.writeXlsx([{ name: 'Drilling Log', rows }]));
+      app.store.set('sources', { drilling: { name: 'log.xlsx', b64 } });
+      await app.recompute();
+      const asset = app.store.get('asset') || {};
+      return [asset.asset_id || '', (asset.events || []).length, app.store.get('issued').length,
+        app.store.get('handover').assetId].join('|');
+    };
+    app.store.replace(app.blankState());
+    const out = { first: await load('Masiaka', 'BH-1', 708958, 923456) };
+    out.id = C.mintAssetId(app.derived.log.site);
+    const sha256 = 'ab'.repeat(32);
+    app.store.set('asset', C.assetFromDict({ asset_id: out.id, community: 'Masiaka',
+      events: [{ when: '2026-01-10', kind: 'commissioned' }] }));
+    app.store.set('issued', C.cleanIssueRecords([{ code: C.documentCode(sha256), sha256, kind: 'handover',
+      title: 'Handover', issued_on: '2026-01-10', readiness: 'ready' }]));
+    app.store.set('handover.assetId', 'PLATE 1');
+    out.corrected = await load('Masiaka', 'BH-1a', 708958, 923456);
+    out.second = await load('Rokel', 'BH-1', 700100, 930200);
+    app.goto('handover');
+    out.sheet = document.querySelector('#page-host').textContent.includes('PLATE 1');
+    out.back = await load('Masiaka', 'BH-1', 708958, 923456);
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('records: the asset record, the documents and the plate stay with their borehole',
+    recordsOf.first === '|0|0|' && recordsOf.corrected === `${recordsOf.id}|1|1|PLATE 1` &&
+    recordsOf.second === '|0|0|' && !recordsOf.sheet && recordsOf.back === recordsOf.corrected,
+    JSON.stringify(recordsOf));
+
   // --- the asset registry --------------------------------------------------
   // The identifier is derived from the position, the history is append-only
   // and merges by content, and nothing counts as working until something

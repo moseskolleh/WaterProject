@@ -3318,6 +3318,57 @@ def _another_villages(log: bytes, community: str = "Masiaka", cells=()) -> bytes
     return out.getvalue()
 
 
+def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
+    """The details typed in the sidebar win over what the sheets say, and
+    stayed when another borehole's log was loaded: its handover report handed
+    over the last one's village, at the last one's position, while its
+    completion report named its own. Whoever issued a report of the last one
+    with something outstanding stood for the next one's as well."""
+    from docx import Document
+
+    from groundwater.registry import asset_from_dict
+
+    timbo = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    east, north, ref = "GPS Coordinate East", "GPS Coordinate North", "Borehole Ref. No."
+    one = _another_villages(timbo, cells=[(east, 708958), (north, 923456)])
+    two = _another_villages(timbo, "Rokel", [(east, 700100), (north, 930200), (ref, "BH-9")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def log(blob: bytes) -> dict:
+        goto(at, "Borehole design")
+        at.file_uploader(key="upload_log").set_value(("log.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        return {key: at.session_state[key] for key in typed}
+
+    typed = {"meta_community": "Masiaka Town", "meta_easting": 709000.0, "meta_northing": 923500.0,
+             "meta_client": "The District Council", "meta_supervisor": "A. Kamara", "meta_zone": "28N"}
+    log(one)
+    # the position is the log's, in the log's zone, though the box says 29N
+    assert asset_from_dict(at.session_state["asset_record"]).latlon == pytest.approx((8.35, -13.10), abs=0.01)
+    for key, value in typed.items():
+        at.session_state[key] = value
+    at.run()
+    override = {"yield_established": {"reason": "Interim issue", "by": "A. Kamara"}}
+    at.session_state["_override_completion"] = override
+    # the same borehole's log, corrected, leaves them where they are
+    assert log(_another_villages(timbo, cells=[(east, 708950), (north, 923456)])) == typed
+    # another's takes away what is of the borehole and what its own log says
+    # (its client); who supervises the project is said nowhere else
+    assert log(two) == {**typed, "meta_community": "", "meta_easting": 0.0, "meta_northing": 0.0, "meta_client": ""}
+    assert "_override_completion" not in at.session_state
+    goto(at, "Handover")
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join(p.text for p in Document(report).paragraphs)
+    assert "\nat Rokel, Western Area Rural District\n" in said and "Masiaka" not in said
+    # and they are there again with their borehole
+    assert log(one) == typed and at.session_state["_override_completion"] == override
+
+
 def test_the_asset_record_is_of_the_borehole_in_hand(sample_data):
     """The record drafted from the first position there was stayed for good.
     With another borehole's log loaded, the handover sheet and the project
@@ -3376,14 +3427,18 @@ def test_the_asset_record_is_of_the_borehole_in_hand(sample_data):
     assert not at.session_state["issued_documents"] and "handover_built" not in at.session_state
     goto(at, "Handover")
     assert at.text_input(key="ho_sheet_asset").value == second.asset_id
-    # an identifier typed is not taken away
-    at.text_input(key="ho_sheet_asset").set_value("")
+    # an identifier typed stays, and is of the borehole it was typed for
+    at.text_input(key="ho_sheet_asset").set_value("PLATE 9")
     at.run()
-    assert at.text_input(key="ho_sheet_asset").value == ""
+    goto(at, "Overview")
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == "PLATE 9"
     again = log(one)
     assert (again.asset_id, again.documents) == (first.asset_id, [issued])
     assert [event.kind for event in again.events] == ["commissioned"]
     assert at.session_state["issued_documents"] == [issued]
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == first.asset_id
 
 
 def test_a_log_that_gives_no_depth_stops_no_page(tmp_path):

@@ -101,7 +101,7 @@ RESET_ON_LOAD_KEYS = (
     "asset_record", "inversion_cache", "sup_evidence", "prediction_ledger",
     "issued_documents",
     "ledger_drilled_pick",
-    "hole_in_hand", "asset_hole", "asset_draft",
+    "hole_in_hand", "site_hole", "asset_hole", "asset_draft",
     "rates_overrides", "programme_estimate",
     "topo_path", "topo_source", "topo_report", "topo_inputs", "terrain_result", "profile_path",
     "map_paths", "subsurface_paths", "section_path", "pseudosection_path",

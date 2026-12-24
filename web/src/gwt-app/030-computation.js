@@ -111,6 +111,7 @@
     adoptSiteMetadata();
     rebuildDesign();
     rebuildCosting();
+    takeRecords();
     /* the soundings the cache could not answer, inverted without holding up
      * the page, which is drawn again once they are in */
     if (inverting) inverting().then(refresh);

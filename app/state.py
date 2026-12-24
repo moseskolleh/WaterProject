@@ -31,8 +31,9 @@ Results (plain state, written by a page or by the recompute on load)
     the Depth Spine and what they signed there, by borehole:
     ``groundwater.depth_spine.kept``, which also keeps ``_spine_taken``, the
     mark of the workspace's last act, and ``hole_in_hand``, the borehole the
-    static level and the overburden typed are for, and ``asset_hole``, the
-    one ``asset_record`` and ``issued_documents`` are of; ``asset_draft`` is
+    static level and the overburden typed are for, ``site_hole``, the one the
+    sidebar's site details are of, and ``asset_hole``, the one
+    ``asset_record`` and ``issued_documents`` are of; ``asset_draft`` is
     that record while nothing is recorded on it), the map paths (``map_paths``,
     ``subsurface_paths``, ``section_path``, ``pseudosection_path``,
     ``profile_path``, ``topo_path``, ``traverse``, ``geolibre_path``,

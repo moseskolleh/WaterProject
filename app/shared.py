@@ -50,12 +50,14 @@ from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
 from groundwater.depth_spine.kept import (
     DRAFTED,
+    SITE_OF,
     hole_key,
     place_screens,
     placed_screens,
     signed_decisions,
     take_hole,
     take_records,
+    take_site,
 )
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
@@ -872,6 +874,7 @@ def site_from_state() -> SiteMetadata:
         value = get(key, 0.0)
         return float(value) if value else None
 
+    easting, northing = num("meta_easting"), num("meta_northing")
     return SiteMetadata(
         community=get("meta_community", "") or "",
         chiefdom=get("meta_chiefdom", "") or "",
@@ -881,15 +884,25 @@ def site_from_state() -> SiteMetadata:
         contractor=get("meta_contractor", "") or "",
         supervisor=get("meta_supervisor", "") or "",
         date=get("meta_date", "") or "",
-        easting=num("meta_easting"),
-        northing=num("meta_northing"),
+        easting=easting,
+        northing=northing,
         # "Zone 28" copied into the zone cell is the zone 28, and a cell this
         # cannot read leaves the zone unrecorded - SiteMetadata.utm then
         # infers it from the easting and the checks say so - rather than
         # defaulting to 29N. A zone relabelled instead of read keeps the
-        # easting and moves the site 660 km into the next zone.
-        utm_zone=parse_utm_zone(get("meta_zone", "29N")),
+        # easting and moves the site 660 km into the next zone. The box always
+        # shows a zone, and it is of a position typed: the log's, merged under
+        # this one, had the zone nobody chose.
+        utm_zone=parse_utm_zone(get("meta_zone", "29N")) if easting or northing else None,
     )
+
+
+def borehole_site() -> SiteMetadata:
+    """The site details as a document about the borehole prints them: those
+    typed in the sidebar, and its log's where nothing is typed. The handover
+    report of a borehole whose log names its village had no village."""
+    log = st.session_state.get("drilling_log")
+    return site_from_state() if log is None else site_from_state().merged_with(log.site)
 
 
 def _project_summary() -> dict:
@@ -1903,10 +1916,6 @@ def take_log(log) -> None:
     take_hole(session, log)
     if log is not None:
         session["drilling_log"] = log
-        draft = asset_from_project(_project_state())
-        if take_records(session, hole_key(log), draft.asset_id if draft is not None else ""):
-            # the handover report built was the last hole's
-            session.pop("handover_built", None)
     # The box shows the level the design uses: the test's, unless the
     # analyst typed another. A box still at 0.0, or at the level last
     # prefilled, has not been typed over and follows the test.
@@ -1919,6 +1928,28 @@ def take_log(log) -> None:
     if (prefill, before) != (None, None) and session.get("design_swl") in (None, 0.0, before):
         # and is empty again without a test, or with one that gives no level
         session["design_swl"] = prefill or 0.0
+
+
+def _take_borehole(log) -> None:
+    """Let what is a borehole's besides its log go with the log in hand: the
+    site details typed, the names of those who had its reports issued with
+    something outstanding, its asset record and the documents issued about
+    it. Called before the sidebar is drawn, whose boxes hold the details."""
+    session = st.session_state
+    last = (session.get(SITE_OF) or [""])[0]
+    if take_site(session, log, BLANK_SITE):
+        kept = dict(session.get("_override_kept") or {})
+        # the survey is of no one hole
+        names = [f"_override_{kind}" for kind in BOREHOLE_KINDS if kind != "geophysical"]
+        # and the identifier typed for the handover sheet is on one plate
+        names += ["ho_sheet_asset", "ho_sheet_asset_prefilled"]
+        kept[last] = {name: session.pop(name) for name in names if name in session}
+        session.update(kept.pop(hole_key(log), {}))
+        session["_override_kept"] = kept
+        # the handover report built was the last hole's
+        session.pop("handover_built", None)
+    draft = asset_from_project(_project_state())
+    take_records(session, hole_key(log), draft.asset_id if draft is not None else "")
 
 
 def refresh_derived(page: str | None = None) -> None:
@@ -1935,6 +1966,8 @@ def refresh_derived(page: str | None = None) -> None:
     """
     session = st.session_state
     log = session.get("drilling_log")
+    if page is None and log is not None:
+        _take_borehole(log)
     if page != "Borehole design":
         take_log(log)
 

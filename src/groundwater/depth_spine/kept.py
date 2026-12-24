@@ -6,15 +6,17 @@ screens to, and what they signed. Both are kept in the app's session under
 the hole they belong to, as plain values the project file carries::
 
     {hole: {"screens": [(top, base), ...], "decisions": {stage: record},
-            "typed": {key: value}, "asset": record, "issued": [record, ...]}}
+            "typed": {key: value}, "site": {key: value}, "asset": record,
+            "issued": [record, ...]}}
 
 A record is what the workspace sends for a signed stage: its status
 (accepted or overridden), the value signed, what the toolkit recommended
 then, the reason where they differ, who signed, when, and whether every
-check was clear. The other three are of a hole that is no longer the one in
+check was clear. The others are of a hole that is no longer the one in
 hand: ``typed`` is what was typed for it on the app's pages
-(:func:`take_hole`), ``asset`` its asset record and ``issued`` the issue
-records of the documents built about it (:func:`take_records`).
+(:func:`take_hole`), ``site`` the site details typed (:func:`take_site`),
+``asset`` its asset record and ``issued`` the issue records of the documents
+built about it (:func:`take_records`).
 
 Pure and Streamlit-free: the functions take the session as a mapping.
 """
@@ -45,6 +47,20 @@ TYPED = ("design_swl", "cost_overburden")
 #: log the file brings.
 IN_HAND = "hole_in_hand"
 
+#: The site details typed in the sidebar, by what a log calls them: those
+#: that are one hole's own, those it shares with its village, and those that
+#: say whose project it is.
+OF_THE_HOLE = {"meta_easting": "easting", "meta_northing": "northing", "meta_zone": "utm_zone",
+               "meta_date": "date"}
+OF_THE_VILLAGE = {"meta_community": "community", "meta_chiefdom": "chiefdom",
+                  "meta_district": "district", "meta_province": "district"}
+OF_THE_PROJECT = {"meta_client": "client", "meta_project": "project",
+                  "meta_contractor": "contractor", "meta_supervisor": "supervisor"}
+
+#: The hole the site details are of: its key, with the community and the
+#: reference its log gives.
+SITE_OF = "site_hole"
+
 #: The hole whose asset record and issued documents the session holds.
 RECORDS_OF = "asset_hole"
 
@@ -56,6 +72,7 @@ DRAFTED = "asset_draft"
 STAGES = {"design": "Design", "quality": "Water quality", "costing": "Costing & BoQ"}
 
 _TEXT = ("value", "recommended", "signatory", "at", "reason")
+_SITE = {**OF_THE_HOLE, **OF_THE_VILLAGE, **OF_THE_PROJECT}
 
 
 def hole_key(log) -> str:
@@ -122,6 +139,45 @@ def take_hole(session: MutableMapping, log) -> None:
     session["cost_overburden"] = 0.0
     session.update(_depths(kept.get(hole, {}).pop("typed", None)))
     session[KEPT] = clean_kept(kept)
+
+
+def same_place(session, log) -> bool:
+    """Whether the site details are of ``log``'s hole, or can be. A file with
+    nothing of a hole in it is no other hole."""
+    held, hole = session.get(SITE_OF), hole_key(log)
+    return not held or held[0] == hole or hole == "borehole"
+
+
+def take_site(session: MutableMapping, log, blank: dict) -> bool:
+    """Let the site details typed go with the hole, as its screens do; True
+    where they were another hole's. ``blank`` holds the boxes, empty.
+
+    They stayed under the next hole's log: its handover report and its asset
+    record named the last one's village and position, and its completion
+    report, which reads the log, its own. What was typed of where the last
+    hole is goes, and comes back with its log; what was typed of the village
+    stays for another hole there, and what was typed of the project where the
+    new log says nothing of it. A log that names the same community and the
+    same reference is the same hole's, corrected.
+    """
+    held, hole, same = session.get(SITE_OF) or ("", "", ""), hole_key(log), same_place(session, log)
+    named = tuple(name.strip().casefold() for name in _named(log)[:2])
+    if hole != "borehole":
+        session[SITE_OF] = (hole, *named)
+    if same or (all(named) and tuple(held[1:]) == named):
+        return False
+    kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
+    kept.setdefault(held[0], {})["site"] = {key: session.get(key) for key in _SITE}
+    own = kept.get(hole, {}).pop("site", {})
+    stays = [key for key, name in OF_THE_PROJECT.items() if not getattr(log.site, name)]
+    village = str(session.get("meta_community") or "").strip().casefold()
+    if not own and village in ("", log.site.community.strip().casefold() or village):
+        stays += OF_THE_VILLAGE
+    # the zone has no empty box, and says nothing without a position
+    now = {**blank, **{key: session.get(key) or "" for key in stays}, **own}
+    session.update({key: value for key, value in now.items() if value or key in blank})
+    session[KEPT] = clean_kept(kept)
+    return True
 
 
 def take_records(session: MutableMapping, hole: str, asset_id: str) -> bool:
@@ -219,6 +275,9 @@ def clean_kept(value) -> dict[str, dict]:
         typed = _depths(held.get("typed"))
         if typed:
             entry["typed"] = typed
+        site = _details(held.get("site"))
+        if site:
+            entry["site"] = site
         asset = asset_from_dict(held.get("asset") or {})
         if asset is not None:
             entry["asset"] = asset.as_dict()
@@ -232,10 +291,22 @@ def clean_kept(value) -> dict[str, dict]:
 
 def _depths(typed) -> dict[str, float]:
     """The typed values that are a depth; an empty box holds none, or 0."""
-    values = {key: typed.get(key) for key in TYPED} if isinstance(typed, dict) else {}
+    return _positive(typed if isinstance(typed, dict) else {}, TYPED)
+
+
+def _positive(held: dict, keys) -> dict[str, float]:
+    values = {key: held.get(key) for key in keys}
     return {key: float(value) for key, value in values.items()
             if isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value) and value > 0}
+
+
+def _details(site) -> dict[str, float | str]:
+    """The site details typed, a zone with a position alone."""
+    held = site if isinstance(site, dict) else {}
+    out: dict[str, float | str] = {**_positive(held, ("meta_easting", "meta_northing"))}
+    texts = [key for key in _SITE if isinstance(held.get(key), str) and (key != "meta_zone" or out)]
+    return {**out, **{key: held[key] for key in texts if held[key]}}
 
 
 def _items(value) -> list:
