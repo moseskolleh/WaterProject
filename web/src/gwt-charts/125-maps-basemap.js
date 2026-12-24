@@ -1705,6 +1705,13 @@
 
     /* --- the furniture --- */
 
+    /* The lower left of a box this size in a corner of the map, or in the middle
+     * of its lower or upper edge. */
+    function plateAt(name, w, h) {
+      return { name: name, x: /left/.test(name) ? 0 : /right/.test(name) ? wide - w : (wide - w) / 2,
+        y: /lower/.test(name) ? 0 : high - h };
+    }
+
     /* The corner where a box this size, in points, hides least, its lower left,
      * and how many markers it covers there. A marker under it is the worst
      * thing it can hide, then the room for a marker's name beside it, then
@@ -1714,7 +1721,7 @@
       /** @type {any} */
       var best = null;
       among.filter(function (name) { return gone.indexOf(name) < 0; }).forEach(function (name, order) {
-        var x = /left/.test(name) ? 0 : wide - w, y = /lower/.test(name) ? 0 : high - h;
+        var place = plateAt(name, w, h), x = place.x, y = place.y;
         /* how far each marker is outside the box, in fractions of the map */
         var off = (spots || []).map(function (spot) {
           var at = toPoints(spot[0], spot[1]);
@@ -1777,7 +1784,13 @@
      * counted off it. */
     function scaleAndNorth(spots) {
       var km = scaleLength(widthKm), bar = km / widthKm * wide, two = plates(), w = two[0].w, h = two[0].h;
-      function placed(one) { return reserve(bestCorner(one.w, one.h, spots, one.among, cornersTaken), one.w, one.h); }
+      /* where a marker stands in every corner that is left, in the middle of the
+       * lower or the upper edge, before it covers one */
+      function placed(one) {
+        var at = bestCorner(one.w, one.h, spots, one.among, cornersTaken);
+        var edge = at.under ? bestCorner(one.w, one.h, spots, ['lower middle', 'upper middle'], cornersTaken) : at;
+        return reserve(edge.under < at.under ? edge : at, one.w, one.h);
+      }
       var group = plate(placed(two[0]), w, h, 'scale');
       var left = (w - bar) / 2 - bar * 0.02, foot = h * 0.76, thick = h * 0.17;
       for (var i = 0; i < 4; i++) {

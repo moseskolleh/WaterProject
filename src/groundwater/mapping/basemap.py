@@ -379,6 +379,13 @@ def _touches(a: Box, b: Box) -> bool:
     return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
 
 
+def _plate_at(name: str, wide: float, high: float) -> tuple[float, float]:
+    """The lower left of a box this size in a corner of the map, or in the
+    middle of its lower or upper edge, in fractions."""
+    x = 0.0 if "left" in name else 1.0 - wide if "right" in name else (1.0 - wide) / 2
+    return x, 0.0 if "lower" in name else 1.0 - high
+
+
 def detail_for(width_km: float) -> dict:
     """What a map this many kilometres across shows."""
     levels = style_table()["detail"]
@@ -1744,8 +1751,14 @@ class MapSheet:
     def corner(self, wide: float, high: float, points: Sequence[tuple[float, float]] = (),
                among: Sequence[str] = ("lower right", "upper left", "lower left", "upper right"),
                ) -> str:
-        """The corner where a box this size, in fractions, hides least."""
-        best, _ = self._best_corner(wide, high, points, among, self._corner_taken)
+        """The corner where a box this size, in fractions, hides least; the
+        middle of the lower or the upper edge where a marker stands in every
+        corner that is left, and none there."""
+        best, under = self._best_corner(wide, high, points, among, self._corner_taken)
+        if under:
+            edge, fewer = self._best_corner(wide, high, points, ("lower middle", "upper middle"),
+                                            self._corner_taken)
+            best = edge if fewer < under else best
         self._corner_taken.add(best)
         return best
 
@@ -1764,8 +1777,7 @@ class MapSheet:
                  if len(points) else np.zeros((0, 2)))
         best, least, under = among[0], math.inf, 0
         for order, name in enumerate(c for c in among if c not in taken):
-            x = 0.0 if "left" in name else 1.0 - wide
-            y = 0.0 if "lower" in name else 1.0 - high
+            x, y = _plate_at(name, wide, high)
             # how far each marker is outside the box, in fractions of the map
             off = np.maximum(np.maximum(x - spots[:, 0], spots[:, 0] - x - wide),
                              np.maximum(y - spots[:, 1], spots[:, 1] - y - high))
@@ -1789,8 +1801,7 @@ class MapSheet:
         """Keep a corner clear of names and of the other furniture; returns
         its lower left, in fractions."""
         self._corner_taken.add(corner)
-        x = 0.0 if "left" in corner else 1.0 - wide
-        y = 0.0 if "lower" in corner else 1.0 - high
+        x, y = _plate_at(corner, wide, high)
         frame_w, frame_h = self.frame_points
         self.names_board.take(x * frame_w, y * frame_h, (x + wide) * frame_w, (y + high) * frame_h)
         return x, y

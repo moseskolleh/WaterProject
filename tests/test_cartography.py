@@ -750,8 +750,12 @@ def test_no_point_lies_under_the_inset_the_scale_bar_or_the_arrow(monkeypatch):
 
     monkeypatch.setattr(MapSheet, "reserve", noted)
     bo, insets = _site(7.9647, -11.7383, "Bo"), []
-    for seed in range(4):
-        points, drawn = _water_points(7.9647, -11.7383, 40, 5.0, seed), {}
+    # points all over, and one in each corner, where the bar and the arrow
+    # have the middle of an edge left to stand on
+    corners = [{"lat": 7.9647 + y * 0.042, "lon": -11.7383 + x * 0.042, "kind": "water point"}
+               for x in (-1, 1) for y in (-1, 1)]
+    for seed in range(5):
+        points, drawn = _water_points(7.9647, -11.7383, 40, 5.0, seed) if seed < 4 else corners, {}
         plates.clear()
         fig = plot_study_area_map(bo, radius_km=5.0, points=points, drawn=drawn)
         ax = fig.axes[0]

@@ -249,6 +249,10 @@ async function faults({ width, print }) {
     await look('study area with points in every corner', charts.studyAreaMap({ width, site: bo,
       window: Object.assign({ radiusKm: 5, exact: true }, bo), points: [[1, 1], [1, -1], [-1, 1], [-1, -1]]
         .map(([x, y]) => ({ lon: bo.lon + x * east, lat: bo.lat + y * north, kind: 'water point' })) }), true);
+    /* and the scale bar and the arrow would each cover one of these in any corner */
+    await look('study area with points right in the corners', charts.studyAreaMap({ width, site: bo,
+      window: Object.assign({ radiusKm: 5, exact: true }, bo), points: [[1, 1], [1, -1], [-1, 1], [-1, -1]]
+        .map(([x, y]) => ({ lon: bo.lon + x * 0.042, lat: bo.lat + y * 0.042, kind: 'water point' })) }), true);
     await look('study area a sounding is outside of', charts.studyAreaMap({ width, site: rokel,
       window: Object.assign({}, local, { radiusKm: 5 }), points: soundings([peg('B (2)', 727012, 916125)]) }), true);
     /* the last longitude of this one stands close to the right edge */
@@ -510,7 +514,7 @@ await withPage(async (page, base, consoleErrors) => {
     /* a phone is known by its window, and its maps are laid out for it */
     await page.setViewportSize({ width: width < 500 ? 390 : 1360, height: 900 });
     const { names, found, districts, texts } = await page.evaluate(faults, { width, print });
-    check(`${where}: every map was drawn (${names.length})`, names.length === 29, names.join(', '));
+    check(`${where}: every map was drawn (${names.length})`, names.length === 30, names.join(', '));
     names.concat(Object.keys(found).filter((n) => !names.includes(n))).forEach((name) => {
       check(`${where}: ${name}`, !found[name], (found[name] || []).slice(0, 6).join('\n     '));
     });
