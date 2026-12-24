@@ -15,6 +15,7 @@ from dataclasses import asdict
 from itertools import combinations
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.colors import to_hex
@@ -144,7 +145,8 @@ def test_a_gap_is_judged_by_its_own_two_soundings():
     assert "VES 1 to VES 2 (900 m, about 45 times the 20 m the soundings reached)" in state["note"]
     assert ground_profile_state(interps)["runs"] == [[0], [1, 2]]
     fig = apparent_resistivity_pseudosection(soundings, traverse_profile(interps))
-    said = " ".join(" ".join(t.get_text().split()) for legend in fig.legends for t in [legend.get_title()])
+    said = " ".join(fig.legends[0].get_title().get_text().split())
+    plt.close(fig)
     assert "No colour is interpolated across VES 1 to VES 2 (900 m)" in said
 
 
@@ -162,15 +164,17 @@ def test_a_sounding_added_elsewhere_changes_nothing_between_two(longest):
 @pytest.fixture
 def drawn():
     """Draws the section of a line, and closes it when the test is done."""
-    import matplotlib.pyplot as plt
+    figures = []
 
     def draw(name):
         fig = geoelectric_section_along_traverse(_survey(LINES[name])[1])
+        figures.append(fig)
         fig.canvas.draw()
         return fig, fig.axes[0]
 
     yield draw
-    plt.close("all")
+    for fig in figures:
+        plt.close(fig)
 
 
 def _dashed(ax, colour: str = INK) -> list:
