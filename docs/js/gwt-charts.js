@@ -3767,6 +3767,53 @@
     });
   }
 
+  /* The rivers and lakes a map of this detail draws as wide as they are. */
+  function wideWater(detail) {
+    var smallest = detail.smallest_water_km / KM_PER_DEGREE;
+    return theGround().water.filter(function (line) {
+      return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= smallest;
+    });
+  }
+
+  /* Whether the outlines hold a position, clear of the holes in them. */
+  function filledAt(lines, lon, lat) {
+    return lines.reduce(function (on, line) { return insideLine(lon, lat, line) ? !on : on; }, false);
+  }
+
+  /* Whether a window has any of the ground these outlines hold, or with
+   * `outside` any that they do not. It has both where an outline crosses it. */
+  function areaIn(lines, box, outside) {
+    return drawnIn(lines, box) ||
+      filledAt(lines, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2) !== Boolean(outside);
+  }
+
+  /* Whether a part of a river is on a map of this detail as a line. The lines
+   * are drawn under the sea and the wide water, so where the map has a wide
+   * river from one side to the other it shows the water and no line. Asked
+   * every hundredth of the window along each line. */
+  function riverLineShown(detail, box) {
+    var land = theGround().land, water = wideWater(detail);
+    var step = Math.max(box[2] - box[0], box[3] - box[1]) / 100;
+    return riversShown(detail).some(function (river) {
+      return river.lines.some(function (line) {
+        var at = line.at;
+        if (!boxesMeet(line.box, box)) return false;
+        for (var i = 2; i < at.length; i += 2) {
+          var ax = at[i - 2], ay = at[i - 1], dx = at[i] - ax, dy = at[i + 1] - ay;
+          if (Math.min(ax, at[i]) >= box[2] || Math.max(ax, at[i]) <= box[0] ||
+              Math.min(ay, at[i + 1]) >= box[3] || Math.max(ay, at[i + 1]) <= box[1]) continue;
+          var pieces = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / step));
+          for (var k = 0; k < pieces; k++) {
+            var lon = ax + dx * (k + 0.5) / pieces, lat = ay + dy * (k + 0.5) / pieces;
+            if (lon > box[0] && lon < box[2] && lat > box[1] && lat < box[3] &&
+                filledAt(land, lon, lat) && !filledAt(water, lon, lat)) return true;
+          }
+        }
+        return false;
+      });
+    });
+  }
+
   /* How much of its strength the shading keeps on a map this wide. The
    * picture's cells are over 100 m on the ground: on a narrow map they are
    * blots, not hills, so the shading goes as the map closes in. */
@@ -4683,10 +4730,8 @@
       var shore = areaPath(ground.land);
       top.appendChild(svgEl('path', { d: 'M-90-90H' + tenth(wide + 90) + 'V' + tenth(high + 90) + 'H-90Z' + shore,
         'fill-rule': 'evenodd', fill: MAP_SEA, 'data-ground': 'sea' }));
-      var smallest = detail.smallest_water_km / KM_PER_DEGREE;
-      fill(top, ground.water.filter(function (line) {
-        return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= smallest;
-      }), { fill: colours.water, stroke: colours.river, 'stroke-width': 0.25, 'data-ground': 'water' });
+      fill(top, wideWater(detail), { fill: colours.water, stroke: colours.river, 'stroke-width': 0.25,
+        'data-ground': 'water' });
       if (o.surface) top.appendChild(o.surface);
       if (o.roads) {
         ['tertiary', 'secondary', 'primary', 'trunk'].forEach(function (kind) {
@@ -5432,16 +5477,27 @@
 
   /* --------------------------------------------------------------- the key */
 
-  /* The lines a map of this window draws of the ground, for its key:
-   * key_for_ground in the Python engine. Asked with what the map gives
-   * reference(), {roads, rivers}, or with `plain` for outline(), whose roads
-   * are all of one grey and which draws no river. A line is keyed where a part
-   * of it is drawn in the window, and nowhere else. The shore is not: it is
-   * the edge of the sea. */
+  /* What a map of this window draws of the ground, for its key, the areas and
+   * then the lines: key_for_ground in the Python engine. Asked with what the
+   * map gives reference(), {thematic, roads, rivers}, or with `plain` for
+   * outline(), whose roads are all of one grey and which draws no water. An
+   * area or a line is keyed where a part of it is drawn in the window, and
+   * nowhere else. The shore is the edge of the sea, and the key draws it
+   * there. */
   function keyForGround(box, borders, options) {
     if (!groundCovers(box)) return [];
-    var o = Object.assign({ roads: true, rivers: true, plain: false }, options);
+    var o = Object.assign({ thematic: false, roads: true, rivers: true, plain: false }, options);
     var ground = theGround(), table = mapTable(), detail = detailFor(boxWidthKm(box)), keys = [];
+    if (o.thematic && areaIn(ground.abroad, box)) {
+      keys.push({ label: C.phrase('maps.key_abroad'), kind: 'area', colour: MAP_FOREIGN_LAND });
+    }
+    if (!o.plain && areaIn(ground.land, box, true)) {
+      keys.push({ label: C.phrase('maps.key_sea'), kind: 'area', colour: MAP_SEA, edge: table.colours.coast });
+    }
+    if (!o.plain && areaIn(wideWater(detail), box)) {
+      keys.push({ label: C.phrase('maps.key_water'), kind: 'area', colour: table.colours.water,
+        edge: table.colours.river });
+    }
     if (o.plain && roadsShown(box)) {
       keys.push({ label: C.phrase('maps.key_road'), kind: 'line', colour: table.colours.road_plain, width: 1.3 });
     } else if (o.roads && !o.plain) {
@@ -5454,7 +5510,7 @@
           }
         });
     }
-    if (o.rivers && !o.plain && riversShown(detail).some(function (river) { return drawnIn(river.lines, box); })) {
+    if (o.rivers && !o.plain && riverLineShown(detail, box)) {
       keys.push({ label: C.phrase('maps.key_river'), kind: 'line', colour: table.colours.river,
         width: detail.river_width + 0.4 });
     }
@@ -5718,7 +5774,7 @@
       box: box, width: spec.width, title: spec.title, keyTitle: spec.legendTitle,
       key: spec.classes.map(function (band) {
         return { label: band.label, kind: 'area', colour: band.colour };
-      }).concat(keyForGround(box, borders, { roads: false, rivers: false })),
+      }).concat(keyForGround(box, borders, { thematic: true, roads: false, rivers: false })),
       credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true, relief: false })),
     });
     var map = sheet.frame;
@@ -5876,7 +5932,7 @@
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title || unitMapTitle(kind, window_, spec.site),
       keyTitle: rows.length ? kind.keyTitle : '', notes: notes,
-      key: rows.map(function (row) { return row.key; }).concat(keyForGround(box, ['district'])),
+      key: rows.map(function (row) { return row.key; }).concat(keyForGround(box, ['district'], { thematic: true })),
       credits: credits.concat(creditsForGround(box, ['district'], { named: true, thematic: true })),
     });
     var map = sheet.frame, spots = site ? [spotOf(site)] : [];
@@ -8121,6 +8177,8 @@
   /* the drainage lines: a water blue that holds on every colour of the
    * height ramp, from its green to its brown */
   var TERRAIN_LINE = '#1F5C99';
+  /* and of a stretch routed across a flat or a filled hollow */
+  var TERRAIN_FLAT_OPACITY = 0.45;
   /* plot_topographic_map's contour ink */
   var TERRAIN_CONTOUR = '#5A3A1E';
   /* the lineament candidates (mapping/terrain.py _VALLEY_COLOUR and
@@ -8330,44 +8388,96 @@
    * analysed grid. */
   function terrainDrainage(panel, parts, geo) {
     (parts || []).forEach(function (part) {
-      var vertices = part.vertices || [];
-      if (vertices.length < 2) return;
       var width = 0.6 + 0.5 * (part.strahler - 1);
-      var flat = part.stretch_flat || [];
       var dash = part.edge_contaminated
         ? (2.6 * width + 1.4).toFixed(1) + ' ' + (1.6 * width + 0.9).toFixed(1) : null;
-      var pts = vertices.map(function (v) { return panel.project(geo.lon(v[1]), geo.lat(v[0])); });
-      var stretches = pts.length - 1, start = 0, along = 0;
-      for (var s = 1; s <= stretches; s++) {
-        if (s < stretches && !!flat[s] === !!flat[start]) continue;
-        panel.layer.appendChild(polyline(pts.slice(start, s + 1), {
-          stroke: TERRAIN_LINE, 'stroke-width': width, 'stroke-opacity': flat[start] ? 0.45 : null,
+      var pts = (part.vertices || []).map(function (v) { return panel.project(geo.lon(v[1]), geo.lat(v[0])); });
+      var along = 0;
+      drainageRuns(part).forEach(function (run) {
+        panel.layer.appendChild(polyline(pts.slice(run.start, run.stop + 1), {
+          stroke: TERRAIN_LINE, 'stroke-width': width, 'stroke-opacity': run.flat ? TERRAIN_FLAT_OPACITY : null,
           'stroke-dasharray': dash, 'stroke-dashoffset': dash ? along.toFixed(2) : null,
-          'stroke-linecap': dash || !flat[start] ? 'butt' : 'round', 'data-link': part.id,
+          'stroke-linecap': dash || !run.flat ? 'butt' : 'round', 'data-link': part.id,
         }));
-        for (; start < s; start++) {
-          along += Math.hypot(pts[start + 1][0] - pts[start][0], pts[start + 1][1] - pts[start][1]);
+        for (var v = run.start; v < run.stop; v++) {
+          along += Math.hypot(pts[v + 1][0] - pts[v][0], pts[v + 1][1] - pts[v][1]);
         }
-      }
+      });
     });
   }
 
-  /** The key entries for the drainage lines in a map of `box`: the whole ones,
-   * and the dashed ones, whose area is uncertain.
+  /* The runs of a part's stretches that were routed alike: the numbers of each
+   * run's first and last vertex, and whether it crosses a flat or a filled
+   * hollow. */
+  function drainageRuns(part) {
+    var last = (part.vertices || []).length - 1, flat = part.stretch_flat || [], runs = [], start = 0;
+    for (var v = 1; v <= last; v++) {
+      if (v < last && !!flat[v] === !!flat[start]) continue;
+      runs.push({ start: start, stop: v, flat: !!flat[start] });
+      start = v;
+    }
+    return runs;
+  }
+
+  /** The key entries for the drainage lines in a map of `box`: those that
+   * follow a slope, the paler ones across a flat or a filled hollow, and the
+   * dashed ones, whose area is uncertain.
    * @returns {Array<any>} */
   function drainageKey(parts, geo, box) {
-    return [{ uncertain: false, dashes: null, label: C.phrase('maps.key_drainage') },
-      { uncertain: true, dashes: [4.3, 2.7], label: C.phrase('maps.key_drainage_uncertain') }]
-      .filter(function (kind) {
-        return drawnIn((parts || []).filter(function (part) {
-          return !!part.edge_contaminated === kind.uncertain && (part.vertices || []).length > 1;
-        }).map(function (part) {
-          return lineOf(part.vertices.map(function (v) { return [geo.lon(v[1]), geo.lat(v[0])]; }));
-        }), box);
-      }).map(function (kind) {
-        return { kind: 'line', colour: TERRAIN_LINE, width: 1.1, dashes: kind.dashes, label: kind.label };
+    var sloped = [], level = [], uncertain = [];
+    (parts || []).forEach(function (part) {
+      var points = (part.vertices || []).map(function (v) { return [geo.lon(v[1]), geo.lat(v[0])]; });
+      drainageRuns(part).forEach(function (run) {
+        var line = lineOf(points.slice(run.start, run.stop + 1));
+        if (run.flat) level.push(line);
+        if (part.edge_contaminated) uncertain.push(line);
+        else if (!run.flat) sloped.push(line);
+      });
+    });
+    return [{ lines: sloped, label: C.phrase('maps.key_drainage') },
+      { lines: level, label: C.phrase('maps.key_drainage_flat'), opacity: TERRAIN_FLAT_OPACITY },
+      { lines: uncertain, label: C.phrase('maps.key_drainage_uncertain'), dashes: [4.3, 2.7] }]
+      .filter(function (look) { return drawnIn(look.lines, box); }).map(function (look) {
+        return { kind: 'line', colour: TERRAIN_LINE, width: 1.1, dashes: look.dashes, opacity: look.opacity,
+          label: look.label };
       });
   }
+
+  /* What a tint over ground of many colours comes to: `add` is given each cell
+   * that has it, and `key` is its entry in the average of their colours, where
+   * the map has one. */
+  function tintSum(label) {
+    var sum = [0, 0, 0], count = 0;
+    return {
+      add: function (c) {
+        sum[0] += (c >> 16) & 255;
+        sum[1] += (c >> 8) & 255;
+        sum[2] += c & 255;
+        count += 1;
+        return c;
+      },
+      key: function () {
+        return !count ? [] : [{ kind: 'area', label: label, colour: '#' + sum.map(function (all) {
+          return Math.round(all / count).toString(16).padStart(2, '0');
+        }).join('') }];
+      },
+    };
+  }
+
+  /** The key entries for what terrainGround paints over the land.
+   * @returns {Array<any>} */
+  function paintedKey(display) {
+    var sea = false, hatched = false, gap = false;
+    display.cls.forEach(function (cls, k) {
+      if (cls === 2) { sea = true; hatched = hatched || !!display.assumedSea[k]; } else if (cls !== 1) gap = true;
+    });
+    return (sea ? [{ kind: 'area', colour: packedHex(TERRAIN_SEA),
+      label: hatched ? C.phrase('maps.key_taken_as_sea_hatched') : C.phrase('maps.key_taken_as_sea') }] : [])
+      .concat(gap ? [{ kind: 'area', colour: packedHex(TERRAIN_VOID), label: C.phrase('maps.key_no_height') }] : []);
+  }
+
+  /* A packed 0xRRGGBB colour as CSS writes it. */
+  function packedHex(c) { return '#' + c.toString(16).padStart(6, '0'); }
 
   /* One terrain figure, on the paper every map is drawn on and in the frame
    * they share: its title; its panels, two across, each a map of `box`, the
@@ -8451,8 +8561,8 @@
     });
 
     var at = TOP + Math.ceil(panels.length / columns) * down;
-    var key = centredKey((spec.key || []).concat(known ? keyForGround(box, ['district'], { plain: true }) : []),
-      page.points - 2 * EDGE);
+    var key = centredKey((spec.key || []).concat(several ? [] : paintedKey(display),
+      known ? keyForGround(box, ['district'], { plain: true }) : []), page.points - 2 * EDGE);
     if (key.high) {
       key.draw(sheet, page.points / 2, at + 3);
       at += key.high + 5;
@@ -8525,7 +8635,7 @@
     }
     /** @type {any[]} */
     var key = [];
-    var land = rampTable('heights');
+    var land = rampTable('heights'), hollows = tintSum(C.phrase('maps.key_filled'));
     return terrainFigure(display, o, {
       title: captions.title_relief,
       key: key,
@@ -8538,11 +8648,11 @@
           /* hillshade is NaN on the edge and beside a gap, where the
            * height is drawn unshaded, as matplotlib leaves a NaN out */
           if (shade === shade) c = mixPacked(c, rampEntry(shade, 0, 1) * 0x010101, 0.35);
-          return raised[k] ? mixPacked(c, TERRAIN_FILL_TINT, 0.25) : c;
+          return raised[k] ? hollows.add(mixPacked(c, TERRAIN_FILL_TINT, 0.25)) : c;
         },
         overlay: function (panel, geo) {
           key.push.apply(key, terrainContours(panel, display, geo, summary.contour_interval)
-            .concat(drainageKey(o.parts, geo, [geo.west, geo.south, geo.east, geo.north])));
+            .concat(drainageKey(o.parts, geo, [geo.west, geo.south, geo.east, geo.north]), hollows.key()));
           terrainDrainage(panel, o.parts, geo);
         },
       }],
@@ -8567,8 +8677,12 @@
     var summary = o.summary || {}, captions = o.captions || {};
     var range = summary.twi_range || [NaN, NaN], lo = range[0], hi = range[1];
     var twi = display.twi, flag = display.flag, gnbu = rampTable('GnBu');
+    /** @type {any[]} */
+    var key = [];
+    var lightened = tintSum(C.phrase('maps.key_lightened'));
     return terrainFigure(display, o, {
       title: captions.title_wetness,
+      key: key,
       panels: [{
         name: 'wetness',
         colourOf: function (value, k, x, y) {
@@ -8577,8 +8691,9 @@
           var v = twi[k];
           if (v !== v) return -1;
           var c = gnbu[rampEntry(v, lo, hi)];
-          return flag[k] ? mixPacked(c, 0xFFFFFF, 0.35) : c;
+          return flag[k] ? lightened.add(mixPacked(c, 0xFFFFFF, 0.35)) : c;
         },
+        overlay: function () { key.push.apply(key, lightened.key()); },
       }],
       bar: hi > lo ? { range: [lo, hi], ramp: 'GnBu', label: 'Wetness index' } : null,
     });
