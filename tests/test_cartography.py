@@ -281,6 +281,22 @@ def test_a_line_is_on_a_map_where_a_part_of_it_crosses_the_window():
         assert drawn_in([Line.of(np.array(ends, dtype=float))], box) is on, ends
 
 
+def test_no_piece_of_a_wide_road_stands_by_itself():
+    """A mine's own road of 2.5 km, entered in the source as a motorway 38 km
+    from the next trunk road, was a red mark by itself on the map of the
+    country. Both engines draw the roads of this file."""
+    from groundwater.mapping.basemap import KM_PER_DEGREE, _length_km, load_basemap
+
+    reach, wide = 5.0 / KM_PER_DEGREE, []
+    for kind in ("trunk", "primary", "secondary"):
+        wide += [(line.box, _length_km(line.points)) for line in load_basemap().roads[kind]]
+        for line in load_basemap().roads[kind]:
+            west, south, east, north = line.box
+            near = sum(km for box, km in wide if box[0] <= east + reach and box[2] >= west - reach
+                       and box[1] <= north + reach and box[3] >= south - reach)
+            assert near > 4.9, (kind, line.points[0].round(4).tolist())
+
+
 def test_a_key_has_every_line_on_the_map_and_no_other():
     """A river was keyed by its name, so the unnamed streams of a close map
     had no entry, and a wide one keyed a river too short to be on it. The

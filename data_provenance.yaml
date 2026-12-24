@@ -117,13 +117,15 @@ datasets:
       Land, inland water, rivers, roads, towns and villages, protected areas
       and peaks inside the window 14.05 to 9.55 degrees west and 6.35 to 10.60
       degrees north, joined across tiles, simplified to about 30 m and written
-      as whole numbers (web/build_basemap.py). River names spelt one way.
+      as whole numbers (web/build_basemap.py). River names spelt one way. A
+      piece of road with under 5 km of road as wide as itself within 5 km of
+      it is taken for the next narrower class.
       This extract is a derived database: it is offered under the ODbL, and a
       map drawn from it carries the attribution.
     files:
       - path: src/groundwater/data/sl_basemap_osm.json
-        bytes: 1220403
-        sha256: 7d15dc9b403731f88ea1cd6f74aa03859dd6f652e5b61fb6d69daf9e562e313e
+        bytes: 1220333
+        sha256: d7a0c8a5a3b14d922440b291f0b14702a448064bd389919e1f056cc1e9eabd64
         derived: true
     embedded_in:
       - docs/js/gwt-geo.js
