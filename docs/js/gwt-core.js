@@ -19848,7 +19848,17 @@
     return /\d/.test(text) && !/[a-z]/i.test(text);
   }
 
+  /* drilling.py _LOG_COLUMNS: what only the table of a drilling log has beside
+   * its depths. */
+  function hasLogColumn(cols) {
+    return ['rate', 'description', 'diameter', 'strike'].some(function (key) { return key in cols; });
+  }
+
+  /* drilling.py _find_log_header. The head of a sheet can name a depth as well
+   * ("Depth of borehole (m)"), so a row that has another column of the table
+   * goes before one with a depth and nothing else. */
   function findLogHeader(grid) {
+    var alone = null;
     for (var r = 0; r < grid.length; r++) {
       var texts = rowText(grid[r]);
       /** @type {Record<string, number>} */
@@ -19876,9 +19886,18 @@
           cols.strike = c;
         }
       }
-      if ('interval' in cols) return { row: r, cols: cols };
+      if ('interval' in cols && hasLogColumn(cols)) return { row: r, cols: cols };
+      if ('interval' in cols && !alone) alone = { row: r, cols: cols };
     }
-    return null;
+    return alone;
+  }
+
+  /* drilling.py _other_sheet: which other field sheet these cells are, by the
+   * table it has. */
+  function otherSheet(grid) {
+    if (findGroups(grid)) return 'pumping';
+    if (findResultsHeader(grid)) return 'quality';
+    return findVesDataHeader(grid) ? 'ves' : null;
   }
 
   var SCREEN_RANGE_SOURCE = '(\\d+(?:\\.\\d+)?)\\s*(?:-|–|to)\\s*(\\d+(?:\\.\\d+)?)';
@@ -20276,6 +20295,8 @@
     var flags = [], intervals = [], strikes = [], zeroStrikeRows = 0, tooWide = [];
     var whyText = phraseTable('drilling.ambiguous_why');
     var located = findLogHeader(grid);
+    var other = located && hasLogColumn(located.cols) ? null : otherSheet(grid);
+    if (other) throw new Error(phraseTable('drilling.other_sheet')[other]);
 
     /* What the sheet names its depths in, before any depth is read: a bare
      * number is read in the unit the sheet gives, and a sheet in feet that

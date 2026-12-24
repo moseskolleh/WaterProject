@@ -2716,6 +2716,11 @@ await withPage(async (page, base, consoleErrors) => {
       return [document.querySelector('#page-host .upload-zone').textContent].concat(toasts());
     };
     const wrong = await drop('readme.txt', 'not a sheet');
+    /* a pumping test sheet, whose head has the depth of the borehole, was read
+     * as a log of one layer */
+    const test = await drop('test.xlsx', window.GWT.support.base64ToBytes(
+      window.GWT.data.samples.dr_timbo.files.pumping.b64));
+    test.push(!!app.derived.log);
     // without the first hole's test and sample, which go with it and are told of on their own
     app.store.set('sources', { drilling: app.store.get('sources').drilling });
     const right = await drop('log.xlsx', window.GWT.support.base64ToBytes(await window.__drillingLog('2026-01-10', '')));
@@ -2724,11 +2729,13 @@ await withPage(async (page, base, consoleErrors) => {
     await app.recompute();
     await app.inversionsSettled();
     app.goto('design');
-    return [wrong, right];
+    return [wrong, test, right];
   });
   check('upload: a file is said to be loaded where it was read, and else why it was not',
     JSON.stringify(announced) === JSON.stringify([['readme.txtNot read \u2014 click to replace',
       'Drilling log: Not a ZIP file (no end-of-directory record).'],
+    ['test.xlsxNot read \u2014 click to replace',
+      'Drilling log: this is a pumping test sheet, not a drilling log; load it as the pumping test', false],
     ['log.xlsxLoaded \u2014 click to replace', 'log.xlsx loaded.']]), JSON.stringify(announced));
 
   /* A box of the price that was emptied counts as none of it, on the Costing

@@ -531,8 +531,18 @@ def _reads_as_interval(value) -> bool:
     return bool(re.search(r"\d", text)) and not re.search(r"[a-z]", text, re.IGNORECASE)
 
 
+#: The columns only the table of a drilling log has beside its depths.
+_LOG_COLUMNS = {"rate", "description", "diameter", "strike"}
+
+
 def _find_log_header(grid: list[list]) -> tuple[int, dict] | None:
-    """Locate the drilling table header row and map its columns."""
+    """Locate the drilling table header row and map its columns.
+
+    The head of a sheet can name a depth as well ("Depth of borehole (m)"), so
+    a row that has another column of the table goes before one with a depth and
+    nothing else.
+    """
+    alone = None
     for r, row in enumerate(grid):
         texts = common.row_text(row)
         cols: dict[str, int] = {}
@@ -555,9 +565,22 @@ def _find_log_header(grid: list[list]) -> tuple[int, dict] | None:
                 cols.setdefault("diameter", c)
             elif "strike" in t:
                 cols["strike"] = c
-        if "interval" in cols:
+        if "interval" in cols and _LOG_COLUMNS & set(cols):
             return r, cols
-    return None
+        if "interval" in cols and alone is None:
+            alone = r, cols
+    return alone
+
+
+def _other_sheet(grid: list[list]) -> str | None:
+    """Which other field sheet these cells are, by the table it has."""
+    from . import pumping, ves, waterquality
+
+    if pumping._find_groups(grid) is not None:
+        return "pumping"
+    if waterquality._find_results_header(grid) is not None:
+        return "quality"
+    return "ves" if ves._find_data_header(grid) is not None else None
 
 
 def _sheet_unit(statements: set[str]) -> str | None:
@@ -604,6 +627,10 @@ def drilling_from_grid(grid: list[list], source: str = "") -> DrillingLog:
     why_text = phrase_table("drilling.ambiguous_why")
 
     located = _find_log_header(grid)
+    if located is None or not _LOG_COLUMNS & set(located[1]):
+        other = _other_sheet(grid)
+        if other is not None:
+            raise ValueError(phrase_table("drilling.other_sheet")[other])
     intervals: list[LithologyInterval] = []
     strikes: list[float] = []
     zero_strike_rows = 0

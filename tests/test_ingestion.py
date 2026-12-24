@@ -411,6 +411,34 @@ def test_a_depth_interval_typed_with_an_en_dash_is_read_not_dropped():
     assert parse_installed_screens("25\u201335; 48\u201453 m") == [(25.0, 35.0), (48.0, 53.0)]
 
 
+@pytest.mark.parametrize("workbook, kind", [
+    ("dr_timbo/dr_timbo_constant_test.xlsx", "a pumping test sheet"),
+    ("kuntolo/kuntolo_step_test.xlsx", "a pumping test sheet"),
+    ("dr_timbo/dr_timbo_water_quality.xlsx", "a water quality sheet"),
+    ("rokel/rokel_ves.xlsx", "a sheet of resistivity soundings"),
+])
+def test_another_field_sheet_is_not_read_as_a_drilling_log(sample_data, workbook, kind):
+    """A pumping test sheet has the depth of the borehole in its head, which
+    was taken for the depth column: the sheet became a 70 m hole of one layer,
+    and the hole in hand gave way to it."""
+    with pytest.raises(ValueError, match=f"this is {kind}, not a drilling log"):
+        read_drilling_workbook(sample_data / workbook)
+
+
+def test_a_depth_in_the_head_of_a_log_is_not_its_table():
+    """The table is the row that has more of a log's columns than the depths."""
+    from groundwater.ingestion.drilling import drilling_from_grid
+
+    grid = _drilling_grid([["0-5", "13:30", "13:35", 1, "Laterite", 6.5, None],
+                           ["5-20", "13:36", "13:41", 1, "Granite", 6.5, None]])
+    headed = [["Contractor", "WiNGiN", "Depth of borehole (m)", 20], *grid]
+    assert [(iv.top_m, iv.bottom_m, iv.description) for iv in drilling_from_grid(headed).intervals] == [
+        (0.0, 5.0, "Laterite"), (5.0, 20.0, "Granite")]
+    # a table of depths alone is still one
+    bare = drilling_from_grid([["Community", "Rokel"], ["Depth (m)"], ["0-5"], ["5-20"]])
+    assert [(iv.top_m, iv.bottom_m) for iv in bare.intervals] == [(0.0, 5.0), (5.0, 20.0)]
+
+
 def test_a_clock_time_in_a_water_strike_note_is_not_a_strike_depth():
     """"Water strike: 8 m at 14:30" recorded a strike at 30 m - the minutes of
     the clock - because the note was read as the last number after the last

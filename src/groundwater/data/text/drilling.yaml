@@ -30,6 +30,19 @@ ambiguous_why:
   sheet: names no unit, and the sheet gives depths in both feet and metres
   cell: names both feet and metres
 
+# Another field sheet in the place of the log. A pumping test sheet has the
+# depth of the borehole in its head, and was read as a hole with one layer.
+other_sheet:
+  pumping: >-
+    this is a pumping test sheet, not a drilling log; load it as the pumping
+    test
+  quality: >-
+    this is a water quality sheet, not a drilling log; load it as the water
+    quality sample
+  ves: >-
+    this is a sheet of resistivity soundings, not a drilling log; load it as
+    the soundings
+
 # A cell of numbers and separators that reads as no interval ("30 -").
 interval_unreadable: >-
   Depth interval cell "{value}" was not read as a depth interval, so this
