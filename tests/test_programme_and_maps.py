@@ -235,6 +235,32 @@ def test_area_maps_reach_every_report_kind(tmp_path):
     assert len(Document(detailed_out).inline_shapes) == 4
 
 
+def test_the_study_area_caption_names_the_inset_only_where_there_is_one(tmp_path, monkeypatch):
+    """The inset is left out where points lie in every corner of the map, and
+    the caption went on saying that the country was shown in it."""
+    from docx import Document
+    from PIL import Image
+
+    from groundwater.reporting import context
+    from groundwater.reporting.docx_utils import ReportBuilder
+
+    picture, captions = tmp_path / "map.png", []
+    Image.new("RGB", (40, 30), "white").save(picture)
+    for inset in (True, False):
+        def maps(*_args, drawn, inset=inset, **_kwargs):
+            drawn["inset"] = inset
+            return {"study_area": picture, "admin": picture}
+
+        monkeypatch.setattr(context, "context_map_figures", maps)
+        rb = ReportBuilder(None, title="T")
+        context.add_area_section(rb, SiteMetadata(community="Kuntoloh", district="Port Loko"), tmp_path)
+        rb.save(tmp_path / "area.docx")
+        captions.append(next(p.text for p in Document(tmp_path / "area.docx").paragraphs
+                             if "Study area at" in p.text))
+    assert "Port Loko district, with its location in Sierra Leone inset. " in captions[0]
+    assert "inset" not in captions[1] and "Study area at Port Loko district. " in captions[1]
+
+
 def test_handover_report_embeds_location_map(tmp_path):
     from groundwater.reporting.handover import (
         HandoverReportInputs,

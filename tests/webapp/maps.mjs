@@ -536,6 +536,29 @@ await withPage(async (page, base, consoleErrors) => {
   const four = 'Kandeh Town,Komende,Mabang,Tawopaneh';
   check('the portfolio map names its boreholes, and a marker says its name under the pointer',
     names.sort().join() === four && hover.sort().join() === four, JSON.stringify({ names, hover }));
+
+  /* water points in every corner leave no room for the inset, and then the
+   * caption says nothing of one */
+  await page.evaluate(() => {
+    const { app, core: C } = window.GWT, at = app.siteLatLon(), north = 6.4 / 111.32;
+    const east = north / Math.cos(at.lat * Math.PI / 180);
+    app.derived.waterPoints = C.parseWpdxRecords([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, y]) => (
+      { lat_deg: at.lat + y * north, lon_deg: at.lon + x * east, status_clean: 'Functional' })), []);
+  });
+  await settle('site');
+  const bare = await page.evaluate(() => {
+    const figure = Array.from(document.querySelectorAll('#page-host figure'))
+      .find((one) => one.querySelector('[data-marker="water point"]'));
+    window.GWT.app.derived.waterPoints = null;
+    return { marks: figure.querySelectorAll('[data-marker="water point"]').length,
+      inset: figure.querySelectorAll('[data-furniture="inset"]').length,
+      caption: figure.querySelector('figcaption').textContent.slice(0, 60),
+      report: window.GWT.core.studyAreaCaption('Kuntolo', ['VES 1', 'VES 2'], 'VES 1', ['VES 1', 'VES 2'], false, false) };
+  });
+  check('a map with no room for the inset is not said to have one',
+    bare.marks === 4 && bare.inset === 0 && /^Study area\. /.test(bare.caption) && bare.report ===
+      'Study area at Kuntolo, with the survey points. The star is the recommended drilling point, VES 1.',
+    JSON.stringify(bare));
   check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));
 });
 

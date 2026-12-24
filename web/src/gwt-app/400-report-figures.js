@@ -81,7 +81,7 @@
     var leaders = C.assessSiting(interpretations || [], ves).slice(0, 2)
       .map(function (r) { return r.sounding_id; });
     var caption = C.studyAreaCaption(site.community || 'the project area', marked,
-      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations));
+      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node));
     var spread = surveySpreadKm(interpretations);
     if (spread > 5.0) {
       caption += ' The survey points are up to ' + C.pyFixed(spread, 1) +

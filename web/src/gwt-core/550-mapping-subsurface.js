@@ -2359,21 +2359,23 @@
    * points and a star on the recommended point whatever the map held: over a
    * map with no sounding on it, over a recommended point with no recorded
    * position, and over two points the ranking calls indistinguishable, one of
-   * which carried the star. `marked` are the soundings drawn on the map.
+   * which carried the star. `marked` are the soundings drawn on the map, and
+   * `inset` is false where they left no corner for the thumbnail of the country.
    * @param {string} community
    * @param {string[]} marked the soundings drawn on the map
    * @param {string} preferred the recommended point, or ""
    * @param {string[]} leaders
    * @param {boolean} tie
+   * @param {boolean} [inset]
    * @returns {string}
    */
-  function studyAreaCaption(community, marked, preferred, leaders, tie) {
+  function studyAreaCaption(community, marked, preferred, leaders, tie, inset) {
     if (!marked.length) {
       return 'Study area at ' + community + ', with its location in Sierra Leone ' +
         'inset. No sounding carries a recorded GPS position, so none is marked on it.';
     }
-    var caption = 'Study area at ' + community + ', with the survey points and ' +
-      'its location in Sierra Leone inset.';
+    var caption = 'Study area at ' + community + ', with the survey points' +
+      (inset === false ? '.' : ' and its location in Sierra Leone inset.');
     if (tie && leaders.length >= 2) {
       caption += ' ' + leaders[0] + ' and ' + leaders[1] + ' cannot be told apart ' +
         'on geophysical grounds, so neither is starred.';
