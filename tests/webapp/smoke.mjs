@@ -1946,14 +1946,14 @@ await withPage(async (page, base, consoleErrors) => {
   /* A decision is signed by a named person on the figures in front of them,
    * goes into the reports that carry the figure, and says when the figures
    * have moved since. */
-  const ledger = await page.evaluate(() => {
+  const ledger = await page.evaluate(async () => {
     const app = window.GWT.app, C = window.GWT.core;
     const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
       .find((b) => b.textContent === label).click();
     const said = () => document.querySelector('#page-host').textContent.replace(/\s+/g, ' ');
     const record = () => JSON.parse(JSON.stringify(app.store.get('spine.ledger') || {}));
-    const figures = () => ({ analysis: app.derived.analysis, assessment: app.derived.assessment,
-      estimate: app.derived.estimate });
+    const figures = () => ({ design: app.derived.design, analysis: app.derived.analysis,
+      assessment: app.derived.assessment, estimate: app.derived.estimate });
     const lines = () => C.signOffLines('completion', record(), figures());
     const supervisor = app.store.get('site.supervisor');
     app.store.set('site.supervisor', '');
@@ -1970,12 +1970,25 @@ await withPage(async (page, base, consoleErrors) => {
       { value: '9.9 m3/h', recommended: '9.9 m3/h' }) });
     app.goto('spine');
     const stale = { said: said(), notes: lines().notes };
+    // the same yield from another design: a larger annual swing, on the
+    // pumping page, sets the pump deeper
+    app.store.set('spine.ledger', signed);
+    const seasonal = app.store.get('seasonal');
+    app.store.set('seasonal', Object.assign({}, seasonal, { rangeM: 9 }));
+    await app.recompute();
+    app.goto('spine');
+    const deeper = { said: said(), notes: lines().notes,
+      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation) };
+    app.store.set('seasonal', seasonal);
+    await app.recompute();
+    app.goto('spine');
+    const back = { said: said(), notes: lines().notes };
     // moving a screen has to invalidate a signature that belonged to the old numbers
     app.commitSpineScreens([{ top: 20, base: 28 }]);
     const after = record();
     app.commitSpineScreens(null);
     app.store.set('site.supervisor', supervisor);
-    return { unnamed: Object.keys(unnamed).length, signed: signed.design, page, printed, stale,
+    return { unnamed: Object.keys(unnamed).length, signed: signed.design, page, printed, stale, deeper, back,
       yield: C.yieldRangeText(app.derived.analysis.yield_recommendation), cleared: !after.design };
   });
   check('spine: a decision needs a name, and is recorded with it',
@@ -1992,6 +2005,14 @@ await withPage(async (page, base, consoleErrors) => {
     ledger.stale.said.includes('0 of 3 stages signed') &&
     ledger.stale.notes.some((note) => note.includes('needs to be signed again')),
     JSON.stringify(ledger.stale));
+  check('spine: a design changed under its signature says so although the yield is the same',
+    ledger.deeper.yield === ledger.yield && ledger.deeper.said.includes('0 of 3 stages signed') &&
+    ledger.deeper.said.includes('the toolkit recommended pump intake 54 m then and pump intake 55 m now.') &&
+    ledger.deeper.notes.some((note) => note.includes('recommended pump intake 54 m then') &&
+      note.includes('needs to be signed again')) &&
+    ledger.back.said.includes('1 of 3 stages signed') &&
+    !ledger.back.notes.some((note) => note.includes('needs to be signed again')),
+    JSON.stringify({ deeper: ledger.deeper, back: ledger.back }));
   check('spine: moving a screen invalidates the signature', ledger.cleared);
 
   // --- Portfolio: project files from either application ---

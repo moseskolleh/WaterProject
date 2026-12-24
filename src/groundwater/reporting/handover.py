@@ -386,7 +386,8 @@ def build_handover_report(
     recs.extend(inputs.extra_recommendations)
     rb.bullets(recs)
 
-    rb.sign_off("handover", inputs.decisions, analysis=inputs.pumping, assessment=inputs.quality)
+    rb.sign_off("handover", inputs.decisions, design=inputs.design, analysis=inputs.pumping,
+                assessment=inputs.quality)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("handover"))

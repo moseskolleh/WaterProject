@@ -9,8 +9,8 @@ the hole they belong to, as plain values the project file carries::
 
 A record is what the workspace sends for a signed stage: its status
 (accepted or overridden), the value signed, what the toolkit recommended
-then, the reason where they differ, who signed, when, and whether every
-check was clear.
+then and the design or the bill it stood for, the reason where the value is
+another, who signed, when, and whether every check was clear.
 
 Pure and Streamlit-free: the functions take the session as a mapping.
 """
@@ -128,4 +128,8 @@ def _record(stage: str, record) -> dict | None:
     needed = _TEXT if record["status"] == "overridden" else _TEXT[:-1]
     if any(field not in text for field in needed):
         return None
+    # what the figure stood for; a decision kept before this was has none
+    detail = record.get("detail")
+    if isinstance(detail, str) and detail.strip():
+        text["detail"] = detail
     return {"stage": stage, "status": record["status"], "clean": record.get("clean") is True, **text}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { stands, timestamp, type DecisionRecord, type StageId } from '../domain/decision';
+import { superseded, timestamp, type DecisionRecord, type StageId } from '../domain/decision';
 import { printed } from '../domain/text';
 import type { SpineView } from '../domain/view';
 
@@ -46,7 +46,7 @@ export function SignOff({
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [value, setValue] = useState(String(override.start));
-  const { printedIn } = view.signOff[stage];
+  const { printedIn, detail } = view.signOff[stage];
   /* never null for a stage that is on the page */
   const recommended = view.signOff[stage].recommended ?? '';
 
@@ -64,9 +64,9 @@ export function SignOff({
 
   if (decision) {
     const accepted = decision.status === 'accepted';
-    const current = stands(decision, view);
+    const changed = superseded(decision, view.signOff[stage]);
     return (
-      <section className={`signoff is-${accepted && current ? 'ok' : 'warn'}`}>
+      <section className={`signoff is-${accepted && !changed ? 'ok' : 'warn'}`}>
         <h3>
           {accepted ? 'Accepted' : 'Signed at another value'}: {printed(decision.value)}
         </h3>
@@ -79,10 +79,10 @@ export function SignOff({
             The toolkit recommended {printed(decision.recommended)}. {decision.reason}
           </p>
         )}
-        {!current && (
+        {changed && (
           <p role="alert">
-            The figures have changed since: the toolkit recommended {printed(decision.recommended)} then
-            and {printed(recommended)} now. Reopen the decision and sign again.
+            The figures have changed since: the toolkit recommended {printed(changed[0])} then
+            and {printed(changed[1])} now. Reopen the decision and sign again.
           </p>
         )}
         <div className="actions">
@@ -94,7 +94,7 @@ export function SignOff({
 
   const name = signatory.trim();
   const sign = (record: Pick<DecisionRecord, 'status' | 'value' | 'reason'>) =>
-    onDecide({ stage, recommended, signatory: name, at: timestamp(), clean, ...record });
+    onDecide({ stage, recommended, detail: detail ?? undefined, signatory: name, at: timestamp(), clean, ...record });
   const amount = Number(value);
   const signable = reason.trim() !== '' && (override.kind === 'choice' || (value.trim() !== '' && amount >= 0));
 

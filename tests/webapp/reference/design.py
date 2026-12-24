@@ -13,6 +13,7 @@ from groundwater.costing import inputs_from_design
 from groundwater.design import design_borehole
 from groundwater.models import SiteMetadata, WaterQualityResult, WaterQualitySample
 from groundwater.quality import assess_sample
+from groundwater.signoff import to_sign
 
 from .common import clean, flags
 
@@ -152,6 +153,7 @@ def design_case(spec) -> dict:
     return {
         "spec": spec,
         "rows": [list(r) for r in design.summary_rows()],
+        "signed": to_sign("design", design=design)["detail"],
         "basis": list(design.design_basis),
         "flags": flags(design.flags),
         "pump": clean(design.pump_intake_m),

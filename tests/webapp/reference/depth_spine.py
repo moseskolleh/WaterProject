@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 from groundwater.costing import load_rates
 from groundwater.depth_spine.view import build_view, SpineCosting, SpineInputs
-from groundwater.signoff import recommendation, REPORT_STAGES, sign_off_lines
+from groundwater.design import design_borehole
+from groundwater.signoff import recommendation, REPORT_STAGES, sign_off_lines, to_sign
 
 from .common import clean
 
@@ -121,7 +122,9 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
 
     # What is signed there, and what each report prints of it. The records
     # travel with the answer: one that stands, one signed over another value
-    # with a check flagged, and one whose figure has moved since.
+    # with a check flagged, and one whose figure has moved since. A design and
+    # a price can be of other parts than the ones signed while the yield and
+    # the rounded price are the same.
     decisions = {
         "design": {"stage": "design", "status": "overridden", "value": "0.3 m3/h",
                    "recommended": recommendation("design", analysis=analysis),
@@ -136,15 +139,30 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
                     "at": "2026-01-15 09:35", "clean": True},
     }
     # a price on the half dollar: both engines round it to the even one
-    price = 9462.5
-    figures = {"analysis": analysis, "assessment": assessed,
-               "estimate": SimpleNamespace(price_usd=price)}
+    estimate = {"price_usd": 9462.5, "overheads_percent": 15.0, "margin_percent": 20.0,
+                "items": [{"item": "uPVC screen", "quantity": 19.0, "unit": "m", "unit_cost_usd": 20.0},
+                          {"item": "uPVC plain casing", "quantity": 51.5, "unit": "m", "unit_cost_usd": 12.0}]}
+    figures = {"analysis": analysis, "assessment": assessed, "design": design_borehole(log=log),
+               "estimate": SimpleNamespace(**{**estimate, "items": [
+                   SimpleNamespace(**line) for line in estimate["items"]]})}
+    signed = {stage: to_sign(stage, **figures) for stage in ("design", "costing")}
+    of_other_parts = {
+        "design": {**decisions["design"], "detail": signed["design"]["detail"].replace(
+            "pump intake not known", "pump intake 54 m")},
+        "costing": {**decisions["costing"], "value": "US$ 9,462", "recommended": "US$ 9,462",
+                    "detail": signed["costing"]["detail"].replace(", 19 m at", ", 24 m at")},
+    }
+    assert all(record["detail"] != signed[stage]["detail"] for stage, record in of_other_parts.items())
     out["sign_off"] = {
         "decisions": decisions,
-        "price": price,
+        "estimate": estimate,
         "lines": {report: list(sign_off_lines(report, decisions, **figures))
                   for report in (*REPORT_STAGES, "geophysical")},
         "nothing_signed": list(sign_off_lines("handover", None, **figures)),
+        "to_sign": signed,
+        "of_other_parts": of_other_parts,
+        "other_parts": {report: list(sign_off_lines(report, of_other_parts, **figures))
+                        for report in REPORT_STAGES},
         "verdicts": {state: recommendation("quality", assessment=SimpleNamespace(verdict_state=state))
                      for state in ("pass", "aesthetic", "indeterminate", "national_fail", "health_fail")},
         "no_figures": [recommendation(stage) for stage in ("design", "quality", "costing")],

@@ -347,6 +347,13 @@ def test_the_view_draws_the_design_it_is_given(dr_timbo):
     assert levels["pumpingLevel"] == pytest.approx(rested + dr_timbo.analysis.max_drawdown_m, abs=0.01)
     assert view["design"]["screens"] == [{"top": 28.0, "base": 36.0}]
     assert view["edited"] and view["costing"]["quantityBasis"]["screenM"] == 8.0
+    # and that design, with its bill, is what is signed there
+    signed = view["signOff"]
+    assert "screens 28-36 m;" in signed["design"]["detail"] and "level 15.00 m; pump intake 57 m;" in (
+        signed["design"]["detail"])
+    assert any(line.startswith("uPVC screen") and ", 8 m at US$ " in line
+               for line in signed["costing"]["detail"].split("; "))
+    assert signed["quality"]["detail"] is None
 
 
 def _signed(value="0.39 m3/h", **more):
@@ -426,5 +433,9 @@ def test_only_what_can_be_kept_is_kept():
     assert kept["part"] == {"screens": [(40.0, 45.0)]}
     signed = _signed(status="overridden", reason="A lower dry-season level.")
     assert clean_kept({"h": {"decisions": {"costing": signed}}})["h"]["decisions"]["costing"]["reason"]
+    # what the figure stood for is kept with it, where the record says
+    for given, kept_as in (("screens 25-35 m", {"detail": "screens 25-35 m"}), (" ", {}), (7, {})):
+        record = clean_kept({"h": {"decisions": {"design": _signed(detail=given)}}})["h"]["decisions"]["design"]
+        assert record == {"stage": "design", **_signed(), **kept_as}
     for junk in (None, [], "x", {"h": None}):
         assert clean_kept(junk) == {}

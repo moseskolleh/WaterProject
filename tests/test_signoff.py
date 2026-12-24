@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from docx import Document
 
-from groundwater.signoff import recommendation, REPORT_STAGES, sign_off_lines
+from groundwater.config import DesignRules
+from groundwater.costing import estimate_borehole_cost, inputs_from_design
+from groundwater.depth_spine.projects import load
+from groundwater.design import design_borehole
+from groundwater.quality import assess_sample
+from groundwater.signoff import recommendation, REPORT_STAGES, sign_off_lines, superseded, to_sign
 from groundwater.text import phrase, phrase_table
+
+REPO = Path(__file__).resolve().parents[1]
 
 FIGURES = {
     "analysis": SimpleNamespace(yield_recommendation=SimpleNamespace(
         safe_yield_m3_per_h=0.39, yield_range_text="0.39 m3/h (range 0.3 to 0.45)")),
     "assessment": SimpleNamespace(verdict_state="aesthetic"),
-    "estimate": SimpleNamespace(price_usd=9462.5),
+    "estimate": SimpleNamespace(price_usd=9462.5, items=[], overheads_percent=15.0, margin_percent=20.0),
 }
 
 
@@ -81,6 +92,120 @@ def test_a_signature_on_figures_that_have_moved_says_so():
     assert sign_off_lines("procurement", {"costing": _record("costing", recommended="US$ 1")})[1] == []
 
 
+@pytest.fixture(scope="module")
+def dr_timbo():
+    sample = load("dr_timbo")
+    return replace(sample, assessment=assess_sample(sample.quality))
+
+
+def _figures(sample, **change):
+    """The sample's figures, its design made with ``change``."""
+    given = {"log": sample.log, "static_water_level_m": 9.44, "pump_intake_m": 54.0,
+             "quality": sample.assessment, **change}
+    design = design_borehole(**given)
+    return {"design": design, "analysis": sample.analysis, "assessment": sample.assessment,
+            "estimate": estimate_borehole_cost(inputs_from_design(design))}
+
+
+def _signed(stage, figures, **more):
+    now = to_sign(stage, **figures)
+    return {**_record(stage, value=now["recommended"], recommended=now["recommended"]),
+            "detail": now["detail"], **more}
+
+
+@pytest.mark.parametrize("change, before, after", [
+    # a larger annual swing, a corrected log, a sample taken out, a casing chosen in the settings
+    ({"pump_intake_m": 55.0}, "pump intake 54 m", "pump intake 55 m"),
+    ({"screens_m": [(25.0, 45.0), (59.0, 63.0)], "pump_intake_m": 52.0},
+     "screens 25-35, 48-53, 59-63 m; pump intake 54 m", "screens 25-45, 59-63 m; pump intake 52 m"),
+    ({"quality": None}, "rising main stainless steel", "rising main galvanised iron"),
+    ({"rules": DesignRules(casing_diameter_in=4.0)}, "casing 5 in uPVC", "casing 4 in uPVC"),
+])
+def test_a_signature_is_of_the_design_it_was_put_to(dr_timbo, change, before, after):
+    """Only the yield was compared. The screens, the intake, the casing and
+    the rising main could all change under a signature, and the reports
+    printed the name as if it stood on the new design."""
+    signed = _signed("design", _figures(dr_timbo))
+    now = _figures(dr_timbo, **change)
+    assert signed["recommended"] == recommendation("design", analysis=dr_timbo.analysis)
+    for report in ("completion", "pumping", "handover"):
+        assert sign_off_lines(report, {"design": signed}, **_figures(dr_timbo))[1] == []
+        [note] = sign_off_lines(report, {"design": signed}, **now)[1]
+        assert note == phrase("signoff.superseded", label="Design and safe yield", before=before, now=after)
+    # a decision from an older file does not say what it was signed on
+    older = {key: value for key, value in signed.items() if key != "detail"}
+    assert sign_off_lines("completion", {"design": older}, **now)[1] == []
+
+
+def test_a_signature_is_of_the_bill_behind_the_price(dr_timbo):
+    """Five metres more screen and five less casing can cost the same to the
+    dollar, and the price then read as accepted on a bill nobody had seen."""
+    figures = _figures(dr_timbo)
+    signed, estimate = _signed("costing", figures), figures["estimate"]
+    lines = {line.code: line for line in estimate.items}
+    casing, screen = lines["CAS1"], lines["CAS2"]
+    # the money of five metres of casing, in screen
+    more = 5.0 * casing.unit_cost_usd / screen.unit_cost_usd
+    moved = replace(estimate, items=[
+        replace(line, quantity=line.quantity - 5.0) if line is casing
+        else replace(line, quantity=line.quantity + more) if line is screen else line for line in estimate.items])
+    assert recommendation("costing", estimate=moved) == signed["recommended"]
+    assert sign_off_lines("costing", {"costing": signed}, estimate=estimate)[1] == []
+    [note] = sign_off_lines("costing", {"costing": signed}, estimate=moved)[1]
+    assert "recommended uPVC plain casing supplied and installed, 51.5 m at US$ 12.00; uPVC screen" in note
+    assert "and recommends uPVC plain casing supplied and installed, 46.5 m at US$ 12.00; uPVC screen" in note
+    # the lines in another order are the same bill, and a line of its own has none to stand beside
+    assert superseded(signed, to_sign("costing", estimate=replace(estimate, items=estimate.items[::-1]))) is None
+    fewer = replace(estimate, items=[line for line in estimate.items if line is not casing])
+    dropped = {**signed, "recommended": recommendation("costing", estimate=fewer)}
+    assert superseded(dropped, to_sign("costing", estimate=fewer))[1] == phrase("signoff.no_such_line")
+
+
+_THE_OTHER_COPIES = r"""
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+const [root, cases] = [process.argv[2], JSON.parse(readFileSync(process.argv[3], 'utf8'))];
+const sandbox = vm.createContext({ console });
+for (const name of ['gwt-data', 'gwt-core']) {
+  vm.runInContext(readFileSync(`${root}/docs/js/${name}.js`, 'utf8'), sandbox);
+}
+const component = await import(pathToFileURL(`${root}/ui/depth-spine/src/domain/decision.ts`).href);
+console.log(JSON.stringify([sandbox.GWT.core.superseded, component.superseded]
+  .map((rule) => cases.map(([record, now]) => rule(record, now)))));
+"""
+
+
+def test_the_page_the_component_and_the_reports_hold_a_signature_to_the_same(dr_timbo, tmp_path: Path):
+    """The rule is in three places: here, in the browser app's engine and in
+    the Depth Spine component. A decision that one of them calls out of date
+    is out of date for all."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed; run `node --version` to check")
+    figures, moved = _figures(dr_timbo), _figures(dr_timbo, pump_intake_m=55.0, quality=None)
+    price = {"recommended": "US$ 1", "detail": "a, 1 m at US$ 1.00; b, 1 m at US$ 0.00"}
+    cases = [
+        [_signed(stage, figures), to_sign(stage, **now)]
+        for stage in ("design", "quality", "costing") for now in (figures, moved)
+    ] + [
+        [_record("design", recommended="0.5 m3/h"), to_sign("design", **figures)],
+        [_record("design", detail=None), to_sign("design", **FIGURES, design=figures["design"])],
+        [price, {"recommended": "US$ 1", "detail": "b, 1 m at US$ 0.00; a, 1 m at US$ 1.00"}],
+        [price, {"recommended": "US$ 1", "detail": "a, 1 m at US$ 1.00"}],
+    ]
+    here = [superseded(record, now) for record, now in cases]
+    assert [bool(changed) for changed in here] == [False, True, False, False, False, True, True, False, False, True]
+    script, given = tmp_path / "rule.mjs", tmp_path / "cases.json"
+    script.write_text(_THE_OTHER_COPIES, encoding="utf-8")
+    given.write_text(json.dumps(cases), encoding="utf-8")
+    # node reads the component's TypeScript as it is, by dropping its types
+    ran = subprocess.run([node, "--experimental-strip-types", "--no-warnings", str(script), str(REPO), str(given)],
+                         check=True, capture_output=True, text=True, timeout=120)
+    browser, component = json.loads(ran.stdout)
+    assert browser == component == json.loads(json.dumps(here))
+
+
 def test_the_page_names_the_reports_that_print_a_decision():
     """The page says where a decision is printed; the reports go by
     REPORT_STAGES."""
@@ -93,12 +218,9 @@ def test_the_page_names_the_reports_that_print_a_decision():
 
 
 def test_each_report_prints_the_decisions_behind_its_figures(sample_data, tmp_path: Path):
-    from groundwater.costing import estimate_borehole_cost, inputs_from_design
-    from groundwater.design import design_borehole
     from groundwater.hydraulics import analyse_pumping_test
     from groundwater.ingestion import read_drilling_workbook, read_pumping_workbook, read_quality_workbook
     from groundwater.procurement import certify, contract_from_estimate, Measurement
-    from groundwater.quality import assess_sample
     from groundwater.reporting.completion import build_completion_report, CompletionReportInputs
     from groundwater.reporting.costing import build_cost_report, CostReportInputs
     from groundwater.reporting.handover import build_handover_report, HandoverReportInputs
@@ -113,11 +235,10 @@ def test_each_report_prints_the_decisions_behind_its_figures(sample_data, tmp_pa
     design = design_borehole(log=log)
     estimate = estimate_borehole_cost(inputs_from_design(design))
     contract = contract_from_estimate(estimate, "C-1")
-    now = {"analysis": analysis, "assessment": quality, "estimate": estimate}
+    now = {"design": design, "analysis": analysis, "assessment": quality, "estimate": estimate}
     decisions = {
         stage: {"stage": stage, "status": "accepted", "value": f"the {stage} as signed",
-                "recommended": recommendation(stage, **now), "signatory": "A. Kamara",
-                "at": "2026-01-15 09:30", "clean": True}
+                "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True, **to_sign(stage, **now)}
         for stage in ("design", "quality", "costing")
     }
     more = {"figures_dir": tmp_path, "decisions": decisions}
@@ -126,7 +247,7 @@ def test_each_report_prints_the_decisions_behind_its_figures(sample_data, tmp_pa
         "completion": build_completion_report(
             CompletionReportInputs(log=log, design=design, pumping=analysis, quality=quality, **more),
             tmp_path / "completion.docx"),
-        "pumping": build_pumping_report(PumpingReportInputs(analysis=analysis, **more),
+        "pumping": build_pumping_report(PumpingReportInputs(analysis=analysis, design=design, **more),
                                         tmp_path / "pumping.docx"),
         "quality": build_quality_report(QualityReportInputs(assessment=quality, **more),
                                         tmp_path / "quality.docx"),

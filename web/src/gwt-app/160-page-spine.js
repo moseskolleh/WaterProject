@@ -20,10 +20,10 @@
   }
 
   /* Whether a decision still belongs to the figures on the page. A new pumping
-   * test, sample or rate changes what is recommended, and a signature made
-   * before it is of another figure. */
+   * test, log, sample or rate changes what is recommended, or the design or the
+   * bill behind it, and a signature made before it is of another one. */
   function decisionStands(record, view) {
-    return record.recommended === view.signOff[record.stage].recommended;
+    return !C.superseded(record, view.signOff[record.stage]);
   }
 
   function spineDecide(stage, record) {
@@ -43,9 +43,9 @@
   function signOffCard(view, spec) {
     var record = spineLedger()[spec.stage] || null, said = view.signOff[spec.stage];
     if (record) {
-      var accepted = record.status === 'accepted', stands = decisionStands(record, view);
+      var accepted = record.status === 'accepted', changed = C.superseded(record, said);
       return card('Signed off', [
-        el('div.callout' + (accepted && stands ? '.callout-ok' : '.callout-warn'), [
+        el('div.callout' + (accepted && !changed ? '.callout-ok' : '.callout-warn'), [
           el('p', el('strong', (accepted ? 'Accepted' : 'Overridden') + ': ' + record.value)),
           el('p.muted', record.signatory + ' · ' + record.at + ' UTC' +
             (record.clean ? '' : ' · signed over an open flag')),
@@ -53,9 +53,9 @@
             el('span.muted', 'The toolkit recommended ' + record.recommended + '. '),
             record.reason,
           ]),
-          stands ? null : el('p', 'The figures have changed since: the toolkit recommended ' +
-            record.recommended + ' then and ' + said.recommended + ' now. Reopen the decision ' +
-            'and sign again.'),
+          changed ? el('p', 'The figures have changed since: the toolkit recommended ' +
+            changed[0] + ' then and ' + changed[1] + ' now. Reopen the decision ' +
+            'and sign again.') : null,
         ]),
         button('Reopen decision', function () { spineDecide(spec.stage, null); },
           { variant: 'ghost' }),
@@ -71,7 +71,7 @@
       spineDecide(spec.stage, Object.assign({
         stage: spec.stage, recommended: said.recommended, signatory: name,
         at: spineStamp(), clean: spec.clean,
-      }, decision));
+      }, said.detail ? { detail: said.detail } : {}, decision));
     }
     var overrideValue = { value: spec.overrideStart, reason: '' };
     var open = store.get('spine.overriding') === spec.stage;
