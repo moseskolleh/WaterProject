@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -70,6 +71,18 @@ def test_view_carries_the_toolkits_own_numbers(dr_timbo):
     block = payload["design"]["yield"]
     assert block["lowM3PerH"] < block["safeYieldM3PerH"] < block["highM3PerH"]
     assert "to" in block["rangeText"]
+
+
+def test_the_document_gives_the_samples_own_numbers(dr_timbo):
+    """docs/depth-spine.md still gave four screens and 0.97 m3/h after the
+    design and the yield rules had changed."""
+    design = build_view(dr_timbo)["design"]
+    block, screens = design["yield"], [f"{s['top']:g}-{s['base']:g}" for s in design["screens"]]
+    document = Path(__file__).resolve().parents[1] / "docs" / "depth-spine.md"
+    said = " ".join(document.read_text(encoding="utf-8").split())
+    assert len(screens) == 3
+    assert f"three generated screens ({', '.join(screens[:-1])} and {screens[-1]} m)" in said
+    assert f"safe yield {block['safeYieldM3PerH']:g} m³/h ({block['lowM3PerH']:g} to {block['highM3PerH']:g})" in said
 
 
 def test_pumping_level_is_labelled_as_unstabilised(dr_timbo):

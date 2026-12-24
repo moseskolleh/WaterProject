@@ -2052,6 +2052,34 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify(named) === JSON.stringify({ offered: 'S. Supervisor', emptied: ['', null], back: '',
       typed: 'A. Kamara', supervisor: 'S. Supervisor' }), JSON.stringify(named));
 
+  /* A verdict on the water stays with the project when its sample is taken
+   * out. The handover report then has no analysis to hold it to, and says so. */
+  const gone = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const kept = { spine: app.store.get('spine'), sample: app.store.get('sources.quality') };
+    app.store.set('spine', { stage: 'quality', ledger: {}, signatory: 'A. Kamara' });
+    app.goto('spine');
+    Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === 'Accept the verdict').click();
+    const signed = app.signOffFor('handover');
+    app.store.remove('sources.quality');
+    await app.recompute();
+    app.goto('spine');
+    const out = { verdict: signed.rows[0] && signed.rows[0][2], signed: signed.notes.join(' '),
+      gone: app.signOffFor('handover'),
+      said: (document.querySelector('#page-host').textContent.match(/\d of \d stages signed/) || [])[0],
+      sentence: C.phrase('signoff.figures_gone', { label: 'Water quality verdict' }) };
+    app.store.set('sources.quality', kept.sample);
+    app.store.set('spine', kept.spine);
+    await app.recompute();
+    return out;
+  });
+  check('spine: a verdict whose sample was taken out is printed with a sentence that says so',
+    !!gone.verdict && !gone.signed.includes(gone.sentence) && gone.gone.rows.length === 1 &&
+    gone.gone.rows[0][2] === gone.verdict && gone.gone.notes.includes(gone.sentence) &&
+    !gone.gone.notes.some((note) => note.includes('signed again')) && gone.said === '0 of 2 stages signed',
+    JSON.stringify(gone));
+
   /* A project of the first version: it signed a decision without a name as
    * "unsigned", and had other words for a design whose yield is still to come. */
   const older = await page.evaluate(async () => {

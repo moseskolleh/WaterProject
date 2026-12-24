@@ -1051,16 +1051,33 @@ picture from the buttons under it.
 
 Three stages carry one professional opinion each - the design, the
 water quality verdict and the price to the client. Each is signed with
-a name and role, and the project's supervisor is offered. Accepting is
-one press; overriding costs a value and a written reason, because the
-override is what ends up in front of the client with a name on it.
+a name and role, and the project's supervisor is offered. An empty name
+box signs nothing. Accepting is one press; overriding costs a value and
+a written reason, because the override is what ends up in front of the
+client with a name on it.
 Changing the design (a screen moved, or another depth, level or pump
 intake typed on the Borehole design page) clears the design and costing
 signatures, since a signature has to belong to the numbers that were in
-front of the person at the time. Where a new test, sample or unit rate
-changes what the toolkit recommends, the decision stays, and the page
-and the reports both say that the figures have changed since and that
-it needs to be signed again.
+front of the person at the time.
+
+Where a new test, sample, log, annual swing or unit rate changes what
+was signed, the decision stays, and the page and the reports both say
+what has changed since and that it needs to be signed again. Until then
+its stage does not count as signed. What was signed is more than the
+figure on the card:
+
+- a design is its total depth, the diameters of the hole and the casing,
+  the screens, the slot, the annular fill, the grout, the water level,
+  the pump intake and the rising main. A pump intake 1 m lower is
+  another design, although the safe yield is the same;
+- a price is the lines of its bill of quantities, its overheads and its
+  margin. Two rates changed so that the total is the same are another
+  price.
+
+A decision in a project file saved by an earlier version is held to its
+figure alone. A water quality verdict whose sample has been taken out of
+the project is printed with a sentence that says that the figures it was
+signed on are no longer there.
 
 The screens and the decisions are saved with the project in both apps,
 and the reports that carry a signed figure print the decision under
@@ -1071,6 +1088,13 @@ and the reports that carry a signed figure print the decision under
 | Design and safe yield | completion, pumping test and handover reports |
 | Water quality verdict | water quality and handover reports |
 | Price to client | cost estimate and payment certificate |
+
+A payment certificate prints the price that was signed for its contract.
+The decision is kept with the contract when it is awarded on the
+Procurement page, and is compared with the contract sum, so a rate
+edited or another price signed afterwards does not change it. Where no
+price had been signed when the contract was awarded, one signed later
+for the same sum is printed.
 
 The price on the costing stage is the Costing & BoQ page's price for
 the design on the section, in both apps: the unit rates as edited
