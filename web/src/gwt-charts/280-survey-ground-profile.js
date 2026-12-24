@@ -42,19 +42,22 @@
         /* the peg stands on a little of its own ground at either end */
         return [[points[0][0] - 7 * PT, points[0][1]]].concat(points, [[end[0] + 7 * PT, end[1]]]);
       });
-      /* a name clears the highest ground under the whole of it */
+      /* a name clears the highest ground under the whole of it, where it is
+       * written: at an end of the line that is not over its own peg */
       var names = known.map(function (k) { return stations[k].label || ''; }), widths = names.map(nameWidth);
+      var ends = [3 * PT, room[0] + 6 * PT];
       var places = placeNames(pegs.map(function (peg, k) {
-        var from = peg[0] - widths[k] / 2 - 3 * PT, to = peg[0] + widths[k] / 2 + 3 * PT, top = peg[1];
+        var x = Math.min(Math.max(peg[0], ends[0] + widths[k] / 2), ends[1] - widths[k] / 2);
+        var from = x - widths[k] / 2 - 3 * PT, to = x + widths[k] / 2 + 3 * PT, top = peg[1];
         grounds.forEach(function (ground) {
-          var ends = [ground[0][0], ground[ground.length - 1][0]];
-          ground.concat([from, to].filter(function (x) { return ends[0] <= x && x <= ends[1]; })
-            .map(function (x) { return [x, groundAt(ground, x)]; })).forEach(function (point) {
+          var start = ground[0][0], stop = ground[ground.length - 1][0];
+          ground.concat([from, to].filter(function (side) { return start <= side && side <= stop; })
+            .map(function (side) { return [side, groundAt(ground, side)]; })).forEach(function (point) {
             if (point[0] >= from && point[0] <= to) top = Math.min(top, point[1]);
           });
         });
-        return [peg[0], top];
-      }), widths, 3 * PT, room[0] + 6 * PT);
+        return [x, top];
+      }), widths, ends[0], ends[1]);
       var yTicks = linTicks(yDomain, 5);
       var line = lineFrame({
         width: width, plotH: room[1], left: left, right: right, rise: riseOf(places),

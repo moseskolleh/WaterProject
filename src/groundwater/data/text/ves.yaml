@@ -69,14 +69,19 @@ vadose_layers: >-
 
 inferred_contact: Inferred contact
 
+open_contact: Contact not traced further
+
+not_resolved: Not resolved, below the depth of investigation
+
 column_heading: Read as
 
 section_caption: >-
   Interpreted geoelectric section along the traverse, with the soundings at
-  their surveyed spacing rather than evenly spaced and drawn to the depth of
-  investigation. Each column carries the symbols of the ground its layers are
-  read as; the numbers and the coloured strip on its edge are the resistivity
-  of each layer in ohm-m. The dashed lines are inferred contacts between
-  neighbouring soundings within reach of each other, with a pale fill where
-  both read the layer as the same ground: an interpretation, not a measured
-  contact.
+  their surveyed spacing rather than evenly spaced. Each column is drawn to
+  the depth of investigation of its own sounding and carries the symbols of
+  the ground its layers are read as; the numbers and the coloured strip on its
+  edge are the resistivity of each layer in ohm-m. The dashed lines are
+  inferred contacts between neighbouring soundings within reach of each other,
+  with a pale fill where both read the same ground: an interpretation, not a
+  measured contact. A contact that closes half way between two soundings, or
+  ends in a question mark, was found under only one of them.

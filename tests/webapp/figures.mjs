@@ -33,6 +33,9 @@ async function faults(print) {
       [box.x + box.width - s, box.y + box.height - s], [box.x + s, box.y + box.height - s]]
       .map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
   };
+  /* the line box of a text is taller than its letters, by this share of its
+   * size at the top and at the foot */
+  const SPARE = 0.16;
   const meet = (one, two) => [one, two].every((box) => [0, 1].every((k) => {
     const dx = box[k + 1][0] - box[k][0], dy = box[k + 1][1] - box[k][1];
     const size = Math.hypot(dx, dy) || 1;
@@ -42,26 +45,47 @@ async function faults(print) {
   }));
 
   /* the ground on a figure is the ground the engine reads: each column in the
-   * words of its layers, nothing between two columns but what the engine
-   * joins or fills there, every resistivity on a strip, and a key of what is
-   * drawn. Where nobody read any ground there is no symbol of one. */
-  const grounded = (svg, ground, said) => {
-    const marked = (mark) => Array.from(svg.querySelectorAll(`[data-${mark}]`)).map((n) => n.getAttribute(`data-${mark}`));
+   * words of its layers and no deeper than its own sounding resolves, nothing
+   * between two columns but what the engine joins, leaves open or fills there,
+   * every contact from its one depth to its other, every resistivity on a
+   * strip, and a key of what is drawn. Where nobody read any ground there is
+   * no symbol of one. */
+  const grounded = (svg, section, said) => {
+    const { ground, depth_max_m: deep } = section;
+    const nodes = (mark) => Array.from(svg.querySelectorAll(`[data-${mark}]`));
+    const marked = (mark) => nodes(mark).map((n) => n.getAttribute(`data-${mark}`));
     const agree = (what, drawn, read) => {
       if (String(drawn) !== String(read)) said.push(`${what}: "${drawn}" drawn, "${read}" read`);
     };
+    const [, top, , high] = svg.querySelector('[data-plot]').getAttribute('data-plot').split(' ').map(Number);
+    const near = (what, drawn, read) => {
+      if (drawn.length !== read.length || drawn.some((y, k) => Math.abs((y - top) / high * deep - read[k]) > 0.02)) {
+        said.push(`${what}: ${drawn.map((y) => ((y - top) / high * deep).toFixed(2))} m drawn, ${read} m read`);
+      }
+    };
     const words = (symbol) => C.symbolLabel(symbol), layers = ground.columns.flat();
+    const seen = layers.filter((layer) => layer.resolved), short = ground.resolved_m.filter((z) => z < deep);
     const read = ground.columns.filter((column) => column[0].symbol);
-    agree('columns', marked('column'), read.map((column) => column.map((l) => words(l.symbol)).join('; ')));
+    agree('columns', marked('column'), read.map((column) => column.filter((l) => l.resolved).map((l) => words(l.symbol)).join('; ')));
     agree('ground between them', marked('between'), ground.fills.map((fill) => words(fill.symbol)));
-    agree('contacts', marked('contact').length, ground.contacts.length);
-    agree('strips', marked('resistivity'), layers.map((l) => l.text));
-    agree('key', Array.from(svg.querySelectorAll('[data-key] text')).map((t) => t.textContent).join(' '), ground.key.join(' '));
+    const joined = ground.contacts.filter((c) => !c.open), open = ground.contacts.length - joined.length;
+    near('contacts', nodes('contact').filter((n) => n.getAttribute('data-contact') !== 'open')
+      .flatMap((n) => n.getAttribute('d').match(/-?[\d.]+/g).map(Number).filter((v, k) => k % 2)),
+      joined.flatMap((c) => c.line.map((at) => at[1])));
+    agree('contacts left open', marked('contact').filter((kind) => kind === 'open').length, open);
+    /* the key shows the question mark they end in as well */
+    agree('question marks', marked('open').length, open + (open ? 1 : 0));
+    agree('strips', marked('resistivity'), seen.map((l) => l.text));
+    near('foot of the strips', nodes('resistivity').map((n) => Number(n.getAttribute('y')) + Number(n.getAttribute('height'))),
+      seen.map((l) => l.bottom_m));
+    near('top of what is not resolved', nodes('unresolved').map((n) => Number(n.getAttribute('y'))), short);
+    agree('key', Array.from(svg.querySelectorAll('[data-key] text')).filter((t) => !t.closest('[data-open]'))
+      .map((t) => t.textContent).join(' '), ground.key.join(' '));
     if (ground.columns.length < 6) agree('resistivities written', marked('number').length, layers.length);
     if (!read.length) agree('symbols where nobody read any ground', marked('pattern').length, 0);
   };
 
-  const look = (name, svg, widthCm, ground) => {
+  const look = (name, svg, widthCm, section) => {
     if (!svg) { found[name] = ['not drawn']; return; }
     names.push(name);
     const said = [];
@@ -70,8 +94,7 @@ async function faults(print) {
     svg.setAttribute('height', height);
     host.appendChild(svg);
     const texts = Array.from(svg.querySelectorAll('text')).filter((t) => t.textContent.trim());
-    /* the line box of a text is taller than its letters */
-    const boxes = texts.map((t) => corners(t, Number(t.getAttribute('font-size')) * 0.16));
+    const boxes = texts.map((t) => corners(t, Number(t.getAttribute('font-size')) * SPARE));
     texts.forEach((t, i) => {
       const outside = boxes[i].some(([x, y]) => x < -1 || y < -1 || x > width + 1 || y > height + 1);
       if (outside) said.push(`"${t.textContent}" runs off the figure`);
@@ -86,7 +109,7 @@ async function faults(print) {
     if ((!plot || !key) && !/^(Piper|Stiff|cost by|programme of|layered model|pseudo-section|layer section)/.test(name)) {
       said.push('no plot or no key found');
     }
-    if (ground) grounded(svg, ground, said);
+    if (section) grounded(svg, section, said);
     /* the letters of a Piper diagram are clear of its three frames and of the
      * samples, and stand on the lines they cannot be clear of. The names of the
      * water types are clear of those lines too, where the figure has the room. */
@@ -141,6 +164,18 @@ async function faults(print) {
         const read = axis === 'y' && /^pseudo-section/.test(name) ? Math.log10(number) : number;
         if (Math.abs(read - values[k]) > step / 100) said.push(`"${word}" stands at ${values[k]} on the ${axis} axis`);
       });
+    });
+    /* the name of a sounding stands clear of the ground, walked a pixel at a
+     * time, and of every peg, wherever on the line it is written */
+    const pegs = Array.from(svg.querySelectorAll('[data-peg]')).filter((peg) => !peg.closest('[data-key]'));
+    const surface = Array.from(svg.querySelectorAll('[data-ground]')).flatMap((line) =>
+      Array.from({ length: Math.ceil(line.getTotalLength()) }, (_, d) => line.getPointAtLength(d)));
+    svg.querySelectorAll('[data-station]').forEach((label) => {
+      const box = corners(label, SPARE * Number(label.getAttribute('font-size')));
+      if (surface.some((at) => at.x > box[0][0] && at.x < box[1][0] && at.y > box[0][1] && at.y < box[2][1])) {
+        said.push(`"${label.textContent}" is written on the ground`);
+      }
+      if (pegs.some((peg) => meet(box, corners(peg)))) said.push(`"${label.textContent}" is written on a peg`);
     });
     if (plot) {
       const [left, top, w, h] = plot.getAttribute('data-plot').split(' ').map(Number);
@@ -386,8 +421,10 @@ async function faults(print) {
     });
 
     /* the figures along the survey line: a walked line, one with a gap too
-     * wide to join, one with pegs almost together and stations nobody
-     * levelled, and one with more pegs than there is room for */
+     * wide to join, one with a short sounding (AB/2 of 40 m, where the others
+     * have 100 m), one with pegs almost together and stations nobody levelled,
+     * one over a hill with names far wider than the ground between the pegs,
+     * and one with more pegs than there is room for */
     const E = 178000, N = 1000000;
     [['a walked line', [['VES 1', 0, 0, 84, [1450, 310, 95, 4200], [0.9, 3.4, 13]],
       ['VES 2', 70, 24, 81.5, [1200, 280, 60, 3900], [1.2, 4.1, 21]],
@@ -395,22 +432,27 @@ async function faults(print) {
       ['VES 4', 260, 90, 79.2, [260, 24, 210, 1100], [1.4, 9, 12]], ['VES 5', 340, 118, 83.4, [350, 75, 5200], [2.4, 9.5]]]],
     ['a gap left open', [['VES 1', 0, 0, 70, [320, 60, 4200], [2.5, 16]], ['VES 2', 100, 0, 71, [320, 60, 4200], [2.5, 14]],
       ['VES 3', 1000, 0, 64, [320, 60, 4200], [2.5, 12]]]],
+    ['a short sounding', [['VES 1', 0, 0, 70, [900, 120, 3000], [3, 20]],
+      ['VES 2', 90, 0, 71, [900, 150, 3200], [3, 28], 40], ['VES 3', 190, 0, 72, [900, 60, 1500, 3000], [3, 6, 14]]]],
     ['close pegs', [['VES 1', 0, 0, 70, [320, 60, 4200], [2.5, 16]], ['VES 2', 12, 0, null, [320, 60, 4200], [2.5, 14]],
       ['Kuntolo school', 200, 0, 64, [320, 60, 4200], [2.5, 12]],
       ['Kuntolo market', 215, 4, 66, [3200, 60, 4200], [0.5, 12]]]],
+    ['wide names', [0, 57, 105, 142, 197, 249, 295].map((e, k) => [`Rokel primary school VES ${k + 1}`, e, 0,
+      [64, 65, 80, 79, 78, 66, 64][k], [320, 60, 4200], [2.5, 12 + k]])],
     ['twelve pegs', Array.from({ length: 12 }, (_, k) => [`VES ${k + 1}`, 60 * k, 0, 70 + 3 * Math.sin(k),
       [900 + 100 * k, 200 + 10 * k, 40 + 6 * k, 4200], [0.7 + 0.1 * k, 3 + 0.4 * k, 9 + k]])],
     ].forEach(([name, stations]) => {
-      const ab2 = [1, 1.5, 2, 3, 4, 6, 8, 10, 15, 20, 25, 32, 40, 50, 65, 80, 100];
-      const soundings = stations.map(([id, e, n, z]) => ({ sounding_id: id, ab2, mn: ab2.map(() => 0.5),
-        rho_app: ab2.map((v, k) => 100 + 10 * k), array_type: 'schlumberger',
-        site: { easting: E + e, northing: N + n, elevation_m: z, utm_zone: null } }));
+      const soundings = stations.map(([id, e, n, z, , , longest]) => {
+        const ab2 = [1, 1.5, 2, 3, 4, 6, 8, 10, 15, 20, 25, 32, 40, 50, 65, 80, 100].filter((v) => v <= (longest || 100));
+        return { sounding_id: id, ab2, mn: ab2.map(() => 0.5), rho_app: ab2.map((v, k) => 100 + 10 * k),
+          array_type: 'schlumberger', site: { easting: E + e, northing: N + n, elevation_m: z, utm_zone: null } };
+      });
       const interps = stations.map(([id, , , , rho, h], k) => C.interpretModel(soundings[k],
         C.layeredModel(rho, h, { sounding_id: id, fit_error_percent: 0.5 })));
       const section = C.geoelectricSectionGeometry(interps, {});
-      look(`section, ${name}`, charts.geoelectricSection(section), 15, section.ground);
+      look(`section, ${name}`, charts.geoelectricSection(section), 15, section);
       const unread = C.geoelectricSectionGeometry(interps.map((i) => Object.assign({}, i, { layers: [] })), {});
-      look(`section, ${name}, not interpreted`, charts.geoelectricSection(unread), 15, unread.ground);
+      look(`section, ${name}, not interpreted`, charts.geoelectricSection(unread), 15, unread);
       look(`ground profile, ${name}`, charts.groundProfile(C.groundProfileData(interps)), 15);
       look(`pseudo-section, ${name}`, charts.apparentPseudosection(
         C.pseudosectionGeometry(soundings, C.traverseProfile(interps))), 15);

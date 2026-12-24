@@ -438,7 +438,7 @@ def test_a_section_carries_the_ground_its_layers_are_read_as(walked):
     # each symbol once, from the top of the section down, then the dashes; the
     # dry crust on the first two is laterite, the soil on the others is soil
     assert ground["key"] == ["laterite", "topsoil", "weathered rock, fractured", "basement rock",
-                             "basement rock, fractured", "Inferred contact"]
+                             "basement rock, fractured", "Inferred contact", "Contact not traced further"]
 
 
 def test_ground_is_joined_only_where_both_soundings_read_it_alike(walked):
@@ -447,17 +447,19 @@ def test_ground_is_joined_only_where_both_soundings_read_it_alike(walked):
     columns = ground["columns"]
     # nothing crosses the gap that may not be correlated
     assert {c["gap"] for c in ground["contacts"]} == {0, 2, 3}
-    assert {f["gap"] for f in ground["fills"]} <= {0, 2, 3}
+    assert {f["gap"] for f in ground["fills"]} == {0, 2, 3}
     for fill in ground["fills"]:
-        for column in (columns[fill["gap"]], columns[fill["gap"] + 1]):
-            assert column[fill["layer"]]["symbol"] == fill["symbol"]
+        for share, top, foot in fill["sides"]:
+            beside = [layer["symbol"] for layer in columns[fill["gap"] + int(share)]
+                      if layer["top_m"] < foot and layer["bottom_m"] > top]
+            assert {(symbol.rock, symbol.weathered) for symbol in beside} == {
+                (fill["symbol"].rock, fill["symbol"].weathered)}
     # the bedrock under VES 4 is read as fractured and that under VES 3 is
-    # not: the contact over them is joined, the rock under it is left as paper
-    assert (2, 3) in {(c["gap"], c["boundary"]) for c in ground["contacts"]}
-    assert (2, 3) not in {(f["gap"], f["layer"]) for f in ground["fills"]}
-    # VES 5 has one layer fewer: its half-space is a layer of VES 4, whose
-    # foot is known under one peg only
-    assert max(f["layer"] for f in ground["fills"] if f["gap"] == 3) == 1
+    # not: it is one rock, and it is drawn without the fractures of one
+    (bedrock,) = [f for f in ground["fills"] if f["gap"] == 2 and f["symbol"].label == "basement rock"]
+    assert bedrock["sides"] == [[0, 32.1, 50], [1, 22.4, 50]]
+    # VES 5 has one layer fewer: its bedrock is that of VES 4 all the same
+    assert [[0, 22.4], [1, 11.9]] in [c["line"] for c in ground["contacts"] if c["gap"] == 3]
     nothing = section_ground(models, 50.0, interps, [False] * 4)
     assert not nothing["contacts"] and not nothing["fills"]
     assert "Inferred contact" not in nothing["key"]
@@ -468,6 +470,10 @@ def test_no_rock_is_named_where_nobody_read_one(walked):
     bare = section_ground(models, 50.0)
     assert not bare["fills"] and bare["key"] == ["Inferred contact"]
     assert all(layer["symbol"] is None for layers in bare["columns"] for layer in layers)
+    # their resistivities still say which layer is which: 260, 24, 210 and
+    # 1,100 ohm-m beside 350, 75 and 5,200, and the 210 is under one peg only
+    assert [np.round(c["line"], 2).tolist() for c in bare["contacts"] if c["gap"] == 3] == [
+        [[0, 1.4], [1, 2.4]], [[0, 10.4], [0.5, 17.15]], [[0, 22.4], [0.5, 17.15], [1, 11.9]]]
     partly = section_ground(models, 50.0, [interps[0], None, *interps[2:]])
     assert {layer["symbol"] for layer in partly["columns"][1]} == {None}
     assert not {0, 1} & {fill["gap"] for fill in partly["fills"]}
@@ -481,11 +487,10 @@ def test_no_rock_is_named_where_nobody_read_one(walked):
 def _apart(fig, texts):
     """Every one of these texts on the figure and clear of the others."""
     fig.draw_without_rendering()
-    boxes = {t.get_text(): t.get_window_extent() for t in texts}
-    assert len(boxes) == len(texts)
-    for text, box in boxes.items():
+    boxes = [(t.get_text(), t.get_window_extent()) for t in texts]
+    for text, box in boxes:
         assert box.x0 >= 0 and box.x1 <= fig.bbox.x1 and box.y1 <= fig.bbox.y1, f"{text} runs off the figure"
-    for (one, a), (two, b) in combinations(boxes.items(), 2):
+    for (one, a), (two, b) in combinations(boxes, 2):
         over = min(a.x1, b.x1) - max(a.x0, b.x0) > 0.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.0
         assert not over, f"{one} is written over {two}"
 
@@ -501,7 +506,9 @@ def test_the_section_figure_shows_what_the_section_says(walked):
     # every sounding is named and every layer has its resistivity, clear of
     # each other: the thin top layers' stand over the ground
     numbers = [layer["text"] for layers in ground["columns"] for layer in layers]
-    assert sorted(t.get_text() for t in ax.texts) == sorted(names + numbers)
+    # and every contact that is left open ends in a question mark
+    marks = ["?"] * sum(contact["open"] for contact in ground["contacts"])
+    assert marks and sorted(t.get_text() for t in ax.texts) == sorted(names + numbers + marks)
     _apart(fig, ax.texts)
     # and as the strip on the column's edge, in the colours of the bar
     norm, shown = fig.axes[1]._colorbar.norm, {p.get_facecolor() for p in ax.patches}
@@ -516,6 +523,7 @@ def test_the_section_figure_shows_what_the_section_says(walked):
     fig = plot_geoelectric_section(models, interpretations=interps, correlate=[False] * 4, **how)
     assert not [p for p in fig.axes[0].patches if p.get_zorder() < 2.0]
     assert "Inferred contact" not in [t.get_text() for t in fig.legends[0].get_texts()]
+    assert "?" not in [t.get_text() for t in fig.axes[0].texts]
     plt.close(fig)
 
 
@@ -539,7 +547,8 @@ def test_a_column_with_a_close_neighbour_keeps_its_numbers(walked):
                                    half_width_m=100.0, interpretations=interps[:4])
     texts = fig.axes[0].texts
     numbers = [fmt_num(rho, 4) for model in models[:4] for rho in model.resistivities]
-    assert sorted(t.get_text().removesuffix(" ohm-m") for t in texts) == sorted(names + numbers)
+    assert sorted(t.get_text().removesuffix(" ohm-m") for t in texts if t.get_text() != "?") == sorted(
+        names + numbers)
     _apart(fig, texts)
     plt.close(fig)
 
