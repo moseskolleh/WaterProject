@@ -183768,22 +183768,26 @@
     "chiefdom": "Gbendembu Ngowahun",
     "district": "",
     "window": [
-     -12.170732724834423,
-     9.054621064446824,
-     12.0,
-     "Gbendembu Ngowahun chiefdom",
+     -12.200280000000001,
+     9.080110000000001,
+     27.964472419245112,
+     "Gbendembu, Gbendembu Ngowahun and N'gowahun chiefdoms",
      false
     ],
-    "note": "The site is recorded as T, Gbendembu Ngowahun chiefdom. No GPS position is recorded for it, so the maps below cover Gbendembu Ngowahun chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "note": "The site is recorded as T, Gbendembu Ngowahun chiefdom. No GPS position is recorded for it, so the maps below cover Gbendembu, Gbendembu Ngowahun and N'gowahun chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
     "home": [
      "",
      []
     ],
     "covered": [
-     "Gbendembu Ngowahun"
+     "Gbendembu",
+     "Gbendembu Ngowahun",
+     "N'gowahun"
     ],
     "labels": [
-     "Gbendembu Ngowahun"
+     "Gbendembu",
+     "Gbendembu Ngowahun",
+     "N'gowahun"
     ]
    },
    {
@@ -186628,22 +186632,28 @@
     "chiefdom": "Bureh Kasseh Maconteh",
     "district": "",
     "window": [
-     -12.870529290655279,
-     8.857109616889781,
-     12.0,
-     "Bureh Kasseh Maconteh chiefdom",
+     -12.772795000000002,
+     8.933035,
+     23.488746493215775,
+     "Bureh, Bureh Kasseh Maconteh, Kasseh and Makonteh chiefdoms",
      false
     ],
-    "note": "The site is recorded as T, Bureh Kasseh Maconteh chiefdom. No GPS position is recorded for it, so the maps below cover Bureh Kasseh Maconteh chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "note": "The site is recorded as T, Bureh Kasseh Maconteh chiefdom. No GPS position is recorded for it, so the maps below cover Bureh, Bureh Kasseh Maconteh, Kasseh and Makonteh chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
     "home": [
      "",
      []
     ],
     "covered": [
-     "Bureh Kasseh Maconteh"
+     "Bureh",
+     "Bureh Kasseh Maconteh",
+     "Kasseh",
+     "Makonteh"
     ],
     "labels": [
-     "Bureh Kasseh Maconteh"
+     "Bureh",
+     "Bureh Kasseh Maconteh",
+     "Kasseh",
+     "Makonteh"
     ]
    },
    {
@@ -188343,13 +188353,13 @@
     "chiefdom": "Bureh Kasseh Maconteh",
     "district": "Port Loko",
     "window": [
-     -12.870529290655279,
-     8.857109616889781,
-     12.0,
-     "Bureh Kasseh Maconteh chiefdom",
+     -12.772795000000002,
+     8.933035,
+     23.488746493215775,
+     "Bureh, Bureh Kasseh Maconteh, Kasseh and Makonteh chiefdoms",
      false
     ],
-    "note": "The site is recorded as T, Bureh Kasseh Maconteh chiefdom, Port Loko district. No GPS position is recorded for it, so the maps below cover Bureh Kasseh Maconteh chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "note": "The site is recorded as T, Bureh Kasseh Maconteh chiefdom, Port Loko district. No GPS position is recorded for it, so the maps below cover Bureh, Bureh Kasseh Maconteh, Kasseh and Makonteh chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
     "home": [
      "Port Loko",
      [
@@ -188357,10 +188367,16 @@
      ]
     ],
     "covered": [
-     "Bureh Kasseh Maconteh"
+     "Bureh",
+     "Bureh Kasseh Maconteh",
+     "Kasseh",
+     "Makonteh"
     ],
     "labels": [
-     "Bureh Kasseh Maconteh"
+     "Bureh",
+     "Bureh Kasseh Maconteh",
+     "Kasseh",
+     "Makonteh"
     ]
    },
    {
@@ -188521,22 +188537,24 @@
     "window": [
      -12.171815000000002,
      8.032515,
-     143.69660807769938,
-     "Koya (Kenema) and Koya (Port Loko) chiefdoms",
+     143.69436971604995,
+     "Koya (Kenema), Koya (Port Loko) and Koya Rural chiefdoms",
      false
     ],
-    "note": "The site is recorded as T, Koya chiefdom. No GPS position is recorded for it, so the maps below cover Koya (Kenema) and Koya (Port Loko) chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "note": "The site is recorded as T, Koya chiefdom. No GPS position is recorded for it, so the maps below cover Koya (Kenema), Koya (Port Loko) and Koya Rural chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
     "home": [
      "",
      []
     ],
     "covered": [
      "Koya (Kenema)",
-     "Koya (Port Loko)"
+     "Koya (Port Loko)",
+     "Koya Rural"
     ],
     "labels": [
      "Koya",
-     "Koya"
+     "Koya",
+     "Koya Rural"
     ]
    },
    {
@@ -188672,6 +188690,253 @@
     ],
     "covered": [],
     "labels": []
+   },
+   {
+    "chiefdom": "Koya",
+    "district": "Western Area",
+    "window": [
+     -12.981754680269876,
+     8.311764152500443,
+     12.0,
+     "Koya Rural chiefdom",
+     false
+    ],
+    "note": "The site is recorded as T, Koya chiefdom, Western Area. No GPS position is recorded for it, so the maps below cover Koya Rural chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Western Area",
+     [
+      "western area rural",
+      "western area urban"
+     ]
+    ],
+    "covered": [
+     "Koya Rural"
+    ],
+    "labels": [
+     "Koya Rural"
+    ]
+   },
+   {
+    "chiefdom": "Koya",
+    "district": "Bo",
+    "window": [
+     -11.719694454212615,
+     7.962763927876482,
+     67.32967560000004,
+     "Bo district",
+     false
+    ],
+    "note": "The site is recorded as T, Koya chiefdom, Bo district. No GPS position is recorded for it, so the maps below cover Bo district rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Bo",
+     [
+      "bo"
+     ]
+    ],
+    "covered": [],
+    "labels": []
+   },
+   {
+    "chiefdom": "Koya",
+    "district": "Atlantis",
+    "window": [
+     -12.171815000000002,
+     8.032515,
+     143.69436971604995,
+     "Koya (Kenema), Koya (Port Loko) and Koya Rural chiefdoms",
+     false
+    ],
+    "note": "The site is recorded as T, Koya chiefdom, Atlantis district. No GPS position is recorded for it, so the maps below cover Koya (Kenema), Koya (Port Loko) and Koya Rural chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Atlantis",
+     [
+      "atlantis"
+     ]
+    ],
+    "covered": [
+     "Koya (Kenema)",
+     "Koya (Port Loko)",
+     "Koya Rural"
+    ],
+    "labels": [
+     "Koya",
+     "Koya",
+     "Koya Rural"
+    ]
+   },
+   {
+    "chiefdom": " - ",
+    "district": "Bo",
+    "window": [
+     -11.719694454212615,
+     7.962763927876482,
+     67.32967560000004,
+     "Bo district",
+     false
+    ],
+    "note": "The site is recorded as T,  -  chiefdom, Bo district. No GPS position is recorded for it, so the maps below cover Bo district rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Bo",
+     [
+      "bo"
+     ]
+    ],
+    "covered": [],
+    "labels": []
+   },
+   {
+    "chiefdom": "Gbendembu Ngowahun",
+    "district": "Bombali",
+    "window": [
+     -12.200280000000001,
+     9.080110000000001,
+     27.964472419245112,
+     "Gbendembu, Gbendembu Ngowahun and N'gowahun chiefdoms",
+     false
+    ],
+    "note": "The site is recorded as T, Gbendembu Ngowahun chiefdom, Bombali district. No GPS position is recorded for it, so the maps below cover Gbendembu, Gbendembu Ngowahun and N'gowahun chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Bombali",
+     [
+      "bombali"
+     ]
+    ],
+    "covered": [
+     "Gbendembu",
+     "Gbendembu Ngowahun",
+     "N'gowahun"
+    ],
+    "labels": [
+     "Gbendembu",
+     "Gbendembu Ngowahun",
+     "N'gowahun"
+    ]
+   },
+   {
+    "chiefdom": "Folosaba Dembelia",
+    "district": "Koinadugu",
+    "window": [
+     -11.61645,
+     9.81872,
+     27.2356068599999,
+     "Dembelia and Folosaba chiefdoms",
+     false
+    ],
+    "note": "The site is recorded as T, Folosaba Dembelia chiefdom, Koinadugu district. No GPS position is recorded for it, so the maps below cover Dembelia and Folosaba chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Koinadugu",
+     [
+      "koinadugu"
+     ]
+    ],
+    "covered": [
+     "Dembelia",
+     "Folosaba"
+    ],
+    "labels": [
+     "Dembelia",
+     "Folosaba"
+    ]
+   },
+   {
+    "chiefdom": "TMS",
+    "district": "Port Loko",
+    "window": [
+     -12.57313,
+     8.89005,
+     20.336160240000016,
+     "Safroko, Makama and Tinkatopa chiefdoms",
+     false
+    ],
+    "note": "The site is recorded as T, TMS chiefdom, Port Loko district. No GPS position is recorded for it, so the maps below cover Safroko, Makama and Tinkatopa chiefdoms rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Port Loko",
+     [
+      "port loko"
+     ]
+    ],
+    "covered": [
+     "Safroko",
+     "Makama",
+     "Tinkatopa"
+    ],
+    "labels": [
+     "Safroko",
+     "Makama",
+     "Tinkatopa"
+    ]
+   },
+   {
+    "chiefdom": "Dembelia-Sinkunia",
+    "district": "Falaba",
+    "window": [
+     -11.472223140861203,
+     9.87100288727222,
+     24.84762588000007,
+     "Dembelia Sinkunia chiefdom",
+     false
+    ],
+    "note": "The site is recorded as T, Dembelia-Sinkunia chiefdom, Falaba district. No GPS position is recorded for it, so the maps below cover Dembelia Sinkunia chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Falaba",
+     [
+      "falaba"
+     ]
+    ],
+    "covered": [
+     "Dembelia Sinkunia"
+    ],
+    "labels": [
+     "Dembelia Sinkunia"
+    ]
+   },
+   {
+    "chiefdom": "Kholifa Mamuntha/ Mayosso",
+    "district": "Tonkolili",
+    "window": [
+     -12.054613066999003,
+     8.61342318076478,
+     16.991181738810866,
+     "Kholifa Mamuntha Mayosso chiefdom",
+     false
+    ],
+    "note": "The site is recorded as T, Kholifa Mamuntha/ Mayosso chiefdom, Tonkolili district. No GPS position is recorded for it, so the maps below cover Kholifa Mamuntha Mayosso chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Tonkolili",
+     [
+      "tonkolili"
+     ]
+    ],
+    "covered": [
+     "Kholifa Mamuntha Mayosso"
+    ],
+    "labels": [
+     "Kholifa Mamuntha Mayosso"
+    ]
+   },
+   {
+    "chiefdom": "Port Loko City",
+    "district": "Port Loko",
+    "window": [
+     -12.770803522103419,
+     8.676912617975665,
+     30.1786653740686,
+     "Maforki chiefdom",
+     false
+    ],
+    "note": "The site is recorded as T, Port Loko City chiefdom, Port Loko district. No GPS position is recorded for it, so the maps below cover Maforki chiefdom rather than the borehole itself and carry no site marker. Record the position on the field sheet and reissue this report: a borehole that cannot be found again on the ground cannot be revisited or maintained.",
+    "home": [
+     "Port Loko",
+     [
+      "port loko"
+     ]
+    ],
+    "covered": [
+     "Maforki"
+    ],
+    "labels": [
+     "Maforki"
+    ]
    }
   ],
   "positions": [
@@ -188756,8 +189021,8 @@
       "kono"
      ]
     ],
-    "geology": "The site lies on the unit the USGS Geologic Map of Africa maps as Mesozoic Igneous (Mi). Dolerite (Jd), Jurassic. Dolerite, intruded as dykes and sheets cutting the basement. A dyke is usually a barrier rather than an aquifer, but its margins are commonly fractured and its contact with the country rock can concentrate flow. The dyke itself is the wrong target; the contact beside it may be the right one. Groundwater potential depends on the thickness of the weathered zone and the degree of fracturing beneath it, which the soundings below resolve.",
-    "prospects": "The weathered zone over the bedrock and the fractured rock beneath it are the groundwater prospects in this ground, and the soundings below are interpreted for both."
+    "geology": "The site lies on the unit the USGS Geologic Map of Africa maps as Mesozoic Igneous (Mi). Dolerite (Jd), Jurassic. Dolerite, intruded as dykes and sheets cutting the basement. A dyke is usually a barrier rather than an aquifer, but its margins are commonly fractured and its contact with the country rock can concentrate flow. The dyke itself is the wrong target; the contact beside it may be the right one. The BGS Africa Groundwater Atlas map of Sierra Leone has no aquifer mapped within 6 km of the site. The maps do not say whether the ground is rock or sand and gravel, so the groundwater potential rests on what the soundings below and the drilling show.",
+    "prospects": "The maps do not say whether the ground here is rock or sand and gravel. The soundings below are classed by a scale made for weathered and fractured rock, so a layer of low resistivity can be wet sand, clay or saline water, and only drilling tells them apart."
    },
    {
     "district": "Karene",
@@ -188863,6 +189128,90 @@
     ],
     "geology": "The site lies on the unit the USGS Geologic Map of Africa maps as Precambrian (pCm). Precambrian basement, chiefly Leonean granite (LG, Lg, PLg, LM, Er, Lkm, Lkt), Archaean to Palaeoproterozoic. Crystalline basement, but not one rock. Cross-tabbed against the bundled BGS hydrogeology on a 1.4 km national grid, 87% of this class is basement aquifer and 12% is consolidated sedimentary with fracture flow - the Rokel River Group belt through Port Loko, Kambia, Moyamba and Tonkolili. On the 2017 map the basement part is chiefly Leonean granite (LG), with Liberian granite (Lg), migmatitic gneiss (PLg, LM), the Magbele and Tapr formations (Lkm, Lkt) and a mylonite zone. Mostly the crystalline basement aquifer this toolkit is built for: no primary porosity, water in the weathered and fractured zone above fresh rock, yield following regolith thickness and the fracture set at the weathered-fresh contact. But this class is not one rock, and where it covers the Rokel River metasediments the aquifer is fracture flow in indurated beds with shales acting as aquicludes - a different target. Read the aquifer map beside it: the BGS layer separates the two where this one does not. The BGS Africa Groundwater Atlas classes the aquifer here as Basement aquifer - low productivity (precambrian craton). Groundwater potential depends on the thickness of the weathered zone and the degree of fracturing beneath it, which the soundings below resolve.",
     "prospects": "The weathered zone over the bedrock and the fractured rock beneath it are the groundwater prospects in this ground, and the soundings below are interpreted for both."
+   },
+   {
+    "district": "Port Loko",
+    "lat": 8.64000000000014,
+    "lon": -13.226999999999977,
+    "window": [
+     -13.226999999999977,
+     8.64000000000014,
+     40.0,
+     "T",
+     true
+    ],
+    "note": "The site is at T, Port Loko district, 8.64000 N, 13.22700 W.",
+    "home": [
+     "Port Loko",
+     [
+      "port loko"
+     ]
+    ],
+    "geology": "The USGS Geologic Map of Africa has no rock mapped under the site. The nearest unit it has, 1.4 km away, is Holocene (Qe). Bullom Group (Q, Tb), Miocene to Recent. Sands, clays, clayey sands and lignite over the coastal lowland; alluvium along the drainage. Intergranular, generally the best yields available without deep drilling. Shallow water tables mean the protective cover is thin, so siting must keep clear of latrines and surface drainage. The BGS Africa Groundwater Atlas has no aquifer mapped under the site. The nearest it has, 1.2 km away, is Unconsolidated intergranular aquifer - moderate to high productivity (tertiary-quaternary unconsolidated sediments). Both maps are published at 1:5,000,000, so the ground under the site is to be confirmed in the field. Groundwater potential depends on how thick the saturated sands and gravels are, which the soundings below look for.",
+    "prospects": "The saturated sands and gravels are the groundwater prospects in this ground. The soundings below are classed by a scale made for weathered and fractured rock, so a layer of low resistivity here can be wet sand, clay or saline water, and only drilling tells them apart."
+   },
+   {
+    "district": "Bonthe",
+    "lat": 7.607100000000125,
+    "lon": -12.179999999999959,
+    "window": [
+     -12.179999999999959,
+     7.607100000000125,
+     40.0,
+     "T",
+     true
+    ],
+    "note": "The site is at T, Bonthe district, 7.60710 N, 12.18000 W.",
+    "home": [
+     "Bonthe",
+     [
+      "bonthe"
+     ]
+    ],
+    "geology": "The USGS Geologic Map of Africa has no rock mapped under the site. The nearest unit it has, 0.7 km away, is Holocene (Qe). Bullom Group (Q, Tb), Miocene to Recent. Sands, clays, clayey sands and lignite over the coastal lowland; alluvium along the drainage. Intergranular, generally the best yields available without deep drilling. Shallow water tables mean the protective cover is thin, so siting must keep clear of latrines and surface drainage. The BGS Africa Groundwater Atlas has no aquifer mapped under the site. The nearest it has, 0.9 km away, is Unconsolidated intergranular aquifer - moderate to high productivity (tertiary-quaternary unconsolidated sediments). Both maps are published at 1:5,000,000, so the ground under the site is to be confirmed in the field. Groundwater potential depends on how thick the saturated sands and gravels are, which the soundings below look for.",
+    "prospects": "The saturated sands and gravels are the groundwater prospects in this ground. The soundings below are classed by a scale made for weathered and fractured rock, so a layer of low resistivity here can be wet sand, clay or saline water, and only drilling tells them apart."
+   },
+   {
+    "district": "Western Area Rural",
+    "lat": 8.100900000000127,
+    "lon": -13.236199999999975,
+    "window": [
+     -13.236199999999975,
+     8.100900000000127,
+     40.0,
+     "T",
+     true
+    ],
+    "note": "The site is at T, Western Area Rural district, 8.10090 N, 13.23620 W.",
+    "home": [
+     "Western Area Rural",
+     [
+      "western area rural"
+     ]
+    ],
+    "geology": "The USGS Geologic Map of Africa, as this toolkit holds it for Sierra Leone, has no rock mapped within 6 km of the site. The BGS Africa Groundwater Atlas has no aquifer mapped under the site. The nearest it has, 0.5 km away, is Igneous intrusive aquifer - low productivity (igneous intrusive). Both maps are published at 1:5,000,000, so the ground under the site is to be confirmed in the field. Groundwater potential depends on the thickness of the weathered zone and the degree of fracturing beneath it, which the soundings below resolve.",
+    "prospects": "The weathered zone over the bedrock and the fractured rock beneath it are the groundwater prospects in this ground, and the soundings below are interpreted for both."
+   },
+   {
+    "district": "Western Area Rural",
+    "lat": 8.000000000000131,
+    "lon": -13.249999999999975,
+    "window": [
+     -13.249999999999975,
+     8.000000000000131,
+     40.0,
+     "T",
+     true
+    ],
+    "note": "The site is at T, Western Area Rural district, 8.00000 N, 13.25000 W.",
+    "home": [
+     "Western Area Rural",
+     [
+      "western area rural"
+     ]
+    ],
+    "geology": "The USGS Geologic Map of Africa, as this toolkit holds it for Sierra Leone, has no rock mapped within 6 km of the site. The BGS Africa Groundwater Atlas map of Sierra Leone has no aquifer mapped within 6 km of the site. The maps do not say whether the ground is rock or sand and gravel, so the groundwater potential rests on what the soundings below and the drilling show.",
+    "prospects": "The maps do not say whether the ground here is rock or sand and gravel. The soundings below are classed by a scale made for weathered and fractured rock, so a layer of low resistivity can be wet sand, clay or saline water, and only drilling tells them apart."
    }
   ],
   "unplaced_geology": [
@@ -230225,7 +230574,7 @@
     "radius": 1000.0,
     "portfolio": [],
     "plan": null,
-    "expect": "{\"title\":\"Desk study - T\",\"subtitle\":\"A pre-field siting report\",\"where\":\"T\",\"site_heading\":\"The site\",\"stamp\":{\"title\":\"PRE-FIELD DOCUMENT - NOT A SURVEY RESULT\",\"lead\":\"This desk study was put together before anyone went to the site, from the bundled national maps, the water point inventory, earlier projects and, where one was supplied, an elevation model. Nothing in it was measured on the ground: every position, candidate and figure in it is to be checked in the field, and no borehole is to be sited from it alone.\"},\"summary\":[\"The bundled maps put the site on Surface water, which the BGS atlas classes as Surface water.\",\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"No water point is recorded within 1,000 m.\",\"No earlier project lies within 5 km.\"],\"site_rows\":[[\"Community\",\"T\"],[\"Position\",\"7.30000 N, 11.80000 W\"],[\"UTM\",\"zone 29N, 190819 E, 807874 N\"]],\"sections\":[{\"key\":\"ground\",\"heading\":\"Geology and aquifer class\",\"paragraphs\":[\"The bundled maps put the site on the ground below. Both are published at 1:5,000,000, where a boundary can lie kilometres from where it runs on the ground, so the rock under the site is to be confirmed in the field.\"],\"tables\":[{\"caption\":\"The ground under the site on the bundled maps\",\"header\":[\"Map\",\"Unit\",\"What it means for a borehole\"],\"rows\":[[\"USGS Geologic Map of Africa\",\"Water (River or Lake) (H2O)\",\"Surface water. River, lake or estuary. Not an aquifer.\"],[\"BGS Africa Groundwater Atlas\",\"Surface water (n/a)\",\"The prior table gives no yield range for this ground.\"]]}],\"figures\":[],\"bullets\":[]},{\"key\":\"terrain\",\"heading\":\"Terrain and lineaments\",\"paragraphs\":[\"No elevation model was analysed, so this desk study has no terrain, lineament candidates or survey plan: supply one on the Site maps page, analyse the terrain and build the desk study again.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"water_points\",\"heading\":\"Water points nearby\",\"paragraphs\":[\"The WPdx+ inventory records no water point within 1,000 m of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"projects\",\"heading\":\"Earlier projects within 5 km\",\"paragraphs\":[\"No project in the portfolio loaded lies within 5 km of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"odds\",\"heading\":\"The odds before the survey\",\"paragraphs\":[\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"Success means a yield of at least 1 m3/h (0.28 L/s) at the dry-season water level, the handpump design rate in the configuration.\",\"The prior is 50 percent (between 10 and 90), a placeholder held as weakly as 2 boreholes would hold it: the BGS map shows surface water here, so it gives no aquifer class for the point; no cited rate applies, so it is an even chance.\",\"These odds rest on the ground under the site alone, before any survey. The geophysical report moves them by what the soundings find: the depth to basement, whether it was resolved, the resistivity of the water-bearing zone and the confidence of the fit.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"plan\",\"heading\":\"Survey plan\",\"paragraphs\":[\"The survey plan is laid across the lineament candidates near the site, so it waits for the terrain to be analysed.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"checks\",\"heading\":\"What the field visit is to check\",\"paragraphs\":[],\"tables\":[],\"figures\":[],\"bullets\":[\"The rock and the weathered zone at the site, against the geology above.\",\"The ground round the site for the valleys and ridges an elevation model would have shown, since none was analysed.\"]}],\"references\":[\"United States Geological Survey (1997). Geologic Map of Africa, Open-File Report 97-470A. Public domain, 1:5,000,000.\",\"Ministry of Water Resources and SALWACO (2017). Geology of Sierra Leone. Freetown.\",\"British Geological Survey. 2019/2021. Africa Groundwater Atlas Country Hydrogeology Maps. Africa Groundwater Atlas (https://www2.bgs.ac.uk/africagroundwateratlas/index.cfm). Licensed CC BY-SA 4.0.\",\"\\u00d3 Dochartaigh, B. (2021). User Guide Version 1.2: Africa Groundwater Atlas Country Hydrogeology Maps. British Geological Survey Open Report OR/21/063.\",\"Water Point Data Exchange (WPdx+). Global water point data, Sierra Leone. https://www.waterpointdata.org. Licensed CC BY 4.0.\"]}"
+    "expect": "{\"title\":\"Desk study - T\",\"subtitle\":\"A pre-field siting report\",\"where\":\"T\",\"site_heading\":\"The site\",\"stamp\":{\"title\":\"PRE-FIELD DOCUMENT - NOT A SURVEY RESULT\",\"lead\":\"This desk study was put together before anyone went to the site, from the bundled national maps, the water point inventory, earlier projects and, where one was supplied, an elevation model. Nothing in it was measured on the ground: every position, candidate and figure in it is to be checked in the field, and no borehole is to be sited from it alone.\"},\"summary\":[\"The geological map has no rock mapped under the site; the nearest, 0.1 km away, is Bullom Group.\",\"The BGS atlas has no aquifer mapped under the site; the nearest, 0.1 km away, is Unconsolidated intergranular aquifer - moderate to high productivity.\",\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"No water point is recorded within 1,000 m.\",\"No earlier project lies within 5 km.\"],\"site_rows\":[[\"Community\",\"T\"],[\"Position\",\"7.30000 N, 11.80000 W\"],[\"UTM\",\"zone 29N, 190819 E, 807874 N\"]],\"sections\":[{\"key\":\"ground\",\"heading\":\"Geology and aquifer class\",\"paragraphs\":[\"The table gives the ground nearest the site on the bundled maps. Both are published at 1:5,000,000, where a boundary can lie kilometres from where it runs on the ground, so the rock under the site is to be confirmed in the field.\"],\"tables\":[{\"caption\":\"The ground under the site on the bundled maps\",\"header\":[\"Map\",\"Unit\",\"What it means for a borehole\"],\"rows\":[[\"USGS Geologic Map of Africa\",\"Holocene (Qe), 0.1 km from the site\",\"Bullom Group (Q, Tb), Miocene to Recent. Sands, clays, clayey sands and lignite over the coastal lowland; alluvium along the drainage. Intergranular, generally the best yields available without deep drilling. Shallow water tables mean the protective cover is thin, so siting must keep clear of latrines and surface drainage.\"],[\"BGS Africa Groundwater Atlas\",\"Unconsolidated intergranular aquifer - moderate to high productivity (U-M/H), 0.1 km from the site\",\"The site is not on this class, so no yield range is taken from it.\"]]}],\"figures\":[],\"bullets\":[]},{\"key\":\"terrain\",\"heading\":\"Terrain and lineaments\",\"paragraphs\":[\"No elevation model was analysed, so this desk study has no terrain, lineament candidates or survey plan: supply one on the Site maps page, analyse the terrain and build the desk study again.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"water_points\",\"heading\":\"Water points nearby\",\"paragraphs\":[\"The WPdx+ inventory records no water point within 1,000 m of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"projects\",\"heading\":\"Earlier projects within 5 km\",\"paragraphs\":[\"No project in the portfolio loaded lies within 5 km of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"odds\",\"heading\":\"The odds before the survey\",\"paragraphs\":[\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"Success means a yield of at least 1 m3/h (0.28 L/s) at the dry-season water level, the handpump design rate in the configuration.\",\"The prior is 50 percent (between 10 and 90), a placeholder held as weakly as 2 boreholes would hold it: the BGS map shows surface water here, so it gives no aquifer class for the point; no cited rate applies, so it is an even chance.\",\"These odds rest on the ground under the site alone, before any survey. The geophysical report moves them by what the soundings find: the depth to basement, whether it was resolved, the resistivity of the water-bearing zone and the confidence of the fit.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"plan\",\"heading\":\"Survey plan\",\"paragraphs\":[\"The survey plan is laid across the lineament candidates near the site, so it waits for the terrain to be analysed.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"checks\",\"heading\":\"What the field visit is to check\",\"paragraphs\":[],\"tables\":[],\"figures\":[],\"bullets\":[\"The rock and the weathered zone at the site, against the geology above.\",\"The ground round the site for the valleys and ridges an elevation model would have shown, since none was analysed.\"]}],\"references\":[\"United States Geological Survey (1997). Geologic Map of Africa, Open-File Report 97-470A. Public domain, 1:5,000,000.\",\"Ministry of Water Resources and SALWACO (2017). Geology of Sierra Leone. Freetown.\",\"British Geological Survey. 2019/2021. Africa Groundwater Atlas Country Hydrogeology Maps. Africa Groundwater Atlas (https://www2.bgs.ac.uk/africagroundwateratlas/index.cfm). Licensed CC BY-SA 4.0.\",\"\\u00d3 Dochartaigh, B. (2021). User Guide Version 1.2: Africa Groundwater Atlas Country Hydrogeology Maps. British Geological Survey Open Report OR/21/063.\",\"Water Point Data Exchange (WPdx+). Global water point data, Sierra Leone. https://www.waterpointdata.org. Licensed CC BY 4.0.\"]}"
    },
    {
     "case": "D9: degrees in an earlier project's boxes, and install years written three ways",
@@ -230292,6 +230641,56 @@
     ],
     "plan": null,
     "expect": "{\"title\":\"Desk study - Rokel II\",\"subtitle\":\"A pre-field siting report\",\"where\":\"Rokel II\",\"site_heading\":\"The site\",\"stamp\":{\"title\":\"PRE-FIELD DOCUMENT - NOT A SURVEY RESULT\",\"lead\":\"This desk study was put together before anyone went to the site, from the bundled national maps, the water point inventory, earlier projects and, where one was supplied, an elevation model. Nothing in it was measured on the ground: every position, candidate and figure in it is to be checked in the field, and no borehole is to be sited from it alone.\"},\"summary\":[\"The bundled maps put the site on Freetown Layered Complex, which the BGS atlas classes as Igneous intrusive aquifer - low productivity.\",\"About 43 percent (between 23 and 63) that a borehole here yields enough for a handpump through the dry season. Provisional prior.\",\"3 water points are recorded within 1,000 m, 2 of them working.\",\"No earlier project lies within 5 km.\"],\"site_rows\":[[\"Community\",\"Rokel II\"],[\"District\",\"Western Area Rural\"],[\"Position\",\"8.46600 N, 13.23200 W\"],[\"UTM\",\"zone 28N, 694634 E, 936258 N\"]],\"sections\":[{\"key\":\"ground\",\"heading\":\"Geology and aquifer class\",\"paragraphs\":[\"The bundled maps put the site on the ground below. Both are published at 1:5,000,000, where a boundary can lie kilometres from where it runs on the ground, so the rock under the site is to be confirmed in the field.\"],\"tables\":[{\"caption\":\"The ground under the site on the bundled maps\",\"header\":[\"Map\",\"Unit\",\"What it means for a borehole\"],\"rows\":[[\"USGS Geologic Map of Africa\",\"Paleozoic Igneous (Pi)\",\"Freetown Layered Complex (Jf), Jurassic (about 193 Ma). Layered gabbro, norite and anorthosite; a basic to ultrabasic intrusion forming the Freetown peninsula hills. Massive and crystalline, with negligible primary porosity. Groundwater is confined to the weathered mantle and to fracture and joint sets; yields are modest and highly site-dependent, so the fracture target is the whole of the siting problem.\"],[\"BGS Africa Groundwater Atlas\",\"Igneous intrusive aquifer - low productivity (I-L)\",\"Boreholes sited and developed properly here yield 0.1 to 0.5 L/s between them, the class's published range, read as its quartiles.\"]]}],\"figures\":[],\"bullets\":[]},{\"key\":\"terrain\",\"heading\":\"Terrain and lineaments\",\"paragraphs\":[\"No elevation model was analysed, so this desk study has no terrain, lineament candidates or survey plan: supply one on the Site maps page, analyse the terrain and build the desk study again.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"water_points\",\"heading\":\"Water points nearby\",\"paragraphs\":[\"The WPdx+ inventory records 3 water points within 1,000 m of the site: 2 working, 1 not working and 0 of unknown status.\",\"2 working improved sources lie within the 500 m the site serves, so the community may already be served.\",\"1 improved source within the 500 m the site serves is recorded as not working: a rehabilitation candidate, to assess before a new borehole is drilled.\",\"The inventory records no depth or yield for its points; the earlier projects below give them where their files hold them.\"],\"tables\":[{\"caption\":\"Water points within 1,000 m of the site, nearest first\",\"header\":[\"Distance (m)\",\"Status\",\"Source\",\"Installed\"],\"rows\":[[\"33.4\",\"Working\",\"Borehole\",\"\"],[\"145\",\"Working\",\"Borehole\",\"2009\"],[\"256\",\"Not working\",\"Borehole\",\"2011\"]]}],\"figures\":[],\"bullets\":[]},{\"key\":\"projects\",\"heading\":\"Earlier projects within 5 km\",\"paragraphs\":[\"No project in the portfolio loaded lies within 5 km of the site.\",\"Rokel (Western Area Rural) and Kissy hold a longitude and a latitude in degrees where the easting and northing go, which neither app reads as a position, so they are left out: open each, convert the degrees to UTM in its site details and save it again.\",\"1 project carries no position and is left out.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"odds\",\"heading\":\"The odds before the survey\",\"paragraphs\":[\"About 43 percent (between 23 and 63) that a borehole here yields enough for a handpump through the dry season. Provisional prior.\",\"Success means a yield of at least 1 m3/h (0.28 L/s) at the dry-season water level, the handpump design rate in the configuration.\",\"The prior is 43 percent (between 23 and 63), for the BGS class I-L on the USGS unit Pi: BGS Low productivity, 0.1 to 0.5 L/s (O Dochartaigh 2021, Tables 3 and 4). No cited source separates the Freetown Complex unit within the class, so the class's yields apply. Read as the quartiles of a lognormal spread, 0.1 and 0.5 L/s put 43 percent of boreholes at or above 0.28 L/s. It is held as firmly as 10 boreholes would hold it, and has not been calibrated against boreholes drilled here.\",\"These odds rest on the ground under the site alone, before any survey. The geophysical report moves them by what the soundings find: the depth to basement, whether it was resolved, the resistivity of the water-bearing zone and the confidence of the fit.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"plan\",\"heading\":\"Survey plan\",\"paragraphs\":[\"The survey plan is laid across the lineament candidates near the site, so it waits for the terrain to be analysed.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"checks\",\"heading\":\"What the field visit is to check\",\"paragraphs\":[],\"tables\":[],\"figures\":[],\"bullets\":[\"The rock and the weathered zone at the site, against the geology above.\",\"Whether the working sources within the 500 m the site serves reach the community, and all year.\",\"Why the improved sources recorded as not working failed, and whether rehabilitating one would serve the community.\",\"The ground round the site for the valleys and ridges an elevation model would have shown, since none was analysed.\"]}],\"references\":[\"United States Geological Survey (1997). Geologic Map of Africa, Open-File Report 97-470A. Public domain, 1:5,000,000.\",\"Ministry of Water Resources and SALWACO (2017). Geology of Sierra Leone. Freetown.\",\"British Geological Survey. 2019/2021. Africa Groundwater Atlas Country Hydrogeology Maps. Africa Groundwater Atlas (https://www2.bgs.ac.uk/africagroundwateratlas/index.cfm). Licensed CC BY-SA 4.0.\",\"\\u00d3 Dochartaigh, B. (2021). User Guide Version 1.2: Africa Groundwater Atlas Country Hydrogeology Maps. British Geological Survey Open Report OR/21/063.\",\"Water Point Data Exchange (WPdx+). Global water point data, Sierra Leone. https://www.waterpointdata.org. Licensed CC BY 4.0.\"]}"
+   },
+   {
+    "case": "D10: the Banana Islands",
+    "site": {
+     "community": "Ricketts",
+     "district": "Western Area Rural"
+    },
+    "where": "Ricketts",
+    "latlon": [
+     8.1009,
+     -13.2362
+    ],
+    "water": [],
+    "radius": 1000.0,
+    "portfolio": [],
+    "plan": null,
+    "expect": "{\"title\":\"Desk study - Ricketts\",\"subtitle\":\"A pre-field siting report\",\"where\":\"Ricketts\",\"site_heading\":\"The site\",\"stamp\":{\"title\":\"PRE-FIELD DOCUMENT - NOT A SURVEY RESULT\",\"lead\":\"This desk study was put together before anyone went to the site, from the bundled national maps, the water point inventory, earlier projects and, where one was supplied, an elevation model. Nothing in it was measured on the ground: every position, candidate and figure in it is to be checked in the field, and no borehole is to be sited from it alone.\"},\"summary\":[\"The BGS atlas has no aquifer mapped under the site; the nearest, 0.5 km away, is Igneous intrusive aquifer - low productivity.\",\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"No water point is recorded within 1,000 m.\",\"No earlier project lies within 5 km.\"],\"site_rows\":[[\"Community\",\"Ricketts\"],[\"District\",\"Western Area Rural\"],[\"Position\",\"8.10090 N, 13.23620 W\"],[\"UTM\",\"zone 28N, 694351 E, 895874 N\"]],\"sections\":[{\"key\":\"ground\",\"heading\":\"Geology and aquifer class\",\"paragraphs\":[\"The table gives the ground nearest the site on the bundled maps. Both are published at 1:5,000,000, where a boundary can lie kilometres from where it runs on the ground, so the rock under the site is to be confirmed in the field.\"],\"tables\":[{\"caption\":\"The ground under the site on the bundled maps\",\"header\":[\"Map\",\"Unit\",\"What it means for a borehole\"],\"rows\":[[\"USGS Geologic Map of Africa\",\"The map has no unit within 6 km of the site.\",\"\"],[\"BGS Africa Groundwater Atlas\",\"Igneous intrusive aquifer - low productivity (I-L), 0.5 km from the site\",\"The site is not on this class, so no yield range is taken from it.\"]]}],\"figures\":[],\"bullets\":[]},{\"key\":\"terrain\",\"heading\":\"Terrain and lineaments\",\"paragraphs\":[\"No elevation model was analysed, so this desk study has no terrain, lineament candidates or survey plan: supply one on the Site maps page, analyse the terrain and build the desk study again.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"water_points\",\"heading\":\"Water points nearby\",\"paragraphs\":[\"The WPdx+ inventory records no water point within 1,000 m of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"projects\",\"heading\":\"Earlier projects within 5 km\",\"paragraphs\":[\"No project in the portfolio loaded lies within 5 km of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"odds\",\"heading\":\"The odds before the survey\",\"paragraphs\":[\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"Success means a yield of at least 1 m3/h (0.28 L/s) at the dry-season water level, the handpump design rate in the configuration.\",\"The prior is 50 percent (between 10 and 90), a placeholder held as weakly as 2 boreholes would hold it: no BGS aquifer class for the point (no position, or outside the map); no cited rate applies, so it is an even chance.\",\"These odds rest on the ground under the site alone, before any survey. The geophysical report moves them by what the soundings find: the depth to basement, whether it was resolved, the resistivity of the water-bearing zone and the confidence of the fit.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"plan\",\"heading\":\"Survey plan\",\"paragraphs\":[\"The survey plan is laid across the lineament candidates near the site, so it waits for the terrain to be analysed.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"checks\",\"heading\":\"What the field visit is to check\",\"paragraphs\":[],\"tables\":[],\"figures\":[],\"bullets\":[\"The rock and the weathered zone at the site, against the geology above.\",\"The ground round the site for the valleys and ridges an elevation model would have shown, since none was analysed.\"]}],\"references\":[\"United States Geological Survey (1997). Geologic Map of Africa, Open-File Report 97-470A. Public domain, 1:5,000,000.\",\"Ministry of Water Resources and SALWACO (2017). Geology of Sierra Leone. Freetown.\",\"British Geological Survey. 2019/2021. Africa Groundwater Atlas Country Hydrogeology Maps. Africa Groundwater Atlas (https://www2.bgs.ac.uk/africagroundwateratlas/index.cfm). Licensed CC BY-SA 4.0.\",\"\\u00d3 Dochartaigh, B. (2021). User Guide Version 1.2: Africa Groundwater Atlas Country Hydrogeology Maps. British Geological Survey Open Report OR/21/063.\",\"Water Point Data Exchange (WPdx+). Global water point data, Sierra Leone. https://www.waterpointdata.org. Licensed CC BY 4.0.\"]}"
+   },
+   {
+    "case": "D11: an island in the estuary",
+    "site": {
+     "community": "Tasso Town",
+     "district": "Port Loko"
+    },
+    "where": "Tasso Town",
+    "latlon": [
+     8.565,
+     -13.086
+    ],
+    "water": [],
+    "radius": 1000.0,
+    "portfolio": [],
+    "plan": null,
+    "expect": "{\"title\":\"Desk study - Tasso Town\",\"subtitle\":\"A pre-field siting report\",\"where\":\"Tasso Town\",\"site_heading\":\"The site\",\"stamp\":{\"title\":\"PRE-FIELD DOCUMENT - NOT A SURVEY RESULT\",\"lead\":\"This desk study was put together before anyone went to the site, from the bundled national maps, the water point inventory, earlier projects and, where one was supplied, an elevation model. Nothing in it was measured on the ground: every position, candidate and figure in it is to be checked in the field, and no borehole is to be sited from it alone.\"},\"summary\":[\"The geological map has no rock mapped under the site; the nearest, 1.4 km away, is Bullom Group.\",\"The BGS atlas classes the aquifer as Unconsolidated intergranular aquifer - moderate to high productivity.\",\"About 97 percent (between 90 and over 99) that a borehole here yields enough for a handpump through the dry season. Provisional prior.\",\"No water point is recorded within 1,000 m.\",\"No earlier project lies within 5 km.\"],\"site_rows\":[[\"Community\",\"Tasso Town\"],[\"District\",\"Port Loko\"],[\"Position\",\"8.56500 N, 13.08600 W\"],[\"UTM\",\"zone 28N, 710658 E, 947285 N\"]],\"sections\":[{\"key\":\"ground\",\"heading\":\"Geology and aquifer class\",\"paragraphs\":[\"The table gives the ground nearest the site on the bundled maps. Both are published at 1:5,000,000, where a boundary can lie kilometres from where it runs on the ground, so the rock under the site is to be confirmed in the field.\"],\"tables\":[{\"caption\":\"The ground under the site on the bundled maps\",\"header\":[\"Map\",\"Unit\",\"What it means for a borehole\"],\"rows\":[[\"USGS Geologic Map of Africa\",\"Holocene (Qe), 1.4 km from the site\",\"Bullom Group (Q, Tb), Miocene to Recent. Sands, clays, clayey sands and lignite over the coastal lowland; alluvium along the drainage. Intergranular, generally the best yields available without deep drilling. Shallow water tables mean the protective cover is thin, so siting must keep clear of latrines and surface drainage.\"],[\"BGS Africa Groundwater Atlas\",\"Unconsolidated intergranular aquifer - moderate to high productivity (U-M/H)\",\"Boreholes sited and developed properly here yield 2 to 20 L/s between them, the class's published range, read as its quartiles.\"]]}],\"figures\":[],\"bullets\":[]},{\"key\":\"terrain\",\"heading\":\"Terrain and lineaments\",\"paragraphs\":[\"No elevation model was analysed, so this desk study has no terrain, lineament candidates or survey plan: supply one on the Site maps page, analyse the terrain and build the desk study again.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"water_points\",\"heading\":\"Water points nearby\",\"paragraphs\":[\"The WPdx+ inventory records no water point within 1,000 m of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"projects\",\"heading\":\"Earlier projects within 5 km\",\"paragraphs\":[\"No project in the portfolio loaded lies within 5 km of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"odds\",\"heading\":\"The odds before the survey\",\"paragraphs\":[\"About 97 percent (between 90 and over 99) that a borehole here yields enough for a handpump through the dry season. Provisional prior.\",\"Success means a yield of at least 1 m3/h (0.28 L/s) at the dry-season water level, the handpump design rate in the configuration.\",\"The prior is 97 percent (between 90 and over 99), for the BGS class U-M/H, with no USGS unit under the point, which the prior table does not list on its own, so the class's row applies: BGS Moderate to High productivity, the span 2 to 20 L/s (O Dochartaigh 2021, Tables 3 and 4). Read as the quartiles of a lognormal spread, 2 and 20 L/s put 97 percent of boreholes at or above 0.28 L/s. It is held as firmly as 10 boreholes would hold it, and has not been calibrated against boreholes drilled here.\",\"These odds rest on the ground under the site alone, before any survey. The geophysical report moves them by what the soundings find: the depth to basement, whether it was resolved, the resistivity of the water-bearing zone and the confidence of the fit.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"plan\",\"heading\":\"Survey plan\",\"paragraphs\":[\"The survey plan is laid across the lineament candidates near the site, so it waits for the terrain to be analysed.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"checks\",\"heading\":\"What the field visit is to check\",\"paragraphs\":[],\"tables\":[],\"figures\":[],\"bullets\":[\"The rock and the weathered zone at the site, against the geology above.\",\"The ground round the site for the valleys and ridges an elevation model would have shown, since none was analysed.\"]}],\"references\":[\"United States Geological Survey (1997). Geologic Map of Africa, Open-File Report 97-470A. Public domain, 1:5,000,000.\",\"Ministry of Water Resources and SALWACO (2017). Geology of Sierra Leone. Freetown.\",\"British Geological Survey. 2019/2021. Africa Groundwater Atlas Country Hydrogeology Maps. Africa Groundwater Atlas (https://www2.bgs.ac.uk/africagroundwateratlas/index.cfm). Licensed CC BY-SA 4.0.\",\"\\u00d3 Dochartaigh, B. (2021). User Guide Version 1.2: Africa Groundwater Atlas Country Hydrogeology Maps. British Geological Survey Open Report OR/21/063.\",\"Water Point Data Exchange (WPdx+). Global water point data, Sierra Leone. https://www.waterpointdata.org. Licensed CC BY 4.0.\"]}"
+   },
+   {
+    "case": "D12: near no unit of either map",
+    "site": {
+     "community": "T"
+    },
+    "where": "T",
+    "latlon": [
+     8.0,
+     -13.25
+    ],
+    "water": [],
+    "radius": 1000.0,
+    "portfolio": [],
+    "plan": null,
+    "expect": "{\"title\":\"Desk study - T\",\"subtitle\":\"A pre-field siting report\",\"where\":\"T\",\"site_heading\":\"The site\",\"stamp\":{\"title\":\"PRE-FIELD DOCUMENT - NOT A SURVEY RESULT\",\"lead\":\"This desk study was put together before anyone went to the site, from the bundled national maps, the water point inventory, earlier projects and, where one was supplied, an elevation model. Nothing in it was measured on the ground: every position, candidate and figure in it is to be checked in the field, and no borehole is to be sited from it alone.\"},\"summary\":[\"The bundled maps have no unit within 6 km of the site.\",\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"No water point is recorded within 1,000 m.\",\"No earlier project lies within 5 km.\"],\"site_rows\":[[\"Community\",\"T\"],[\"Position\",\"8.00000 N, 13.25000 W\"],[\"UTM\",\"zone 28N, 692878 E, 884708 N\"]],\"sections\":[{\"key\":\"ground\",\"heading\":\"Geology and aquifer class\",\"paragraphs\":[\"The table gives the ground nearest the site on the bundled maps. Both are published at 1:5,000,000, where a boundary can lie kilometres from where it runs on the ground, so the rock under the site is to be confirmed in the field.\"],\"tables\":[{\"caption\":\"The ground under the site on the bundled maps\",\"header\":[\"Map\",\"Unit\",\"What it means for a borehole\"],\"rows\":[[\"USGS Geologic Map of Africa\",\"The map has no unit within 6 km of the site.\",\"\"],[\"BGS Africa Groundwater Atlas\",\"The map has no unit within 6 km of the site.\",\"\"]]}],\"figures\":[],\"bullets\":[]},{\"key\":\"terrain\",\"heading\":\"Terrain and lineaments\",\"paragraphs\":[\"No elevation model was analysed, so this desk study has no terrain, lineament candidates or survey plan: supply one on the Site maps page, analyse the terrain and build the desk study again.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"water_points\",\"heading\":\"Water points nearby\",\"paragraphs\":[\"The WPdx+ inventory records no water point within 1,000 m of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"projects\",\"heading\":\"Earlier projects within 5 km\",\"paragraphs\":[\"No project in the portfolio loaded lies within 5 km of the site.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"odds\",\"heading\":\"The odds before the survey\",\"paragraphs\":[\"About 50 percent (between 10 and 90) that a borehole here yields enough for a handpump through the dry season. Placeholder prior, with no cited rate behind it.\",\"Success means a yield of at least 1 m3/h (0.28 L/s) at the dry-season water level, the handpump design rate in the configuration.\",\"The prior is 50 percent (between 10 and 90), a placeholder held as weakly as 2 boreholes would hold it: no BGS aquifer class for the point (no position, or outside the map); no cited rate applies, so it is an even chance.\",\"These odds rest on the ground under the site alone, before any survey. The geophysical report moves them by what the soundings find: the depth to basement, whether it was resolved, the resistivity of the water-bearing zone and the confidence of the fit.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"plan\",\"heading\":\"Survey plan\",\"paragraphs\":[\"The survey plan is laid across the lineament candidates near the site, so it waits for the terrain to be analysed.\"],\"tables\":[],\"figures\":[],\"bullets\":[]},{\"key\":\"checks\",\"heading\":\"What the field visit is to check\",\"paragraphs\":[],\"tables\":[],\"figures\":[],\"bullets\":[\"The rock and the weathered zone at the site, against the geology above.\",\"The ground round the site for the valleys and ridges an elevation model would have shown, since none was analysed.\"]}],\"references\":[\"United States Geological Survey (1997). Geologic Map of Africa, Open-File Report 97-470A. Public domain, 1:5,000,000.\",\"Ministry of Water Resources and SALWACO (2017). Geology of Sierra Leone. Freetown.\",\"British Geological Survey. 2019/2021. Africa Groundwater Atlas Country Hydrogeology Maps. Africa Groundwater Atlas (https://www2.bgs.ac.uk/africagroundwateratlas/index.cfm). Licensed CC BY-SA 4.0.\",\"\\u00d3 Dochartaigh, B. (2021). User Guide Version 1.2: Africa Groundwater Atlas Country Hydrogeology Maps. British Geological Survey Open Report OR/21/063.\",\"Water Point Data Exchange (WPdx+). Global water point data, Sierra Leone. https://www.waterpointdata.org. Licensed CC BY 4.0.\"]}"
    }
   ]
  },
