@@ -25,6 +25,11 @@ __all__ = ["plot_survival", "survival_figure_title"]
 #: on: the step test's, less its first, which is the default accent.
 _MORE = STEP_COLOURS[1:]
 
+#: How the line of a group is broken once the colours have been used, one
+#: pattern for each turn of them, in widths of the line: a seventh contractor
+#: was drawn exactly as the first. SURVIVAL_DASHES in the browser's charts.
+_DASHES = ("-", (0, (3.0, 1.5)), (0, (1.0, 1.2)), (0, (4.0, 1.2, 1.0, 1.2)))
+
 
 def survival_figure_title(by: str | None) -> str:
     """The figure's title: over all boreholes (``by`` None) or by a grouping."""
@@ -65,7 +70,8 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
                   style: HouseStyle | None = None) -> Path:
     """The share still working against years since commissioning, for the
     judged groups among ``groups`` (a grouping's, or the overall estimate
-    alone), titled for ``by``."""
+    alone), titled for ``by``. More groups than there are colours take the
+    colours again, with their lines broken."""
     style = style or HouseStyle()
     shown = [g for g in groups if g["judged"]]
     colours = (style.accent_color, style.secondary_color) + _MORE
@@ -80,6 +86,7 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
                 ax.fill_between(xs, lows, highs, color=colour, alpha=0.15, linewidth=0)
             line_x, line_y = _path(steps, "survival")
             ax.plot(line_x, line_y, color=colour, linewidth=1.6,
+                    linestyle=_DASHES[i // len(colours) % len(_DASHES)],
                     label=phrase("survival.legend", label=group["label"], n=group["n"]))
             ticks = [(s["days"] / DAYS_PER_YEAR, 100.0 * s["survival"])
                      for s in steps if s["censored"]]

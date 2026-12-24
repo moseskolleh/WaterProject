@@ -56,8 +56,8 @@
     var grid = svgEl('g', { 'aria-hidden': 'true' });
     svg.appendChild(grid);
 
-    var xTicks = spec.xTicks || (xLog ? logTicks(xd) : linTicks(xd, 6));
-    var yTicks = spec.yTicks || (yLog ? logTicks(yd) : linTicks(yd, 6));
+    var xTicks = spec.xTicks || (xLog ? logAxisTicks(xd) : linTicks(xd, 6));
+    var yTicks = spec.yTicks || (yLog ? logAxisTicks(yd) : linTicks(yd, 6));
 
     /* log paper is ruled at every whole step of the decade, lightly */
     if (spec.minorGrid) {
@@ -95,7 +95,7 @@
       }
       /* a tick label centred on the last tick hangs off the right edge of the
        * viewBox; the outermost ones are anchored inwards instead */
-      var label = t.label === undefined ? tickLabel(t) : t.label;
+      var label = tickLabel(t);
       var half = textWidth(label, 11) / 2;
       var anchor = 'middle';
       if (x + half > width - 3) anchor = 'end';
@@ -118,8 +118,7 @@
       }
       grid.appendChild(svgEl('text', {
         x: margin.left - 8, y: y + 4, 'text-anchor': 'end',
-        'font-size': 11, fill: p.muted,
-        text: t.label === undefined ? tickLabel(t) : t.label,
+        'font-size': 11, fill: p.muted, text: tickLabel(t),
       }));
     });
 
@@ -178,14 +177,14 @@
     };
   }
 
+  /* The label of a tick, or its number to six figures, as Python's :g writes
+   * one. Rounded to three decimals, 0, 0.0005, 0.001 and 0.0015 were labelled
+   * 0, 0.001, 0.001 and 0.002. */
   function tickLabel(t) {
+    if (t.label !== undefined) return t.label;
     var v = t.value === undefined ? t : t.value;
     if (v === 0) return '0';
-    var abs = Math.abs(v);
-    if (abs >= 10000) return S.thousands(v, 0);
-    if (abs >= 10) return String(Math.round(v * 100) / 100);
-    if (abs >= 1) return String(Math.round(v * 100) / 100);
-    return String(Math.round(v * 1000) / 1000);
+    return Math.abs(v) >= 10000 ? S.thousands(v, 0) : C.formatG(v);
   }
 
   function linTicks(domain, count) {
@@ -222,19 +221,48 @@
     return ticks;
   }
 
-  /* linTicks with the thousands marked: 9,500 beside 10,000. */
-  function plainLinTicks(domain, count) {
-    return linTicks(domain, count).map(function (v) {
-      return { value: v, label: Math.abs(v) >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
+  /* Round numbers inside a domain, one even step apart. The step is the
+   * smallest of 1, 2, 2.5 and 5 in any decade that crosses it in five steps or
+   * fewer, or the next below it until three numbers fall inside. round_ticks
+   * in plotting.py, so both engines number an axis alike. */
+  function roundTicks(domain) {
+    var lo = domain[0], hi = domain[1];
+    if (!(hi > lo)) return [lo];
+    var rough = (hi - lo) / 5 * (1 - 1e-9);
+    var power = Math.floor(Math.log(rough) / Math.LN10);
+    var steps = [], ticks = [];
+    [power - 1, power, power + 1].forEach(function (e) {
+      [1, 2, 2.5, 5].forEach(function (m) { steps.push(m * Math.pow(10, e)); });
     });
+    var at = steps.filter(function (step) { return step < rough; }).length;
+    for (; at >= 0 && ticks.length < 3; at--) {
+      ticks = [];
+      for (var k = Math.ceil(lo / steps[at] - 1e-9); k <= hi / steps[at] + 1e-9; k++) ticks.push(k * steps[at]);
+    }
+    return ticks;
   }
 
-  /* logTicks written out in full, with the thousands marked: 0.1, 1, 10 and
-   * 1,000, as plain_number writes them on the Python's axes. */
+  /* An axis number written out in full, with the thousands marked: 0.1, 2.5
+   * and 1,000, as plain_number writes them on the Python's axes. */
+  function plainTick(v) {
+    return { value: v, label: Math.abs(v) >= 1000 ? v.toLocaleString('en-GB') : tickLabel(v) };
+  }
+
+  function plainLinTicks(domain, count) {
+    return linTicks(domain, count).map(function (v) { return plainTick(v); });
+  }
+
   function plainLogTicks(domain) {
-    return logTicks(domain).map(function (v) {
-      return { value: v, label: v >= 1000 ? S.thousands(v, 0) : tickLabel(v) };
-    });
+    return logTicks(domain).map(function (v) { return plainTick(v); });
+  }
+
+  /* The numbers of a log axis. Readings within a factor of two or three of one
+   * another can lie between two of 1, 2 and 5, and an axis with one number or
+   * none has no scale to read: with fewer than three inside, the numbers are
+   * round ones. rule_log_axis in plotting.py. */
+  function logAxisTicks(domain) {
+    var ticks = plainLogTicks(domain);
+    return ticks.length < 3 ? roundTicks(domain).map(function (v) { return plainTick(v); }) : ticks;
   }
 
   /* Every whole step of each decade inside a domain: 2, 3, 4 ... 9, 20, 30. */
@@ -321,85 +349,6 @@
     return svgEl('circle', {
       cx: x, cy: y, r: r, fill: colour, stroke: ring, 'stroke-width': 1.6,
     });
-  }
-
-  /* A legend is always present for two or more series, so identity never
-   * rests on colour alone. */
-  /* Pick the corner of the plot holding the fewest marks, so the legend never
-   * lands on the data. Falls back to top-left when nothing is passed. */
-  function freeCorner(f, points, boxW, boxH) {
-    var corners = [
-      { x: f.margin.left + 10, y: f.margin.top + 12, cx: 0, cy: 0 },
-      { x: f.margin.left + f.plotW - boxW - 4, y: f.margin.top + 12, cx: 1, cy: 0 },
-      { x: f.margin.left + 10, y: f.margin.top + f.plotH - boxH + 6, cx: 0, cy: 1 },
-      { x: f.margin.left + f.plotW - boxW - 4,
-        y: f.margin.top + f.plotH - boxH + 6, cx: 1, cy: 1 },
-    ];
-    if (!points || !points.length) return corners[0];
-    var best = /** @type {{corner: any, hits: number}|null} */ (null);
-    corners.forEach(function (corner) {
-      var x0 = corner.x - 10, x1 = x0 + boxW + 14;
-      var y0 = corner.y - 16, y1 = y0 + boxH + 8;
-      var hits = 0;
-      points.forEach(function (pt) {
-        if (pt.px >= x0 && pt.px <= x1 && pt.py >= y0 && pt.py <= y1) hits += 1;
-      });
-      if (!best || hits < best.hits) best = { corner: corner, hits: hits };
-    });
-    return best.corner;
-  }
-
-  function legend(f, entries, options) {
-    var opts = options || {};
-    var g = svgEl('g');
-    var x, y;
-    if (opts.avoid) {
-      var widest0 = Math.max.apply(null, entries.map(function (e) {
-        return String(e.label).length;
-      }));
-      var spot = freeCorner(f, opts.avoid, 30 + widest0 * 6.1 + 7,
-        entries.length * 17 + 6);
-      x = spot.x; y = spot.y;
-    } else {
-      x = opts.x === undefined ? f.margin.left + 10 : opts.x;
-      y = opts.y === undefined ? f.margin.top + 12 : opts.y;
-    }
-    var pad = 7;
-    var box = svgEl('rect', {
-      x: x - pad, y: y - 13, rx: 4, fill: f.palette.surface,
-      stroke: f.palette.grid, 'stroke-width': 1, 'fill-opacity': 0.92,
-    });
-    g.appendChild(box);
-    var widest = 0;
-    entries.forEach(function (entry, i) {
-      var ly = y + i * 17;
-      if (entry.kind === 'line') {
-        g.appendChild(svgEl('line', {
-          x1: x, y1: ly - 4, x2: x + 16, y2: ly - 4, stroke: entry.colour,
-          'stroke-width': 2, 'stroke-dasharray': entry.dash || null,
-        }));
-      } else if (entry.kind === 'down') {
-        g.appendChild(downMark(x + 8, ly - 4, entry.colour, f.palette.surface));
-      } else if (entry.kind === 'tick') {
-        g.appendChild(svgEl('line', {
-          x1: x + 8, y1: ly - 9, x2: x + 8, y2: ly + 1, stroke: entry.colour,
-          'stroke-width': 1.6,
-        }));
-      } else if (entry.kind === 'hollow') {
-        g.appendChild(marker(x + 8, ly - 4, 'circle', f.palette.surface, entry.colour));
-      } else {
-        g.appendChild(marker(x + 8, ly - 4, entry.kind || 'circle', entry.colour,
-          f.palette.surface));
-      }
-      g.appendChild(svgEl('text', {
-        x: x + 22, y: ly, 'font-size': 11, fill: f.palette.inkSoft, text: entry.label,
-      }));
-      widest = Math.max(widest, textWidth(entry.label, 11));
-    });
-    box.setAttribute('width', 30 + widest + pad);
-    box.setAttribute('height', entries.length * 17 + 6);
-    f.svg.appendChild(g);
-    return g;
   }
 
   /* ------------------------------------------- a figure with its key below
@@ -526,6 +475,11 @@
   function keyedFrame(spec) {
     var width = spec.width || 640;
     var margin = Object.assign({ top: 30, right: 22, bottom: 50, left: 62 }, spec.margin || {});
+    /* 0.0025 and 10,000 reached the label beside them, which ends at 17 px */
+    var yTicks = spec.yTicks || (spec.yLog ? logAxisTicks(spec.yDomain) : linTicks(spec.yDomain, 6));
+    margin.left = Math.max.apply(null, [margin.left].concat(yTicks.map(function (t) {
+      return 30 + textWidth(tickLabel(t), 11) * 1.15;
+    })));
     var room = width - margin.left - margin.right;
     var titleLines = wrapText(spec.title, room, TITLE_SIZE * TITLE_BOLD_WIDTH).length;
     var results = spec.subtitle ? wrapText(spec.subtitle, room, 11.5) : [];
@@ -539,10 +493,7 @@
     var f = frame(Object.assign({}, spec, {
       width: width, height: (spec.height || 380) + above + footer, footer: footer,
       margin: Object.assign({}, margin, { top: margin.top + above, bottom: margin.bottom + footer }),
-      titleWidth: room,
-      xTicks: spec.xTicks || (spec.xLog ? plainLogTicks(spec.xDomain) : undefined),
-      yTicks: spec.yTicks || (spec.yLog ? plainLogTicks(spec.yDomain) : undefined),
-      minorGrid: true,
+      titleWidth: room, minorGrid: true,
     }));
     results.forEach(function (line, i) {
       f.svg.appendChild(svgEl('text', { x: margin.left, y: 18 + titleLines * 16 + i * 15,
