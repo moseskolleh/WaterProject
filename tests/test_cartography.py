@@ -772,6 +772,26 @@ def test_no_point_lies_under_the_inset_the_scale_bar_or_the_arrow(monkeypatch):
     assert drawn["inset"]
 
 
+def test_the_boundaries_are_credited_only_where_one_is_in_the_picture():
+    """No border crosses the sea round the Plantain Islands, no chiefdom has
+    room for its name on them, and a sounding in every corner leaves out the
+    thumbnail of the country. The boundaries were credited all the same."""
+    from groundwater.reporting.context import study_area_sources
+
+    lat, lon = 7.93, -13.03
+    corners = [{"lat": lat + y * 0.025, "lon": lon + x * 0.025, "kind": "VES point", "label": f"VES {n}"}
+               for n, (x, y) in enumerate([(-1, -1), (-1, 1), (1, -1), (1, 1)], start=1)]
+    for points, shown in ((corners, False), (corners[:1], True)):
+        drawn = {}
+        words = " ".join(_written(plot_study_area_map(
+            _site(lat, lon, "Plantain Islands"), radius_km=3.0, points=points, drawn=drawn)))
+        assert (drawn["inset"], drawn["boundaries"]) == (shown, shown)
+        assert (phrase("maps.credit_boundaries") in words) is shown
+        assert phrase("maps.credit_basemap") in words
+        assert ("OCHA COD-AB" in study_area_sources(drawn)) is shown
+        assert "OpenStreetMap" in study_area_sources(drawn) and "SRTM" in study_area_sources(drawn)
+
+
 def test_every_borehole_of_the_portfolio_map_is_named():
     """The map was four dots, and nothing said which borehole each was."""
     points = [{"label": name, "lat": lat, "lon": lon, "status": status} for name, lat, lon, status in (

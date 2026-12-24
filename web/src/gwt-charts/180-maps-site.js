@@ -144,7 +144,6 @@
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title, notes: spec.notes,
       key: spec.key.concat(keyForGround(box, borders)),
-      credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true })),
     });
     var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
     map.drawGround({ reliefColour: true });
@@ -153,16 +152,20 @@
     /* the site last: forty water points around it would bury its star */
     markPoints(map, points);
     markSite(map, site);
-    map.inset(spots);
+    var inset = map.inset(spots);
     map.scaleAndNorth(spots);
     map.keepHeadquarters();
     nameSite(map, site);
     if (spec.named) namePoints(map, points);
     map.places({ most: 8, rank: 2 });
-    map.chiefdomNames();
+    var named = map.chiefdomNames();
     map.peaks();
     map.riverNames();
     map.places();
     map.countryNames();
-    return sheet.finish();
+    /* a map full of points can be without the thumbnail and every name */
+    var sources = creditsForGround(box, borders, { named: inset || named });
+    var figure = sheet.finish((spec.credits || []).concat(sources));
+    if (sources.indexOf(C.phrase('maps.credit_boundaries')) < 0) figure.setAttribute('data-boundaries', 'none');
+    return figure;
   }

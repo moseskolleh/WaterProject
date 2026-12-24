@@ -28,6 +28,11 @@ credit_relief: >-
 caption_sources: >-
   Boundaries from OCHA COD-AB (CC BY 3.0 IGO); shore, rivers, roads and places
   © OpenStreetMap contributors (ODbL); relief from SRTM (NASA/USGS).
+# And under one so full of points that it has no border, no chiefdom's name and
+# no thumbnail of the country on it.
+caption_sources_no_boundary: >-
+  Shore, rivers, roads and places © OpenStreetMap contributors (ODbL); relief
+  from SRTM (NASA/USGS).
 
 # Key entries.
 key_not_mapped: Not mapped at this scale

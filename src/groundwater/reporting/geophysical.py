@@ -81,7 +81,7 @@ from ..ves.model_range import (
 )
 from ..ves.plots import model_depth_m, plot_model_pseudosection, plot_sounding_curve
 from .citations import GLOSSARY, references_for
-from .context import context_map_figures
+from .context import context_map_figures, study_area_sources
 from .docx_utils import ReportBuilder
 
 _DEFAULT_GEOLOGY = (
@@ -400,7 +400,7 @@ def build_geophysical_report(
                     "is unusually far for one site; the positions should be "
                     "checked against the field notes."
                 )
-            caption += f" {phrase('maps.caption_sources')}"
+            caption += f" {study_area_sources(drawn)}"
             rb.figure(context_maps["study_area"], caption)
         rb.figure(
             context_maps["admin"],

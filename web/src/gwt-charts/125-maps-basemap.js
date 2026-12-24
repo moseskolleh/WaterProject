@@ -1552,17 +1552,17 @@
     }
 
     /* The chiefdoms of a local map, largest first, each only where its name
-     * has room on it. */
+     * has room on it. Whether any had. */
     function chiefdomNames() {
-      if (!ground) return;
-      ground.chiefdoms.filter(function (area_) {
+      if (!ground) return false;
+      return ground.chiefdoms.filter(function (area_) {
         return area_.rings.some(function (ring) { return lineReachesBox(ring, box); });
       }).map(function (area_) {
         return { name: area_.name, rings: area_.rings, size: lineArea(largestLine(area_.rings)) };
-      }).sort(function (a, b) { return b.size - a.size; }).forEach(function (area_) {
-        areaName(area_.rings, C.chiefdomLabel(area_.name), sizes.chiefdom, colours.chiefdom_name,
+      }).sort(function (a, b) { return b.size - a.size; }).filter(function (area_) {
+        return areaName(area_.rings, C.chiefdomLabel(area_.name), sizes.chiefdom, colours.chiefdom_name,
           { slant: 'italic', need: 0.85, kind: 'chiefdom' });
-      });
+      }).length > 0;
     }
 
     /* A name an area is too small for, set beside it with a leader. On ground
@@ -1832,9 +1832,10 @@
 
     /* A thumbnail of the country with this map's ground marked on it. It is
      * left out where it would cover a marker or push the scale bar or the arrow
-     * onto one: a covered point is gone, and nothing on the map would say so. */
+     * onto one: a covered point is gone, and nothing on the map would say so.
+     * The answer is whether it was drawn. */
     function inset(spots) {
-      if (!ground) return;
+      if (!ground) return false;
       var land = boxOfLines(ground.country);
       /* more room above, for the name of the country over its straight
        * northern border, and over this map's own ground where that reaches
@@ -1845,7 +1846,7 @@
       var w = wide * 0.27;
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = insetCorner(w + 10, h + 10, spots);
-      if (!at) return;
+      if (!at) return false;
       reserve(at, w + 10, h + 10);
       var group = svgEl('g', { 'data-furniture': 'inset',
         transform: 'translate(' + tenth(at.x + 5) + ' ' + tenth(high - at.y - 5 - h) + ')' });
@@ -1898,6 +1899,7 @@
         'paint-order': 'stroke', text: 'Sierra Leone' }));
       group.appendChild(svgEl('rect', { width: tenth(w), height: tenth(h), fill: 'none', stroke: '#7A7A7A',
         'stroke-width': 0.8 }));
+      return true;
     }
 
     /* The grid of whole minutes over the data and under the ground's own
@@ -2040,7 +2042,7 @@
 
   /* Whose data a map of this window shows of the ground, a line to a source:
    * credits_for_ground in the Python engine. The boundaries where a border is
-   * drawn in the window, and always on a map that names the districts or has
+   * drawn in the window, and on a map that names a district or a chiefdom or has
    * the thumbnail of the country (`named`). The relief unless the map has none
    * of it (`relief: false`): the wash of colour, or on a `thematic` map the
    * shading alone, which a narrow map is without. `plain` is for outline()
@@ -2202,7 +2204,8 @@
   /* One map on a page: its title over the frame, the key and the small print
    * under it, where they cover none of it. `spec`: `box`; `title`; `key` and
    * `keyTitle`; `notes` and `credits`, each a list; `width`, in the SVG's
-   * units. Draw on `.frame`, then call `.finish()` for the <svg>. */
+   * units. Draw on `.frame`, then call `.finish()` for the <svg>, with the
+   * credits where they turn on what there was room for. */
   function mapSheet(spec) {
     var page = mapPage(spec.width), box = spec.box, paper = mapPaper(page, spec.title), sheet = paper.sheet;
     var LEFT = 23, RIGHT = 5.8, BOTTOM = 17.3, EDGE = 7.2;
@@ -2210,7 +2213,6 @@
     /* a frame as wide as the page allows, shaped like the ground it shows */
     var wide = Math.min(page.points - LEFT - RIGHT, 460.8 / shape), high = wide * shape;
     var room = page.points - 2 * EDGE, title = titleRows(spec.title, room), TOP = 24.5 + title.more;
-    var credit = typeLines(creditLine(spec.credits || []), room, 5.8);
     var notes = typeLines((spec.notes || []).filter(Boolean).join('  '), room, 6.4);
     var key = mapKeyRows(spec.key || [], room), keyTitle = key.rows.length ? spec.keyTitle : '';
     var keyTop = TOP + high + BOTTOM, noteTop = keyTop + key.high + (keyTitle ? 11.5 : 0);
@@ -2225,7 +2227,8 @@
 
     return {
       frame: frame_, svg: paper.svg,
-      finish: function () {
+      finish: function (credits) {
+        var credit = typeLines(creditLine(credits || spec.credits || []), room, 5.8);
         frame_.graticule();
         frame_.neatline();
         if (keyTitle) paper.small([keyTitle], EDGE, keyTop - 1.1, 7.2, 0, MAP_INK, { 'font-weight': 700 });

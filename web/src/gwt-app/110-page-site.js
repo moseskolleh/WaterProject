@@ -195,7 +195,7 @@
           'is the map the reports open on.'),
         charts.figure(areaNode, 'Study area' + (hasInset(areaNode)
           ? ' with its location in Sierra Leone inset. ' : '. ') +
-          C.phrase('maps.caption_sources'), { filename: 'study_area_map' }),
+          studyAreaSources(areaNode), { filename: 'study_area_map' }),
       ]) : null,
 
       card('Geology and aquifers', [

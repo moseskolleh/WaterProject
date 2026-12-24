@@ -755,6 +755,22 @@ await withPage(async (page, base, consoleErrors) => {
       'Study area at Kuntolo, with the survey points. The star is the recommended drilling point, VES 1.',
     JSON.stringify(bare));
 
+  /* no border, no name with room and no thumbnail: the boundaries were credited
+   * on this one all the same, on the map and in its caption */
+  const island = await page.evaluate(() => {
+    const { charts, core: C } = window.GWT, at = { lon: -13.03, lat: 7.93, label: 'Plantain Islands' };
+    const corners = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([x, y], n) => (
+      { lon: at.lon + x * 0.025, lat: at.lat + y * 0.025, label: 'VES ' + (n + 1), kind: 'VES point' }));
+    return [corners, corners.slice(0, 1)].map((points) => {
+      const map = charts.studyAreaMap({ site: at, points, window: Object.assign({ radiusKm: 3, exact: true }, at) });
+      const words = Array.from(map.querySelectorAll('text')).map((t) => t.textContent).join(' ').replace(/\s+/g, ' ');
+      return [!!map.querySelector('[data-furniture="inset"]'), words.includes(C.phrase('maps.credit_boundaries')),
+        map.getAttribute('data-boundaries') !== 'none', words.includes(C.phrase('maps.credit_basemap'))];
+    });
+  });
+  check('the boundaries are credited only where one is in the picture',
+    JSON.stringify(island) === '[[false,false,false,true],[true,true,true,true]]', JSON.stringify(island));
+
   /* a sounding farther off than the map reaches was left out of it without a
    * word, and the caption starred it all the same. A water point is not missed */
   const past = await page.evaluate(() => {

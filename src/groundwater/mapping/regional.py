@@ -1289,10 +1289,10 @@ def plot_study_area_map(
     sounding on the site's own position is drawn in place of the star.
 
     ``drawn`` is told, for the caption, whether the map has its ``inset``,
-    which is left out where points lie in every corner, and the names of the
-    points ``beyond`` its edge. Those are said under the map as well: a
-    sounding with a digit of its northing mistyped was left off it without a
-    word.
+    which is left out where points lie in every corner, whether any of the
+    ``boundaries`` is in the picture, and the names of the points ``beyond``
+    its edge. Those are said under the map as well: a sounding with a digit of
+    its northing mistyped was left off it without a word.
     """
     style = style or HouseStyle()
     window = area_window(site, radius_km, admin_path, chiefdom_path)
@@ -1343,10 +1343,11 @@ def plot_study_area_map(
         notes.insert(0, phrase("maps.note_beyond_the_map", names=", ".join(beyond)))
     if any(p.get("kind") == "water point" for p in placed):
         credits.append(WPDX_CREDIT)
-    credits += credits_for_ground(box, named=True, thematic=show_geology, own=own)
+    ground = {named: credits_for_ground(box, named=named, thematic=show_geology, own=own)
+              for named in (True, False)}
 
     with figure_context(style):
-        sheet = MapSheet(box, style, title=title, credits=credits, notes=notes, key=keys)
+        sheet = MapSheet(box, style, title=title, credits=[*credits, *ground[True]], notes=notes, key=keys)
         sheet.ground(relief_colour=not show_geology, land=carto.NOT_MAPPED if show_geology else carto.LAND)
         for unit in units:
             sheet.lay(_unit_patch(
@@ -1361,8 +1362,6 @@ def plot_study_area_map(
         if starred:
             spots += _mark_sites(sheet, site)
         inset = sheet.inset(spots)
-        if drawn is not None:
-            drawn.update(inset=inset, beyond=beyond)
         sheet.scale_and_north(spots)
         sheet.keep_headquarters()
         if starred:
@@ -1371,9 +1370,14 @@ def plot_study_area_map(
         sheet.places(most=8, rank=2)
         shown = [area for area in load_chiefdoms(chiefdom_path)
                  if any(_ring_in_box(ring, box) for ring in area.rings)]
-        for area in sorted(shown, key=lambda a: -max(abs(_ring_area(r)) for r in a.rings)):
-            sheet.area_name(area.rings, area.label, sheet.table["type"]["chiefdom"],
-                            sheet.colours["chiefdom_name"], slant="italic", need=0.85)
+        named = [sheet.area_name(area.rings, area.label, sheet.table["type"]["chiefdom"],
+                                 sheet.colours["chiefdom_name"], slant="italic", need=0.85)
+                 for area in sorted(shown, key=lambda a: -max(abs(_ring_area(r)) for r in a.rings))]
+        # a map full of points can be without the thumbnail and every name
+        sources = ground[inset or any(named)]
+        sheet.credit([*credits, *sources])
+        if drawn is not None:
+            drawn.update(inset=inset, beyond=beyond, boundaries=ADMIN_CREDIT in sources)
         sheet.peaks()
         sheet.river_names()
         sheet.places()

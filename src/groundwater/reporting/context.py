@@ -99,6 +99,13 @@ def study_area_radius_km(site: SiteMetadata | None, points: list[dict] | None,
     return float(min(max(STUDY_AREA_RADIUS_KM, needed), ceiling_km))
 
 
+def study_area_sources(drawn: dict[str, Any]) -> str:
+    """Whose data is on the study area map, for its caption."""
+    if drawn.get("boundaries", True):
+        return phrase("maps.caption_sources")
+    return phrase("maps.caption_sources_no_boundary")
+
+
 #: The maps drawn last, by all that they were drawn from, and how many are kept.
 _DRAWN: OrderedDict[tuple, tuple[bytes, dict[str, Any]]] = OrderedDict()
 _MAPS_KEPT = 12
@@ -169,7 +176,8 @@ def context_map_figures(
     ``points`` are overlays for the study area map, as dicts
     ``{lat, lon, label, kind}``: the survey points, and any water points
     already found nearby. ``drawn`` is told, for the caption, whether that map
-    has its ``inset`` and which points are ``beyond`` its edge.
+    has its ``inset`` and any of the ``boundaries``, and which points are
+    ``beyond`` its edge.
     """
     if site is None:
         return {}
@@ -283,7 +291,7 @@ def add_area_section(
         inset = ", with its location in Sierra Leone inset" if drawn.get("inset") else ""
         rb.figure(
             maps["study_area"],
-            f"Study area at {where}{inset}. {phrase('maps.caption_sources')}",
+            f"Study area at {where}{inset}. {study_area_sources(drawn)}",
             width_cm=14.0,
         )
     rb.figure(

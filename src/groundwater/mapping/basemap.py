@@ -936,8 +936,9 @@ def credits_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district
                        own: dict[str, tuple[Line, ...]] | None = None) -> list[str]:
     """Whose data a map of this window shows of the ground, a line to a source.
 
-    The boundaries where a border is drawn in the window, and always on a map
-    that names the districts or has the thumbnail of the country (``named``).
+    The boundaries where a border is drawn in the window, and on a map that
+    names a district or a chiefdom or has the thumbnail of the country
+    (``named``).
     The relief unless the map has none of it (``relief``): the wash of
     colour, or on a ``thematic`` map the shading alone, which a narrow map is
     without. ``plain`` is for :meth:`MapSheet.outline` with the places over
@@ -1023,8 +1024,7 @@ class MapSheet:
         if wide * shape > tallest:
             wide = tallest / shape
         high = wide * shape
-        columns = int((page - 0.3) * 72 / (_CREDIT_SIZE * 0.52))
-        self._credit = textwrap.fill(". ".join(c.rstrip(". ") for c in credits if c), columns)
+        self.credit(credits)
         self._notes = textwrap.fill("  ".join(n for n in notes if n),
                                     int((page - 0.2) * 72 / (_NOTE_SIZE * 0.50)))
         self._key, key_in = _key_rows(key, (page - 0.2) * 72)
@@ -1065,6 +1065,13 @@ class MapSheet:
         sheet._limits = (*ax.get_xlim(), *ax.get_ylim())
         sheet._begin(frame.width / scale, frame.height / scale)
         return sheet
+
+    def credit(self, credits: Sequence[str]) -> None:
+        """Whose data is on the map, for the line under it. It can be given
+        again before :meth:`finish` by a map that is without one of them, once
+        its names have been tried."""
+        columns = int((self.style.figure_width_in - 0.3) * 72 / (_CREDIT_SIZE * 0.52))
+        self._credit = textwrap.fill(". ".join(c.rstrip(". ") for c in credits if c), columns)
 
     def _ground(self, box: Box, style: HouseStyle, zone: int | None) -> None:
         self.box, self.style, self.zone = box, style, zone

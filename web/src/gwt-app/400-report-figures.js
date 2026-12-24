@@ -89,7 +89,7 @@
         ' km apart, which is unusually far for one site; the positions should ' +
         'be checked against the field notes.';
     }
-    caption += ' ' + C.phrase('maps.caption_sources');
+    caption += ' ' + studyAreaSources(node);
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
 
