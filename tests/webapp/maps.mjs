@@ -569,6 +569,7 @@ await withPage(async (page, base, consoleErrors) => {
     try {
       app.store.set('site.community', 'Rokel\u000bSchool\uffff\ud800');
       const button = Array.from(document.querySelectorAll('#page-host figure button')).find((b) => b.textContent === 'SVG');
+      got.page = button.closest('figure').querySelector('[data-frame]').ownerSVGElement;
       button.click();
       for (let tries = 0; tries < 50 && !got.svg; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
       await app.buildReport('supervision');
@@ -580,17 +581,19 @@ await withPage(async (page, base, consoleErrors) => {
       app.store.set('site.community', 'Rokel');
     }
     const read = (text) => new DOMParser().parseFromString(text, 'application/xml');
-    const svg = read(got.svg), texts = Array.from(svg.querySelectorAll('text'));
-    const outlines = texts.filter((t) => t.getAttribute('stroke') && t.getAttribute('stroke') !== 'none');
+    const svg = read(got.svg), outlines = Array.from(svg.querySelectorAll('use[stroke]'));
+    const words = (root) => Array.from(root.querySelectorAll('text')).map((t) => t.textContent).join('|');
     const report = got.docx && read(new TextDecoder().decode(
       (await S.unzip(new Uint8Array(await got.docx.arrayBuffer())))['word/document.xml']));
     return { png: got.png, svg: !svg.querySelector('parsererror'), order: /paint-order/.test(got.svg), names: outlines.length,
-      under: outlines.every((t) => t.getAttribute('fill') === 'none' && t.nextSibling.textContent === t.textContent &&
-        !t.nextSibling.getAttribute('stroke')),
+      under: outlines.every((use) => use.getAttribute('href') === '#' + use.nextSibling.id &&
+        use.nextSibling.nodeName === 'text' && !use.nextSibling.getAttribute('stroke')),
+      ids: new Set(outlines.map((use) => use.getAttribute('href'))).size === outlines.length,
+      once: words(svg) === words(got.page),
       report: !!report && !report.querySelector('parsererror') && /RokelSchool/.test(report.documentElement.textContent) };
   });
-  check('a saved SVG has its outlines under its letters', files.svg && !files.order && files.names > 5 && files.under,
-    JSON.stringify(files));
+  check('a saved SVG has its outlines under its letters, and each name once', files.svg && !files.order &&
+    files.names > 5 && files.under && files.ids && files.once, JSON.stringify(files));
   check('a character no XML file can hold stops neither a picture nor a report', files.png === true && files.report,
     JSON.stringify(files));
   check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));

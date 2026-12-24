@@ -21,18 +21,20 @@
    * hold a character that no SVG can. */
   function sourceOf(svg) { return S.xmlText(new XMLSerializer().serializeToString(svg)); }
 
-  /* Each outlined name as two: its outline, and the letters over it. The pages
-   * paint one text in that order (paint-order), and LibreOffice does not: it
-   * drew the outline over the letters, so every name was a white blot. */
+  /* Each outlined name in two steps: its outline, then the letters over it. The
+   * pages paint one text in that order (paint-order), and LibreOffice does not:
+   * it drew the outline over the letters, so every name was a white blot. The
+   * outline is a use of the text, so a name is in the file once, to be found
+   * or changed there. */
   function outlinesApart(svg) {
-    Array.prototype.forEach.call(svg.querySelectorAll('[paint-order="stroke"]'), function (text) {
-      var outline = text.cloneNode(true);
-      outline.setAttribute('fill', 'none');
-      outline.setAttribute('aria-hidden', 'true');
-      [outline, text].forEach(function (node) { node.removeAttribute('paint-order'); });
+    Array.prototype.forEach.call(svg.querySelectorAll('text[paint-order="stroke"]'), function (text, i) {
+      if (!text.id) text.id = 'outlined-' + (i + 1);
+      var outline = svgEl('use', { href: '#' + text.id });
       ['stroke', 'stroke-width', 'stroke-opacity', 'stroke-linejoin'].forEach(function (name) {
+        if (text.hasAttribute(name)) outline.setAttribute(name, text.getAttribute(name));
         text.removeAttribute(name);
       });
+      text.removeAttribute('paint-order');
       text.parentNode.insertBefore(outline, text);
     });
   }
