@@ -187,10 +187,13 @@
     });
     if (changed) store.set('site', site);
     if (!derived.log || store.get('hole') !== held.hole) return;
-    /* what the sheets of this hole say, to be told later from what was typed */
+    /* What the sheets of this hole say, to tell from it later what was typed.
+     * It is kept as they say it, whatever stands in the box now, so that a
+     * project opened again is the one that was saved. */
     var given = {};
     Object.keys(site).forEach(function (key) {
-      if (sheets.some(function (sheet) { return sheet.site[key] === site[key]; })) given[key] = site[key];
+      var said = sheets.map(function (sheet) { return sheet.site[key]; }).filter(filled);
+      if (said.length) given[key] = said;
     });
     store.set('siteOf', Object.assign({ others: {} }, held, { given: given }));
   }
@@ -279,7 +282,7 @@
       var next = own.site || Object.assign({}, site);
       var says = log.site || {}, village = S.normaliseKey(site.community) === S.normaliseKey(says.community);
       if (!own.site) Object.keys(site).forEach(function (key) {
-        var typed = filled(site[key]) && site[key] !== given[key];
+        var typed = filled(site[key]) && (given[key] || []).indexOf(site[key]) < 0;
         var stays = corrected ? typed
           : OF_THE_VILLAGE.indexOf(key) >= 0 ? village && (typed || !filled(says[key]))
             : OF_THE_HOLE.indexOf(key) < 0 && typed && !filled(says[key]);
