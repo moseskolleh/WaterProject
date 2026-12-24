@@ -36,6 +36,7 @@ from groundwater.mapping import (
     lineament_candidates,
     lineament_captions,
     lineament_geojson,
+    on_known_ground,
     plot_admin_map,
     plot_curvature,
     plot_geological_map,
@@ -432,20 +433,23 @@ def render() -> None:
                 )
                 paths.append(study_path)
             except ValueError as exc:
-                st.info(f"No study area map: {exc}")
+                st.info(f"No map of the area round the site: {exc}")
             admin_path = workdir() / "admin_map.png"
             plot_admin_map(site, path=admin_path, style=style)
             paths.append(admin_path)
             # the same maps the reports embed: a site without a fix is
             # centred on its chiefdom or district by area_window, and only
-            # a site with neither falls back to the national map
-            hydro_path = workdir() / "hydro_local_map.png"
-            plot_hydrogeology_map(site, path=hydro_path, style=style,
-                                  radius_km=float(radius))
-            geo_path = workdir() / "geology_local_map.png"
-            plot_geological_map(site, path=geo_path, style=style,
-                                radius_km=float(radius))
-            paths += [hydro_path, geo_path]
+            # a site with neither falls back to the national map. A position
+            # off the bundled ground has none of them, and the study area map
+            # above has said why.
+            if site.latlon is None or on_known_ground(site.latlon[1], site.latlon[0]):
+                hydro_path = workdir() / "hydro_local_map.png"
+                plot_hydrogeology_map(site, path=hydro_path, style=style,
+                                      radius_km=float(radius))
+                geo_path = workdir() / "geology_local_map.png"
+                plot_geological_map(site, path=geo_path, style=style,
+                                    radius_km=float(radius))
+                paths += [hydro_path, geo_path]
             st.session_state.map_paths = paths
         for map_path in st.session_state.get("map_paths", []):
             st.image(str(map_path))

@@ -206,6 +206,16 @@ def ground_covers(box: Box) -> bool:
     return west <= box[0] and south <= box[1] and box[2] <= east and box[3] <= north
 
 
+def in_box(box: Box, lon: float, lat: float) -> bool:
+    """Whether a position is on a map of this ground."""
+    return box[0] <= lon <= box[2] and box[1] <= lat <= box[3]
+
+
+def on_known_ground(lon: float, lat: float) -> bool:
+    """Whether the bundled ground reaches a position. Off it nothing is known."""
+    return in_box(_known_ground(), lon, lat)
+
+
 #: A map this many kilometres across or wider is drawn over the roads, the
 #: rivers and the shore. They are placed to about 40 m: on a narrower map
 #: that is a road drawn through the wrong peg.
@@ -1261,9 +1271,10 @@ class MapSheet:
         west, south, east, north = _bounds(np.concatenate(country))
         # more room above, for the name of the country over its straight
         # northern border, and over this map's own ground where that reaches
-        # past it
+        # past it; none past the ground that is known, which ends in Guinea
+        # and was drawn there with a sea and a coast
         west, south, east = west - 0.12, south - 0.12, east + 0.12
-        north = max(north + 0.42, self.box[3] + 0.4)
+        north = min(max(north + 0.42, self.box[3] + 0.4), _known_ground()[3])
         shape = (north - south) / ((east - west) * math.cos(math.radians((south + north) / 2)))
         wide, high = size, size * frame_w / frame_h * shape
         gx, gy = 5.0 / frame_w, 5.0 / frame_h

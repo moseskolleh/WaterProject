@@ -225,7 +225,8 @@
             { label: 'Unknown', kind: 'point', colour: charts.mapPalette().muted },
           ],
         }), 'Mapped water points around the proposed site',
-          { filename: 'water_points' }),
+          { filename: 'water_points' }) ||
+          el('div.callout.callout-bad', el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))),
       ]));
 
       if (decision.rehab_candidates.length) {

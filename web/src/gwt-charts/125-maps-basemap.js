@@ -163,6 +163,19 @@
     return w[0] <= box[0] && w[1] <= box[1] && box[2] <= w[2] && box[3] <= w[3];
   }
 
+  /* Whether a position is on a map of this ground. */
+  function inBox(box, lon, lat) {
+    return box[0] <= lon && lon <= box[2] && box[1] <= lat && lat <= box[3];
+  }
+
+  /* Whether the bundled ground reaches a position. Off it nothing is known,
+   * and a map of the area round it would be of made-up ground: a zone typed
+   * wrongly puts a site there. */
+  function onKnownGround(lon, lat) {
+    var ground = theGround();
+    return !ground || inBox(ground.window, lon, lat);
+  }
+
   /* The country's own extent, with a margin of the ground around it. */
   function countryBox() {
     var ground = theGround();
@@ -1348,9 +1361,10 @@
       var land = boxOfLines(ground.country);
       /* more room above, for the name of the country over its straight
        * northern border, and over this map's own ground where that reaches
-       * past it */
+       * past it; none past the ground that is known, which ends in Guinea and
+       * was drawn there with a sea and a coast */
       var view = [land[0] - 0.12, land[1] - 0.12, land[2] + 0.12,
-        Math.max(land[3] + 0.42, box[3] + 0.4)];
+        Math.min(Math.max(land[3] + 0.42, box[3] + 0.4), ground.window[3])];
       var w = wide * 0.27;
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = corner(w + 10, h + 10, spots, ['lower right', 'upper left', 'lower left', 'upper right']);

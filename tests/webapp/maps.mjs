@@ -190,6 +190,52 @@ async function faults({ width, print }) {
   return out;
 }
 
+/* Runs in the page. Rokel written with zone 29 stands in Ivory Coast, where
+ * nothing is bundled: what is drawn and said of it, and of a borehole there
+ * among the programme's. */
+async function wrongZone() {
+  const { charts, core: C, app } = window.GWT;
+  const said = 'Coordinates convert to 8.3754 N, 7.1020 W which is outside Sierra Leone; ' +
+    'check easting/northing and the UTM zone.';
+  const spot = { lon: -7.10199, lat: 8.37537, label: 'Rokel' };
+  const off = Object.assign({ radiusKm: 40, exact: true }, spot);
+  const words = (svg) => Array.from(svg.querySelectorAll('text')).map((t) => t.textContent).join(' ');
+  const keyed = (svg) => Array.from(svg.querySelectorAll('[data-key]')).map((g) => g.getAttribute('data-key'));
+  const local = [charts.studyAreaMap({ window: off, points: [], site: spot }),
+    charts.thematicMap({ kind: 'geology', window: off, site: spot }),
+    charts.thematicMap({ kind: 'aquifer', window: off, site: spot }),
+    charts.siteMap({ title: 'Water points', fit: 'points', site: spot, points: [] })];
+  const where = charts.siteMap({ title: 'Location map', site: spot, home: { name: '', districts: [] } });
+  const status = [['Successful', '#2E7D5B'], ['Dry', '#B23A2E']]
+    .map(([label, colour]) => ({ label, colour, kind: 'point', size: 7 }));
+  const programme = charts.siteMap({ title: 'Programme', key: status, points: [
+    { lon: -11.74, lat: 7.96, label: 'Bo', colour: '#2E7D5B' }, Object.assign({ colour: '#B23A2E' }, spot)] });
+  const out = {
+    local: local.filter(Boolean).length,
+    where: words(where).includes(said) && !keyed(where).includes('site') && !where.querySelector('[data-marker="site"]'),
+    programme: keyed(programme).includes('Successful') && !keyed(programme).includes('Dry') &&
+      words(programme).includes('Not on this map, because the coordinates are outside Sierra Leone: Rokel.'),
+  };
+
+  /* the page and the report of a project with that position */
+  const S = window.GWT.support, real = S.download, held = app.store.get('site');
+  app.store.set('site', Object.assign({}, held, { easting: 709000, northing: 926300, utm_zone: 29 }));
+  let file = null;
+  S.download = (name, data) => { if (/docx$/.test(name)) file = data; };
+  try {
+    await app.goto('site');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    out.page = [document.querySelectorAll('#page-host svg.sheet-paper').length,
+      document.querySelector('#page-host').textContent.split(said).length - 1];
+    await app.buildReport('supervision');
+  } finally { S.download = real; app.store.set('site', held); }
+  const parts = await S.unzip(new Uint8Array(await file.arrayBuffer()));
+  const text = new TextDecoder().decode(parts['word/document.xml']).replace(/<[^>]+>/g, '');
+  out.report = [text.includes(said), text.includes('Location of Rokel'), text.includes('Study area at Rokel'),
+    text.includes('Geological setting around'), text.includes('Aquifer type and productivity around')];
+  return out;
+}
+
 /* Runs in the page. The colours at places the old maps had wrong, as they come
  * out of the PNG a report prints. */
 async function places() {
@@ -292,6 +338,15 @@ await withPage(async (page, base, consoleErrors) => {
   const dark = await page.evaluate(places);
   check('a map is the same sheet of paper in the dark theme', JSON.stringify(dark) === JSON.stringify(light),
     JSON.stringify([light, dark]));
+
+  const away = await page.evaluate(wrongZone);
+  check('a position off the bundled ground has no local map', away.local === 0, String(away.local));
+  check('the location map says that the position is outside the country, and keys no star', away.where);
+  check('the programme map keys what is on it and names the borehole that is not', away.programme);
+  check('the site page draws its location map alone and says why, by the position, on the map and by the geology',
+    String(away.page) === '1,3', String(away.page));
+  check('the report has the location map and the sentence, and no map of the ground round the site',
+    String(away.report) === 'true,true,false,false,false', String(away.report));
 
   /* the page itself: the first map a visitor sees carries the relief */
   await page.evaluate(() => { window.GWT.app.goto('site'); });

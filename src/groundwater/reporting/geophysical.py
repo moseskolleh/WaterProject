@@ -40,6 +40,7 @@ from ..mapping import (
     traverse_profile,
     unplaced_text,
 )
+from ..ingestion.checks import outside_country_note
 from ..models import DataFlag, LayeredModel, VESSounding
 from ..decisions import decision_numbers, recommended_points
 from ..siting.measurement import measurement_values
@@ -370,6 +371,7 @@ def build_geophysical_report(
             context_maps["admin"],
             f"Location of {community}. {phrase('maps.caption_sources')}",
         )
+    if "hydrogeology" in context_maps:
         rb.figure(
             context_maps["hydrogeology"],
             "Aquifer type and productivity around the site, from the BGS "
@@ -382,6 +384,9 @@ def build_geophysical_report(
             "(Ministry of Water Resources/SALWACO, 2017) gives the "
             "detailed local formations.",
         )
+    elif context_maps and site.latlon is not None:
+        # a zone typed wrongly: there is no map of the ground round it
+        rb.paragraph(outside_country_note(*site.latlon), align="justify")
 
     # ---- 3 field work -----------------------------------------------------------
     rb.heading("3. Field Work", 1)

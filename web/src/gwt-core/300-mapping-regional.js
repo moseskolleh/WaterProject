@@ -407,9 +407,11 @@
         'a borehole that cannot be found again on the ground cannot be revisited ' +
         'or maintained.';
     }
+    var outside = outsideCountryNote(latlon.lat, latlon.lon);
     return (where ? 'The site is at ' + where + ', ' : 'The site is at ') +
       pyFixed(Math.abs(latlon.lat), 5) + ' ' + (latlon.lat >= 0 ? 'N' : 'S') + ', ' +
-      pyFixed(Math.abs(latlon.lon), 5) + ' ' + (latlon.lon >= 0 ? 'E' : 'W') + '.';
+      pyFixed(Math.abs(latlon.lon), 5) + ' ' + (latlon.lon >= 0 ? 'E' : 'W') + '.' +
+      (outside ? ' ' + outside : '');
   }
 
   /** Inside the polygon, and not in a hole that cuts it: _point_in_unit. A
@@ -618,6 +620,15 @@
   function outsideCountryNote(lat, lon) {
     if (lon >= SL_BOUNDS[0] && lon <= SL_BOUNDS[1] &&
         lat >= SL_BOUNDS[2] && lat <= SL_BOUNDS[3]) return '';
+    return outsideCountrySentence(lat, lon);
+  }
+
+  /** The same sentence, for a position already found to be outside.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {string}
+   */
+  function outsideCountrySentence(lat, lon) {
     return 'Coordinates convert to ' + pyFixed(Math.abs(lat), 4) + ' ' +
       (lat >= 0 ? 'N' : 'S') + ', ' + pyFixed(Math.abs(lon), 4) + ' ' +
       (lon >= 0 ? 'E' : 'W') + ' which is outside Sierra Leone; check ' +
@@ -713,6 +724,7 @@
     aquiferUnitAt: aquiferUnitAt, unitDistrict: unitDistrict,
     geologyParagraph: geologyParagraph, groundProspects: groundProspects,
     HONEST_WINDOW_KM: HONEST_WINDOW_KM, scaleCaveat: scaleCaveat,
-    outsideCountryNote: outsideCountryNote, sitePosition: sitePosition,
+    outsideCountryNote: outsideCountryNote, outsideCountrySentence: outsideCountrySentence,
+    sitePosition: sitePosition,
     utmBoxesHoldDegrees: utmBoxesHoldDegrees, degreesInUtmBoxes: degreesInUtmBoxes,
   });

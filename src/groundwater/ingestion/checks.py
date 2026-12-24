@@ -81,6 +81,20 @@ def _fmt_latlon(lat: float, lon: float) -> str:
     return f"{abs(lat):.4f} {ns}, {abs(lon):.4f} {ew}"
 
 
+def outside_country_sentence(lat: float, lon: float) -> str:
+    """What is said of a position already found to be outside the country."""
+    return (f"Coordinates convert to {_fmt_latlon(lat, lon)} which is outside "
+            "Sierra Leone; check easting/northing and the UTM zone.")
+
+
+def outside_country_note(lat: float, lon: float) -> str:
+    """The same, or "" for a position the country's extent holds."""
+    lon_min, lon_max, lat_min, lat_max = _SL_BOUNDS
+    if lon_min <= lon <= lon_max and lat_min <= lat <= lat_max:
+        return ""
+    return outside_country_sentence(lat, lon)
+
+
 @functools.lru_cache(maxsize=1)
 def district_names() -> tuple[str, ...]:
     """The sixteen districts, spelled as the boundary lookups spell them.
@@ -268,17 +282,9 @@ def check_site_consistency(site: SiteMetadata, context: str = "") -> list[DataFl
         )
     lat, lon = utm_to_geographic(site.easting, site.northing, zone)
 
-    lon_min, lon_max, lat_min, lat_max = _SL_BOUNDS
-    if not (lon_min <= lon <= lon_max and lat_min <= lat <= lat_max):
-        flags.append(
-            DataFlag(
-                "error",
-                "coordinates_outside_country",
-                f"Coordinates convert to {_fmt_latlon(lat, lon)} which is outside "
-                "Sierra Leone; check easting/northing and the UTM zone.",
-                ctx,
-            )
-        )
+    outside = outside_country_note(lat, lon)
+    if outside:
+        flags.append(DataFlag("error", "coordinates_outside_country", outside, ctx))
         return flags
 
     resolved, candidates = match_district(site.district)

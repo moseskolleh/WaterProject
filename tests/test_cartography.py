@@ -17,6 +17,7 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+import pytest  # noqa: E402
 
 from groundwater.mapping import cartography as carto  # noqa: E402
 from groundwater.mapping.regional import (  # noqa: E402
@@ -27,6 +28,9 @@ from groundwater.mapping.regional import (  # noqa: E402
     load_geology,
     plot_admin_map,
     plot_geological_map,
+    plot_hydrogeology_map,
+    plot_portfolio_map,
+    plot_study_area_map,
 )
 from groundwater.models import SiteMetadata  # noqa: E402
 from groundwater.reporting.context import study_area_radius_km  # noqa: E402
@@ -35,6 +39,12 @@ from groundwater.text import phrase  # noqa: E402
 
 def _texts(fig) -> str:
     return " ".join(t.get_text() for t in fig.findobj(match=matplotlib.text.Text))
+
+
+def _written(fig) -> set[str]:
+    """Each piece of type on a map, its lines joined, and the figure closed."""
+    plt.close(fig)
+    return {" ".join(t.get_text().split()) for t in fig.findobj(match=matplotlib.text.Text)}
 
 
 def test_the_caveat_describes_the_window_that_was_drawn():
@@ -143,6 +153,60 @@ def test_a_wide_window_stops_where_the_ground_does():
     # a window off the ground is left as it is asked for, so that nobody takes
     # its edge for a place
     assert not ground_covers(window_box(-7.1, 8.4, 40.0))
+
+
+def test_the_thumbnail_stops_where_the_ground_does():
+    """Over a map that reaches into Guinea it was drawn up to 11 north, with a
+    sea and a coast along the edge of the ground at 10.60."""
+    from groundwater.config import HouseStyle
+    from groundwater.mapping.basemap import MapSheet, window_box
+
+    sheet = MapSheet(window_box(-11.3203, 9.8528, 150.0), HouseStyle())
+    sheet.inset()
+    assert sheet.ax.child_axes[-1].get_ylim()[1] == 10.60
+    plt.close(sheet.fig)
+
+
+def test_a_site_typed_in_the_wrong_zone_has_no_map_of_made_up_ground(tmp_path):
+    """Rokel written with zone 29 is in Ivory Coast, where nothing is bundled.
+
+    Its study area, geology and aquifer maps were sheets of sea named the
+    Atlantic Ocean, and its location map had a star in the key and none on
+    the ground. The position is said to be outside the country instead.
+    """
+    from groundwater.reporting.context import area_map_note, context_map_figures
+
+    rokel = SiteMetadata(community="Rokel", district="Western Area Rural",
+                         easting=709000, northing=926300, utm_zone=29)
+    said = ("Coordinates convert to 8.3754 N, 7.1020 W which is outside Sierra Leone; "
+            "check easting/northing and the UTM zone.")
+    for draw in (plot_study_area_map, plot_geological_map, plot_hydrogeology_map):
+        with pytest.raises(ValueError) as refused:
+            draw(rokel, radius_km=40.0)
+        assert str(refused.value) == said
+    assert set(context_map_figures(rokel, tmp_path)) == {"admin"}
+    assert area_map_note(rokel) == "The site is at Rokel, Western Area Rural district, 8.37537 N, 7.10199 W. " + said
+
+    away = _written(plot_admin_map(rokel))
+    assert said in away and "Site" not in away and "Western Area Rural District" in away
+    home = _written(plot_admin_map(SiteMetadata(community="Rokel", easting=709000, northing=926300, utm_zone=28)))
+    assert "Site" in home and not any("outside Sierra Leone" in text for text in home)
+
+
+def test_a_point_off_the_map_is_not_in_its_key():
+    """The status of a borehole typed in the wrong zone was keyed with no
+    marker for it, and so was a water point beyond the edge of the map."""
+    away = _written(plot_portfolio_map([
+        {"label": "Bo", "lat": 7.96, "lon": -11.74, "status": "successful"},
+        {"label": "Rokel", "lat": 8.3754, "lon": -7.1020, "status": "dry"}]))
+    assert "Successful" in away and "Dry / failed" not in away
+    assert ("Not on this map, because the coordinates are outside Sierra Leone: Rokel. "
+            "Check easting/northing and the UTM zone.") in away
+
+    near = _written(plot_study_area_map(
+        SiteMetadata(community="Bo", easting=197800, northing=881200, utm_zone=29), radius_km=5.0,
+        points=[{"lat": 7.97, "lon": -11.74, "kind": "borehole"}, {"lat": 8.5, "lon": -11.74, "kind": "water point"}]))
+    assert "Borehole" in near and "Water point" not in near
 
 
 def test_graticule_ticks_stay_inside_the_frame():

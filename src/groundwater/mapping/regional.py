@@ -58,8 +58,10 @@ from .basemap import (
     MapSheet,
     country_box,
     cut_path,
+    in_box,
     key_for_ground,
     marker_style,
+    on_known_ground,
     style_colour,
     window_box,
 )
@@ -587,6 +589,21 @@ def area_window(
     return AreaWindow(lon, lat, max(span * 1.2, 20.0), label, False)
 
 
+def _local_box(window: AreaWindow) -> Box:
+    """The ground a local map covers.
+
+    A position off the bundled ground has no such map: nothing is known
+    there, and drawn all the same it was a blank sea named the Atlantic
+    Ocean, in the middle of Ivory Coast. It is a zone typed wrongly that
+    puts a site there, so that is what is said in place of the map.
+    """
+    if not on_known_ground(window.lon, window.lat):
+        from ..ingestion.checks import outside_country_sentence
+
+        raise ValueError(outside_country_sentence(window.lat, window.lon))
+    return window_box(window.lon, window.lat, window.radius_km)
+
+
 def _ring_meets_country(ring: np.ndarray, country: list[np.ndarray],
                         holes: tuple = ()) -> bool:
     """Does this unit polygon cover any ground inside Sierra Leone?
@@ -712,8 +729,7 @@ def _plot_units_map(
     # Precambrian formations alongside the two units actually under the
     # site, and a reader has no way to tell which two those were.
     window = area_window(site, radius_km, admin_path) if radius_km else None
-    box = (window_box(window.lon, window.lat, window.radius_km) if window is not None
-           else country_box())
+    box = _local_box(window) if window is not None else country_box()
     in_view = _units_in_view(units, outline, box)
     # None, not "": an unknown district is not the interior, and the
     # crosswalk treats the two differently
@@ -862,16 +878,20 @@ def plot_portfolio_map(
     from ..portfolio import STATUS_COLORS, STATUS_LABELS
 
     style = style or HouseStyle()
+    box = country_box()
+    off = [str(p.get("label") or "site") for p in points if not in_box(box, p["lon"], p["lat"])]
+    points = [p for p in points if in_box(box, p["lon"], p["lat"])]
     colours = {p.get("status", "other"): STATUS_COLORS.get(p.get("status", "other"),
                                                            STATUS_COLORS["other"])
                for p in points}
     with figure_context(style):
         sheet = MapSheet(
-            country_box(), style, title=title,
+            box, style, title=title,
             credits=(ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT),
+            notes=[phrase("maps.note_off_the_map", names=", ".join(off))] if off else (),
             key=[*(Key(STATUS_LABELS.get(status, status), "point", colour, edge="#FFFFFF",
                        size=7.0) for status, colour in colours.items()),
-                 *key_for_ground(country_box(), ("district",))],
+                 *key_for_ground(box, ("district",))],
         )
         sheet.ground(relief_colour=True)
         sheet.reference(borders=("district",), own=_own_lines(admin_path))
@@ -901,9 +921,13 @@ def plot_admin_map(
 
     A site with no position has its district lit and no star, and the key
     says why: a locator map with no locator on it is the kind of figure that
-    gets signed off by mistake.
+    gets signed off by mistake. A position that is off the map is said under
+    it for the same reason.
     """
+    from ..ingestion.checks import outside_country_sentence
+
     style = style or HouseStyle()
+    box = country_box()
     _, districts = load_admin(admin_path)
     home_name, home_names = _home_district(site)
     if title is None:
@@ -914,21 +938,24 @@ def plot_admin_map(
             else "Administrative map of Sierra Leone"
         )
     lit = [area for area in districts if area.name.strip().lower() in home_names]
-    star = []
-    if site is not None and site.latlon is not None:
+    star, notes = [], []
+    lonlat = _site_lonlat(site) if site is not None else None
+    if lonlat is not None and in_box(box, *lonlat):
         star = [Key("Site", "point", carto.SITE, edge="#FFFFFF", marker="*", size=9.0)]
+    elif lonlat is not None:
+        notes = [outside_country_sentence(lonlat[1], lonlat[0])]
     elif site is not None:
         star = [Key(phrase("maps.key_no_position"), "point", "#FFFFFF", edge="#8A8A8A",
                     marker="*", size=8.0)]
     with figure_context(style):
         sheet = MapSheet(
-            country_box(), style, title=title,
+            box, style, title=title, notes=notes,
             credits=(ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT),
             key=[
                 *star,
                 *([Key(f"{home_name} District" if len(lit) == 1 else home_name, "area",
                        style_colour("home"), edge=style_colour("district"))] if lit else []),
-                *key_for_ground(country_box(), ("district",)),
+                *key_for_ground(box, ("district",)),
             ],
         )
         sheet.ground(relief_colour=True)
@@ -984,7 +1011,7 @@ def _own_lines(admin_path: str | Path | None) -> dict[str, tuple[Line, ...]] | N
 def _mark_sites(sheet: MapSheet, site: SiteMetadata | None) -> list[tuple[float, float]]:
     """The site's star, and where it is for the furniture to stay clear of."""
     lonlat = _site_lonlat(site) if site is not None else None
-    if lonlat is None:
+    if lonlat is None or not in_box(sheet.box, *lonlat):
         return []
     sheet.marker(*lonlat, "*", 14.0, carto.SITE)
     return [lonlat]
@@ -1149,12 +1176,13 @@ def plot_study_area_map(
             "a chiefdom or a district. None of the three is recorded for this "
             "site, so there is no study area to draw."
         )
-    box = window_box(window.lon, window.lat, window.radius_km)
+    box = _local_box(window)
     if title is None:
         title = f"Study area - {window.label}"
         if not window.exact:
             title += " (no site position recorded)"
-    placed = [p for p in points or [] if p.get("lon") is not None and p.get("lat") is not None]
+    placed = [p for p in points or [] if p.get("lon") is not None and p.get("lat") is not None
+              and in_box(box, p["lon"], p["lat"])]
     starred = site is not None and window.exact and site.latlon is not None and mark_site
 
     keys: list[Key] = []

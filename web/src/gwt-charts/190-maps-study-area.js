@@ -44,9 +44,11 @@
    * site, the survey points and any water points found nearby, with a
    * thumbnail of the country showing where in it this is. `spec`: `window`, an
    * area window of the engine; `points`, each {lon, lat, label, kind}; `site`,
-   * {lon, lat, label}, drawn as the red star. */
+   * {lon, lat, label}, drawn as the red star. Null for a window off the
+   * bundled ground: there is nothing to draw it on. */
   function studyAreaMap(spec) {
     var window_ = spec.window, points = (spec.points || []).filter(isPlaced);
+    if (!onKnownGround(window_.lon, window_.lat)) return null;
     var site = window_.exact && isPlaced(spec.site) ? spec.site : null;
     /* A site with a fix is mapped at the scale its own points need. The
      * window was hard-wired wide, so no report carried a map on which the
@@ -55,12 +57,13 @@
      * it is centred on and is left alone. */
     var radius = window_.exact ? studyAreaRadiusKm(window_, points,
       Math.min(window_.radiusKm, STUDY_AREA_CEILING_KM)) : window_.radiusKm;
-    var kinds = [];
+    var box = windowBox(window_.lon, window_.lat, radius), kinds = [];
+    points = points.filter(isOn(box));
     points.forEach(function (point) {
       if (kinds.indexOf(point.kind) < 0) kinds.push(point.kind);
     });
     return localMap({
-      box: windowBox(window_.lon, window_.lat, radius), width: spec.width, points: points, site: site, named: true,
+      box: box, width: spec.width, points: points, site: site, named: true,
       title: 'Study area - ' + window_.label + (window_.exact ? '' : ' (no site position recorded)'),
       key: siteKey(site).concat(kinds.map(function (kind) {
         var look = pointLook({ kind: kind });

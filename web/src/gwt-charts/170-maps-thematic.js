@@ -35,6 +35,7 @@
    * the engine ({lon, lat, radiusKm, label, exact}) or null for the country;
    * `site`, {lon, lat, label}, where the position is known; `district`, the
    * site's, for a polygon that lies in none; `title` in place of the usual.
+   * Null for a window off the bundled ground.
    *
    * The key names the units that cover ground inside the window and inside the
    * country. Taken from the whole layer, a 10 km window over the Freetown
@@ -42,8 +43,10 @@
    * that lie wholly in Guinea. */
   function thematicMap(spec) {
     var kind = UNIT_MAPS[spec.kind], window_ = spec.window || null;
+    if (window_ && !onKnownGround(window_.lon, window_.lat)) return null;
     var units = ((C.geoLayers() || {})[kind.layer] || {}).features || [];
     var box = window_ ? windowBox(window_.lon, window_.lat, window_.radiusKm) : countryBox();
+    var site = spec.site && isOn(box)(spec.site) ? spec.site : null;
     /* Each polygon carries the district it is in rather than the site's,
      * because the crosswalk that names the rock is a regional table: scoped
      * by the site, the same Freetown Complex polygon came out as the
@@ -107,7 +110,7 @@
       credits: credits.concat(C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
         C.phrase('maps.credit_relief')),
     });
-    var map = sheet.frame, spots = spec.site ? [[spec.site.lon, spec.site.lat]] : [];
+    var map = sheet.frame, spots = site ? [spotOf(site)] : [];
     /* what is left showing in this tint is ground the source draws nothing for */
     map.drawGround({ land: MAP_NOT_MAPPED });
     inView.forEach(function (unit) {
@@ -115,10 +118,10 @@
         unitLabel(unit.props, kind, unit.district));
     });
     map.reference({ thematic: true, borders: ['district'] });
-    markSite(map, spec.site);
+    markSite(map, site);
     if (window_) map.inset(spots);
     map.scaleAndNorth(spots);
-    nameSite(map, spec.site);
+    nameSite(map, site);
     map.districtNames();
     map.places({ most: Math.max(6, Math.floor(map.detail.places / 2)) });
     map.riverNames();
