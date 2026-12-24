@@ -124,11 +124,15 @@
     var w = 0;
     for (var i = 0; i < s.length; i++) {
       var c = s.charCodeAt(i);
-      /* i/l/j/t/f/r and punctuation are narrow; capitals and m/w are wide */
+      /* i/l/j/t/f/r and punctuation are narrow; capitals, digits and m/w are
+       * wide, and a per cent sign, a dash and an arrow the widest */
       if ('iljt.,:;\'`|!'.indexOf(s[i]) >= 0) w += 0.30;
       else if ('fr()[]{}/\\ '.indexOf(s[i]) >= 0) w += 0.38;
+      else if ('%\u2014\u2192'.indexOf(s[i]) >= 0) w += 1;
       else if ('mwMW@'.indexOf(s[i]) >= 0) w += 0.90;
+      else if (s[i] === '\u03A9') w += 0.75;
       else if (c >= 65 && c <= 90) w += 0.68;
+      else if ((c >= 48 && c <= 57) || '+=<>\u00D7\u00B1'.indexOf(s[i]) >= 0) w += 0.65;
       else w += 0.545;
     }
     return w * (size || 10);
@@ -381,9 +385,8 @@
 
   /* On the page a figure is set in the app's own face, the stylesheet's
    * --font, and it is laid out by the widths of that face. A picture for a
-   * report takes the face with it (300-export.js). A figure saved as SVG is a
-   * document of its own that the app's fonts do not reach, and it goes out in
-   * the machine's face (EXPORT_FONT, put in by the export). */
+   * report and a figure saved as a file take the face with them. Where the
+   * export cannot read it they go out in the machine's (EXPORT_FONT). */
   var FONT = '"Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif';
   var EXPORT_FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
@@ -811,7 +814,7 @@
     /* 0.0025 and 10,000 reached the label beside them, which ends at 17 px */
     var yTicks = spec.yTicks || (spec.yLog ? logAxisTicks(spec.yDomain) : linTicks(spec.yDomain, 6));
     margin.left = Math.max.apply(null, [margin.left].concat(yTicks.map(function (t) {
-      return 30 + textWidth(tickLabel(t), 11) * 1.15;
+      return 30 + textWidth(tickLabel(t), 11);
     })));
     var room = width - margin.left - margin.right;
     var titleLines = wrapText(spec.title, room, TITLE_SIZE * TITLE_BOLD_WIDTH).length;
@@ -1198,7 +1201,7 @@
       var level = Number(opts.investigationDepth) / maxDepth * plotH;
       note('depth of investigation', 'critical', [level - 7.5, level + 8]);
     }
-    var set = panelPlaces(steps, figures.map(function (t) { return textWidth(t, SIZE) * LETTER; }), SIZE * 1.2,
+    var set = panelPlaces(steps, figures.map(function (t) { return textWidth(t, SIZE); }), SIZE * 1.2,
       [plotW, plotH], notes.map(function (n) { return n.at; }));
     var inner = (plotW - set.left - set.right) / (domain[1] - domain[0]);
     var xDomain = [Math.pow(10, domain[0] - set.left / inner), Math.pow(10, domain[1] + set.right / inner)];
@@ -3901,8 +3904,7 @@
 
   var typePen = null, typeWidths = {};
 
-  /* How wide a line of type is, in points. It is set in one face on the page
-   * and in another where it is exported, so the wider of the two is taken. */
+  /* How wide a line of type is, in points. */
   function typeWidth(text, size, weight, slant) {
     var key = (weight || '') + (slant || '') + text;
     if (typeWidths[key] === undefined) {
@@ -3910,14 +3912,11 @@
         typePen = document.createElement('canvas').getContext('2d') || false;
       }
       if (!typePen) return textWidth(text, size) * (weight === 'bold' ? 1.12 : 1);
-      var wide = [FONT, EXPORT_FONT].map(function (face) {
-        typePen.font = (slant === 'italic' ? 'italic ' : '') +
-          (weight === 'bold' ? '700 ' : '400 ') + '100px ' + face;
-        return typePen.measureText(text).width / 100;
-      });
+      typePen.font = (slant === 'italic' ? 'italic ' : '') + (weight === 'bold' ? '700 ' : '400 ') + '100px ' + FONT;
+      var wide = typePen.measureText(text).width / 100;
       /* measured before the page's face has arrived it is another face */
-      if (document.fonts && document.fonts.status !== 'loaded') return Math.max(wide[0], wide[1]) * size;
-      typeWidths[key] = Math.max(wide[0], wide[1]);
+      if (document.fonts && document.fonts.status !== 'loaded') return wide * size;
+      typeWidths[key] = wide;
     }
     return typeWidths[key] * size;
   }
@@ -4257,7 +4256,9 @@
       return found;
     }
 
-    /* The middle of a name on an area: well inside it, clear of its edge. */
+    /* The middle of a name on an area: well inside it, clear of its edge. The
+     * middle itself is on the area. A name with most of its letters there and
+     * its middle over the border was read as the neighbour's. */
     function inside(lines, w, h, need) {
       var parts = lines.map(function (line) { return drawn(line, 1.2); });
       var every = [].concat.apply([], parts);
@@ -4278,7 +4279,7 @@
             if (insideAny(cx + fx * w, cy - 0.4 * h, shapes)) held += 0.1;
             if (insideAny(cx + fx * w, cy + 0.4 * h, shapes)) held += 0.1;
           });
-          if (held < need - 1e-9) return;
+          if (held < need - 1e-9 || !insideAny(cx, cy, shapes)) return;
           /* and how far its middle is from the edge */
           var edge = Infinity;
           some.forEach(function (at) {
@@ -6732,8 +6733,7 @@
   /* How wide the strip of resistivity on the edge of a column is. */
   function stripWidth(x0, x1) { return Math.min(4.2 * PT, (x1 - x0) * 0.3); }
 
-  /* Digits run wider than textWidth allows them. */
-  function numberWidth(text) { return textWidth(text, NUMBER_SIZE) * 1.12; }
+  function numberWidth(text) { return textWidth(text, NUMBER_SIZE); }
 
   /* The contacts left open beside each column, from the top down: those left
    * of it and those right of it. _open_contacts. */
@@ -7135,7 +7135,7 @@
       if (band.thin) return;
       /* the resistivity is written on its own band, on a plate dark enough to
        * read against every colour on the ramp */
-      var cx = x0 + wide / 2, tw = textWidth(band.text, 10.5) * 1.06;
+      var cx = x0 + wide / 2, tw = textWidth(band.text, 10.5);
       f.plot.appendChild(svgEl('rect', {
         x: cx - tw / 2 - 5, y: band.y - 9, width: tw + 10, height: 18, rx: 4,
         fill: '#000000', 'fill-opacity': 0.33,
@@ -8880,24 +8880,27 @@
   /* The class that marks a map drawn as a sheet of paper, for the page. */
   var SHEET_CLASS = 'sheet-paper';
 
-  /* A figure as it leaves the page, for a report or as a file: without the
-   * hover layer, and without what is there for the page alone - the app's
-   * face, which a file cannot load, and the class the stylesheet frames a map
-   * by. */
-  function exportCopy(svg) {
+  /* A figure as it leaves the page, for a report or as a file: with the app's
+   * `face` in it, and without the hover layer and the class the stylesheet
+   * frames a map by, which are there for the page alone. */
+  function exportCopy(svg, face) {
     var clone = svg.cloneNode(true);
     Array.prototype.slice.call(clone.querySelectorAll('[data-export="skip"]'))
       .forEach(function (node) { node.parentNode.removeChild(node); });
-    if (clone.getAttribute('font-family') === FONT) clone.setAttribute('font-family', EXPORT_FONT);
+    if (clone.getAttribute('font-family') === FONT) {
+      if (face) clone.insertBefore(svgEl('style', { text: face }), clone.firstChild);
+      else clone.setAttribute('font-family', EXPORT_FONT);
+    }
     if (clone.getAttribute('class') === SHEET_CLASS) clone.removeAttribute('class');
     return clone;
   }
 
-  /* The app's face as a rule that a picture can carry inside it. Without it a
-   * report was set in the machine's own face, which is up to a sixth wider on
-   * some of them than the one the figures are laid out for: a name crossed the
-   * frame and a note ran off the edge. Read once. Where it cannot be read, as
-   * in a copy of the app opened from a folder, the machine's face stands in. */
+  /* The app's face as a rule that a picture or a file can carry inside it.
+   * Without it either was set in the machine's own face, which is up to a sixth
+   * wider on some of them than the one the figures are laid out for: a name
+   * crossed the frame and a note ran off the edge. Read once. Where it cannot
+   * be read, as in a copy of the app opened from a folder, the machine's face
+   * stands in. */
   var faceRule = null;
   function appFace() {
     if (!faceRule) {
@@ -8947,11 +8950,7 @@
   function rasterised(svg, options, face) {
     var opts = options || {};
     var scale = opts.scale || 2;
-    var clone = exportCopy(svg);
-    if (face && clone.getAttribute('font-family') === EXPORT_FONT) {
-      clone.setAttribute('font-family', FONT);
-      clone.insertBefore(svgEl('style', { text: face }), clone.firstChild);
-    }
+    var clone = exportCopy(svg, face);
     var viewBox = (clone.getAttribute('viewBox') || '0 0 720 420').split(/\s+/).map(Number);
     var w = viewBox[2], h = viewBox[3];
     clone.setAttribute('width', w);
@@ -9157,8 +9156,8 @@
   }
 
   function download(svg, filename) {
-    return mapReady(svg).then(function () {
-      var clone = exportCopy(svg);
+    return Promise.all([appFace(), mapReady(svg)]).then(function (ready) {
+      var clone = exportCopy(svg, ready[0]);
       clone.setAttribute('xmlns', NS);
       outlinesApart(clone);
       S.download(filename, sourceOf(clone), 'image/svg+xml;charset=utf-8');

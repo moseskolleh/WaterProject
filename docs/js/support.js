@@ -79,10 +79,14 @@
     return node;
   }
 
-  /* SVG sibling of el(), for the chart module. */
+  /* SVG sibling of el(), for the chart module. The lettering of a drawing is
+   * asked for at its true width at whatever size it is shown. A browser that
+   * fits its letters to whole pixels sets the small ones up to a tenth wider,
+   * which ran a name into what the drawing had laid out clear of it. */
   var SVG_NS = 'http://www.w3.org/2000/svg';
   function svgEl(tag, attrs, children) {
     var node = document.createElementNS(SVG_NS, tag);
+    if (tag === 'svg') node.setAttribute('text-rendering', 'geometricPrecision');
     if (attrs) {
       Object.keys(attrs).forEach(function (k) {
         var v = attrs[k];

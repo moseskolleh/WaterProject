@@ -586,6 +586,8 @@ await withPage(async (page, base, consoleErrors) => {
     const report = got.docx && read(new TextDecoder().decode(
       (await S.unzip(new Uint8Array(await got.docx.arrayBuffer())))['word/document.xml']));
     return { png: got.png, svg: !svg.querySelector('parsererror'), order: /paint-order/.test(got.svg), names: outlines.length,
+      face: /^@font-face\{font-family:"Inter";/.test((svg.querySelector('style') || {}).textContent) &&
+        svg.documentElement.getAttribute('font-family') === got.page.getAttribute('font-family'),
       under: outlines.every((use) => use.getAttribute('href') === '#' + use.nextSibling.id &&
         use.nextSibling.nodeName === 'text' && !use.nextSibling.getAttribute('stroke')),
       ids: new Set(outlines.map((use) => use.getAttribute('href'))).size === outlines.length,
@@ -594,6 +596,7 @@ await withPage(async (page, base, consoleErrors) => {
   });
   check('a saved SVG has its outlines under its letters, and each name once', files.svg && !files.order &&
     files.names > 5 && files.under && files.ids && files.once, JSON.stringify(files));
+  check('a saved SVG takes the typeface it is laid out in with it', files.face, JSON.stringify(files));
   check('a character no XML file can hold stops neither a picture nor a report', files.png === true && files.report,
     JSON.stringify(files));
   check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));

@@ -4,8 +4,7 @@
   /* How wide the strip of resistivity on the edge of a column is. */
   function stripWidth(x0, x1) { return Math.min(4.2 * PT, (x1 - x0) * 0.3); }
 
-  /* Digits run wider than textWidth allows them. */
-  function numberWidth(text) { return textWidth(text, NUMBER_SIZE) * 1.12; }
+  function numberWidth(text) { return textWidth(text, NUMBER_SIZE); }
 
   /* The contacts left open beside each column, from the top down: those left
    * of it and those right of it. _open_contacts. */

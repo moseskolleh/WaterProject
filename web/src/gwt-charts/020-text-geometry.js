@@ -12,11 +12,15 @@
     var w = 0;
     for (var i = 0; i < s.length; i++) {
       var c = s.charCodeAt(i);
-      /* i/l/j/t/f/r and punctuation are narrow; capitals and m/w are wide */
+      /* i/l/j/t/f/r and punctuation are narrow; capitals, digits and m/w are
+       * wide, and a per cent sign, a dash and an arrow the widest */
       if ('iljt.,:;\'`|!'.indexOf(s[i]) >= 0) w += 0.30;
       else if ('fr()[]{}/\\ '.indexOf(s[i]) >= 0) w += 0.38;
+      else if ('%\u2014\u2192'.indexOf(s[i]) >= 0) w += 1;
       else if ('mwMW@'.indexOf(s[i]) >= 0) w += 0.90;
+      else if (s[i] === '\u03A9') w += 0.75;
       else if (c >= 65 && c <= 90) w += 0.68;
+      else if ((c >= 48 && c <= 57) || '+=<>\u00D7\u00B1'.indexOf(s[i]) >= 0) w += 0.65;
       else w += 0.545;
     }
     return w * (size || 10);

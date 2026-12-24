@@ -3,9 +3,8 @@
 
   /* On the page a figure is set in the app's own face, the stylesheet's
    * --font, and it is laid out by the widths of that face. A picture for a
-   * report takes the face with it (300-export.js). A figure saved as SVG is a
-   * document of its own that the app's fonts do not reach, and it goes out in
-   * the machine's face (EXPORT_FONT, put in by the export). */
+   * report and a figure saved as a file take the face with them. Where the
+   * export cannot read it they go out in the machine's (EXPORT_FONT). */
   var FONT = '"Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif';
   var EXPORT_FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
@@ -433,7 +432,7 @@
     /* 0.0025 and 10,000 reached the label beside them, which ends at 17 px */
     var yTicks = spec.yTicks || (spec.yLog ? logAxisTicks(spec.yDomain) : linTicks(spec.yDomain, 6));
     margin.left = Math.max.apply(null, [margin.left].concat(yTicks.map(function (t) {
-      return 30 + textWidth(tickLabel(t), 11) * 1.15;
+      return 30 + textWidth(tickLabel(t), 11);
     })));
     var room = width - margin.left - margin.right;
     var titleLines = wrapText(spec.title, room, TITLE_SIZE * TITLE_BOLD_WIDTH).length;

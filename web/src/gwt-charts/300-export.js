@@ -4,24 +4,27 @@
   /* The class that marks a map drawn as a sheet of paper, for the page. */
   var SHEET_CLASS = 'sheet-paper';
 
-  /* A figure as it leaves the page, for a report or as a file: without the
-   * hover layer, and without what is there for the page alone - the app's
-   * face, which a file cannot load, and the class the stylesheet frames a map
-   * by. */
-  function exportCopy(svg) {
+  /* A figure as it leaves the page, for a report or as a file: with the app's
+   * `face` in it, and without the hover layer and the class the stylesheet
+   * frames a map by, which are there for the page alone. */
+  function exportCopy(svg, face) {
     var clone = svg.cloneNode(true);
     Array.prototype.slice.call(clone.querySelectorAll('[data-export="skip"]'))
       .forEach(function (node) { node.parentNode.removeChild(node); });
-    if (clone.getAttribute('font-family') === FONT) clone.setAttribute('font-family', EXPORT_FONT);
+    if (clone.getAttribute('font-family') === FONT) {
+      if (face) clone.insertBefore(svgEl('style', { text: face }), clone.firstChild);
+      else clone.setAttribute('font-family', EXPORT_FONT);
+    }
     if (clone.getAttribute('class') === SHEET_CLASS) clone.removeAttribute('class');
     return clone;
   }
 
-  /* The app's face as a rule that a picture can carry inside it. Without it a
-   * report was set in the machine's own face, which is up to a sixth wider on
-   * some of them than the one the figures are laid out for: a name crossed the
-   * frame and a note ran off the edge. Read once. Where it cannot be read, as
-   * in a copy of the app opened from a folder, the machine's face stands in. */
+  /* The app's face as a rule that a picture or a file can carry inside it.
+   * Without it either was set in the machine's own face, which is up to a sixth
+   * wider on some of them than the one the figures are laid out for: a name
+   * crossed the frame and a note ran off the edge. Read once. Where it cannot
+   * be read, as in a copy of the app opened from a folder, the machine's face
+   * stands in. */
   var faceRule = null;
   function appFace() {
     if (!faceRule) {
@@ -71,11 +74,7 @@
   function rasterised(svg, options, face) {
     var opts = options || {};
     var scale = opts.scale || 2;
-    var clone = exportCopy(svg);
-    if (face && clone.getAttribute('font-family') === EXPORT_FONT) {
-      clone.setAttribute('font-family', FONT);
-      clone.insertBefore(svgEl('style', { text: face }), clone.firstChild);
-    }
+    var clone = exportCopy(svg, face);
     var viewBox = (clone.getAttribute('viewBox') || '0 0 720 420').split(/\s+/).map(Number);
     var w = viewBox[2], h = viewBox[3];
     clone.setAttribute('width', w);
@@ -281,8 +280,8 @@
   }
 
   function download(svg, filename) {
-    return mapReady(svg).then(function () {
-      var clone = exportCopy(svg);
+    return Promise.all([appFace(), mapReady(svg)]).then(function (ready) {
+      var clone = exportCopy(svg, ready[0]);
       clone.setAttribute('xmlns', NS);
       outlinesApart(clone);
       S.download(filename, sourceOf(clone), 'image/svg+xml;charset=utf-8');

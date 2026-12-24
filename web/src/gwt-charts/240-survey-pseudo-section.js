@@ -65,7 +65,7 @@
       if (band.thin) return;
       /* the resistivity is written on its own band, on a plate dark enough to
        * read against every colour on the ramp */
-      var cx = x0 + wide / 2, tw = textWidth(band.text, 10.5) * 1.06;
+      var cx = x0 + wide / 2, tw = textWidth(band.text, 10.5);
       f.plot.appendChild(svgEl('rect', {
         x: cx - tw / 2 - 5, y: band.y - 9, width: tw + 10, height: 18, rx: 4,
         fill: '#000000', 'fill-opacity': 0.33,

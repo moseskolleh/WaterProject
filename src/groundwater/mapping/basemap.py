@@ -577,7 +577,11 @@ class NameBoard:
 
     def inside(self, rings: Sequence[np.ndarray], w: float, h: float,
                need: float = 0.6) -> tuple[float, float] | None:
-        """The middle of a name on an area: well inside it, clear of its edge."""
+        """The middle of a name on an area: well inside it, clear of its edge.
+
+        The middle itself is on the area. A name with most of its letters
+        there and its middle over the border was read as the neighbour's.
+        """
         parts = [self.to_points(ring) for ring in rings]
         xy = np.concatenate(parts)
         x0, x1 = max(xy[:, 0].min(), w / 2 + 3), min(xy[:, 0].max(), self.width - w / 2 - 3)
@@ -587,14 +591,12 @@ class NameBoard:
         gx, gy = np.meshgrid(np.linspace(x0, x1, 17), np.linspace(y0, y1, 17))
         cx, cy = gx.ravel(), gy.ravel()
         # how much of the name's own box lies on the area
-        held = np.zeros(cx.size)
+        def on(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+            return np.logical_or.reduce([points_in_ring(x, y, part) for part in parts])
+
         spots = [(fx, fy) for fx in (-0.48, -0.24, 0.0, 0.24, 0.48) for fy in (-0.4, 0.4)]
-        for fx, fy in spots:
-            on = np.zeros(cx.size, dtype=bool)
-            for part in parts:
-                on |= points_in_ring(cx + fx * w, cy + fy * h, part)
-            held += on
-        held /= len(spots)
+        held = sum(on(cx + fx * w, cy + fy * h).astype(float) for fx, fy in spots) / len(spots)
+        held[~on(cx, cy)] = 0.0
         # and how far its middle is from the edge
         every = xy[:: max(1, len(xy) // 400)]
         edge = np.sqrt(((cx[:, None] - every[None, :, 0]) ** 2

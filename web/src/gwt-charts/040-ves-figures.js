@@ -259,7 +259,7 @@
       var level = Number(opts.investigationDepth) / maxDepth * plotH;
       note('depth of investigation', 'critical', [level - 7.5, level + 8]);
     }
-    var set = panelPlaces(steps, figures.map(function (t) { return textWidth(t, SIZE) * LETTER; }), SIZE * 1.2,
+    var set = panelPlaces(steps, figures.map(function (t) { return textWidth(t, SIZE); }), SIZE * 1.2,
       [plotW, plotH], notes.map(function (n) { return n.at; }));
     var inner = (plotW - set.left - set.right) / (domain[1] - domain[0]);
     var xDomain = [Math.pow(10, domain[0] - set.left / inner), Math.pow(10, domain[1] + set.right / inner)];

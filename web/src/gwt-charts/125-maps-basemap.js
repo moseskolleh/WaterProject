@@ -404,8 +404,7 @@
 
   var typePen = null, typeWidths = {};
 
-  /* How wide a line of type is, in points. It is set in one face on the page
-   * and in another where it is exported, so the wider of the two is taken. */
+  /* How wide a line of type is, in points. */
   function typeWidth(text, size, weight, slant) {
     var key = (weight || '') + (slant || '') + text;
     if (typeWidths[key] === undefined) {
@@ -413,14 +412,11 @@
         typePen = document.createElement('canvas').getContext('2d') || false;
       }
       if (!typePen) return textWidth(text, size) * (weight === 'bold' ? 1.12 : 1);
-      var wide = [FONT, EXPORT_FONT].map(function (face) {
-        typePen.font = (slant === 'italic' ? 'italic ' : '') +
-          (weight === 'bold' ? '700 ' : '400 ') + '100px ' + face;
-        return typePen.measureText(text).width / 100;
-      });
+      typePen.font = (slant === 'italic' ? 'italic ' : '') + (weight === 'bold' ? '700 ' : '400 ') + '100px ' + FONT;
+      var wide = typePen.measureText(text).width / 100;
       /* measured before the page's face has arrived it is another face */
-      if (document.fonts && document.fonts.status !== 'loaded') return Math.max(wide[0], wide[1]) * size;
-      typeWidths[key] = Math.max(wide[0], wide[1]);
+      if (document.fonts && document.fonts.status !== 'loaded') return wide * size;
+      typeWidths[key] = wide;
     }
     return typeWidths[key] * size;
   }
@@ -760,7 +756,9 @@
       return found;
     }
 
-    /* The middle of a name on an area: well inside it, clear of its edge. */
+    /* The middle of a name on an area: well inside it, clear of its edge. The
+     * middle itself is on the area. A name with most of its letters there and
+     * its middle over the border was read as the neighbour's. */
     function inside(lines, w, h, need) {
       var parts = lines.map(function (line) { return drawn(line, 1.2); });
       var every = [].concat.apply([], parts);
@@ -781,7 +779,7 @@
             if (insideAny(cx + fx * w, cy - 0.4 * h, shapes)) held += 0.1;
             if (insideAny(cx + fx * w, cy + 0.4 * h, shapes)) held += 0.1;
           });
-          if (held < need - 1e-9) return;
+          if (held < need - 1e-9 || !insideAny(cx, cy, shapes)) return;
           /* and how far its middle is from the edge */
           var edge = Infinity;
           some.forEach(function (at) {
