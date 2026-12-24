@@ -356,24 +356,34 @@
     return C.loadRates().map(function (rate) {
       var override = overrides[rate.code];
       /* an edited rate keeps its relative spread, so the cost distribution
-       * is drawn around the rate typed */
-      return override === undefined || override === null || override === ''
+       * is drawn around the rate typed; nobody is paid for work done to them */
+      return override === undefined || override === null || override === '' || Number(override) < 0
         ? rate : C.rateWithLikely(rate, Number(override));
     });
   }
 
+  /* The least each box of the Costing page can hold, as on the desktop app's
+   * page, and those that count whole things. */
+  var COST_LEAST = { mobilisation_km: 0, wq_samples: 0, handpumps: 0, overheads: 0, margin: 0,
+    contingency: 0, vat: 0, programme_n: 1, success_rate: 1, inter_site_km: 0 };
+  var COST_COUNTS = ['wq_samples', 'handpumps', 'programme_n'];
+
   /* What the Costing page's boxes hold, for every page that prices the hole.
-   * A box that was emptied counts as none of it, and an exchange rate as the
-   * toolkit's own. An empty box was no number at all: the bill had no handpump
-   * where the Depth Spine, whose price is the one signed, had one, and a bill
-   * with no figure for its overheads could be neither signed nor awarded. */
+   * A box that was emptied counts as none of it, and an exchange or a success
+   * rate as the toolkit's own. An empty box was no number at all: the bill had
+   * no handpump where the Depth Spine, whose price is the one signed, had one,
+   * and a bill with no figure for its overheads could be neither signed nor
+   * awarded. Half a borehole stopped the page the same way, and a number below
+   * none took money off the price. */
   function costingTyped() {
-    var costing = Object.assign({}, store.get('costing'));
-    ['mobilisation_km', 'wq_samples', 'handpumps', 'overheads', 'margin', 'contingency', 'vat',
-      'inter_site_km'].forEach(function (key) {
-      if (!S.isNum(costing[key])) costing[key] = 0;
+    var costing = Object.assign({}, store.get('costing')), start = blankState().costing;
+    if (!S.isNum(costing.success_rate)) costing.success_rate = start.success_rate;
+    Object.keys(COST_LEAST).forEach(function (key) {
+      var value = S.isNum(costing[key]) ? costing[key] : 0;
+      costing[key] = Math.max(COST_COUNTS.indexOf(key) < 0 ? value : Math.round(value), COST_LEAST[key]);
     });
-    if (!(costing.exchange > 0)) costing.exchange = blankState().costing.exchange;
+    costing.success_rate = Math.min(costing.success_rate, 100);
+    if (!(costing.exchange > 0)) costing.exchange = start.exchange;
     return costing;
   }
 

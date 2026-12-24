@@ -2530,6 +2530,40 @@ await withPage(async (page, base, consoleErrors) => {
       box === (label === 'Exchange rate' ? '23' : '0') && /^US\$ \d/.test(costing) && costing === spine &&
       signed === costing && notes === 0 && awarded === true), JSON.stringify(emptied));
 
+  /* What no box can mean: half a borehole, which stopped the page with no box
+   * left to put it right, and less than none, which took money off the price. */
+  const absurd = await page.evaluate(() => {
+    const app = window.GWT.app, kept = JSON.stringify(app.store.get('costing')), out = {};
+    const inputs = (label) => Array.from(document.querySelectorAll('#page-host .field'))
+      .filter((f) => f.textContent.startsWith(label)).map((f) => f.querySelector('input'))
+      .concat(Array.from(document.querySelectorAll('#page-host input[aria-label^="' + label + '"]')));
+    const type = (label, value) => {
+      app.goto('costing');
+      const input = inputs(label)[0];
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return [(inputs(label)[0] || { value: 'no box' }).value, app.derived.estimate.price_usd >= whole,
+        app.derived.programme && app.derived.programme.n_successful];
+    };
+    app.store.set('costing', Object.assign(app.blankState().costing, { margin: 0, handpumps: 0, wq_samples: 0 }));
+    app.goto('costing');
+    const mobilisation = inputs('Mobilisation')[0];
+    mobilisation.dispatchEvent(new Event('change', { bubbles: true }));
+    const whole = app.derived.estimate.price_usd;
+    [['Successful boreholes', '2.5'], ['Siting success rate', '0'], ['Siting success rate', ''],
+      ['Margin', '-50'], ['Handpumps', '-1'], ['Water quality samples', '-3'], ['Rate (US$), MOB2', '-500']]
+      .forEach(([label, value]) => { out[label + ' ' + value] = type(label, value); });
+    app.store.set('costing', JSON.parse(kept));
+    app.goto('design');
+    return out;
+  });
+  await page.evaluate(() => window.GWT.app.recompute());
+  check('costing: half a borehole and less than none are read as what the box then shows',
+    JSON.stringify(absurd) === JSON.stringify({ 'Successful boreholes 2.5': ['3', true, 3],
+      'Siting success rate 0': ['1', true, 3], 'Siting success rate ': ['100', true, 3], 'Margin -50': ['0', true, 3],
+      'Handpumps -1': ['0', true, 3], 'Water quality samples -3': ['0', true, 3],
+      'Rate (US$), MOB2 -500': ['135', true, 3] }), JSON.stringify(absurd));
+
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
     const app = window.GWT.app, C = window.GWT.core;
