@@ -280,8 +280,9 @@
    * the map, to which the roads are added where there is one; and `caveat`,
    * where given, is drawn in place of the captions' figure_caveat. */
   function terrainFigure(display, opts, spec) {
-    var LEFT = 23, EDGE = 7.2, TOP = 24.5, APART = 8;
+    var LEFT = 23, EDGE = 7.2, APART = 8;
     var page = mapPage(opts.width), paper = mapPaper(page, spec.title), sheet = paper.sheet;
+    var title = titleRows(spec.title, page.points - 2 * EDGE), TOP = 24.5 + title.more;
     var geo = terrainGeometry(display), box = spec.box || [geo.west, geo.south, geo.east, geo.north];
     var panels = spec.panels, several = panels.length > 1, known = !several && groundShown(box);
     /* on a phone, a map half as wide as the page would be under its scale bar */
@@ -295,7 +296,7 @@
     var titled = panels.some(function (panel) { return !!panel.title; }) ? 14 : 0;
     var down = titled + high + (bar && several ? 48 : 17);
 
-    if (spec.title) mapTitle(paper, spec.title, page.points / 2, page.points - 2 * EDGE);
+    mapTitle(paper, title, page.points / 2);
     panels.forEach(function (entry, i) {
       var x = left + (i % columns) * across, y = TOP + Math.floor(i / columns) * down + titled;
       if (entry.title) {
@@ -305,7 +306,9 @@
       var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high),
         transform: 'translate(' + tenth(x) + ' ' + tenth(y) + ')' });
       sheet.appendChild(host);
-      var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high, plain: !known });
+      /* as far as the edge of the page, or the latitudes of the map beside it */
+      var right = ((i + 1) % columns ? x + across - 12 : page.points) - x - wide;
+      var frame_ = mapFrame({ host: host, box: box, wide: wide, high: high, plain: !known, right: right });
       var panel = {
         under: frame_.layer.ground, layer: frame_.layer.data, over: frame_.layer.marks,
         project: function (lon, lat) {

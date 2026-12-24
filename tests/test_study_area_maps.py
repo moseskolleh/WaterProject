@@ -724,6 +724,33 @@ def _coast_analysis():
     return analyse_terrain(grid, TerrainConfig(drainage_area_km2=0.15), assumed_sea=assumed)
 
 
+def test_a_long_site_name_makes_a_terrain_title_taller_not_the_map_smaller():
+    """The page grew as wide as a title on one line, so the full name of a
+    school left its map under half as large."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import plot_curvature, plot_terrain_relief, terrain_captions
+
+    a = _coast_analysis()
+    name = ("Saint Augustine Agricultural Secondary School and Community Health Post, "
+            "Upper Makonkonde Section")
+    for draw, key in ((plot_terrain_relief, "title_relief"), (plot_curvature, "title_curvature")):
+        shares = []
+        for place in ("Kakua", name):
+            caps = terrain_captions(a, None, place)
+            fig = draw(a, caps)
+            try:
+                fig.draw_without_rendering()
+                title = next(text for text in fig.findobj(plt.Text)
+                             if " ".join(text.get_text().split()) == caps[key])
+                ink, page = title.get_window_extent(), fig.get_tightbbox()
+                assert ink.x0 >= 0 and ink.x1 <= fig.bbox.x1 and title.get_fontsize() >= 9.0
+                shares.append(fig.axes[0].get_window_extent().width / fig.dpi / page.width)
+            finally:
+                plt.close(fig)
+        assert shares[1] > 0.9 * shares[0], key
+
+
 def _commonest(png: np.ndarray, at: tuple[int, int], half: int = 2) -> tuple[int, ...]:
     """The colour most of the pixels round ``at`` have: the cell's own where
     a graticule line crosses a few of them."""
