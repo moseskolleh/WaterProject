@@ -296,6 +296,10 @@ def test_the_line_gives_the_fit_the_search_finds_and_stands_aside_for_a_curve():
     for slope in (-0.1, 0.0):
         assert theis_line(TIMES / 1440, 30.0 + slope * np.log10(TIMES), Q * 24, 0.1) == (
             math.inf, -math.inf)
+    # the curve counts as straight up to u = 1e-12 at the first reading
+    for u_first, straight in ((0.9e-12, True), (1.1e-12, False)):
+        s = 0.02 * (-spread.EULER_GAMMA - math.log(u_first) + np.log(TIMES))
+        assert (theis_line(TIMES / 1440, s, Q * 24, 0.1) is not None) == straight
 
 
 def _theis_refit(start, times=TIMES, q=Q):
@@ -331,6 +335,35 @@ def test_a_refit_that_ends_on_the_straight_part_is_the_lines(monkeypatch):
         assert refit(line) == answer
         assert refit(beyond) is None
         assert refit(recovers) is None
+    # which begins at u = 1e-12 at the first reading; short of it, the search's
+    # answer stands
+    border = -12.0 + 3.9 - math.log10(0.1 ** 2 / (4.0 * TIMES[0] / 1440))
+    for log_s, expected in ((border - 0.01, answer), (border + 0.01, spread.pow10(3.9))):
+        monkeypatch.setattr(spread, "lm_log2", lambda *a, p=[3.9, log_s]: (list(p), 0.0))
+        assert refit(line) == expected
+
+
+def test_the_band_leaves_out_a_refit_that_ran_out_of_steps_above_the_floor():
+    """Through the analysis a report reads. Forty-five minutes at 1.48 m3/h
+    with 20 cm of drawdown that hardly rises: the search for one refit runs
+    out of steps at 10^-263 with its minimum at 10^-325. Counted where it
+    stopped, as it was, it made 25 refits left out and an upper end of the
+    band of 1,995 m2/day."""
+    times = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40, 45]
+    drawdown_cm = [23, 21, 21, 20, 22, 21, 22, 21, 22, 20, 22, 26, 23, 23, 23, 23, 19, 23, 24, 24]
+    analysis = analyse_pumping_test(PumpingTest(
+        site=SiteMetadata(), test_type="constant", static_water_level_m=33.59,
+        borehole_depth_m=60.0, pump_setting_m=50.0, pumping_duration_min=45.0,
+        steps=[PumpingStep(step_number=1, discharge_m3_per_h=1.48,
+                           time_min=np.array(times, float),
+                           water_level_m=33.59 + np.array(drawdown_cm) / 100.0,
+                           label="Constant")],
+    ))
+    assert analysis.transmissivity_source == "theis"
+    band = analysis.spread.bootstrap
+    assert band.failed == 26
+    assert band.p10 == pytest.approx(291.4977, rel=1e-6)
+    assert band.p90 == pytest.approx(1950.4229, rel=1e-6)
 
 
 def test_a_refit_that_bends_is_the_searchs_though_its_line_falls():

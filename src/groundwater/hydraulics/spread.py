@@ -55,9 +55,10 @@ Five things live here, each mirrored rule for rule in ``docs/js/gwt-core.js``
   normal equations with the Theis derivatives in closed form, from where the
   search stops to the minimum itself. Both engines take the same search and
   the same finish, and agree on a fitted transmissivity to about one part in
-  1e12, as they do on a straight line's. A search that ends where the Theis
-  curve is a straight line in log time takes the line's own answer
-  (``theis_line``), which does not depend on where the search gave out.
+  1e12, as they do on a straight line's. A bootstrap refit whose search ends
+  where the Theis curve is a straight line in log time takes the line's own
+  answer (``theis_line``), which does not depend on where the search gave
+  out.
 * **The Bourdet derivative** (Bourdet, Ayoub and Pirard 1989), ds/d ln t by
   the weighted central difference over neighbours at least L apart in log
   time, and a reading of the flow regime from the slope of the derivative on
@@ -750,6 +751,8 @@ def _theis_finish(x, q_day: float, radius_m: float):
     only. In a nearly dry hole the curve bends at every reading, and one level
     misread by twenty metres can tip the line through a refit over, which is
     no fit, while a curve that bends still fits better than any level line.
+    Where the line is itself not that straight (``theis_line`` is None) the
+    search's answer stands.
     """
     derivatives = theis_derivatives(q_day, radius_m)
     # log10 u at the first reading, for T = S = 1

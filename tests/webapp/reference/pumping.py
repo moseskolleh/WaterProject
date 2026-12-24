@@ -296,7 +296,8 @@ def pumping_spread_reference() -> dict:
 
     # Held for their bands alone: a record as flat as the first has no casing
     # storage in it either, and leaves the large-diameter fit's storativity
-    # part way down its valley, where the engines stop half a percent apart.
+    # part way down its valley, where the engines stop a fraction of a percent
+    # apart.
     out["bands"] = {}
     for name, grid in (("refit_beyond_the_floor", _refit_beyond_the_floor_grid()),
                        ("misread_and_recovering", _misread_and_recovering_grid()),

@@ -11982,7 +11982,8 @@
    * was then counted or thrown out was the last bit's luck. The line is asked
    * last, not first, because it speaks for the straight part only: one level
    * misread by metres can tip it over, while a curve that bends still fits
-   * better than any level line. */
+   * better than any level line. Where the line is itself not that straight
+   * the search's answer stands. */
   function theisFinish(x, qDay, radiusM) {
     var derivatives = theisDerivatives(qDay, radiusM);
     var logUAtOne = Math.log10(radiusM * radiusM / (4.0 * arrMin(x)));
