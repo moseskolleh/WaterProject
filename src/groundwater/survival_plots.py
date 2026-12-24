@@ -94,7 +94,7 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
                 ax.plot([t[0] for t in ticks], [t[1] for t in ticks], linestyle="none",
                         marker="|", markersize=7, markeredgewidth=1.2, color=colour)
             right = max(right, group["last_days"] / DAYS_PER_YEAR)
-        if shown:
+        if any(step["censored"] for group in shown for step in group["steps"]):
             ax.plot([], [], linestyle="none", marker="|", markersize=7, markeredgewidth=1.2,
                     color=style.neutral_color, label=phrase("survival.legend_censored"))
         ax.set_xlim(0.0, right * 1.04)
