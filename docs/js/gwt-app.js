@@ -3530,7 +3530,7 @@
 
   /* Whether a map carries the thumbnail of the country, for its caption: it is
    * left out where points lie in every corner. */
-  function hasInset(map) { return !!map.querySelector('[data-furniture="inset"]'); }
+  function hasInset(map) { return !!map && !!map.querySelector('[data-furniture="inset"]'); }
 
   /* The water points the Water points page loaded, as the study area map marks
    * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The

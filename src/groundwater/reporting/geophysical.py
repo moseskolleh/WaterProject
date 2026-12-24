@@ -1657,7 +1657,7 @@ def _conclusions(
 def _recommendations(
     interpretations: list[SiteInterpretation],
     tied: list[SiteInterpretation] | tuple = (),
-    on_sediment: bool = False,
+    on_sediment: bool | None = False,
 ) -> list[str]:
     best = _preferred(interpretations)
     if tied:
