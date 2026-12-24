@@ -44,10 +44,12 @@ from .ledger import clean_ledger
 from .verification import clean_issue_records
 
 # session-state key prefixes that hold saveable manual inputs. "q_" holds
-# pumping-test step discharges and "design_" the borehole-design static water
-# level, both needed to recompute the analyses from the saved data files.
+# pumping-test step discharges, "design_" the borehole-design static water
+# level and "seasonal_" the month of the test and the swing of the water table,
+# all needed to recompute the analyses and the design from the saved data files.
 PERSIST_PREFIXES = (
-    "org_", "meta_", "chk_", "rmk_", "cost_", "fx_", "ho_", "wiz_", "q_", "design_", "proc_",
+    "org_", "meta_", "chk_", "rmk_", "cost_", "fx_", "ho_", "wiz_", "q_", "design_", "seasonal_",
+    "proc_",
 )
 
 # Loading a project replaces the working state, so everything belonging to the
@@ -501,6 +503,12 @@ def _updates_from_payload(payload: dict) -> dict:
             value, (str, int, float, bool)
         ):
             updates[str(key)] = value
+    # a hand-edited file can carry a month or a swing the page has no place for
+    month, swing = updates.pop("seasonal_month", None), updates.pop("seasonal_range", None)
+    if month in range(13):
+        updates["seasonal_month"] = int(month)
+    if isinstance(swing, (int, float)) and 0 <= swing <= 30:
+        updates["seasonal_range"] = float(swing)
     # The browser app keeps the inputs and the data files in a form of its
     # own, under the same key. Its file is read for the tables that pool
     # projects; as the project in hand it would be an empty one.
