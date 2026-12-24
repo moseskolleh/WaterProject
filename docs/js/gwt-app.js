@@ -2628,7 +2628,7 @@
           'is the map the reports open on.'),
         charts.figure(areaNode, 'Study area' + (hasInset(areaNode)
           ? ' with its location in Sierra Leone inset. ' : '. ') +
-          C.phrase('maps.caption_sources'), { filename: 'study_area_map' }),
+          studyAreaSources(areaNode), { filename: 'study_area_map' }),
       ]) : null,
 
       card('Geology and aquifers', [
@@ -3532,6 +3532,13 @@
    * left out where points lie in every corner. */
   function hasInset(map) { return !!map && !!map.querySelector('[data-furniture="inset"]'); }
 
+  /* Whose data is on a study area map, for its caption: one full of points can
+   * be without any border and any name from the boundaries. */
+  function studyAreaSources(map) {
+    return map && map.getAttribute('data-boundaries') === 'none' ? C.phrase('maps.caption_sources_no_boundary')
+      : C.phrase('maps.caption_sources');
+  }
+
   /* The water points the Water points page loaded, as the study area map marks
    * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The
    * first of the file were marked, and a file for the whole country begins
@@ -3598,7 +3605,7 @@
         window: window_, points: marks || [], site: window_.exact ? siteMark() : null });
       await add(study, 'Study area at ' + window_.label +
         (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
-        C.phrase('maps.caption_sources'));
+        studyAreaSources(study));
     }
     await add(locatorNode(), 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'));
     if (!detail) return out;
@@ -10339,21 +10346,22 @@
     /* worded from what the map actually carries: the soundings with a
      * position, the star only where the ranking gives one and the point has
      * a position to draw it at */
+    var beyond = JSON.parse(node.getAttribute('data-beyond') || '[]');
     var marked = (interpretations || []).filter(function (interp) {
-      return !!soundingLatLon(interp);
+      return !!soundingLatLon(interp) && beyond.indexOf(interp.sounding_id) < 0;
     }).map(function (interp) { return interp.sounding_id; });
     var ves = config().ves;
     var leaders = C.assessSiting(interpretations || [], ves).slice(0, 2)
       .map(function (r) { return r.sounding_id; });
     var caption = C.studyAreaCaption(site.community || 'the project area', marked,
-      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node));
+      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node), beyond);
     var spread = surveySpreadKm(interpretations);
     if (spread > 5.0) {
       caption += ' The survey points are up to ' + C.pyFixed(spread, 1) +
         ' km apart, which is unusually far for one site; the positions should ' +
         'be checked against the field notes.';
     }
-    caption += ' ' + C.phrase('maps.caption_sources');
+    caption += ' ' + studyAreaSources(node);
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
 
@@ -10475,9 +10483,11 @@
     var svg = charts.suitabilityMap(data);
     if (!svg) return null;
     /* the caption travels with the figure because it is a claim about this
-     * figure: whether a star marks the target, and whether the colour between
-     * the pegs is interpolated ground or no ground at all */
-    return { svg: svg, caption: data.caption };
+     * figure: whether a star marks the target, whether the colour between the
+     * pegs is interpolated ground or no ground at all, and whether the pegs
+     * have more than their names beside them */
+    return { svg: svg, caption: !svg.querySelector('[data-labels="names"]') ? data.caption
+      : C.suitabilityMapCaption(Object.assign({ names_only: true }, data.state)) };
   }
 
   /* The ground surface along the traverse, from the level the crew recorded

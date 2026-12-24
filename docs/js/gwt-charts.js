@@ -3624,6 +3624,9 @@
     groundHeld = {
       window: raw.window,
       land: lines(raw.land), abroad: lines(raw.abroad), water: lines(raw.water),
+      /* where the outline of the land runs over the mouth of a wide river: the
+       * place in `land`, the first and the last point, the place in `water` */
+      mouths: raw.mouths,
       rivers: raw.rivers.map(function (row) {
         var parts = lines(row.lines);
         return { name: row.name, lines: parts,
@@ -3769,10 +3772,31 @@
 
   /* The rivers and lakes a map of this detail draws as wide as they are. */
   function wideWater(detail) {
-    var smallest = detail.smallest_water_km / KM_PER_DEGREE;
-    return theGround().water.filter(function (line) {
-      return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= smallest;
+    return theGround().water.filter(function (line) { return isWide(line, detail); });
+  }
+
+  function isWide(line, detail) {
+    return Math.max(line.box[2] - line.box[0], line.box[3] - line.box[1]) >= detail.smallest_water_km / KM_PER_DEGREE;
+  }
+
+  /* The shore a map of this detail draws: the outlines of the land, open at the
+   * mouth of each river it draws as wide as it is. A line from one bank to the
+   * other was a dam across the estuary. */
+  function shoreLines(detail) {
+    var held = theGround(), shore = [];
+    held.land.forEach(function (line, place) {
+      var at = 0;
+      function shoreTo(last) {
+        if (last > at) shore.push(groundLine(line.at.slice(2 * at, 2 * last + 2)));
+      }
+      held.mouths.forEach(function (mouth) {
+        if (mouth[0] !== place || !isWide(held.water[mouth[3]], detail)) return;
+        shoreTo(mouth[1]);
+        at = mouth[2];
+      });
+      shoreTo(line.at.length / 2 - 1);
     });
+    return shore;
   }
 
   /* Whether the outlines hold a position, clear of the holes in them. */
@@ -4092,6 +4116,8 @@
   /* A name is told to be its own marker's when it is this much nearer to it, in
    * points, than to any other. */
   var TOLD_APART = 1;
+  /* How far an area's name keeps from the markers, in points, where it can. */
+  var AREA_OFF = 20;
   /* A leader is drawn to a marker only where no other lies this near its
    * middle: of two markers nearly on one spot nobody can say which it ends at. */
   var LEADER_TELLS = 5;
@@ -4383,14 +4409,19 @@
         });
       });
       spots.sort(function (a, b) { return b.score - a.score; });
-      for (var i = 0; i < spots.length; i++) {
-        var box = [spots[i].x - w / 2, spots[i].y - h / 2, spots[i].x + w / 2, spots[i].y + h / 2];
-        if (fits(box, 1)) {
+      /* beside a marker only where the area has no other room for it: the name of
+       * the district beside a site's star was read as the site's */
+      var found = null;
+      [AREA_OFF, 1].some(function (off) {
+        return spots.some(function (spot) {
+          var box = [spot.x - w / 2, spot.y - h / 2, spot.x + w / 2, spot.y + h / 2];
+          if (!fits(box, 1) || !fits(box, off, marks)) return false;
           take(box[0], box[1], box[2], box[3]);
-          return [spots[i].x, spots[i].y];
-        }
-      }
-      return null;
+          found = [spot.x, spot.y];
+          return true;
+        });
+      });
+      return found;
     }
 
     /* The middle and the angle of a name that follows a line, or null: a
@@ -4727,8 +4758,8 @@
       }
       /* the sea again, cut round the land, so that no fill and no shading
        * runs over the shore */
-      var shore = areaPath(ground.land);
-      top.appendChild(svgEl('path', { d: 'M-90-90H' + tenth(wide + 90) + 'V' + tenth(high + 90) + 'H-90Z' + shore,
+      top.appendChild(svgEl('path', {
+        d: 'M-90-90H' + tenth(wide + 90) + 'V' + tenth(high + 90) + 'H-90Z' + areaPath(ground.land),
         'fill-rule': 'evenodd', fill: MAP_SEA, 'data-ground': 'sea' }));
       fill(top, wideWater(detail), { fill: colours.water, stroke: colours.river, 'stroke-width': 0.25,
         'data-ground': 'water' });
@@ -4749,10 +4780,7 @@
       });
       stroke(top, ground.borders.border, colours.border_band, table.lines.border_band, { 'stroke-opacity': 0.35 });
       drawBorder(top, 'border');
-      if (shore) {
-        top.appendChild(svgEl('path', { d: shore, fill: 'none', stroke: colours.coast,
-          'stroke-width': table.lines.coast, 'stroke-linejoin': 'round', 'data-ground': 'coast' }));
-      }
+      stroke(top, shoreLines(detail), colours.coast, table.lines.coast, { 'data-ground': 'coast' });
       keepNamesOff(['border'].concat(o.borders));
       ground.land.forEach(avoid);
     }
@@ -5052,17 +5080,17 @@
     }
 
     /* The chiefdoms of a local map, largest first, each only where its name
-     * has room on it. */
+     * has room on it. Whether any had. */
     function chiefdomNames() {
-      if (!ground) return;
-      ground.chiefdoms.filter(function (area_) {
+      if (!ground) return false;
+      return ground.chiefdoms.filter(function (area_) {
         return area_.rings.some(function (ring) { return lineReachesBox(ring, box); });
       }).map(function (area_) {
         return { name: area_.name, rings: area_.rings, size: lineArea(largestLine(area_.rings)) };
-      }).sort(function (a, b) { return b.size - a.size; }).forEach(function (area_) {
-        areaName(area_.rings, C.chiefdomLabel(area_.name), sizes.chiefdom, colours.chiefdom_name,
+      }).sort(function (a, b) { return b.size - a.size; }).filter(function (area_) {
+        return areaName(area_.rings, C.chiefdomLabel(area_.name), sizes.chiefdom, colours.chiefdom_name,
           { slant: 'italic', need: 0.85, kind: 'chiefdom' });
-      });
+      }).length > 0;
     }
 
     /* A name an area is too small for, set beside it with a leader. On ground
@@ -5205,6 +5233,13 @@
 
     /* --- the furniture --- */
 
+    /* The lower left of a box this size in a corner of the map, or in the middle
+     * of its lower or upper edge. */
+    function plateAt(name, w, h) {
+      return { name: name, x: /left/.test(name) ? 0 : /right/.test(name) ? wide - w : (wide - w) / 2,
+        y: /lower/.test(name) ? 0 : high - h };
+    }
+
     /* The corner where a box this size, in points, hides least, its lower left,
      * and how many markers it covers there. A marker under it is the worst
      * thing it can hide, then the room for a marker's name beside it, then
@@ -5214,7 +5249,7 @@
       /** @type {any} */
       var best = null;
       among.filter(function (name) { return gone.indexOf(name) < 0; }).forEach(function (name, order) {
-        var x = /left/.test(name) ? 0 : wide - w, y = /lower/.test(name) ? 0 : high - h;
+        var place = plateAt(name, w, h), x = place.x, y = place.y;
         /* how far each marker is outside the box, in fractions of the map */
         var off = (spots || []).map(function (spot) {
           var at = toPoints(spot[0], spot[1]);
@@ -5277,7 +5312,13 @@
      * counted off it. */
     function scaleAndNorth(spots) {
       var km = scaleLength(widthKm), bar = km / widthKm * wide, two = plates(), w = two[0].w, h = two[0].h;
-      function placed(one) { return reserve(bestCorner(one.w, one.h, spots, one.among, cornersTaken), one.w, one.h); }
+      /* where a marker stands in every corner that is left, in the middle of the
+       * lower or the upper edge, before it covers one */
+      function placed(one) {
+        var at = bestCorner(one.w, one.h, spots, one.among, cornersTaken);
+        var edge = at.under ? bestCorner(one.w, one.h, spots, ['lower middle', 'upper middle'], cornersTaken) : at;
+        return reserve(edge.under < at.under ? edge : at, one.w, one.h);
+      }
       var group = plate(placed(two[0]), w, h, 'scale');
       var left = (w - bar) / 2 - bar * 0.02, foot = h * 0.76, thick = h * 0.17;
       for (var i = 0; i < 4; i++) {
@@ -5319,9 +5360,10 @@
 
     /* A thumbnail of the country with this map's ground marked on it. It is
      * left out where it would cover a marker or push the scale bar or the arrow
-     * onto one: a covered point is gone, and nothing on the map would say so. */
+     * onto one: a covered point is gone, and nothing on the map would say so.
+     * The answer is whether it was drawn. */
     function inset(spots) {
-      if (!ground) return;
+      if (!ground) return false;
       var land = boxOfLines(ground.country);
       /* more room above, for the name of the country over its straight
        * northern border, and over this map's own ground where that reaches
@@ -5332,7 +5374,7 @@
       var w = wide * 0.27;
       var h = w * (view[3] - view[1]) / ((view[2] - view[0]) * Math.cos((view[1] + view[3]) / 2 * RADIAN));
       var at = insetCorner(w + 10, h + 10, spots);
-      if (!at) return;
+      if (!at) return false;
       reserve(at, w + 10, h + 10);
       var group = svgEl('g', { 'data-furniture': 'inset',
         transform: 'translate(' + tenth(at.x + 5) + ' ' + tenth(high - at.y - 5 - h) + ')' });
@@ -5385,6 +5427,7 @@
         'paint-order': 'stroke', text: 'Sierra Leone' }));
       group.appendChild(svgEl('rect', { width: tenth(w), height: tenth(h), fill: 'none', stroke: '#7A7A7A',
         'stroke-width': 0.8 }));
+      return true;
     }
 
     /* The grid of whole minutes over the data and under the ground's own
@@ -5527,7 +5570,7 @@
 
   /* Whose data a map of this window shows of the ground, a line to a source:
    * credits_for_ground in the Python engine. The boundaries where a border is
-   * drawn in the window, and always on a map that names the districts or has
+   * drawn in the window, and on a map that names a district or a chiefdom or has
    * the thumbnail of the country (`named`). The relief unless the map has none
    * of it (`relief: false`): the wash of colour, or on a `thematic` map the
    * shading alone, which a narrow map is without. `plain` is for outline()
@@ -5689,7 +5732,8 @@
   /* One map on a page: its title over the frame, the key and the small print
    * under it, where they cover none of it. `spec`: `box`; `title`; `key` and
    * `keyTitle`; `notes` and `credits`, each a list; `width`, in the SVG's
-   * units. Draw on `.frame`, then call `.finish()` for the <svg>. */
+   * units. Draw on `.frame`, then call `.finish()` for the <svg>, with the
+   * credits where they turn on what there was room for. */
   function mapSheet(spec) {
     var page = mapPage(spec.width), box = spec.box, paper = mapPaper(page, spec.title), sheet = paper.sheet;
     var LEFT = 23, RIGHT = 5.8, BOTTOM = 17.3, EDGE = 7.2;
@@ -5697,7 +5741,6 @@
     /* a frame as wide as the page allows, shaped like the ground it shows */
     var wide = Math.min(page.points - LEFT - RIGHT, 460.8 / shape), high = wide * shape;
     var room = page.points - 2 * EDGE, title = titleRows(spec.title, room), TOP = 24.5 + title.more;
-    var credit = typeLines(creditLine(spec.credits || []), room, 5.8);
     var notes = typeLines((spec.notes || []).filter(Boolean).join('  '), room, 6.4);
     var key = mapKeyRows(spec.key || [], room), keyTitle = key.rows.length ? spec.keyTitle : '';
     var keyTop = TOP + high + BOTTOM, noteTop = keyTop + key.high + (keyTitle ? 11.5 : 0);
@@ -5712,7 +5755,8 @@
 
     return {
       frame: frame_, svg: paper.svg,
-      finish: function () {
+      finish: function (credits) {
+        var credit = typeLines(creditLine(credits || spec.credits || []), room, 5.8);
         frame_.graticule();
         frame_.neatline();
         if (keyTitle) paper.small([keyTitle], EDGE, keyTop - 1.1, 7.2, 0, MAP_INK, { 'font-weight': 700 });
@@ -6220,7 +6264,6 @@
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title, notes: spec.notes,
       key: spec.key.concat(keyForGround(box, borders)),
-      credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true })),
     });
     var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
     map.drawGround({ reliefColour: true });
@@ -6229,18 +6272,22 @@
     /* the site last: forty water points around it would bury its star */
     markPoints(map, points);
     markSite(map, site);
-    map.inset(spots);
+    var inset = map.inset(spots);
     map.scaleAndNorth(spots);
     map.keepHeadquarters();
     nameSite(map, site);
     if (spec.named) namePoints(map, points);
     map.places({ most: 8, rank: 2 });
-    map.chiefdomNames();
+    var named = map.chiefdomNames();
     map.peaks();
     map.riverNames();
     map.places();
     map.countryNames();
-    return sheet.finish();
+    /* a map full of points can be without the thumbnail and every name */
+    var sources = creditsForGround(box, borders, { named: inset || named });
+    var figure = sheet.finish((spec.credits || []).concat(sources));
+    if (sources.indexOf(C.phrase('maps.credit_boundaries')) < 0) figure.setAttribute('data-boundaries', 'none');
+    return figure;
   }
 
   /* ------------------------------------------------------- study area map */
@@ -6289,7 +6336,9 @@
    * thumbnail of the country showing where in it this is, unless points lie in
    * every corner. `spec`: `window`, an area window of the engine; `points`, each
    * {lon, lat, label, kind}; `site`, {lon, lat, label}, drawn as the red star.
-   * Null for a window off the bundled ground: there is nothing to draw it on. */
+   * A sounding beyond its edge is named under the map, and in the figure's
+   * `data-beyond` for the caption. Null for a window off the bundled ground:
+   * there is nothing to draw it on. */
   function studyAreaMap(spec) {
     var window_ = spec.window, points = (spec.points || []).filter(isPlaced);
     if (!onKnownGround(window_.lon, window_.lat)) return null;
@@ -6304,12 +6353,17 @@
     var box = windowBox(window_.lon, window_.lat, radius), kinds = [];
     /* only what the window holds: a key that names a sounding 20 km off the map
      * sends its reader looking for it */
+    var beyond = points.filter(function (point) {
+      /* the water points are the neighbours', and past the edge are not missed */
+      return !isOn(box)(point) && point.label && point.kind !== 'water point';
+    }).map(function (point) { return String(point.label); });
     points = points.filter(isOn(box));
     points.forEach(function (point) {
       if (kinds.indexOf(point.kind) < 0) kinds.push(point.kind);
     });
-    return localMap({
+    var figure = localMap({
       box: box, width: spec.width, points: points, site: site, named: true,
+      notes: beyond.length ? [C.phrase('maps.note_beyond_the_map', { names: beyond.join(', ') })] : [],
       credits: kinds.indexOf('water point') < 0 ? [] : [C.phrase('maps.credit_water_points')],
       title: 'Study area - ' + window_.label + (window_.exact ? '' : ' (no site position recorded)'),
       key: siteKey(site).concat(kinds.map(function (kind) {
@@ -6318,6 +6372,8 @@
           size: look.shape === '*' || look.shape === '.' ? 9 : 6.5 };
       })),
     });
+    if (beyond.length) figure.setAttribute('data-beyond', JSON.stringify(beyond));
+    return figure;
   }
 
   /* =================================== survey sections and subsurface maps */
@@ -7640,7 +7696,7 @@
    * `surface`, {grid, levels, colours, opacity, lines}; `scale`, what mapBands
    * gives, for the bar; `pegs`, in the order their labels are placed, each
    * {easting, northing, name, shape, size, colour, edge, edgeWidth, lines,
-   * shorter, bold}; `key` and `keyTitle`; `notes`; and `width`.
+   * shorter, alone, bold}; `key` and `keyTitle`; `notes`; and `width`.
    *
    * On a phone it is drawn on a narrower page, whose type can be read there,
    * unless the labels of a dense survey have no room on it: then on the
@@ -7687,14 +7743,18 @@
     });
     frame_.scaleAndNorth(spots);
     frame_.neatline();
+    var widest = page.points >= reportPage().points;
     var placed = placePegLabels(spec.pegs.map(function (peg) {
       return { at: [fx(peg.easting), high - fy(peg.northing)], reach: peg.size / 2 + 0.6, lines: peg.lines,
-        shorter: peg.shorter, bold: peg.bold };
+        shorter: peg.shorter, alone: widest ? peg.alone : null, bold: peg.bold };
     }), frame_.board);
-    if (!placed.clear && page.points < reportPage().points) return surveySheet(spec, reportPage(spec.width));
-    placed.labels.forEach(function (item, i) { drawPegLabel(frame_.layer.top, item, spec.pegs[i], high); });
+    if (!placed.clear && !widest) return surveySheet(spec, reportPage(spec.width));
+    if (placed.alone) host.setAttribute('data-labels', 'names');
+    placed.labels.forEach(function (item, i) {
+      if (item) drawPegLabel(frame_.layer.top, item, spec.pegs[i], high);
+    });
     if (ground) {
-      placed.labels.forEach(function (item) {
+      placed.labels.filter(Boolean).forEach(function (item) {
         frame_.board.take(item.box[0] - 2, item.box[1] - 2, item.box[2] + 2, item.box[3] + 2);
       });
       spec.pegs.forEach(function (peg) {
@@ -7812,6 +7872,10 @@
    * another peg as to the label's own costs a few rings, close by more than far
    * off: the label would be read as that peg's. */
   var LEADER_CROSSING = 1000, ASTRAY = [40, 12];
+  /* And one that covers something more than any that does not, by its square
+   * points. A label is still read with a few of its letters over a peg, but not
+   * with four or more of them under another label. */
+  var COVERING = 1e6, UNREAD = COVERING + 200;
   /* how often the labels a leader runs through are placed again */
   var LABEL_SWEEPS = 4;
   var PEG_TYPE = 8, PEG_ROW = 9.6;
@@ -7827,11 +7891,13 @@
    *
    * A survey too dense for every label in full is placed again with the shorter
    * wording of each (`shorter`): the grade line, which the table above the map
-   * carries for every point, gives way, except at the target.
+   * carries for every point, gives way, except at the target. Where one still
+   * cannot be read the names alone are written (`alone`), and only those there
+   * is room for: labels on top of one another name nobody.
    *
-   * `pegs`: {at, reach, lines, shorter, bold}, the places in points from the
-   * frame's lower left; so are the `labels` returned, `clear` where none of
-   * them covers anything. */
+   * `pegs`: {at, reach, lines, shorter, alone, bold}, the places in points from
+   * the frame's lower left; so are the `labels` returned, null for one that is
+   * left out, `clear` where none of them covers anything. */
   function placePegLabels(pegs, board) {
     /* a label against the neatline would lose its last letter's halo */
     var frame = [2, 2, board.wide - 2, board.high - 2];
@@ -7843,7 +7909,10 @@
 
     /* Every place of one label and what each costs whatever the other labels
      * do, the cheapest first. */
-    function choicesOf(peg, lines) {
+    function choicesOf(peg, text) {
+      /* a long name is broken over rows as on the other maps: it ran out of the
+       * frame on both sides */
+      var lines = nameRows(text[0], PEG_TYPE, 'bold', board.wide).concat(text.slice(1));
       var w = widestOf(lines, PEG_TYPE, peg.bold ? 'bold' : null), h = lines.length * PEG_ROW;
       var x = peg.at[0], y = peg.at[1], others = [], own = [];
       /* two readings on one peg are told apart by their labels alone */
@@ -7872,10 +7941,10 @@
       }).sort(function (a, b) { return a.covers - b.covers || a.cost - b.cost || a.order - b.order; });
     }
 
-    function place(short) {
+    function place(wording) {
       /** @type {Array<any>} */
-      var placed = pegs.map(function () { return null; });
-      var choices = pegs.map(function (peg) { return choicesOf(peg, short && peg.shorter ? peg.shorter : peg.lines); });
+      var placed = pegs.map(function () { return null; }), sparing = wording === 'alone';
+      var choices = pegs.map(function (peg) { return choicesOf(peg, peg[wording] || peg.lines); });
 
       /* what a place costs label k among the others as they stand */
       function costOf(at, k) {
@@ -7890,12 +7959,12 @@
           if (at.leader && other.leader && linesCut(at.leader, other.leader)) crossed += 1;
         });
         /* a crossed leader is untidy, overlapping words cannot be read */
-        return covers > 1e-9 ? 1e6 + covers : at.cost + LEADER_CROSSING * crossed;
+        return covers > 1e-9 ? COVERING + covers : at.cost + LEADER_CROSSING * crossed;
       }
       function cheapest(k) {
         var least = Infinity, best = choices[k][0];
         choices[k].some(function (at) {
-          if ((at.covers ? 1e6 + at.covers : at.cost) >= least) return true;
+          if ((at.covers ? COVERING + at.covers : at.cost) >= least) return true;
           var cost = costOf(at, k);
           if (cost < least) { best = at; least = cost; }
           return false;
@@ -7903,20 +7972,26 @@
         return best;
       }
 
-      pegs.forEach(function (_, k) { placed[k] = cheapest(k); });
+      pegs.forEach(function (_, k) {
+        var best = cheapest(k);
+        placed[k] = sparing && k && costOf(best, k) >= COVERING ? null : best;
+      });
       for (var sweep = 0, moved = true; sweep < LABEL_SWEEPS && moved; sweep++) {
         moved = false;
         for (var k = 0; k < pegs.length; k++) {
+          if (!placed[k]) continue;
           var now = costOf(placed[k], k), other = now < LEADER_CROSSING ? placed[k] : cheapest(k);
           if (costOf(other, k) < now - 1e-9) { placed[k] = other; moved = true; }
         }
       }
-      return { labels: placed, dearest: Math.max.apply(null, placed.map(costOf)) };
+      return { labels: placed, alone: sparing,
+        dearest: Math.max.apply(null, placed.map(function (at, k) { return at ? costOf(at, k) : 0; })) };
     }
 
-    var best = place(false);
-    if (best.dearest >= LEADER_CROSSING) best = place(true);
-    return { labels: best.labels, clear: best.dearest < 1e6 };
+    var best = place('lines');
+    if (best.dearest >= LEADER_CROSSING) best = place('shorter');
+    if (best.dearest >= UNREAD && pegs[0].alone) best = place('alone');
+    return { labels: best.labels, clear: best.dearest < COVERING, alone: best.alone };
   }
 
   /* Whether two lines, each [x0, y0, x1, y1], cut each other. */
@@ -8051,7 +8126,8 @@
         return { easting: point.easting, northing: point.northing, name: point.label, bold: !!point.recommended,
           shape: point.recommended ? '*' : 'o', size: point.recommended ? 18 : 11, colour: colourOf(point.value),
           lines: String(full).split('\n'),
-          shorter: String(point.compact_text === undefined ? full : point.compact_text).split('\n') };
+          shorter: String(point.compact_text === undefined ? full : point.compact_text).split('\n'),
+          alone: point.recommended ? String(full).split('\n') : [point.label] };
       }),
       /* each entry is drawn as the peg it was taken from: a key in a colour that
        * no peg on the map carries says the colour means nothing */
