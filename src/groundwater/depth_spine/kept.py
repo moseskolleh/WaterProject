@@ -254,7 +254,8 @@ def take_test(session: MutableMapping, test) -> None:
     thing typed, so that a second borehole was analysed at the discharges of
     the first."""
     key = pump_test_key(test)
-    last, session[TEST_IN_HAND] = session.get(TEST_IN_HAND, ""), key
+    last = session.get(TEST_IN_HAND, "")
+    session[TEST_IN_HAND] = key
     if last in (None, key):
         return
     others = dict(session.get(DISCHARGES) or {})

@@ -3410,7 +3410,7 @@ def test_every_page_names_the_borehole_its_log_names(sample_data, monkeypatch):
     assert held == {"community": "Masiaka", "easting": 708958.0, "northing": 923456.0, "utm_zone": 28}
 
 
-def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data):
+def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data, monkeypatch):
     """Both name the hole they were recorded at, and stayed under another
     hole's log: its completion and handover reports gave the last one's safe
     yield, water level and pump depth, and the verdict on its water, as its
@@ -3420,6 +3420,12 @@ def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data):
     def sheet(*name: str) -> bytes:
         return sample_data.joinpath(*name).read_bytes()
 
+    monkeypatch.syspath_prepend(str(REPO / "app"))
+    import shared
+
+    saved = []
+    serialize = shared.serialize_project
+    monkeypatch.setattr(shared, "serialize_project", lambda *of: saved.append(serialize(*of)) or saved[-1])
     timbo = sheet("dr_timbo", "dr_timbo_drilling_log.xlsx")
     kuntoloh = _another_villages(timbo, "Kuntoloh", [("Borehole Ref. No.", "KTL-01")])
     at = AppTest.from_file(APP, default_timeout=600)
@@ -3470,6 +3476,19 @@ def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data):
     assert held() == second
     goto(at, "Pumping test")
     assert not at.exception and held() == second
+
+    # and a project saved with the one hole in hand has the other's sheets
+    load("Borehole design", "log", timbo)
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("project.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
 
 
 def test_the_asset_record_is_of_the_borehole_in_hand(sample_data):

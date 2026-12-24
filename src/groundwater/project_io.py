@@ -27,8 +27,10 @@ page's contractor scorecards (:func:`groundwater.scorecards.works_record`),
 which both apps write alike; and ``depth_spine``: where the analyst moved
 the screens on the Depth Spine and the decisions signed there, by borehole,
 with what was typed for a borehole that is no longer the one in hand
-(:mod:`groundwater.depth_spine.kept`). Like the cache, each is a key a
-toolkit that predates it ignores.
+(:mod:`groundwater.depth_spine.kept`); and ``sheets_away`` and
+``pump_discharges``: the pumping tests and the water samples that went with
+such a borehole, and the discharges typed for its test. Like the cache, each
+is a key a toolkit that predates it ignores.
 """
 
 from __future__ import annotations
@@ -170,6 +172,45 @@ def _decode_source(stored: dict) -> dict | None:
     if stored.get("sample"):
         return {"sample": str(stored["sample"])}
     return None
+
+
+def _save_sheets(away) -> list[dict]:
+    """The pumping tests and the water samples that went with the hole they
+    name, by its community and its reference, as the project file has them."""
+    out = []
+    for (community, ref), held in (away or {}).items():
+        files = {str(key): encoded for key, source in held.items() if (encoded := _encode_source(source))}
+        if files:
+            out.append({"community": community, "ref": ref, "files": files})
+    return out
+
+
+def _load_sheets(stored) -> dict[tuple[str, str], dict]:
+    """:func:`_save_sheets` read back. What is damaged is left out."""
+    out: dict[tuple[str, str], dict] = {}
+    for entry in stored if isinstance(stored, list) else []:
+        files = entry.get("files") if isinstance(entry, dict) else None
+        if not isinstance(files, dict):
+            continue
+        held = {key: source for key in ("pump", "wq") if (source := _decode_source(files.get(key) or {}))}
+        if held:
+            out[str(entry.get("community") or ""), str(entry.get("ref") or "")] = held
+    return out
+
+
+def _discharges(held) -> dict[str, dict[str, float]]:
+    """The discharges typed for the pumping tests that are not the one in
+    hand, by test; the one in hand has its own under ``q_*``."""
+    out: dict[str, dict[str, float]] = {}
+    for test, boxes in held.items() if isinstance(held, dict) else ():
+        typed = {
+            str(box): float(q) for box, q in (boxes.items() if isinstance(boxes, dict) else ())
+            if str(box).startswith("q_") and isinstance(q, (int, float)) and not isinstance(q, bool)
+            and math.isfinite(q) and q > 0
+        }
+        if typed:
+            out[str(test)] = typed
+    return out
 
 
 def committee_records(data) -> list[dict]:
@@ -338,6 +379,12 @@ def serialize_project(session: dict, version: str) -> bytes:
     kept = clean_kept(session.get(KEPT))
     if kept:
         payload["depth_spine"] = kept
+    away = _save_sheets(session.get("sheets_away"))
+    if away:
+        payload["sheets_away"] = away
+    discharges = _discharges(session.get("pump_discharges"))
+    if discharges:
+        payload["pump_discharges"] = discharges
     return yaml.safe_dump(payload, sort_keys=True).encode("utf-8")
 
 
@@ -536,6 +583,12 @@ def _updates_from_payload(payload: dict) -> dict:
     kept = clean_kept(payload.get("depth_spine"))
     if kept:
         updates[KEPT] = kept
+    away = _load_sheets(payload.get("sheets_away"))
+    if away:
+        updates["sheets_away"] = away
+    discharges = _discharges(payload.get("pump_discharges"))
+    if discharges:
+        updates["pump_discharges"] = discharges
 
     # always, so a loaded project never keeps the outgoing one's ledger; a
     # hand-edited entry is dropped or blanked, not raised

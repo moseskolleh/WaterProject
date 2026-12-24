@@ -2055,6 +2055,11 @@ def refresh_derived(page: str | None = None) -> None:
     """
     session = st.session_state
     log = session.get("drilling_log")
+    analysis = session.get("pump_analysis")
+    if page is None and analysis is not None and session.get(TEST_IN_HAND, "") is None:
+        # the discharges a project file brought are of the test it brought,
+        # whether the Pumping test page is opened or not
+        take_test(session, analysis.test)
     if page is None and log is not None:
         _take_borehole(log)
     if page != "Borehole design":
