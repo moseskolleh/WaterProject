@@ -159,10 +159,13 @@ def _community_sheet_section(pumping, quality, committee_rows, gate) -> None:
     by one function in each engine, held together by the parity suite."""
     st.subheader("Community handover sheet")
     st.caption(phrase("community_sheet.about"))
-    held = st.session_state.get("asset_record") or {}
-    if "ho_sheet_asset" not in st.session_state and held.get("asset_id"):
-        # the borehole the Asset registry page is on, where there is one
-        st.session_state["ho_sheet_asset"] = held["asset_id"]
+    # the borehole the Asset registry page is on, where there is one, until
+    # another is typed: put in once and left, it was the last borehole's when
+    # another's log was loaded
+    held = str((st.session_state.get("asset_record") or {}).get("asset_id") or "")
+    if st.session_state.get("ho_sheet_asset") in (None, st.session_state.get("ho_sheet_asset_prefilled", "")):
+        st.session_state["ho_sheet_asset"] = held
+    st.session_state["ho_sheet_asset_prefilled"] = held
     # The choice of language is offered only where a translation is: one that
     # names who translated it and who checked it, and has no fault
     # (groundwater.text.languages). With none, the sheet is English and says

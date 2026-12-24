@@ -49,11 +49,13 @@ from groundwater.waterpoints import parse_wpdx_csv, parse_wpdx_records
 from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
 from groundwater.depth_spine.kept import (
+    DRAFTED,
     hole_key,
     place_screens,
     placed_screens,
     signed_decisions,
     take_hole,
+    take_records,
 )
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
@@ -66,7 +68,7 @@ from groundwater.project_io import (
 )
 from groundwater.readiness import assess_readiness
 from groundwater.recompute import source_file
-from groundwater.registry import asset_from_dict
+from groundwater.registry import asset_from_dict, asset_from_project, asset_with_rising_main
 from groundwater.seasonal import month_of, seasonal_yield
 from groundwater.supervision import load_checklists, load_separation_distances
 from groundwater.text import phrase, phrase_table
@@ -1901,6 +1903,10 @@ def take_log(log) -> None:
     take_hole(session, log)
     if log is not None:
         session["drilling_log"] = log
+        draft = asset_from_project(_project_state())
+        if take_records(session, hole_key(log), draft.asset_id if draft is not None else ""):
+            # the handover report built was the last hole's
+            session.pop("handover_built", None)
     # The box shows the level the design uses: the test's, unless the
     # analyst typed another. A box still at 0.0, or at the level last
     # prefilled, has not been typed over and follows the test.
@@ -1959,6 +1965,42 @@ def refresh_derived(page: str | None = None) -> None:
                 session.pop("cost_depth", None)
     if current_cost_estimate() is None:
         _forget_cost_files()
+    _keep_asset_record()
+
+
+def _keep_asset_record() -> None:
+    """The borehole's asset record, as the project file carries it.
+
+    A borehole with a position has one without anybody opening the Asset
+    registry page. Until something is recorded on it, it is a draft and says
+    what the project says: drafted once and kept, it had the identifier of a
+    position typed wrong and put right since, and no yield where the test was
+    loaded after the log. From then on it is the borehole's own, and follows
+    only the rising main the design now specifies, as the registry page shows
+    it: the routine inspection is due by its interval (PLAN.md step 7.3).
+    """
+    session = st.session_state
+    held = asset_from_dict(session.get("asset_record") or {})
+    drafted = held is not None and session["asset_record"] == session.get(DRAFTED)
+    draft = asset_from_project(_project_state())
+    if draft is not None and (held is None or drafted or _nothing_recorded(held, draft)):
+        draft.documents = clean_issue_records([*draft.documents, *(held.documents if held else [])])
+        session["asset_record"] = session[DRAFTED] = draft.as_dict()
+    elif drafted:
+        # the position it was drafted from has been taken out again
+        session["asset_record"] = None
+    elif held is not None:
+        rising = getattr(session.get("borehole_design"), "rising_main", None)
+        if rising is not None:
+            session["asset_record"] = asset_with_rising_main(held, rising).as_dict()
+
+
+def _nothing_recorded(asset, draft) -> bool:
+    """Whether a record, a project file's perhaps, holds nothing but what a
+    draft does. A document that prints the identifier has settled it."""
+    return not (asset.events or asset.pump_type or asset.area_mechanic
+                or any(r["kind"] in ("placard", "asset", "community_sheet") for r in asset.documents)
+                ) and asset.installed_by in ("", draft.installed_by)
 
 
 def run_ves_inversion(soundings) -> None:

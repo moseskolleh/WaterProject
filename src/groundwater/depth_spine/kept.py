@@ -6,13 +6,15 @@ screens to, and what they signed. Both are kept in the app's session under
 the hole they belong to, as plain values the project file carries::
 
     {hole: {"screens": [(top, base), ...], "decisions": {stage: record},
-            "typed": {key: value}}}
+            "typed": {key: value}, "asset": record, "issued": [record, ...]}}
 
 A record is what the workspace sends for a signed stage: its status
 (accepted or overridden), the value signed, what the toolkit recommended
 then, the reason where they differ, who signed, when, and whether every
-check was clear. ``typed`` is what was typed on the app's pages for a hole
-that is no longer the one in hand (:func:`take_hole`).
+check was clear. The other three are of a hole that is no longer the one in
+hand: ``typed`` is what was typed for it on the app's pages
+(:func:`take_hole`), ``asset`` its asset record and ``issued`` the issue
+records of the documents built about it (:func:`take_records`).
 
 Pure and Streamlit-free: the functions take the session as a mapping.
 """
@@ -42,6 +44,13 @@ TYPED = ("design_swl", "cost_overburden")
 #: read. It is not saved, because what a project file brings belongs to the
 #: log the file brings.
 IN_HAND = "hole_in_hand"
+
+#: The hole whose asset record and issued documents the session holds.
+RECORDS_OF = "asset_hole"
+
+#: The asset record as the app last drafted it, while nobody has recorded
+#: anything on it.
+DRAFTED = "asset_draft"
 
 #: The stages that are signed, as the workspace names them.
 STAGES = {"design": "Design", "quality": "Water quality", "costing": "Costing & BoQ"}
@@ -115,6 +124,33 @@ def take_hole(session: MutableMapping, log) -> None:
     session[KEPT] = clean_kept(kept)
 
 
+def take_records(session: MutableMapping, hole: str, asset_id: str) -> bool:
+    """Make ``hole``'s the asset record and the documents in hand; True where
+    the last hole's were put away for them.
+
+    They stayed where they were when another hole's log was loaded: the next
+    borehole's handover sheet, and the record saved with its project, had the
+    last one's identifier. A log that puts the borehole where a record says it
+    is (``asset_id``, the identifier of the project's position now) is of the
+    same borehole, corrected, and has that record's history.
+    """
+    last, session[RECORDS_OF] = session.get(RECORDS_OF), hole
+    asset = session.get("asset_record")
+    if not last or last == hole or (asset_id and (asset or {}).get("asset_id") == asset_id):
+        return False
+    kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
+    kept.setdefault(last, {}).update(asset=None if asset == session.get(DRAFTED) else asset,
+                                     issued=session.get("issued_documents"))
+    own = kept.get(hole, {})
+    if asset_id and "asset" not in own:
+        own = next((entry for entry in kept.values()
+                    if (entry.get("asset") or {}).get("asset_id") == asset_id), own)
+    session["asset_record"] = own.pop("asset", None)
+    session["issued_documents"] = own.pop("issued", None) or []
+    session[KEPT] = clean_kept(kept)
+    return True
+
+
 def placed_screens(session, hole: str) -> list[tuple[float, float]] | None:
     """The screens where the analyst put them; None for the generated design."""
     return (session.get(KEPT) or {}).get(hole, {}).get("screens")
@@ -164,6 +200,9 @@ def clean_kept(value) -> dict[str, dict]:
     record without its value, its signatory or its date, are left out.
     Whether a screen fits the hole is the designer's to say, with a flag.
     """
+    from ..registry import asset_from_dict
+    from ..verification import clean_issue_records
+
     out = {}
     for hole, held in value.items() if isinstance(value, dict) else ():
         if not isinstance(held, dict):
@@ -180,6 +219,12 @@ def clean_kept(value) -> dict[str, dict]:
         typed = _depths(held.get("typed"))
         if typed:
             entry["typed"] = typed
+        asset = asset_from_dict(held.get("asset") or {})
+        if asset is not None:
+            entry["asset"] = asset.as_dict()
+        issued = clean_issue_records(held.get("issued"))
+        if issued:
+            entry["issued"] = issued
         if entry:
             out[str(hole)] = entry
     return out
