@@ -4,10 +4,14 @@
  * nothing runs off the figure, and in a report the lettering is at least
  * 7 point at the width it is printed. Each figure is drawn as the page draws
  * it, as a phone does and as a report prints it. tests/test_chart_figures.py
- * holds the Python's figures to the same.
+ * holds the Python's figures to the same. The desktop's Depth Spine draws the
+ * two diagrams of a water itself (ui/depth-spine), and they are held to the
+ * browser's here, from the build in the package.
  *
  *     node tests/webapp/figures.mjs
  */
+import { execFileSync } from 'node:child_process';
+
 import { withPage } from './harness.mjs';
 
 const results = [];
@@ -16,16 +20,10 @@ function check(name, ok, detail) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok || !detail ? '' : '\n     ' + detail}`);
 }
 
-/* Runs in the page. Draws every figure at the page's width, or on the report's
- * palette and width, and returns what breaks a promise, by figure. */
-async function faults(print) {
-  const { app, charts, core: C } = window.GWT;
-  const copy = (o) => JSON.parse(JSON.stringify(o));
-  const found = {}, names = [];
-  const host = document.createElement('div');
-  host.style.cssText = 'position:absolute;left:0;top:0;z-index:9999';
-  document.body.appendChild(host);
-
+/* Runs in the page. What is wrong with the lettering of a figure: a text that
+ * runs off it or is written over another, one on a Piper diagram that is not
+ * clear of what is drawn, and the name of a sounding on the ground or a peg. */
+function lettering(svg, piper) {
   /* an element's box with its corners turned as it is turned */
   const corners = (node, spare) => {
     const box = node.getBBox(), m = node.getCTM(), s = spare || 0;
@@ -43,6 +41,160 @@ async function faults(print) {
     const a = along(one), b = along(two);
     return Math.min(Math.max(...a), Math.max(...b)) - Math.max(Math.min(...a), Math.min(...b)) > 0.5;
   }));
+  const said = [], [, , width, height] = svg.getAttribute('viewBox').split(' ').map(Number);
+  const texts = Array.from(svg.querySelectorAll('text')).filter((t) => t.textContent.trim());
+  const boxes = texts.map((t) => corners(t, parseFloat(getComputedStyle(t).fontSize) * SPARE));
+  texts.forEach((t, i) => {
+    const outside = boxes[i].some(([x, y]) => x < -1 || y < -1 || x > width + 1 || y > height + 1);
+    if (outside) said.push(`"${t.textContent}" runs off the figure`);
+    for (let j = i + 1; j < texts.length; j++) {
+      if (meet(boxes[i], boxes[j])) said.push(`"${t.textContent}" is written over "${texts[j].textContent}"`);
+    }
+  });
+  /* the letters of a Piper diagram are clear of its three frames and of the
+   * samples, and stand on the lines they cannot be clear of. The names of the
+   * water types are clear of those lines too, where the figure has the room. */
+  const across = (node) => {
+    const [a, b] = [0, node.getTotalLength()].map((d) => node.getPointAtLength(d));
+    const n = [(a.y - b.y) / node.getTotalLength(), (b.x - a.x) / node.getTotalLength()].map((v) => v * 0.6);
+    return [[a.x - n[0], a.y - n[1]], [b.x - n[0], b.y - n[1]], [b.x + n[0], b.y + n[1]], [a.x + n[0], a.y + n[1]]];
+  };
+  const samples = Array.from(svg.querySelectorAll('[data-sample]')).map((mark) => corners(mark));
+  const ways = Array.from(svg.querySelectorAll('[data-way]'));
+  const sides = Array.from(svg.querySelectorAll('[data-outline]')).flatMap((frame) => {
+    const turns = frame.getAttribute('d').split(/[MLZ]/).filter(Boolean).map((pt) => pt.trim());
+    return turns.slice(1).map((pt, k) => {
+      const side = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      side.setAttribute('d', `M${turns[k]}L${pt}`);
+      return across(side);
+    });
+  });
+  if (piper) {
+    if (sides.length !== 10 || !samples.length) said.push(`${sides.length} sides and ${samples.length} samples`);
+    texts.filter((t) => !t.closest('[data-key]')).forEach((t) => {
+      /* the charge of an ion in the name of a side reaches the top of its line */
+      const box = t.hasAttribute('transform') ? corners(t) : boxes[texts.indexOf(t)];
+      if (sides.some((side) => meet(box, side))) said.push(`"${t.textContent}" stands on a side of a frame`);
+      if (samples.some((mark) => meet(box, mark))) said.push(`"${t.textContent}" stands under a sample`);
+      const struck = ways.filter((way) => meet(box, across(way)));
+      if (struck.some((way) => !(way.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+        said.push(`a line runs over "${t.textContent}"`);
+      }
+      if (struck.length && t.hasAttribute('data-field') && width > 500 && samples.length === 3) {
+        said.push(`"${t.textContent}" stands on a line`);
+      }
+    });
+  }
+  /* the name of a sounding stands clear of the ground, walked a pixel at a
+   * time, and of every peg, wherever on the line it is written */
+  const pegs = Array.from(svg.querySelectorAll('[data-peg]')).filter((peg) => !peg.closest('[data-key]'));
+  const surface = Array.from(svg.querySelectorAll('[data-ground]')).flatMap((line) =>
+    Array.from({ length: Math.ceil(line.getTotalLength()) }, (_, d) => line.getPointAtLength(d)));
+  svg.querySelectorAll('[data-station]').forEach((label) => {
+    const box = corners(label, SPARE * Number(label.getAttribute('font-size')));
+    if (surface.some((at) => at.x > box[0][0] && at.x < box[1][0] && at.y > box[0][1] && at.y < box[2][1])) {
+      said.push(`"${label.textContent}" is written on the ground`);
+    }
+    if (pegs.some((peg) => meet(box, corners(peg)))) said.push(`"${label.textContent}" is written on a peg`);
+  });
+  return said;
+}
+
+/* Runs in the page. What a Piper diagram of one water says: its words, without
+ * the charges of the ions, which the desktop's leaves out, the water type
+ * named in each quarter, and where each number and each mark stands, from the
+ * middle of its frame in lengths of its side. */
+function readPiper(svg) {
+  const frames = Array.from(svg.querySelectorAll('[data-outline]')).map((path) => {
+    const turns = path.getAttribute('d').split(/[MLZ]/).filter(Boolean).slice(1).map((pt) => pt.trim().split(' ').map(Number));
+    return { middle: [0, 1].map((k) => turns.reduce((sum, pt) => sum + pt[k], 0) / turns.length),
+      side: Math.hypot(turns[1][0] - turns[0][0], turns[1][1] - turns[0][1]) };
+  });
+  const placed = (node, frame) => {
+    const b = node.getBBox(), { middle, side } = frames[frame];
+    return [(b.x + b.width / 2 - middle[0]) / side, (b.y + b.height / 2 - middle[1]) / side];
+  };
+  const texts = Array.from(svg.querySelectorAll('text')).filter((t) => !t.closest('[data-key]'));
+  const numbers = texts.filter((t) => /^\d+$/.test(t.textContent)), types = [];
+  const names = texts.filter((t) => !numbers.includes(t) && !t.hasAttribute('data-field'))
+    .map((t) => t.textContent.replace(/[⁺⁻²]/g, ''));
+  texts.filter((t) => t.hasAttribute('data-field')).forEach((t) => {
+    /* a name with a hyphen at its end goes on in the next line */
+    if (!types.length || !types[types.length - 1].name.endsWith('-')) types.push({ name: '', lines: [] });
+    const type = types[types.length - 1];
+    type.name += t.textContent;
+    type.lines.push(placed(t, 2));
+  });
+  const quarter = ({ lines }) => {
+    const [x, y] = [0, 1].map((k) => lines.reduce((sum, at) => sum + at[k], 0) / lines.length);
+    if (Math.abs(y) < Math.abs(x) * Math.sqrt(3)) return x < 0 ? 'left' : 'right';
+    return y < 0 ? 'top' : 'bottom';
+  };
+  /* a mark of the diamond stands between those of the two triangles */
+  const marks = Array.from(svg.querySelectorAll('[data-sample]')).sort((a, b) => a.getBBox().x - b.getBBox().x);
+  return {
+    names: names.filter((name) => name !== 'Piper diagram').sort().join('; '),
+    types: types.map((type) => `${type.name} ${quarter(type)}`).sort().join('; '),
+    numbers: numbers.map((t) => t.textContent).join(' '),
+    /* four numbers on each side of a triangle, then on two of the diamond */
+    places: numbers.map((t, i) => placed(t, [0, 0, 0, 1, 1, 1, 2, 2][Math.floor(i / 4)])),
+    marks: marks.map((mark, i) => placed(mark, [0, 2, 1][i])),
+  };
+}
+
+/* Runs in the page. The ions the desktop's Stiff diagram draws, down its left
+ * side and up its right, read off the numbers under it. */
+function readStiff(svg) {
+  const number = (t) => Number(t.textContent.replace(/,/g, ''));
+  const scale = Array.from(svg.querySelectorAll('text')).filter((t) => /^[\d,.]+$/.test(t.textContent))
+    .map((t) => ({ at: Number(t.getAttribute('x')), meq: number(t) })).sort((a, b) => a.at - b.at);
+  const zero = scale.find((mark) => mark.meq === 0).at, last = scale[scale.length - 1];
+  const corners = svg.querySelector('path[fill-opacity]').getAttribute('d').split(/[MLZ]/).filter(Boolean)
+    .map((pt) => Number(pt.split(' ')[0]));
+  return { most: last.meq, inside: corners.every((x) => Math.abs(x - zero) <= last.at - zero + 0.5),
+    drawn: corners.map((x) => Math.abs(x - zero) / (last.at - zero) * last.meq) };
+}
+
+/* The waters both are given: Dr Timbo's, and the same with some of its ions
+ * that many times as strong, up to sea water. */
+const WATERS = {
+  'Dr Timbo': {},
+  'hard water': { calcium: 6, bicarbonate: 5 },
+  'soda water': { calcium: 0.4, sodium: 10, bicarbonate: 6 },
+  'salt water': { sodium: 315, chloride: 435 },
+  'sea water': { calcium: 29, magnesium: 234, sodium: 800, potassium: 800, chloride: 1054, sulfate: 399 },
+};
+
+/* The static page of the desktop's Depth Spine for each of the waters, and
+ * the ions its diagrams are given, as readStiff has them. */
+function spinePages(waters) {
+  return JSON.parse(execFileSync(process.env.PYTHON || 'python', ['-c', `
+import copy, json, sys
+from dataclasses import replace
+from groundwater.depth_spine import build_view, load, render_static
+timbo, pages = load('dr_timbo'), {}
+for name, times in json.loads(sys.argv[1]).items():
+    water = copy.deepcopy(timbo.quality)
+    for result in water.results:
+        for ion in times:
+            if ion in result.parameter.lower():
+                result.value *= times[ion]
+    view = build_view(replace(timbo, quality=water))
+    meq = view['quality']['piper']['meq']
+    pages[name] = {'html': render_static(view), 'ions': [meq[i] for i in ('naK', 'ca', 'mg', 'so4', 'hco3', 'cl')]}
+print(json.dumps(pages))
+`, JSON.stringify(waters)], { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 }));
+}
+
+/* Runs in the page. Draws every figure at the page's width, or on the report's
+ * palette and width, and returns what breaks a promise, by figure. */
+async function faults(print) {
+  const { app, charts, core: C } = window.GWT;
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  const found = {}, names = [];
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:0;top:0;z-index:9999';
+  document.body.appendChild(host);
 
   /* the ground on a figure is the ground the engine reads: each column in the
    * words of its layers and no deeper than its own sounding resolves, nothing
@@ -93,16 +245,10 @@ async function faults(print) {
     svg.setAttribute('width', width);
     svg.setAttribute('height', height);
     host.appendChild(svg);
-    const texts = Array.from(svg.querySelectorAll('text')).filter((t) => t.textContent.trim());
-    const boxes = texts.map((t) => corners(t, Number(t.getAttribute('font-size')) * SPARE));
-    texts.forEach((t, i) => {
-      const outside = boxes[i].some(([x, y]) => x < -1 || y < -1 || x > width + 1 || y > height + 1);
-      if (outside) said.push(`"${t.textContent}" runs off the figure`);
+    said.push(...lettering(svg, /^Piper/.test(name)));
+    Array.from(svg.querySelectorAll('text')).filter((t) => t.textContent.trim()).forEach((t) => {
       const pt = Number(t.getAttribute('font-size')) * (widthCm / 2.54 * 72) / width;
       if (print && pt < 7) said.push(`"${t.textContent}" prints at ${pt.toFixed(1)} pt`);
-      for (let j = i + 1; j < texts.length; j++) {
-        if (meet(boxes[i], boxes[j])) said.push(`"${t.textContent}" is written over "${texts[j].textContent}"`);
-      }
     });
     const plot = svg.querySelector('[data-plot]'), key = svg.querySelector('[data-key]');
     /* the figures drawn without axes: nothing to measure the key against */
@@ -110,40 +256,6 @@ async function faults(print) {
       said.push('no plot or no key found');
     }
     if (section) grounded(svg, section, said);
-    /* the letters of a Piper diagram are clear of its three frames and of the
-     * samples, and stand on the lines they cannot be clear of. The names of the
-     * water types are clear of those lines too, where the figure has the room. */
-    const across = (node) => {
-      const [a, b] = [0, node.getTotalLength()].map((d) => node.getPointAtLength(d));
-      const n = [(a.y - b.y) / node.getTotalLength(), (b.x - a.x) / node.getTotalLength()].map((v) => v * 0.6);
-      return [[a.x - n[0], a.y - n[1]], [b.x - n[0], b.y - n[1]], [b.x + n[0], b.y + n[1]], [a.x + n[0], a.y + n[1]]];
-    };
-    const samples = Array.from(svg.querySelectorAll('[data-sample]')).map((mark) => corners(mark));
-    const ways = Array.from(svg.querySelectorAll('[data-way]'));
-    const sides = Array.from(svg.querySelectorAll('[data-outline]')).flatMap((frame) => {
-      const turns = frame.getAttribute('d').split(/[ML]/).filter(Boolean).map((pt) => pt.trim());
-      return turns.slice(1).map((pt, k) => {
-        const side = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        side.setAttribute('d', `M${turns[k]}L${pt}`);
-        return across(side);
-      });
-    });
-    if (/^Piper/.test(name)) {
-      if (sides.length !== 10 || !samples.length) said.push(`${sides.length} sides and ${samples.length} samples`);
-      texts.filter((t) => !t.closest('[data-key]')).forEach((t) => {
-        /* the charge of an ion in the name of a side reaches the top of its line */
-        const box = t.hasAttribute('transform') ? corners(t) : boxes[texts.indexOf(t)];
-        if (sides.some((side) => meet(box, side))) said.push(`"${t.textContent}" stands on a side of a frame`);
-        if (samples.some((mark) => meet(box, mark))) said.push(`"${t.textContent}" stands under a sample`);
-        const struck = ways.filter((way) => meet(box, across(way)));
-        if (struck.some((way) => !(way.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING))) {
-          said.push(`a line runs over "${t.textContent}"`);
-        }
-        if (struck.length && t.hasAttribute('data-field') && width > 500 && samples.length === 3) {
-          said.push(`"${t.textContent}" stands on a line`);
-        }
-      });
-    }
     /* an axis, or a scale of colour, has at least two numbers that can be
      * read, and each is written once and rightly. A layer section is of one
      * peg and has nothing across it, and the spacings of a pseudo-section
@@ -164,18 +276,6 @@ async function faults(print) {
         const read = axis === 'y' && /^pseudo-section/.test(name) ? Math.log10(number) : number;
         if (Math.abs(read - values[k]) > step / 100) said.push(`"${word}" stands at ${values[k]} on the ${axis} axis`);
       });
-    });
-    /* the name of a sounding stands clear of the ground, walked a pixel at a
-     * time, and of every peg, wherever on the line it is written */
-    const pegs = Array.from(svg.querySelectorAll('[data-peg]')).filter((peg) => !peg.closest('[data-key]'));
-    const surface = Array.from(svg.querySelectorAll('[data-ground]')).flatMap((line) =>
-      Array.from({ length: Math.ceil(line.getTotalLength()) }, (_, d) => line.getPointAtLength(d)));
-    svg.querySelectorAll('[data-station]').forEach((label) => {
-      const box = corners(label, SPARE * Number(label.getAttribute('font-size')));
-      if (surface.some((at) => at.x > box[0][0] && at.x < box[1][0] && at.y > box[0][1] && at.y < box[2][1])) {
-        said.push(`"${label.textContent}" is written on the ground`);
-      }
-      if (pegs.some((peg) => meet(box, corners(peg)))) said.push(`"${label.textContent}" is written on a peg`);
     });
     if (plot) {
       const [left, top, w, h] = plot.getAttribute('data-plot').split(' ').map(Number);
@@ -476,11 +576,69 @@ await withPage(async (page, base, consoleErrors) => {
       window.GWT.app.goto('pumping');
     });
     await page.waitForFunction(() => window.GWT.charts, null, { timeout: 60000 });
+    await page.evaluate(`window.lettering = ${lettering}`);
     const { names, found } = await page.evaluate(faults, print);
     check(`${where}: every figure was drawn (${names.length})`, names.length >= 60, names.join(', '));
     names.concat(Object.keys(found).filter((n) => !names.includes(n))).forEach((name) => {
       check(`${where}: ${name}`, !found[name], (found[name] || []).slice(0, 6).join('\n     '));
     });
+  }
+
+  /* the desktop's diagrams of a water, beside the browser's Piper diagram */
+  const functions = [lettering, readPiper, readStiff].map((run) => `window.${run.name} = ${run};`).join('\n');
+  await page.evaluate(functions);
+  await page.evaluate(() => window.GWT.app.loadSample('dr_timbo'));
+  await page.waitForFunction(() => !window.GWT.app.recomputeState.running && window.GWT.app.derived.sample);
+  const browsers = await page.evaluate((waters) => Object.fromEntries(Object.entries(waters).map(([name, times]) => {
+    const water = JSON.parse(JSON.stringify(window.GWT.app.derived.sample));
+    water.results.forEach((r) => Object.keys(times).forEach((ion) => {
+      if (r.parameter.toLowerCase().includes(ion)) r.value *= times[ion];
+    }));
+    const svg = document.body.appendChild(window.GWT.charts.piper([water]));
+    const [, , width, height] = svg.getAttribute('viewBox').split(' ');
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+    return [name, Object.assign({ said: window.lettering(svg, true) }, window.readPiper(svg))];
+  })), WATERS);
+  const shares = await page.evaluate(() => {
+    const { app, core: C } = window.GWT, water = JSON.parse(JSON.stringify(app.derived.sample));
+    water.results.push(Object.assign({}, water.results[0], { parameter: 'Carbonate', value: 45, unit: 'mg/L' }));
+    const { hco3, cl, so4 } = C.buildSpineView({ log: app.derived.log, assessment: C.assessSample(water) }).quality.piper.meq;
+    return [hco3 / (hco3 + cl + so4), C.faciesOf(water).anions.HCO3];
+  });
+  check("the Depth Spine's ions count carbonate with bicarbonate, as the figures do",
+    Math.abs(shares[0] - shares[1]) < 1e-3, shares.join(' and '));
+  await page.setViewportSize({ width: 390, height: 900 });
+  for (const [name, { html, ions }] of Object.entries(spinePages(WATERS))) {
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.locator('button', { hasText: 'Water quality' }).first().click();
+    await page.waitForSelector('svg.plot');
+    await page.evaluate(functions);
+    const [piper, stiff] = await page.evaluate(() => Array.from(document.querySelectorAll('svg.plot')).map((svg, i) => {
+      const [, , width, height] = svg.getAttribute('viewBox').split(' '), shown = svg.getBoundingClientRect().width;
+      /* a copy in the units of the drawing, where the page has room for it */
+      const copy = document.body.appendChild(svg.cloneNode(true));
+      copy.removeAttribute('class');
+      copy.setAttribute('width', width);
+      copy.setAttribute('height', height);
+      const said = window.lettering(copy, i === 0);
+      const least = Math.min(...Array.from(copy.querySelectorAll('text')).map((t) => parseFloat(getComputedStyle(t).fontSize)));
+      if (least * shown / width < 9) said.push(`letters of ${(least * shown / width).toFixed(1)} px on a phone`);
+      return { said, reads: i === 0 ? window.readPiper(copy) : window.readStiff(copy) };
+    }));
+    const browser = browsers[name], apart = (one, two) => Math.max(...one.map((at, i) => (
+      two[i] ? Math.hypot(at[0] - two[i][0], at[1] - two[i][1]) : Infinity)));
+    check(`Piper, ${name}`, !browser.said.length, browser.said.slice(0, 6).join('\n     '));
+    ['names', 'types', 'numbers'].filter((what) => piper.reads[what] !== browser[what]).forEach((what) => {
+      piper.said.push(`${what}: "${piper.reads[what]}", and "${browser[what]}" in the browser`);
+    });
+    if (!(apart(browser.places, piper.reads.places) < 0.08)) piper.said.push('a number stands elsewhere than in the browser');
+    if (!(apart(browser.marks, piper.reads.marks) < 0.01)) piper.said.push('the water stands elsewhere than in the browser');
+    check(`on the desktop's Depth Spine: Piper, ${name}`, !piper.said.length, piper.said.slice(0, 6).join('\n     '));
+    const { drawn, most, inside } = stiff.reads;
+    if (!inside) stiff.said.push(`runs out of its frame, which ends at ${most} meq/L`);
+    if (!ions.every((meq, i) => Math.abs(meq - drawn[i]) < most / 100)) stiff.said.push(`reads ${drawn} for ${ions} meq/L`);
+    check(`on the desktop's Depth Spine: Stiff, ${name}`, !stiff.said.length, stiff.said.slice(0, 6).join('\n     '));
   }
   check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));
 });

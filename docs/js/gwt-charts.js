@@ -1930,7 +1930,8 @@
    * triangle: the nearest place to the middle that is clear of every sample,
    * then in the inner half of its quarter, so that nobody reads it as the name
    * of the next one, then clear of the `lines` drawn over the diamond, or of
-   * as many as can be. It is never on a side of the diamond, where the numbers
+   * as many as can be, a line that touches the margin of the name counting for
+   * half. It is never on a side of the diamond, where the numbers
    * stand: on a phone "Ca-Mg-Cl-SO₄" ran from the 40 of one side to the 40 of
    * the other. _field_name in quality/diagrams.py. */
   function fieldName(name, c, middle, size, samples, lines) {
@@ -1951,7 +1952,9 @@
             if (passesBox(pt, pt, x, y, halfWidth + 7 / size, halfHeight + 7 / size)) cost += 10;
           });
           lines.forEach(function (line) {
-            if (passesBox(line[0], line[1], x, y, halfWidth, halfHeight)) cost += 1;
+            [0, 2 / size].forEach(function (margin) {
+              if (passesBox(line[0], line[1], x, y, halfWidth - margin, halfHeight - margin)) cost += 0.5;
+            });
           });
           if (!best || cost < best.cost - 1e-9) best = { rows: rows, x: x, y: y, cost: cost };
         }
@@ -2060,8 +2063,18 @@
     piperSides(gap).forEach(function (side) {
       var dx = side.full[0] - side.zero[0], dy = side.full[1] - side.zero[1];
       [0.2, 0.4, 0.6, 0.8].forEach(function (f) {
-        text([side.zero[0] + f * dx + side.out[0] * 9.5 / size,
-          side.zero[1] + f * dy + side.out[1] * 9.5 / size], String(Math.round(f * 100)), {
+        /* a number stands a little farther off where the mark of a sample on
+         * the side would touch it: the water of the sea is at the 20 of the
+         * calcium and magnesium */
+        var spots = [9.5, 15].map(function (off) {
+          return [side.zero[0] + f * dx + side.out[0] * off / size, side.zero[1] + f * dy + side.out[1] * off / size];
+        });
+        var touched = side.out[1] !== 0 && points.some(function (pts) {
+          return pts.some(function (pt) {
+            return passesBox(pt, pt, spots[0][0], spots[0][1], 13 / size, 11 / size);
+          });
+        });
+        text(spots[touched ? 1 : 0], String(Math.round(f * 100)), {
           'font-size': 11, fill: p.muted,
           'text-anchor': side.out[0] === -1 ? 'end' : side.out[0] === 1 ? 'start' : 'middle',
         });

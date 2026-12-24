@@ -12,7 +12,7 @@ export function StiffDiagram({ data }: { data: PiperData }) {
   const m = data.meq;
   const rows: { left: [string, number]; right: [string, number] }[] = [
     { left: ['Na+K', m.naK], right: ['Cl', m.cl] },
-    { left: ['Ca', m.ca], right: ['HCO₃', m.hco3] },
+    { left: ['Ca', m.ca], right: ['HCO₃ + CO₃', m.hco3] },
     { left: ['Mg', m.mg], right: ['SO₄', m.so4] },
   ];
   const peak = Math.max(...rows.flatMap((r) => [r.left[1], r.right[1]]), 0.1);
@@ -41,7 +41,9 @@ export function StiffDiagram({ data }: { data: PiperData }) {
         {rows.map((r, i) => (
           <g key={r.left[0]}>
             <text x={MIDDLE - HALF - 8} y={y(i) + 4} textAnchor="end">{r.left[0]}</text>
-            <text x={MIDDLE + HALF + 8} y={y(i) + 4}>{r.right[0]}</text>
+            {r.right[0].split(/ (?=\+)/).map((name, k) => (
+              <text key={name} x={MIDDLE + HALF + 8} y={y(i) + 4 + k * 13}>{name}</text>
+            ))}
           </g>
         ))}
         {[-2, -1, 0, 1, 2].map((n) => (

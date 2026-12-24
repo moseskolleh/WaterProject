@@ -99,8 +99,13 @@ _PIPER_FIELDS = (
 _OVER_LINES = {"zorder": 1.8, "path_effects": [withStroke(linewidth=2.4, foreground="white")]}
 
 
-def _piper_frame(ax) -> None:
-    """The two triangles and the diamond, ruled and numbered every 20 percent."""
+def _piper_frame(ax, points: list) -> None:
+    """The two triangles and the diamond, ruled and numbered every 20 percent.
+
+    A number stands a little farther off where the mark of one of the
+    ``points`` on the side would touch it: the water of the sea is at the 20
+    of the calcium and magnesium.
+    """
     o = 1.0 + _PIPER_GAP
     up = _SQ3 / 2.0
     for x0 in (0.0, o):
@@ -121,8 +126,9 @@ def _piper_frame(ax) -> None:
     for zero, full, out, name in _piper_sides():
         dx, dy = full[0] - zero[0], full[1] - zero[1]
         for f in (0.2, 0.4, 0.6, 0.8):
-            ax.text(zero[0] + f * dx + 0.045 * out[0], zero[1] + f * dy + 0.045 * out[1],
-                    f"{f * 100:.0f}", fontsize=7.5, color="#555555", va="center",
+            near, far = ((zero[0] + f * dx + off * out[0], zero[1] + f * dy + off * out[1]) for off in (0.045, 0.075))
+            touched = out[1] != 0 and any(_passes_box(p, p, *near, 0.065, 0.05) for p in points)
+            ax.text(*(far if touched else near), f"{f * 100:.0f}", fontsize=7.5, color="#555555", va="center",
                     ha="center" if abs(out[0]) < 1 else ("right" if out[0] < 0 else "left"), **_OVER_LINES)
         # the name runs along the side, outside its numbers
         nx, ny = dy, -dx
@@ -158,8 +164,9 @@ def _field_name(name: str, x: float, y: float, points: list, lines: list) -> tup
     The nearest place to the middle that is clear of every sample, then in the
     inner half of its quarter, so that nobody reads it as the name of the next
     one, then clear of the ``lines`` drawn over the diamond, or of as many as
-    can be. It is never on a side of the diamond, where the numbers stand.
-    ``fieldName`` in the browser's charts.
+    can be, a line that touches the margin of the name counting for half. It is
+    never on a side of the diamond, where the numbers stand. ``fieldName`` in
+    the browser's charts.
     """
     middle = _piper_diamond(0.5, 0.5)
     places = []
@@ -174,7 +181,8 @@ def _field_name(name: str, x: float, y: float, points: list, lines: list) -> tup
                     abs(at[1] - middle[1]) + half_height) / (_SQ3 / 2.0) > 1.0:
                 continue
             covered = sum(_passes_box(p, p, *at, half_width + 0.04, half_height + 0.04) for p in points)
-            struck = sum(_passes_box(a, b, *at, half_width, half_height) for a, b in lines)
+            struck = sum(_passes_box(a, b, *at, half_width - margin, half_height - margin)
+                         for a, b in lines for margin in (0.0, 0.01)) / 2.0
             cost = 10 * covered + 5 * (out > 0.5) + struck + math.hypot(across, rise) + broken / 50.0
             places.append((round(cost, 9), *at, words))
     return min(places, key=lambda place: place[0])[1:]
@@ -202,10 +210,9 @@ def plot_piper(
         fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.83, 5.1), layout="constrained")
         ax.set_aspect("equal")
         ax.axis("off")
-        _piper_frame(ax)
 
         markers = ["o", "s", "^", "D", "v", "P", "X"]
-        inside, ways = [], []
+        points, inside, ways = [], [], []
         for i, sample in enumerate(samples):
             ionic = ionic_balance(sample)
             if ionic is None:
@@ -229,6 +236,7 @@ def plot_piper(
             xd = 0.5 * (xc + xa) + (ya - yc) / (2.0 * _SQ3)
             yd = yc + _SQ3 * (xd - xc)
             inside.append((xd, yd))
+            points += [p_cat, p_an, (xd, yd)]
             label = sample.sample_id or sample.site.community or f"sample {i + 1}"
             facies = facies_of(sample)
             if facies is not None:
@@ -237,6 +245,7 @@ def plot_piper(
             ways += [((xc, yc), (xd, yd), color), ((xd, yd), (xa, ya), color)]
             ax.plot([xc, xa, xd], [yc, ya, yd], markers[i % len(markers)], ls="none", ms=7,
                     mfc=color, mec="white", mew=0.8, label=label, zorder=4)
+        _piper_frame(ax, points)
         # how the point in the diamond comes from the two under it, while there
         # are few enough of them to follow
         if len(inside) > 3:

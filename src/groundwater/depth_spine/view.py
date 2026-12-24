@@ -436,7 +436,8 @@ def _piper(assessment: WaterQualityAssessment) -> dict | None:
     """Cation and anion percentages for the Piper and Stiff plots.
 
     Reuses the milliequivalents the ionic balance already worked out, so the
-    diagrams and the balance check can never disagree.
+    diagrams and the balance check can never disagree. Carbonate is counted
+    with bicarbonate, as in the figures of quality/diagrams.py.
     """
     if assessment.ionic is None:
         return None
@@ -454,12 +455,13 @@ def _piper(assessment: WaterQualityAssessment) -> dict | None:
         return anions.get(key, 0.0)
 
     na_k = c("sodium") + c("potassium")
+    hco3 = a("bicarbonate") + a("carbonate")
     return {
         "meq": {
             "ca": _round(c("calcium"), 4),
             "mg": _round(c("magnesium"), 4),
             "naK": _round(na_k, 4),
-            "hco3": _round(a("bicarbonate"), 4),
+            "hco3": _round(hco3, 4),
             "cl": _round(a("chloride"), 4),
             "so4": _round(a("sulfate"), 4),
         },
@@ -467,7 +469,7 @@ def _piper(assessment: WaterQualityAssessment) -> dict | None:
             "ca": _round(c("calcium") / total_c, 4),
             "mg": _round(c("magnesium") / total_c, 4),
             "naK": _round(na_k / total_c, 4),
-            "hco3": _round(a("bicarbonate") / total_a, 4),
+            "hco3": _round(hco3 / total_a, 4),
             "cl": _round(a("chloride") / total_a, 4),
             "so4": _round(a("sulfate") / total_a, 4),
         },
