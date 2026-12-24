@@ -2777,6 +2777,26 @@ await withPage(async (page, base, consoleErrors) => {
       'Handpumps -1': ['0', true, 3], 'Water quality samples -3': ['0', true, 3],
       'Rate (US$), MOB2 -500': ['135', true, 3] }), JSON.stringify(absurd));
 
+  /* The depth of a bill is the design's while there is one. A depth typed over
+   * it was put back without a word. */
+  const depthBox = await page.evaluate(() => {
+    const app = window.GWT.app, design = app.derived.design;
+    const box = () => {
+      app.goto('costing');
+      const [input] = Array.from(document.querySelectorAll('#page-host .field'))
+        .filter((f) => f.textContent.startsWith('Total depth')).map((f) => f.querySelector('input'));
+      return [input.value, input.disabled];
+    };
+    const [depth, off] = box();
+    app.derived.design = null;
+    const typed = box()[1];
+    app.derived.design = design;
+    app.goto('design');
+    return { depth: Number(depth) === design.total_depth_m, off, typed };
+  });
+  check('costing: the depth is the design\'s while there is one, and is typed only without',
+    depthBox.depth && depthBox.off && !depthBox.typed, JSON.stringify(depthBox));
+
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
     const app = window.GWT.app, C = window.GWT.core;
@@ -3644,6 +3664,8 @@ await withPage(async (page, base, consoleErrors) => {
     app.store.replace(JSON.parse(project));
     await app.recompute();
     await app.inversionsSettled();
+    // back to the page the project was on, and its address with it
+    await app.goto(app.store.get('nav'));
     return out;
   });
   check('records: the asset record, the documents and the plate stay with their borehole',
@@ -5149,6 +5171,9 @@ await withPage(async (page, base, consoleErrors) => {
     try {
       await tab.goto(base + '/index.html', { waitUntil: 'load' });
       await tab.waitForFunction(() => window.GWT && window.GWT.app);
+      /* the session is read from storage first, and then its page is shown
+       * and has its address: on a busy machine that is after this line */
+      await tab.waitForFunction(() => location.hash).catch(() => null);
       const at = () => tab.evaluate(() => [window.GWT.app.store.get('nav'), location.hash]);
       const seen = { start: await at() };
       await tab.locator('#app-nav').getByRole('button', { name: 'Geophysics (VES)' }).click();

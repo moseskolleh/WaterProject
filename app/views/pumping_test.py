@@ -232,16 +232,13 @@ def analysed(test):
     return analyse_pumping_test(test, CONFIG.pumping)
 
 
-@st.fragment
 def _through_the_year(test, analysis) -> None:
-    """The seasonal projection and the report, which rerun on their own.
+    """The month of the test and the annual swing, and what follows from them.
 
-    The month and the swing change nothing above them, so a change to
-    either reruns this part of the page alone. Neither is saved in the
-    project file, so the sidebar's Save project, drawn on the last full run,
-    does not fall behind. The borehole design follows them (it takes the
-    intake the report prints) and is brought up to date on the next full
-    run, before any page reads it.
+    Both are saved in the project file, because they can hang the pump
+    deeper, so they stand outside the fragment below: a change to either
+    reruns the whole app, and the sidebar's Save project and the borehole
+    design follow it.
     """
     # --- through the year ------------------------------------------
     # A test measures one day; the borehole has to supply the village on
@@ -272,9 +269,14 @@ def _through_the_year(test, analysis) -> None:
     )
     if _month_note:
         st.warning(_month_note)
-    _seasonal = seasonal_yield(
-        analysis, app_config().pumping,
-        month=(_picked or None), annual_range_m=_swing)
+    _projection(analysis, _picked or None, _swing)
+
+
+@st.fragment
+def _projection(analysis, month: int | None, swing: float) -> None:
+    """The yield through the year and the report, whose button reruns this
+    part of the page alone."""
+    _seasonal = seasonal_yield(analysis, app_config().pumping, month=month, annual_range_m=swing)
     if not _seasonal.is_established:
         st.info(_seasonal.pending_reason or
                 "The seasonal projection is not available for this test.")

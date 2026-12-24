@@ -183,6 +183,21 @@ def test_loading_clears_the_outgoing_project_including_the_uploaders():
     assert not ({"org_name", "nav"} & stale)
 
 
+def test_the_month_of_the_test_and_the_swing_of_the_water_table_are_saved():
+    """They can hang the pump deeper, and a project opened again had lost them."""
+    import yaml
+
+    saved = serialize_project({"seasonal_month": 4, "seasonal_range": 8.0}, "1")
+    read = deserialize_project(saved)
+    assert (read["seasonal_month"], read["seasonal_range"]) == (4, 8.0)
+    # what the page's boxes do not take is left out of a file edited by hand
+    payload = yaml.safe_load(saved)
+    for month, swing in ((14, -2), ("April", "much"), (-1, 900), (4.5, float("nan"))):
+        payload["state"].update(seasonal_month=month, seasonal_range=swing)
+        read = deserialize_project(yaml.safe_dump(payload).encode())
+        assert not {"seasonal_month", "seasonal_range"} & set(read), (month, swing)
+
+
 def test_nothing_typed_for_the_last_project_outlives_a_load():
     """A project file leaves out what is empty. A village saved without a
     position opened at the last village's, with its maps, its district and

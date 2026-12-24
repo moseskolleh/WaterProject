@@ -1723,6 +1723,20 @@ def test_the_costing_page_opens_with_what_the_guided_start_priced():
     assert not [w for w in at.warning if "not of the design" in str(w.value)]
     assert "build_cost_report" in {b.key for b in at.button}
 
+    # the last step gives the budget while the estimate holds, and not after
+    def last_step() -> str:
+        at.session_state["wiz_step"] = 3
+        goto(at, "Guided start")
+        assert not at.exception, at.exception
+        return next(str(s.value) for s in at.success if "**Site**" in str(s.value))
+
+    assert "planning budget $" in last_step()
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_distance").set_value(300.0)
+    at.run()
+    said = last_step()
+    assert "Estimate the cost again there" in said and "$" not in said
+
 
 def test_wizard_unlocks_after_first_ves_run(sample_data):
     """Regression: the first siting run must enable Next immediately.
@@ -3741,13 +3755,22 @@ def test_a_log_that_gives_no_depth_stops_no_page(tmp_path):
     assert at.session_state["borehole_design"].total_depth_m == 70.0
 
 
-def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data):
+def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data, monkeypatch):
     """With an annual swing entered the pumping report set the intake deeper,
     for the drought year, and the design kept the test day's depth: the
     drawing and the completion report named one depth and the pumping report
     another (hydraulics-6; the browser app had the same fault)."""
+    import sys
+
     from groundwater.hydraulics import pump_intake_depth
     from groundwater.seasonal import seasonal_yield
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    build, saved = shared.serialize_project, []
+    monkeypatch.setattr(shared, "serialize_project", lambda *args: saved.append(build(*args)) or saved[-1])
 
     at = AppTest.from_file(APP, default_timeout=600)
     at.run()
@@ -3769,6 +3792,20 @@ def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data):
     assert reported > analysis.yield_recommendation.pump_installation_depth_m
     design = at.session_state["borehole_design"]
     assert design.pump_intake_m >= reported
+
+    # and the project saved keeps the swing: opened again, it hung the pump
+    # at the depth of the test day
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("timbo.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["borehole_design"].pump_intake_m == design.pump_intake_m
+    goto(at, "Pumping test")
+    assert (at.selectbox(key="seasonal_month").value, at.number_input(key="seasonal_range").value) == (month, 8.0)
 
 
 def test_the_design_chooses_the_rising_main_from_the_sample(sample_data):

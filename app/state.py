@@ -28,7 +28,9 @@ Results (plain state, written by a page or by the recompute on load)
     estimate only while it is of the design and the inputs in hand),
     ``programme_estimate``, ``field_checks``, ``handover_built``,
     ``wp_result``, ``spine_kept`` (where the analyst moved the screens on
-    the Depth Spine and what they signed there, by borehole:
+    the Depth Spine and what they signed there, by borehole, and for a
+    borehole that is not in hand its site details, supervision answers with
+    their photographs, handover texts, asset record and issued documents:
     ``groundwater.depth_spine.kept``, which also keeps ``_spine_taken``, the
     mark of the workspace's last act, and ``hole_in_hand``, the borehole the
     static level and the overburden typed are for, ``site_hole``, the one the
