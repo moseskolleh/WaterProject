@@ -49,8 +49,8 @@
         ' and ' + (test.recovery_time_min ? 'a' : 'no') + ' recovery record.'),
       el('p.muted', 'Discharge is often left off the field sheet. Enter the ' +
         'bucket-and-stopwatch figures here and every pending result is computed ' +
-        'immediately — the value belongs to the project, not to the file, so it ' +
-        'survives a re-upload.'),
+        'immediately — the value is kept in the project for this test, not in the ' +
+        'file, so it survives a re-upload.'),
       S.table([
         { key: 'label', label: 'Step' },
         { key: 'n', label: 'Readings', align: 'right' },
@@ -61,7 +61,7 @@
           label: step.label, n: step.time_min.length,
           tmax: C.fmtNum(Math.max.apply(null, step.time_min)),
           q: S.numberInput(step.discharge_m3_per_h, function (value) {
-            store.set('pumping.manualDischarges.' + step.step_number, value);
+            typeDischarge(test, step.step_number, value);
             recompute().then(refresh);
           }, { step: 'any', class: 'input cell cell-narrow',
             'aria-label': 'Discharge (m³/h), ' + step.label }),
@@ -108,14 +108,20 @@
     var rec = charts.recovery(analysis);
     if (rec) methodFigures.push(charts.figure(rec, 'Theis recovery analysis',
       { filename: 'recovery' }));
+    var stepCurves = charts.stepDrawdown(test);
+    if (stepCurves) methodFigures.push(charts.figure(stepCurves,
+      'Step drawdown curves' + (C.hasDischarge(test) ? '' : ' (discharge pending)'),
+      { filename: 'step_drawdown' }));
     var stepFig = charts.stepTest(analysis);
     if (stepFig) methodFigures.push(charts.figure(stepFig,
       'Step drawdown analysis', { filename: 'step_test' }));
 
     if (methodFigures.length) {
       nodes.push(card('Analysis', [
-        el('div.split', methodFigures),
-        S.table([
+        el(methodFigures.length > 1 ? 'div.split' : 'div', methodFigures),
+        /* a test whose discharge is pending has curves and no method yet */
+        !analysis.recovery && !analysis.cooper_jacob && !analysis.theis &&
+            !analysis.papadopulos_cooper ? null : S.table([
           { key: 'method', label: 'Method' },
           { key: 'T', label: 'Transmissivity (m²/day)', align: 'right' },
           { key: 'note', label: 'Note' },
@@ -262,8 +268,9 @@
             months, function (v) {
               store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
                 { month: Number(v) || null, touched: true }));
-              /* the intake the design draws follows the projection */
-              rebuildDesign();
+              /* the intake the design draws, and the rising main priced to
+               * it, follow the projection */
+              rebuildDesign(); rebuildCosting();
               render();
             }), 'Read from the field sheet where it can be'),
         field('Annual water-table swing (m)',
@@ -272,7 +279,7 @@
           function (v) {
             store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
               { rangeM: (v === null || v === undefined) ? null : Number(v) }));
-            rebuildDesign();
+            rebuildDesign(); rebuildCosting();
             render();
           }, { min: 0, max: 30, step: 0.5 }),
         'Wet-season high to dry-season low. A single test cannot measure it'),

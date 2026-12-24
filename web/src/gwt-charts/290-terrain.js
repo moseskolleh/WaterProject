@@ -34,12 +34,12 @@
   /* the tint over ground the fill raised by fill_note_m or more, at 0.25 */
   var TERRAIN_FILL_TINT = 0x7B5EA7;
   /* the drainage lines: a water blue that holds on every colour of the
-   * land ramp, from its green to its white */
+   * height ramp, from its green to its brown */
   var TERRAIN_LINE = '#1F5C99';
+  /* and of a stretch routed across a flat or a filled hollow */
+  var TERRAIN_FLAT_OPACITY = 0.45;
   /* plot_topographic_map's contour ink */
   var TERRAIN_CONTOUR = '#5A3A1E';
-  /* _mark_site's colour on the topographic map */
-  var TERRAIN_SITE = '#C1272D';
   /* the lineament candidates (mapping/terrain.py _VALLEY_COLOUR and
    * _RIDGE_COLOUR): a valley blue and a ridge orange, drawn 1.6 wide over
    * the grey relief lightened 40% towards white; and the rose's petals at
@@ -169,7 +169,7 @@
    * the first of the `stride` cells each way it stands for, and is drawn
    * over all of them, from the south-west corner of the square shown; a
    * side the stride does not divide runs past the square by less than a
-   * block, which the panel's clip cuts off. Drawn three or more pixels to a
+   * block, which the panel's clip cuts off. Drawn two or more points to a
    * cell it is drawn as blocks, as matplotlib's default interpolation
    * switches to nearest when it enlarges an image that much: a cell is a
    * measurement of its whole square, and blurring classes into each other
@@ -181,16 +181,17 @@
     var image = rasterImage(display.cls, display.rows, display.cols, colourOf,
       { x: a[0], y: a[1], width: b[0] - a[0], height: b[1] - a[1] });
     image.setAttribute('data-layer', name);
-    if ((b[0] - a[0]) / display.cols >= 3) image.setAttribute('style', 'image-rendering:pixelated');
-    panel.layer.appendChild(image);
+    if ((b[0] - a[0]) / display.cols >= 2) image.setAttribute('style', 'image-rendering:pixelated');
+    panel.under.appendChild(image);
   }
 
-  /* Contours of the land heights, by marching squares over the display's
+  /** Contours of the land heights, by marching squares over the display's
    * heights thinned again to at most 300 cells a side, every `interval`
    * metres. Sea, assumed sea and gaps are left out, so a contour stops at
-   * the coast and at a gap rather than running round a fill value. */
+   * the coast and at a gap rather than running round a fill value.
+   * @returns {Array<any>} their entry for the key, none where the map has none */
   function terrainContours(panel, display, geo, interval) {
-    if (!(interval > 0)) return;
+    if (!(interval > 0)) return [];
     var step = Math.max(1, Math.ceil(Math.max(display.rows, display.cols) / 300));
     var nx = Math.ceil(display.cols / step), ny = Math.ceil(display.rows / step), s = display.stride;
     var xs = [], ys = [], zs = [], lo = Infinity, hi = -Infinity, i, j;
@@ -208,13 +209,14 @@
         if (v > hi) hi = v;
       }
     }
-    if (!(hi >= lo)) return;
-    var levels = [];
+    if (!(hi >= lo)) return [];
+    var levels = [], drawn = false;
     for (var n = Math.ceil(lo / interval); n * interval <= hi && levels.length < 400; n++) {
       levels.push(n * interval);
     }
     contourLinePaths({ nx: nx, ny: ny, x: xs, y: ys, z: zs }, levels).forEach(function (segments) {
       if (!segments.length) return;
+      drawn = true;
       var d = '';
       segments.forEach(function (seg) {
         d += 'M' + seg[0][0].toFixed(1) + ' ' + seg[0][1].toFixed(1) +
@@ -225,10 +227,12 @@
         'data-contour': 'true',
       }));
     });
+    return !drawn ? [] : [{ kind: 'line', colour: TERRAIN_CONTOUR, width: 0.8, opacity: 0.7,
+      label: C.phrase('maps.key_contour', { interval: interval }) }];
   }
 
   /* The drainage lines' parts, which the analysis cut to the square shown:
-   * 0.6 px wide at Strahler order 1 and half a pixel wider for each order
+   * 0.6 pt wide at Strahler order 1 and half a point wider for each order
    * above, as the caption says; dashed where the part drains ground beyond
    * the analysed square or behind a gap (edge_contaminated), so its area
    * and order may be larger or smaller than drawn; and each stretch routed
@@ -243,162 +247,194 @@
    * analysed grid. */
   function terrainDrainage(panel, parts, geo) {
     (parts || []).forEach(function (part) {
-      var vertices = part.vertices || [];
-      if (vertices.length < 2) return;
       var width = 0.6 + 0.5 * (part.strahler - 1);
-      var flat = part.stretch_flat || [];
       var dash = part.edge_contaminated
         ? (2.6 * width + 1.4).toFixed(1) + ' ' + (1.6 * width + 0.9).toFixed(1) : null;
-      var pts = vertices.map(function (v) { return panel.project(geo.lon(v[1]), geo.lat(v[0])); });
-      var stretches = pts.length - 1, start = 0, along = 0;
-      for (var s = 1; s <= stretches; s++) {
-        if (s < stretches && !!flat[s] === !!flat[start]) continue;
-        panel.layer.appendChild(polyline(pts.slice(start, s + 1), {
-          stroke: TERRAIN_LINE, 'stroke-width': width, 'stroke-opacity': flat[start] ? 0.45 : null,
+      var pts = (part.vertices || []).map(function (v) { return panel.project(geo.lon(v[1]), geo.lat(v[0])); });
+      var along = 0;
+      drainageRuns(part).forEach(function (run) {
+        panel.layer.appendChild(polyline(pts.slice(run.start, run.stop + 1), {
+          stroke: TERRAIN_LINE, 'stroke-width': width, 'stroke-opacity': run.flat ? TERRAIN_FLAT_OPACITY : null,
           'stroke-dasharray': dash, 'stroke-dashoffset': dash ? along.toFixed(2) : null,
-          'stroke-linecap': dash || !flat[start] ? 'butt' : 'round', 'data-link': part.id,
+          'stroke-linecap': dash || !run.flat ? 'butt' : 'round', 'data-link': part.id,
         }));
-        for (; start < s; start++) {
-          along += Math.hypot(pts[start + 1][0] - pts[start][0], pts[start + 1][1] - pts[start][1]);
+        for (var v = run.start; v < run.stop; v++) {
+          along += Math.hypot(pts[v + 1][0] - pts[v][0], pts[v + 1][1] - pts[v][1]);
         }
-      }
+      });
     });
   }
 
-  /* The site, as _mark_site marks it on the topographic map: a red star
-   * ringed in white, with its name beside it when it has one, drawn over
-   * the panel's furniture. Left off a panel it does not fall in. */
-  function terrainSite(svg, panel, site, p) {
-    if (!site || !isFinite(site.lon) || !isFinite(site.lat)) return;
-    var pt = panel.project(site.lon, site.lat), r = panel.rect;
-    if (pt[0] < r.x || pt[0] > r.x + r.w || pt[1] < r.y || pt[1] > r.y + r.h) return;
-    var mark = marker(pt[0], pt[1], 'star', TERRAIN_SITE, '#FFFFFF', 5);
-    mark.setAttribute('data-site', 'true');
-    svg.appendChild(mark);
-    if (site.label) {
-      svg.appendChild(svgEl('text', {
-        x: pt[0] + 9, y: pt[1] - 7, 'font-size': 9, 'font-weight': 700, fill: TERRAIN_SITE,
-        stroke: p.surface, 'stroke-width': 2.6, 'paint-order': 'stroke', text: site.label,
-      }));
+  /* The runs of a part's stretches that were routed alike: the numbers of each
+   * run's first and last vertex, and whether it crosses a flat or a filled
+   * hollow. */
+  function drainageRuns(part) {
+    var last = (part.vertices || []).length - 1, flat = part.stretch_flat || [], runs = [], start = 0;
+    for (var v = 1; v <= last; v++) {
+      if (v < last && !!flat[v] === !!flat[start]) continue;
+      runs.push({ start: start, stop: v, flat: !!flat[start] });
+      start = v;
     }
+    return runs;
   }
 
-  /* One terrain figure: its title; its panels, `columns` across, each a
-   * map of the square shown with a graticule, a neatline, a scale bar and
-   * a north arrow; a colour bar beside them when the figure has one; and
-   * the credit and the caveat under them. Each panel is {name, title,
-   * colourOf, overlay}: colourOf colours the display's cells (rasterImage),
-   * and overlay(panel, geo) draws over the raster, inside the panel's clip
-   * and under its furniture. `bar` is colourBar's spec without its place,
-   * or null; `legend` is legend's entries, drawn in the first panel's upper
-   * left, or none; and `caveat`, where given, is drawn in place of the
-   * captions' figure_caveat. */
+  /** The key entries for the drainage lines in a map of `box`: those that
+   * follow a slope, the paler ones across a flat or a filled hollow, and the
+   * dashed ones, whose area is uncertain.
+   * @returns {Array<any>} */
+  function drainageKey(parts, geo, box) {
+    var sloped = [], level = [], uncertain = [];
+    (parts || []).forEach(function (part) {
+      var points = (part.vertices || []).map(function (v) { return [geo.lon(v[1]), geo.lat(v[0])]; });
+      drainageRuns(part).forEach(function (run) {
+        var line = lineOf(points.slice(run.start, run.stop + 1));
+        if (run.flat) level.push(line);
+        if (part.edge_contaminated) uncertain.push(line);
+        else if (!run.flat) sloped.push(line);
+      });
+    });
+    return [{ lines: sloped, label: C.phrase('maps.key_drainage') },
+      { lines: level, label: C.phrase('maps.key_drainage_flat'), opacity: TERRAIN_FLAT_OPACITY },
+      { lines: uncertain, label: C.phrase('maps.key_drainage_uncertain'), dashes: [4.3, 2.7] }]
+      .filter(function (look) { return drawnIn(look.lines, box); }).map(function (look) {
+        return { kind: 'line', colour: TERRAIN_LINE, width: 1.1, dashes: look.dashes, opacity: look.opacity,
+          label: look.label };
+      });
+  }
+
+  /* What a tint over ground of many colours comes to: `add` is given each cell
+   * that has it, and `key` is its entry in the average of their colours, where
+   * the map has one. */
+  function tintSum(label) {
+    var sum = [0, 0, 0], count = 0;
+    return {
+      add: function (c) {
+        sum[0] += (c >> 16) & 255;
+        sum[1] += (c >> 8) & 255;
+        sum[2] += c & 255;
+        count += 1;
+        return c;
+      },
+      key: function () {
+        return !count ? [] : [{ kind: 'area', label: label, colour: '#' + sum.map(function (all) {
+          return Math.round(all / count).toString(16).padStart(2, '0');
+        }).join('') }];
+      },
+    };
+  }
+
+  /** The key entries for what terrainGround paints over the land.
+   * @returns {Array<any>} */
+  function paintedKey(display) {
+    var sea = false, hatched = false, gap = false;
+    display.cls.forEach(function (cls, k) {
+      if (cls === 2) { sea = true; hatched = hatched || !!display.assumedSea[k]; } else if (cls !== 1) gap = true;
+    });
+    return (sea ? [{ kind: 'area', colour: packedHex(TERRAIN_SEA),
+      label: hatched ? C.phrase('maps.key_taken_as_sea_hatched') : C.phrase('maps.key_taken_as_sea') }] : [])
+      .concat(gap ? [{ kind: 'area', colour: packedHex(TERRAIN_VOID), label: C.phrase('maps.key_no_height') }] : []);
+  }
+
+  /* A packed 0xRRGGBB colour as CSS writes it. */
+  function packedHex(c) { return '#' + c.toString(16).padStart(6, '0'); }
+
+  /* One terrain figure, on the paper every map is drawn on and in the frame
+   * they share: its title; its panels, two across, each a map of `box`, the
+   * square shown unless the figure gives another; a bar beside a single map,
+   * or under each of several; the key; and the credit and the caveat.
+   *
+   * Each panel is {name, title, colourOf, overlay, marks}: colourOf colours the
+   * display's cells (rasterImage); overlay(panel, geo) draws over them and under
+   * the roads, and marks(panel) over the roads. A figure of one map carries the
+   * roads, the borders and up to ten names of the region, so that a reader can
+   * find on the ground what it shows. Neither the mapped shore nor the mapped
+   * rivers are on it: the sea and the drainage lines are the model's own, and
+   * two of either would argue.
+   *
+   * `bar` is {range, ramp, label}, or null; `key` the entries of the key under
+   * the map, read once the panels are drawn, to which the roads and the borders
+   * are added where there is one, as a road is straight too; `credits` the
+   * sources of the data drawn over the model's surface; and `caveat`, where
+   * given, is drawn in place of the captions' figure_caveat. */
   function terrainFigure(display, opts, spec) {
-    var p = palette();
-    var width = opts.width || 680;
-    var geo = terrainGeometry(display);
-    var panels = spec.panels, columns = Math.min(spec.columns || 1, panels.length);
-    var rowsOfPanels = Math.ceil(panels.length / columns);
-    /* the maps are drawn on projectionInto's equirectangular scale, so
-     * each box takes the shape that projection gives the square shown */
-    var kx = Math.cos((geo.south + geo.north) / 2 * Math.PI / 180);
-    var aspect = (geo.north - geo.south) / Math.max((geo.east - geo.west) * kx, 1e-12);
-    var left = 54, gap = 58, right = spec.bar ? 104 : 18;
-    var pw = (width - left - right - gap * (columns - 1)) / columns;
-    var ph = pw * aspect;
-    if (ph > pw * 1.3) {
-      ph = pw * 1.3;
-      pw = ph / aspect;
-    }
-    var spread = width - left - right - gap * (columns - 1) - pw * columns;
-    /* graticuleStep's three to six lines across, but none closer than about
-     * 90 px, which is what a label in degrees and minutes takes: the panels
-     * drawn two across, given the step of a map twice their width, printed
-     * their numbers into one another */
-    var step = graticuleStep(Math.max(geo.east - geo.west, geo.north - geo.south) * 3.5 /
-      Math.max(2, Math.min(3.5, pw / 90)));
-    var titled = panels.some(function (panel) { return !!panel.title; }) ? 17 : 0;
-    var titleLines = spec.title
-      ? wrapText(spec.title, width - left - 14, TITLE_SIZE * TITLE_BOLD_WIDTH) : [];
-    var top = 14 + titleLines.length * 16;
-    /* a row of panels, the graticule's numbers under it and a gap */
-    var rowStep = titled + ph + 24;
+    var LEFT = 23, EDGE = 7.2, APART = 8;
+    var page = mapPage(opts.width), paper = mapPaper(page, spec.title), sheet = paper.sheet;
+    var title = titleRows(spec.title, page.points - 2 * EDGE), TOP = 24.5 + title.more;
+    var geo = terrainGeometry(display), box = spec.box || [geo.west, geo.south, geo.east, geo.north];
+    var panels = spec.panels, several = panels.length > 1, known = !several && groundShown(box);
+    /* on a phone, a map half as wide as the page would be under its scale bar */
+    var columns = several && page.points > 300 ? 2 : 1;
+    var bar = spec.bar ? mapRamp(spec.bar.ramp, spec.bar.range[0], spec.bar.range[1], spec.bar.label) : null;
+    var beside = bar && !several ? mapBarRoom(bar, [bar.label], 11) : 6;
+    var shape = (box[3] - box[1]) / ((box[2] - box[0]) * Math.cos((box[1] + box[3]) / 2 * RADIAN));
+    var room = page.points - beside - columns * LEFT - (columns - 1) * APART;
+    var wide = Math.min(room / columns, (several ? 250 : 390) / shape), high = wide * shape;
+    var left = LEFT + (room - columns * wide) / 2, across = wide + LEFT + APART;
+    var titled = panels.some(function (panel) { return !!panel.title; }) ? 14 : 0;
+    var down = titled + high + (bar && several ? 48 : 17);
 
-    var notes = [], notesWidth = width - left - 14;
-    if (opts.figureCredit) {
-      wrapText(opts.figureCredit, notesWidth, 8.5).forEach(function (line) {
-        notes.push({ text: line, fill: p.muted, note: 'credit' });
-      });
-    }
-    var caveat = spec.caveat !== undefined ? spec.caveat : opts.captions && opts.captions.figure_caveat;
-    if (caveat) {
-      wrapText(caveat, notesWidth, 8.5).forEach(function (line) {
-        notes.push({ text: line, fill: p.inkSoft, note: 'caveat' });
-      });
-    }
-    var notesTop = top + rowsOfPanels * rowStep + 6;
-    var height = Math.ceil(notesTop + notes.length * 11 + 6);
-
-    var svg = svgEl('svg', {
-      viewBox: '0 0 ' + width + ' ' + height, width: '100%', xmlns: NS, 'font-family': FONT,
-      role: 'img', 'aria-label': spec.title || 'Terrain figure',
-    });
-    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: width, height: height, fill: p.surface }));
-    titleLines.forEach(function (line, i) {
-      svg.appendChild(svgEl('text', {
-        x: left, y: 18 + i * 16, 'font-size': TITLE_SIZE, 'font-weight': 600, fill: p.ink, text: line,
-      }));
-    });
-
-    var extent = [{ geometry: { type: 'Polygon', coordinates: [[[geo.west, geo.south], [geo.east, geo.south],
-      [geo.east, geo.north], [geo.west, geo.north], [geo.west, geo.south]]] } }];
-    var rects = panels.map(function (entry, i) {
-      var rect = {
-        x: left + spread / 2 + (i % columns) * (pw + gap),
-        y: top + Math.floor(i / columns) * rowStep + titled, w: pw, h: ph,
-      };
+    mapTitle(paper, title, page.points / 2);
+    panels.forEach(function (entry, i) {
+      var x = left + (i % columns) * across, y = TOP + Math.floor(i / columns) * down + titled;
       if (entry.title) {
-        svg.appendChild(svgEl('text', {
-          x: rect.x, y: rect.y - 5, 'font-size': 11, 'font-weight': 600, fill: p.inkSoft,
-          text: entry.title,
-        }));
+        sheet.appendChild(svgEl('text', { x: tenth(x + wide / 2), y: tenth(y - 4.6), 'text-anchor': 'middle',
+          'font-size': 9, 'font-weight': 700, fill: MAP_INK, 'data-title': 'panel', text: entry.title }));
       }
-      clipSeq += 1;
-      var clipId = 'gwt-clip-' + clipSeq;
-      svg.appendChild(svgEl('defs', null, [svgEl('clipPath', { id: clipId }, [svgEl('rect', {
-        x: rect.x, y: rect.y, width: rect.w, height: rect.h,
-      })])]));
+      var host = svgEl('g', { 'data-frame': tenth(wide) + ' ' + tenth(high),
+        transform: 'translate(' + tenth(x) + ' ' + tenth(y) + ')' });
+      sheet.appendChild(host);
+      /* as far as the edge of the page, or the latitudes of the map beside it */
+      var right = ((i + 1) % columns ? x + across - 12 : page.points) - x - wide;
+      var frame_ = mapFrame({ page: page, host: host, box: box, wide: wide, high: high, plain: !known, right: right });
       var panel = {
-        rect: rect, project: projectionInto(extent, rect, 0),
-        layer: svgEl('g', { 'clip-path': 'url(#' + clipId + ')' }),
+        under: frame_.layer.ground, layer: frame_.layer.data, over: frame_.layer.marks, page: page, wide: wide,
+        project: function (lon, lat) {
+          var at = frame_.toPoints(lon, lat);
+          return [at[0], high - at[1]];
+        },
+        /* no name on a box of the map, given as it is drawn, y down */
+        keepClear: function (x0, y0, x1, y1) { frame_.board.take(x0, high - y1, x1, high - y0); },
       };
-      svg.appendChild(panel.layer);
       terrainRaster(panel, display, geo, entry.colourOf, entry.name);
       if (entry.overlay) entry.overlay(panel, geo);
-      drawMapFurniture(svg, panel.project, rect, p, { step: step });
-      terrainSite(svg, panel, opts.site, p);
-      return rect;
+      frame_.outline();
+      if (entry.marks) entry.marks(panel);
+      /* the site, where it falls in the square shown */
+      var site = opts.site, spots = [];
+      if (site && site.lon >= box[0] && site.lon <= box[2] && site.lat >= box[1] && site.lat <= box[3]) {
+        frame_.marker(site.lon, site.lat, '*', 14, MAP_SITE, { title: site.label, kind: 'site' });
+        spots.push([site.lon, site.lat]);
+      }
+      frame_.scaleAndNorth(spots);
+      if (spots.length) nameSite(frame_, site);
+      if (known) frame_.places({ most: 10 });
+      frame_.graticule(several);
+      frame_.neatline();
+      if (bar) {
+        mapBar(host, several ? { scale: bar, flat: true, x: wide * 0.05, y: high + 17, length: wide * 0.9, thick: 6 }
+          : { scale: bar, x: wide + 5.8, y: 0, length: high, thick: 11 });
+      }
     });
 
-    /* a key in the first panel's upper left, which the scale bar (lower
-     * left) and the north arrow (upper right) leave free */
-    if (spec.legend) {
-      legend({ svg: svg, palette: p }, spec.legend, { x: rects[0].x + 14, y: rects[0].y + 20 });
+    var at = TOP + Math.ceil(panels.length / columns) * down;
+    var key = centredKey((spec.key || []).concat(several ? [] : paintedKey(display),
+      known ? keyForGround(box, ['district'], { plain: true }) : []), page.points - 2 * EDGE);
+    if (key.high) {
+      key.draw(sheet, page.points / 2, at + 3);
+      at += key.high + 5;
     }
-    if (spec.bar) {
-      var barTop = rects[0].y + ph * 0.075, barBottom = rects[rects.length - 1].y + ph * 0.925;
-      var edge = rects[columns - 1];
-      colourBar({ svg: svg, palette: p }, Object.assign({
-        x: edge.x + edge.w + 12, top: barTop, height: barBottom - barTop, linear: true,
-      }, spec.bar));
-    }
-    notes.forEach(function (line, i) {
-      svg.appendChild(svgEl('text', {
-        x: left, y: notesTop + 8 + i * 11, 'font-size': 8.5, fill: line.fill,
-        'data-note': line.note, text: line.text,
-      }));
+    /* the small print ends where the last map does */
+    var end = left + (columns - 1) * across + wide, credit = opts.figureCredit || '';
+    var sources = (spec.credits || []).concat(known ? creditsForGround(box, ['district'], { plain: true }) : []);
+    if (sources.length) credit = creditLine([credit].concat(sources)) + '.';
+    var caveat = spec.caveat !== undefined ? spec.caveat : opts.captions && opts.captions.figure_caveat;
+    [[credit, MAP_INK_FAINT, { 'data-note': 'credit', 'font-style': 'italic' }],
+      [caveat, MAP_INK_MUTED, { 'data-note': 'caveat' }]].forEach(function (note) {
+      var lines = typeLines(note[0] || '', end - EDGE, 5.8);
+      paper.small(lines, end, at, 5.8, 8.1, note[1], Object.assign({ 'text-anchor': 'end' }, note[2]));
+      at += lines.length * 8.1 + 2;
     });
-    return svg;
+    return paper.finish(at + 5);
   }
 
   /**
@@ -415,7 +451,8 @@
    * @property {{lon: number, lat: number, label?: string}|null} [site] the site, starred where it
    *   falls in the square shown, with its label beside the star when it has one
    * @property {string|null} [figureCredit] the elevation model's credit line, as the read's
-   *   figureCredit gives it, drawn inside every figure above the caveat
+   *   figureCredit gives it, drawn inside every figure above the caveat, with those of the roads,
+   *   the towns and the borders where a map shows them
    * @property {Object|null} [cfg] the configuration's terrain section; hillshadeDirections names its
    *   panels' layers by hillshade_panel_azimuths_deg
    * @property {Object|null} [lineaments] what C.lineamentCandidates gives (lineamentMap and
@@ -424,15 +461,16 @@
    *   cell centres, which lineamentMap places the candidates' ends by (C.lineamentLonLat)
    * @property {Object|null} [plan] what C.surveyPlan gives (surveyPlanMap), whose captions,
    *   C.surveyPlanCaptions's, are merged into `captions` with the candidates'
-   * @property {number} [width] the figure's width in the SVG's units, 680 by default
+   * @property {number} [width] the figure's width in the SVG's units, 640 by default; the maps take
+   *   a phone's own
    */
 
   /**
    * The first terrain figure: shaded relief and the drainage lines, cropped
-   * to the square shown. Land is matplotlib's terrain ramp without its
-   * bathymetry (terrain_land) over the land heights shown, blended 35% with
-   * the multidirectional hillshade in grey, (1 - 0.35) terrain_land(z) +
-   * 0.35 grey(multi); ground the fill raised is tinted at 0.25. Over it,
+   * to the square shown. Land is the ramp of heights both engines read from
+   * the map style table, over the land heights shown, blended 35% with the
+   * multidirectional hillshade in grey, (1 - 0.35) heights(z) + 0.35
+   * grey(multi); ground the fill raised is tinted at 0.25. Over it,
    * the contours at the summary's interval, and the drainage lines as
    * terrainDrainage draws them. Sea, hatched assumed sea and gaps as every
    * terrain panel draws them.
@@ -451,9 +489,12 @@
       if (z[k] < lo) lo = z[k];
       if (z[k] > hi) hi = z[k];
     }
-    var land = rampTable('terrain_land');
+    /** @type {any[]} */
+    var key = [];
+    var land = rampTable('heights'), hollows = tintSum(C.phrase('maps.key_filled'));
     return terrainFigure(display, o, {
       title: captions.title_relief,
+      key: key,
       panels: [{
         name: 'relief',
         colourOf: function (value, k, x, y) {
@@ -463,14 +504,15 @@
           /* hillshade is NaN on the edge and beside a gap, where the
            * height is drawn unshaded, as matplotlib leaves a NaN out */
           if (shade === shade) c = mixPacked(c, rampEntry(shade, 0, 1) * 0x010101, 0.35);
-          return raised[k] ? mixPacked(c, TERRAIN_FILL_TINT, 0.25) : c;
+          return raised[k] ? hollows.add(mixPacked(c, TERRAIN_FILL_TINT, 0.25)) : c;
         },
         overlay: function (panel, geo) {
-          terrainContours(panel, display, geo, summary.contour_interval);
+          key.push.apply(key, terrainContours(panel, display, geo, summary.contour_interval)
+            .concat(drainageKey(o.parts, geo, [geo.west, geo.south, geo.east, geo.north]), hollows.key()));
           terrainDrainage(panel, o.parts, geo);
         },
       }],
-      bar: hi > lo ? { range: [lo, hi], ramp: 'terrain_land', label: 'Ground elevation (m)' } : null,
+      bar: hi > lo ? { range: [lo, hi], ramp: 'heights', label: 'Ground elevation (m)' } : null,
     });
   }
 
@@ -491,8 +533,12 @@
     var summary = o.summary || {}, captions = o.captions || {};
     var range = summary.twi_range || [NaN, NaN], lo = range[0], hi = range[1];
     var twi = display.twi, flag = display.flag, gnbu = rampTable('GnBu');
+    /** @type {any[]} */
+    var key = [];
+    var lightened = tintSum(C.phrase('maps.key_lightened'));
     return terrainFigure(display, o, {
       title: captions.title_wetness,
+      key: key,
       panels: [{
         name: 'wetness',
         colourOf: function (value, k, x, y) {
@@ -501,8 +547,9 @@
           var v = twi[k];
           if (v !== v) return -1;
           var c = gnbu[rampEntry(v, lo, hi)];
-          return flag[k] ? mixPacked(c, 0xFFFFFF, 0.35) : c;
+          return flag[k] ? lightened.add(mixPacked(c, 0xFFFFFF, 0.35)) : c;
         },
+        overlay: function () { key.push.apply(key, lightened.key()); },
       }],
       bar: hi > lo ? { range: [lo, hi], ramp: 'GnBu', label: 'Wetness index' } : null,
     });
@@ -538,7 +585,7 @@
       };
     }
     return terrainFigure(display, o, {
-      title: captions.title_curvature, columns: 2,
+      title: captions.title_curvature,
       panels: [panel('profile', 'Down the slope (profile)', display.profile),
         panel('tangential', 'Across the slope (tangential)', display.tangential)],
       bar: limit > 0 ? { range: [-limit, limit], ramp: 'BrBG_r', label: 'Curvature (per km)' } : null,
@@ -561,7 +608,7 @@
     var captions = o.captions || {}, grey = rampTable('gray');
     var azimuths = (o.cfg && o.cfg.hillshade_panel_azimuths_deg) || [];
     return terrainFigure(display, o, {
-      title: captions.title_directions, columns: 2,
+      title: captions.title_directions,
       panels: display.hillshades.map(function (layer, t) {
         return {
           name: 'hillshade-' + (azimuths[t] === undefined ? t : azimuths[t]),
@@ -585,6 +632,37 @@
     return [captions.figure_note, captions.figure_caveat].filter(Boolean).join(' ');
   }
 
+  /** The key entries for the candidates in a map of `box`, a valley's and a
+   * ridge's.
+   * @returns {Array<any>} */
+  function lineamentKey(segments, box) {
+    return [{ of: 'valley', colour: LINEAMENT_VALLEY, label: 'Straight valley' },
+      { of: 'ridge', colour: LINEAMENT_RIDGE, label: 'Straight ridge' }].filter(function (kind) {
+      return drawnIn(segments.filter(function (seg) { return seg.kind === kind.of; })
+        .map(function (seg) { return lineOf([seg.a, seg.b]); }), box);
+    }).map(function (kind) { return { kind: 'line', colour: kind.colour, width: 2, label: kind.label }; });
+  }
+
+  /* The candidates' ends in longitude and latitude, and their lines. */
+  function lineamentSegments(result, axes) {
+    return result.lineaments.map(function (item) {
+      return { id: item.id, kind: item.kind, a: C.lineamentLonLat(result, axes.lons, axes.lats, item.start),
+        b: C.lineamentLonLat(result, axes.lons, axes.lats, item.end) };
+    });
+  }
+
+  function drawLineaments(panel, segments) {
+    segments.forEach(function (seg) {
+      var a = panel.project(seg.a[0], seg.a[1]), b = panel.project(seg.b[0], seg.b[1]);
+      panel.layer.appendChild(svgEl('line', {
+        x1: tenth(a[0], 100), y1: tenth(a[1], 100), x2: tenth(b[0], 100), y2: tenth(b[1], 100),
+        'stroke-width': LINEAMENT_WIDTH, 'stroke-linecap': 'round',
+        stroke: seg.kind === 'valley' ? LINEAMENT_VALLEY : LINEAMENT_RIDGE,
+        'data-lineament': seg.id, 'data-kind': seg.kind,
+      }));
+    });
+  }
+
   /**
    * The fifth terrain figure (PLAN.md step 4.2): the lineament candidates
    * over the relief of the square shown, as mapping/terrain.py's
@@ -592,9 +670,10 @@
    * in grey, lightened 40% towards white; sea, hatched assumed sea and gaps
    * as every terrain panel draws them. Each candidate is a straight line
    * from its start to its end, placed by C.lineamentLonLat on the analysed
-   * grid's cell centres, a valley blue and a ridge orange, keyed in the
-   * upper left. The note that the candidates are inferred from terrain is
-   * drawn with the caveat under the credit.
+   * grid's cell centres, a valley blue and a ridge orange, keyed under the
+   * map with the roads, which are straight too, and the borders. The note that
+   * the candidates are inferred from terrain is drawn with the caveat under
+   * the credit.
    * @param {Object|null} display what C.terrainDisplayLayers gives
    * @param {TerrainFigureOptions} opts with `lineaments` and `axes`
    * @returns {SVGElement|null} the figure, or null without a display or candidates' analysis
@@ -604,10 +683,7 @@
     if (!display || !o.lineaments || !o.axes) return null;
     var captions = o.captions || {}, grey = rampTable('gray'), multi = display.hillshadeMulti;
     var result = o.lineaments, axes = o.axes;
-    var segments = result.lineaments.map(function (item) {
-      return { id: item.id, kind: item.kind, a: C.lineamentLonLat(result, axes.lons, axes.lats, item.start),
-        b: C.lineamentLonLat(result, axes.lons, axes.lats, item.end) };
-    });
+    var segments = lineamentSegments(result, axes), geo = terrainGeometry(display);
     return terrainFigure(display, o, {
       title: captions.title_lineaments,
       caveat: lineamentNote(captions),
@@ -619,20 +695,9 @@
           var v = multi[k];
           return v === v ? mixPacked(grey[rampEntry(v, 0, 1)], 0xFFFFFF, LINEAMENT_GROUND) : -1;
         },
-        overlay: function (panel) {
-          segments.forEach(function (seg) {
-            var a = panel.project(seg.a[0], seg.a[1]), b = panel.project(seg.b[0], seg.b[1]);
-            panel.layer.appendChild(svgEl('line', {
-              x1: a[0], y1: a[1], x2: b[0], y2: b[1], 'stroke-width': LINEAMENT_WIDTH, 'stroke-linecap': 'round',
-              stroke: seg.kind === 'valley' ? LINEAMENT_VALLEY : LINEAMENT_RIDGE,
-              'data-lineament': seg.id, 'data-kind': seg.kind,
-            }));
-          });
-        },
+        overlay: function (panel) { drawLineaments(panel, segments); },
       }],
-      legend: [{ kind: 'line', colour: LINEAMENT_VALLEY, label: 'Straight valley' },
-        { kind: 'line', colour: LINEAMENT_RIDGE, label: 'Straight ridge' }],
-      bar: null,
+      key: lineamentKey(segments, [geo.west, geo.south, geo.east, geo.north]), bar: null,
     });
   }
 
@@ -733,7 +798,7 @@
         }));
         var spot = at(cx, cy, reach, 22.5);
         svg.appendChild(svgEl('text', {
-          x: spot[0] + 2, y: spot[1] - 2, 'font-size': 8, fill: p.inkSoft, stroke: p.surface,
+          x: spot[0] + 2, y: spot[1] - 2, 'font-size': 11, fill: p.inkSoft, stroke: p.surface,
           'stroke-width': 2.4, 'paint-order': 'stroke', 'data-ring': share, text: roseLabel(share * longest),
         }));
       });
@@ -835,19 +900,40 @@
     if (!crop) return null;
     var multi = crop.hillshadeMulti, reach = Number(plan.ab2.max_ab2);
     var at = function (point) { return C.lineamentLonLat(plan, axes.lons, axes.lats, point); };
+    var southWest = at([sx - half, sy - half]), northEast = at([sx + half, sy + half]);
     var parts = (o.parts || []).filter(function (part) {
       return part.vertices.some(function (v) { return v[0] >= r0 && v[0] < r1 && v[1] >= c0 && v[1] < c1; });
     });
-    var segments = result.lineaments.map(function (item) {
-      return { id: item.id, kind: item.kind, a: C.lineamentLonLat(result, axes.lons, axes.lats, item.start),
-        b: C.lineamentLonLat(result, axes.lons, axes.lats, item.end) };
-    });
+    var segments = lineamentSegments(result, axes);
     var path = function (panel, points, attrs) {
       return polyline(points.map(function (p) { return panel.project(p[0], p[1]); }), attrs);
     };
+    var box = [southWest[0], southWest[1], northEast[0], northEast[1]];
+    var rings = plan.rings.map(function (ring) { return planRing(plan, axes, ring[0], ring[1], ring[3]); });
+    var mapped = plan.rings.some(function (ring) {
+      var spot = at([ring[0], ring[1]]);
+      return inBox(box, spot[0], spot[1]);
+    });
+    /* a survey plan is for walking by, so its key has what this one shows and
+     * nothing that only another would */
+    var key = drainageKey(parts, terrainGeometry(crop), box).concat(lineamentKey(segments, box),
+      { kind: 'line', colour: PLAN_LINE, width: 2, label: 'Profiling line' });
+    if (plan.soundings.length) {
+      key.push({ kind: 'marker', colour: '#FFFFFF', edge: PLAN_LINE, edgeWidth: 1.6, size: 8, label: 'Proposed sounding' },
+        { kind: 'line', colour: PLAN_LINE, width: 0.8, dashes: [3, 2], opacity: 0.75, label: C.phrase('maps.key_spread') });
+    }
+    if (mapped) {
+      key.push({ kind: 'marker', marker: 's', colour: PLAN_WATER, size: 4.5, label: C.phrase('maps.key_water_point') });
+    }
+    if (drawnIn(rings.map(lineOf), box)) {
+      key.push({ kind: 'line', colour: PLAN_RING, width: 0.9, dashes: [2, 2], label: 'Separation ring' });
+    }
+    key.push({ kind: 'line', colour: PLAN_RADIUS, width: 1.2, dashes: [5, 3], label: 'Service radius' });
     return terrainFigure(crop, o, {
       title: captions.title_plan,
       caveat: [captions.plan_note, captions.figure_caveat].filter(Boolean).join(' '),
+      box: box,
+      credits: mapped ? [C.phrase('maps.credit_water_points')] : [],
       panels: [{
         name: 'plan',
         colourOf: function (value, k, x, y) {
@@ -857,75 +943,70 @@
           return v === v ? mixPacked(grey[rampEntry(v, 0, 1)], 0xFFFFFF, LINEAMENT_GROUND) : -1;
         },
         overlay: function (panel, geo) {
-          var layer = panel.layer;
           terrainDrainage(panel, parts, geo);
-          segments.forEach(function (seg) {
-            var a = panel.project(seg.a[0], seg.a[1]), b = panel.project(seg.b[0], seg.b[1]);
-            layer.appendChild(svgEl('line', {
-              x1: a[0], y1: a[1], x2: b[0], y2: b[1], 'stroke-width': LINEAMENT_WIDTH, 'stroke-linecap': 'round',
-              stroke: seg.kind === 'valley' ? LINEAMENT_VALLEY : LINEAMENT_RIDGE,
-              'data-lineament': seg.id, 'data-kind': seg.kind,
-            }));
-          });
+          drawLineaments(panel, segments);
+        },
+        marks: function (panel) {
+          var layer = panel.over;
+          var place = function (point) {
+            var spot = at(point);
+            return panel.project(spot[0], spot[1]);
+          };
           layer.appendChild(path(panel, planRing(plan, axes, sx, sy, plan.radius_m), {
             stroke: PLAN_RADIUS, 'stroke-width': 1.2, 'stroke-dasharray': '5 3', 'data-radius': plan.radius_m,
           }));
-          plan.rings.forEach(function (ring) {
-            layer.appendChild(path(panel, planRing(plan, axes, ring[0], ring[1], ring[3]), {
+          plan.rings.forEach(function (ring, i) {
+            layer.appendChild(path(panel, rings[i], {
               stroke: PLAN_RING, 'stroke-width': 0.9, 'stroke-dasharray': '2 2', 'data-ring': ring[2],
               'data-distance': ring[3],
             }));
-            var w = at([ring[0], ring[1]]), q = panel.project(w[0], w[1]);
-            layer.appendChild(marker(q[0], q[1], 'square', PLAN_WATER, '#FFFFFF', 3.2));
+            var q = place([ring[0], ring[1]]);
+            layer.appendChild(mapMarker(q[0], q[1], 's', 4.5, PLAN_WATER, '#FFFFFF', 0.8));
           });
           plan.lines.forEach(function (line) {
             var points = [];
-            for (var k = line.first; k <= line.last; k++) {
-              var p = at(C.lineStation(line, k));
-              points.push(panel.project(p[0], p[1]));
-            }
-            var ends = [points[0], points[points.length - 1]];
-            layer.appendChild(polyline(ends, {
-              stroke: PLAN_LINE, 'stroke-width': 2.4, 'stroke-linecap': 'butt', 'data-plan-line': line.id,
+            for (var k = line.first; k <= line.last; k++) points.push(place(C.lineStation(line, k)));
+            layer.appendChild(polyline([points[0], points[points.length - 1]], {
+              stroke: PLAN_LINE, 'stroke-width': 2, 'stroke-linecap': 'butt', 'data-plan-line': line.id,
             }));
             points.forEach(function (pt) {
-              layer.appendChild(svgEl('circle', { cx: pt[0], cy: pt[1], r: 1.1, fill: PLAN_LINE, 'data-station': line.id }));
+              layer.appendChild(svgEl('circle', { cx: tenth(pt[0], 100), cy: tenth(pt[1], 100), r: 0.9,
+                fill: PLAN_LINE, 'data-station': line.id }));
             });
-            var east = line.direction[0] >= 0;
+            var name = C.phrase('survey_plan.line_name', { line: line.id }), east = line.direction[0] >= 0;
+            var size = nameSize(panel.page, 7), w = typeWidth(name, size, 'bold');
+            var x = points[0][0] + (east ? -4 : 4), y = points[0][1];
+            /* a line that starts by the edge of the map has its name over it */
+            var in_ = east ? Math.max(x, w + 3) : Math.min(x, panel.wide - w - 3);
+            if (in_ !== x) { x = in_; y -= 10; }
             layer.appendChild(svgEl('text', {
-              x: points[0][0] + (east ? -6 : 6), y: points[0][1] + 3, 'text-anchor': east ? 'end' : 'start',
-              'font-size': 9, 'font-weight': 700, fill: PLAN_LINE, stroke: '#FFFFFF', 'stroke-width': 2.6,
-              'paint-order': 'stroke', text: C.phrase('survey_plan.line_name', { line: line.id }),
+              x: tenth(x), y: tenth(y + 2.5), 'text-anchor': east ? 'end' : 'start',
+              'font-size': tenth(size, 100), 'font-weight': 700, 'data-line-name': line.id, fill: PLAN_LINE,
+              stroke: '#FFFFFF', 'stroke-width': 2.2, 'stroke-opacity': 0.9, 'paint-order': 'stroke', text: name,
             }));
+            panel.keepClear(east ? x - w : x, y - 4, east ? x : x + w, y + 4);
           });
           plan.soundings.forEach(function (x) {
             var sc = C.sinCosDeg(x.spread_deg);
-            var a = at([x.point[0] - reach * sc[0], x.point[1] - reach * sc[1]]);
-            var b = at([x.point[0] + reach * sc[0], x.point[1] + reach * sc[1]]);
-            layer.appendChild(polyline([panel.project(a[0], a[1]), panel.project(b[0], b[1])], {
+            layer.appendChild(polyline([place([x.point[0] - reach * sc[0], x.point[1] - reach * sc[1]]),
+              place([x.point[0] + reach * sc[0], x.point[1] + reach * sc[1]])], {
               stroke: PLAN_LINE, 'stroke-width': 0.8, 'stroke-dasharray': '3 2', 'stroke-opacity': 0.75,
               'data-spread': x.id,
             }));
           });
           plan.soundings.forEach(function (x) {
-            var w = at(x.point), q = panel.project(w[0], w[1]);
-            layer.appendChild(svgEl('circle', {
-              cx: q[0], cy: q[1], r: 7, fill: '#FFFFFF', stroke: PLAN_LINE, 'stroke-width': 1.6, 'data-sounding': x.id,
-              'data-role': x.role,
-            }));
+            var q = place(x.point), peg = mapMarker(q[0], q[1], 'o', 10, '#FFFFFF', PLAN_LINE, 1.6);
+            peg.setAttribute('data-sounding', x.id);
+            peg.setAttribute('data-role', x.role);
+            layer.appendChild(peg);
             layer.appendChild(svgEl('text', {
-              x: q[0], y: q[1] + 3.2, 'text-anchor': 'middle', 'font-size': 8.5, 'font-weight': 700, fill: PLAN_LINE,
-              text: String(x.id),
+              x: tenth(q[0]), y: tenth(q[1] + 2.4), 'text-anchor': 'middle', 'font-size': 6.5, 'font-weight': 700,
+              fill: PLAN_LINE, text: String(x.id),
             }));
+            panel.keepClear(q[0] - 6, q[1] - 6, q[0] + 6, q[1] + 6);
           });
         },
       }],
-      legend: [{ kind: 'line', colour: LINEAMENT_VALLEY, label: 'Straight valley' },
-        { kind: 'line', colour: LINEAMENT_RIDGE, label: 'Straight ridge' },
-        { kind: 'line', colour: PLAN_LINE, label: 'Profiling line' },
-        { kind: 'circle', colour: PLAN_LINE, label: 'Proposed sounding' },
-        { kind: 'line', colour: PLAN_RING, dash: '2 2', label: 'Separation ring' },
-        { kind: 'line', colour: PLAN_RADIUS, dash: '5 3', label: 'Service radius' }],
-      bar: null,
+      key: key, bar: null,
     });
   }

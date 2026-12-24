@@ -1,19 +1,23 @@
-"""Regional context maps: geological setting and administrative location.
+"""Regional context maps: where a site is, and the ground under it.
 
-Both maps draw from real, freely licensed datasets bundled as package
+The thematic layers are real, freely licensed datasets bundled as package
 data (see ``web/build_geodata.py`` for the reproducible preparation):
 
 - ``data/sl_geology_usgs.geojson``: the USGS Geologic Map of Africa
   (geo2_7g, Open-File Report 97-470A; public domain, 1:5,000,000
   scale) clipped to the Sierra Leone window, keeping the dataset's
   own unit codes, names, eras and colours.
-- ``data/sl_admin_geoboundaries.geojson``: national outline and
-  district polygons from geoBoundaries (CC BY 4.0). The release
-  predates the 2017 creation of Karene and Falaba districts.
+- ``data/sl_hydrogeology_bgs.geojson``: aquifer type and productivity from
+  the BGS Africa Groundwater Atlas (OR/21/063, CC BY-SA 4.0).
+- ``data/sl_boundaries_cod_ab.topojson``: the country, its sixteen districts
+  and its chiefdoms as they are today, from the common operational dataset
+  OCHA keeps with Statistics Sierra Leone (CC BY 3.0 IGO), prepared by
+  ``web/build_basemap.py``.
 
-Every figure carries the attribution of its sources. Both loaders
-accept a replacement GeoJSON path, so newer or survey grade data can
-be dropped in without code changes.
+Every map is drawn over the bundled ground - coast, relief, rivers, roads
+and towns - by :mod:`.basemap`, and carries the attribution of its sources.
+The loaders accept a replacement GeoJSON path, so newer or survey grade data
+can be dropped in without code changes.
 """
 
 from __future__ import annotations
@@ -22,10 +26,11 @@ import csv
 import functools
 import io
 import math
-import textwrap
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -33,26 +38,42 @@ from matplotlib.patches import PathPatch
 from matplotlib.path import Path as MplPath
 
 from .._geometry import RingIndex, point_in_ring
-from .._resources import bundled_json, bundled_text
+from .._resources import bundled_boundaries, bundled_json, bundled_text
 from ..config import HouseStyle
 from ..coverage import (
     CHIEFDOM_EDGE_TOLERANCE_M,
+    POPULATION_CREDIT,
+    _ring_distances_m,
     load_service_classes,
     nearest_chiefdom_index,
     service_class_of,
 )
 from ..models import SiteMetadata
-from .lithology import LITHOLOGY_CREDIT, lithology_for, region_of  # noqa: F401
-from ..plotting import figure_context, save_figure
+from ..plotting import figure_context
+from ..text import phrase
+from ..waterpoints import WPDX_CREDIT
 from . import cartography as carto
+from .basemap import (
+    ADMIN_CREDIT,
+    Box,
+    Key,
+    Line,
+    MapSheet,
+    country_box,
+    credits_for_ground,
+    cut_path,
+    in_box,
+    key_for_ground,
+    marker_style,
+    on_known_ground,
+    style_colour,
+    window_box,
+)
+from .lithology import LITHOLOGY_CREDIT, lithology_for, region_of  # noqa: F401
 
 GEOLOGY_CREDIT = "Geology: USGS Geologic Map of Africa (1:5M), public domain"
 HYDRO_CREDIT = (
     "Hydrogeology: BGS Africa Groundwater Atlas (OR/21/063), CC BY-SA 4.0"
-)
-ADMIN_CREDIT = (
-    "Boundaries: geoBoundaries, CC BY 4.0 (predates the 2017 "
-    "Karene and Falaba districts)"
 )
 
 # Order for the geology legend, oldest last.
@@ -82,25 +103,31 @@ class AdminArea:
     name: str
     rings: list[np.ndarray] = field(default_factory=list)
     district: str = ""  # parent district, for ADM3 chiefdoms
-    # The name as people write it. The bundled chiefdom layer truncates
-    # names to fifteen characters ("Sanda Magbolont", "Bureh Kasseh Ma"),
-    # and those went onto client maps; ``name`` stays the layer's key that
-    # every crosswalk joins on, and this is what is printed.
-    display_name: str = ""
-
-    @property
-    def label(self) -> str:
-        return self.display_name or self.name
     # interior rings per part, aligned with ``rings``. Only the point tests
     # use them: Nongowa encloses Kenema Town, and ignoring the hole labelled
     # every site in the town with the rural chiefdom around it.
     holes: list[list[np.ndarray]] = field(default_factory=list)
 
     @property
+    def label(self) -> str:
+        """The name as a map writes it: see :func:`chiefdom_label`."""
+        return chiefdom_label(self.name)
+
+    @property
     def label_point(self) -> tuple[float, float]:
         """Centroid of the largest ring (shoelace)."""
         best = max(self.rings, key=lambda r: abs(_ring_area(r)))
         return _ring_centroid(best)
+
+
+def chiefdom_label(name: str) -> str:
+    """A chiefdom's name without the district two of a name are told apart by.
+
+    There is a Koya in Kenema and another in Port Loko, so the layer calls
+    them "Koya (Kenema)" and "Koya (Port Loko)". A map shows the district
+    already.
+    """
+    return name.partition(" (")[0]
 
 
 def _ring_area(ring: np.ndarray) -> float:
@@ -192,11 +219,15 @@ def load_hydrogeology(path: str | Path | None = None) -> list[GeologyUnit]:
 
 
 def load_admin(path: str | Path | None = None) -> tuple[AdminArea, list[AdminArea]]:
-    """The national outline and the district polygons."""
-    data = _read_geojson("sl_admin_geoboundaries.geojson", path)
+    """The national outline and the sixteen district polygons."""
+    if path is None:
+        features = [*bundled_boundaries("country")["features"],
+                    *bundled_boundaries("districts")["features"]]
+    else:
+        features = _read_geojson("", path).get("features", [])
     outline: AdminArea | None = None
     districts: list[AdminArea] = []
-    for feature in data.get("features", []):
+    for feature in features:
         props = feature.get("properties", {})
         geom = feature.get("geometry", {})
         polys = (
@@ -223,25 +254,11 @@ def district_of(
 ) -> str:
     """The district containing a point, as the districts are today.
 
-    The answer is the chiefdom's, from :func:`chiefdom_of`: the point is
-    placed in its chiefdom - in the seam beside one, if that is where it
-    fell - and the chiefdom's current district read from the crosswalk.
-    Kamakwie used to come back as Bombali, and the app pre-filled that
-    district and its province without a word.
-
-    A point no chiefdom holds no longer falls back to the bundled district
-    polygons. Those predate the 2017 split, so the fallback answered with a
-    district that no longer exists where the point was - Koinadugu for
-    ground that is now Falaba - or with the district on the wrong side of a
-    seam, while the coverage lookups answered the same point with nothing
-    (ROADMAP data-ingestion-7). One lookup, one answer, and where there is
-    no basis for one, none.
-
-    Returns an empty string when no chiefdom is near enough to place the
-    point (offshore, across the border, wrong coordinates, or ground the
-    layer does not carry). A replacement district layer passed as
-    ``admin_path`` is still read as given: it is the caller's own layer and
-    the crosswalk says nothing about it.
+    The answer is the chiefdom's, from :func:`chiefdom_of`: one lookup, one
+    answer, and the same one the coverage tables use. Returns an empty
+    string when no chiefdom is near enough to place the point (offshore,
+    across the border, wrong coordinates). A replacement district layer
+    passed as ``admin_path`` is read as given: it is the caller's own layer.
     """
     if admin_path is None:
         return chiefdom_of(lat, lon)[1]
@@ -249,39 +266,55 @@ def district_of(
     return hit.name if hit is not None else ""
 
 
+def _plain_name(written: str) -> str:
+    """A name by its letters and digits alone, which is how two are compared:
+    a sheet has "Dembelia-Sinkunia" and the census "Loko Masama"."""
+    return re.sub(r"[^a-z0-9]", "", (written or "").lower())
+
+
 @functools.lru_cache(maxsize=1)
-def chiefdom_full_names() -> dict[str, str]:
-    """Layer name -> full name, for the chiefdoms the layer truncated."""
-    text = bundled_text("sl_chiefdom_names.csv")
-    return {
-        row["layer_name"].strip(): row["full_name"].strip()
-        for row in csv.DictReader(io.StringIO(text))
-    }
+def _written_names() -> tuple[tuple[str, str, str], ...]:
+    """The other ways a chiefdom is written: ``(as written, chiefdom, basis)``.
 
-
-def canonical_chiefdom(name: str) -> str:
-    """The layer's key for a chiefdom written either way.
-
-    An operator typing "Sanda Magbolontor", the chiefdom's name, used to
-    get the district window instead of the chiefdom, because the layer
-    only knew "Sanda Magbolont".
+    The census spells some its own way, the boundary release cuts some
+    short, and the chiefdoms split in 2017 still stand on older sheets
+    under the name of the whole.
     """
-    wanted = (name or "").strip().lower()
+    text = bundled_text("sl_chiefdom_names.csv")
+    return tuple(
+        (_plain_name(row["written"]), row["chiefdom"].strip(), row["basis"].strip())
+        for row in csv.DictReader(io.StringIO(text))
+    )
+
+
+def chiefdoms_named(written: str, district: str = "") -> tuple[str, ...]:
+    """The chiefdoms of today a written name covers, in the layer's order.
+
+    Usually one. "Makari Gbanti" was split in 2017 and is two, and a chiefdom
+    split then is all of its parts, whatever district each is in today.
+    "Koya" is three chiefdoms in three districts, and ``district``, as the
+    sheet gives it, says which. Empty when nothing answers to the name, or
+    nothing in the district stated: the map is then the district's.
+    """
+    wanted = _plain_name(written)
     if not wanted:
-        return ""
-    for layer_name, full in chiefdom_full_names().items():
-        if wanted in (layer_name.lower(), full.lower()):
-            return layer_name
-    return (name or "").strip()
+        return ()
+    areas = _cached_chiefdoms()
+    listed = {name: basis for other, name, basis in _written_names() if other == wanted}
+    if not listed:
+        return tuple(area.name for area in areas if _plain_name(area.name) == wanted)
+    found = [area for area in areas if area.name in listed]
+    # a district the layer does not know says nothing of where the site is
+    there = {area.district for area in areas} & set(_district_named(district)[1])
+    if there and "before 2017" not in listed.values():
+        found = [area for area in found if area.district in there]
+    return tuple(area.name for area in found)
 
 
 def load_chiefdoms(path: str | Path | None = None) -> list[AdminArea]:
-    """The chiefdom (ADM3) polygons, each carrying its parent district.
-
-    From geoBoundaries (gbOpen, CC BY 4.0), simplified for bundling.
-    """
-    data = _read_geojson("sl_chiefdoms_geoboundaries.geojson", path)
-    full_names = chiefdom_full_names()
+    """The chiefdom (ADM3) polygons as they are today, each with its district."""
+    data = (bundled_boundaries("chiefdoms") if path is None
+            else _read_geojson("", path))
     areas: list[AdminArea] = []
     for feature in data.get("features", []):
         props = feature.get("properties", {})
@@ -303,7 +336,6 @@ def load_chiefdoms(path: str | Path | None = None) -> list[AdminArea]:
                     rings=rings,
                     district=props.get("district", ""),
                     holes=holes,
-                    display_name=full_names.get(props.get("name", ""), ""),
                 )
             )
     return areas
@@ -315,21 +347,15 @@ def chiefdom_of(
     """The chiefdom and its district containing a point.
 
     Returns ``(chiefdom, district)`` or ``("", "")`` when no chiefdom is
-    near the point. The district is the current one from the crosswalk
-    (Karene and Falaba included), not the pre-2017 parent the boundary
-    release carried.
+    near the point.
 
-    A point inside no ring is placed on the chiefdom whose ring is nearest,
-    when that ring is within :data:`CHIEFDOM_EDGE_TOLERANCE_M`. The rings
-    were simplified one at a time, so two that were one shared border no
-    longer meet and leave a seam of ground in no chiefdom at all; a point
-    there is on a border, metres from the chiefdom it is being refused.
-    Anything further out gets nothing: the ground the layer does not carry -
-    the withheld Maforki wedge in Kono is 20 km2 of it - is ground this
-    toolkit cannot place, and saying so is the honest answer (ROADMAP
-    data-ingestion-7).
+    The bundled rings share their borders exactly, so inside the country
+    there is no gap between two of them. The shore is where a point can
+    still fall just outside: a village on a beach is metres from the drawn
+    coast, and it is placed on the chiefdom whose ring is nearest when that
+    is within :data:`CHIEFDOM_EDGE_TOLERANCE_M`. Anything further out gets
+    nothing, and saying so is the honest answer (ROADMAP data-ingestion-7).
     """
-    current = _current_district_of_chiefdom() if path is None else {}
     if path is None:
         areas, index = _cached_chiefdoms(), _cached_chiefdom_index()
     else:
@@ -339,14 +365,14 @@ def chiefdom_of(
     # honoured: Kenema Town is a hole in Nongowa
     hit = index.locate(lon, lat)
     if hit is not None:
-        return hit.label, current.get(hit.name, hit.district)
+        return hit.name, hit.district
     near = nearest_chiefdom_index(
         lon, lat, (area.rings for area in areas), CHIEFDOM_EDGE_TOLERANCE_M
     )
     if near is None:
         return "", ""
     area = areas[near]
-    return area.label, current.get(area.name, area.district)
+    return area.name, area.district
 
 
 @functools.lru_cache(maxsize=1)
@@ -366,19 +392,14 @@ def near_districts(
 ) -> bool:
     """Whether a point is inside, or within ``tolerance_m`` of, these districts.
 
-    A district is the chiefdoms the crosswalk puts in it today, the same
-    rings :func:`chiefdom_of` places a point by, and the distance is to the
-    ring as a line, measured as the seam lookup measures it. Containment is
-    asked as well as distance because the rings were simplified one at a
-    time and can overlap along a shared border: a point in the overlap is
-    inside both districts as drawn, even though :func:`chiefdom_of` can only
-    return the first.
+    A district is its chiefdoms, the same rings :func:`chiefdom_of` places a
+    point by, and the distance is to the ring as a line, measured as the
+    seam lookup measures it.
     """
-    current = _current_district_of_chiefdom()
     wanted = set(districts)
     rings = []
     for area in _cached_chiefdoms():
-        if current.get(area.name, area.district) not in wanted:
+        if area.district not in wanted:
             continue
         for i, ring in enumerate(area.rings):
             inner = area.holes[i] if i < len(area.holes) else []
@@ -400,26 +421,7 @@ def _unit_patch(unit: GeologyUnit, **kwargs):
     """
     if not unit.holes:
         return plt.Polygon(unit.ring, closed=True, **kwargs)
-    vertices = [np.asarray(unit.ring, dtype=float)]
-    codes = [
-        [MplPath.MOVETO]
-        + [MplPath.LINETO] * (len(unit.ring) - 2)
-        + [MplPath.CLOSEPOLY]
-    ]
-    outer_sign = _ring_area(unit.ring)
-    for hole in unit.holes:
-        ring = np.asarray(hole, dtype=float)
-        if len(ring) < 3:
-            continue
-        # a hole must wind against its outer ring or it fills solid
-        if (_ring_area(ring) > 0) == (outer_sign > 0):
-            ring = ring[::-1]
-        vertices.append(ring)
-        codes.append(
-            [MplPath.MOVETO] + [MplPath.LINETO] * (len(ring) - 2) + [MplPath.CLOSEPOLY]
-        )
-    path = MplPath(np.concatenate(vertices), np.concatenate(codes).tolist())
-    return PathPatch(path, **kwargs)
+    return PathPatch(cut_path(unit.ring, unit.holes), **kwargs)
 
 
 def _point_in_unit(lon: float, lat: float, unit: GeologyUnit) -> bool:
@@ -457,23 +459,51 @@ def aquifer_unit_at(lat: float, lon: float,
     return None
 
 
-@functools.lru_cache(maxsize=1)
-def _foreign_land_rings() -> tuple:
-    """Polygons of the geology layer that lie beyond the border.
+#: The codes the two layers give a river, a lake or an estuary.
+_WATER_CODES = frozenset({"H2O", "n/a"})
 
-    The toolkit bundles no outline of Guinea or Liberia; the USGS layer
-    covers the whole window and has no polygon over the sea, so its
-    units are what tells land across the border from the Atlantic.
+#: How far from a site its nearest unit is still named, in km. The coastal
+#: units stop as much as 5.4 km short of a village on the coast; the next
+#: ones, on the Banana and the Turtle Islands, are 9 km and more from any
+#: rock mapped.
+NEAREST_UNIT_KM = 6.0
+
+
+def _without_water(units: list[GeologyUnit]) -> list[GeologyUnit]:
+    """The rocks or the aquifers of a layer. Both layers also carry areas they
+    call water, up to 5 km wide along the rivers and most of it dry land: a
+    town on one was said to stand on "Surface water"."""
+    return [unit for unit in units if unit.glg not in _WATER_CODES]
+
+
+def _nearest_unit(units: list[GeologyUnit], lat: float,
+                  lon: float) -> tuple[GeologyUnit, float] | None:
+    """The unit under a point, or the nearest within ``NEAREST_UNIT_KM``, and
+    how far off it is in km: 0 where the point is on it."""
+    point = np.array([[lon, lat]], dtype=float)
+    best: tuple[GeologyUnit, float] | None = None
+    for unit in _without_water(units):
+        if _point_in_unit(lon, lat, unit):
+            return unit, 0.0
+        km = min(float(_ring_distances_m(point, ring)[0]) for ring in (unit.ring, *unit.holes)) / 1000.0
+        if km <= NEAREST_UNIT_KM and (best is None or km < best[1]):
+            best = (unit, km)
+    return best
+
+
+def rock_near(lat: float, lon: float) -> tuple[GeologyUnit, float] | None:
+    """The USGS geology unit at a site or near it, and its distance in km.
+
+    At 1:5,000,000 the layer stops short of the shore, and it has water where
+    a wide valley is; the site is then named by the nearest rock, with its
+    distance. ``None`` where there is no rock within ``NEAREST_UNIT_KM``.
     """
-    return tuple(unit.ring for unit in load_geology())
+    return _nearest_unit(load_geology(), lat, lon)
 
 
-def foreign_land_rings(box: tuple[float, float, float, float] | None = None) -> list[np.ndarray]:
-    """The land across the border that a window can see."""
-    rings = _foreign_land_rings()
-    if box is None:
-        return list(rings)
-    return [ring for ring in rings if _ring_in_box(ring, box)]
+def aquifer_near(lat: float, lon: float) -> tuple[GeologyUnit, float] | None:
+    """The same of the BGS aquifer classes."""
+    return _nearest_unit(load_hydrogeology(), lat, lon)
 
 
 def _unit_district(unit: GeologyUnit) -> str:
@@ -564,70 +594,8 @@ def _district_named(name: str) -> tuple[str, tuple[str, ...]]:
     return district_label(written), (resolved or (written,))
 
 
-@functools.lru_cache(maxsize=1)
-def _bundled_crosswalk() -> dict[str, str]:
-    text = bundled_text("sl_chiefdom_district.csv")
-    return {
-        row["chiefdom"].strip(): row["district"].strip()
-        for row in csv.DictReader(io.StringIO(text))
-    }
-
-
-def _current_district_of_chiefdom(path: str | Path | None = None) -> dict[str, str]:
-    """Chiefdom -> the district it is in *today*.
-
-    The bundled boundary layer is geoBoundaries as released, which predates
-    the 2017 creation of Karene and Falaba, so those two districts have no
-    polygon of their own and the chiefdom polygons still name the districts
-    they were split from. This crosswalk is what knows the current answer.
-    """
-    if path is None:
-        return dict(_bundled_crosswalk())
-    text = bundled_text("sl_chiefdom_district.csv", path)
-    return {
-        row["chiefdom"].strip(): row["district"].strip()
-        for row in csv.DictReader(io.StringIO(text))
-    }
-
-
-def _district_from_chiefdoms(
-    district: str,
-    chiefdom_path: str | Path | None = None,
-    crosswalk_path: str | Path | None = None,
-) -> tuple[float, float, float] | None:
-    """Centre and radius for a district assembled from its chiefdoms.
-
-    The two districts created in 2017 are not in the boundary layer, and a
-    site in one of them would otherwise resolve to nothing at all - telling
-    a user to enter a district they had already entered, and leaving the
-    reports without an area map for two of the sixteen. Their extent is
-    recovered from the chiefdoms the crosswalk assigns to them.
-
-    The centre is the middle of the combined extent rather than the
-    centroid of the largest part: a district assembled from nine chiefdoms
-    has no single dominant ring to sit in, and the middle of the whole is
-    what frames it.
-    """
-    rings = _chiefdom_rings_of(district, chiefdom_path, crosswalk_path)
-    if not rings:
-        return None
-    return _extent_window(rings)
-
-
-def _chiefdom_rings_of(
-    district: str,
-    chiefdom_path: str | Path | None = None,
-    crosswalk_path: str | Path | None = None,
-) -> list[np.ndarray]:
-    """The rings of every chiefdom the crosswalk puts in a district today."""
-    wanted = district.strip().lower()
-    crosswalk = _current_district_of_chiefdom(crosswalk_path)
-    return [
-        ring
-        for area in load_chiefdoms(chiefdom_path)
-        if crosswalk.get(area.name, "").strip().lower() == wanted
-        for ring in area.rings
-    ]
+def _joined_names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def area_window(
@@ -643,136 +611,60 @@ def area_window(
     if lonlat is not None:
         return AreaWindow(lonlat[0], lonlat[1], radius_km or 40.0,
                           site.community or "the site", True)
-    name = canonical_chiefdom(site.chiefdom).lower()
-    if name:
-        for area in load_chiefdoms(chiefdom_path):
-            if area.name.strip().lower() == name:
-                lon, lat = area.label_point
-                return AreaWindow(lon, lat,
-                                  max(_ring_span_km(area.rings) * 1.35, 12.0),
-                                  f"{area.label} chiefdom", False)
+    named = set(chiefdoms_named(site.chiefdom, site.district))
+    written = (site.chiefdom or "").strip().lower()
+    areas = [area for area in load_chiefdoms(chiefdom_path)
+             if area.name in named or (written and area.name.strip().lower() == written)]
+    if len(areas) == 1:
+        lon, lat = areas[0].label_point
+        return AreaWindow(lon, lat,
+                          max(_ring_span_km(areas[0].rings) * 1.35, 12.0),
+                          f"{areas[0].label} chiefdom", False)
+    if areas:
+        # a chiefdom split since the sheet was printed, all of its parts; or a
+        # name two chiefdoms share on a sheet that gives no district
+        lon, lat, span = _extent_window([r for area in areas for r in area.rings])
+        labels = [area.label for area in areas]
+        if len(set(labels)) < len(labels):
+            labels = [area.name for area in areas]
+        return AreaWindow(lon, lat, max(span * 1.35, 12.0),
+                          f"{_joined_names(labels)} chiefdoms", False)
     label, names = _district_named(site.district)
     if not names:
         return None
     _, districts = load_admin(admin_path)
     by_name = {area.name.strip().lower(): area for area in districts}
-    if len(names) == 1 and names[0].lower() in by_name:
-        area = by_name[names[0].lower()]
-        lon, lat = area.label_point
-        return AreaWindow(lon, lat,
-                          max(_ring_span_km(area.rings) * 1.2, 20.0),
-                          label, False)
-    # Karene and Falaba postdate the boundary release, so they are
-    # assembled from their chiefdoms rather than looked up; a region is its
-    # districts together, framed on the middle of the whole as an assembled
-    # district is, because no one part of it is the centre.
-    rings: list[np.ndarray] = []
-    for name in names:
-        area = by_name.get(name.lower())
-        rings.extend(area.rings if area is not None
-                     else _chiefdom_rings_of(name, chiefdom_path))
-    if not rings:
+    homes = [by_name[name.lower()] for name in names if name.lower() in by_name]
+    if not homes:
         return None
-    lon, lat, span = _extent_window(rings)
+    if len(homes) == 1:
+        lon, lat = homes[0].label_point
+        return AreaWindow(lon, lat,
+                          max(_ring_span_km(homes[0].rings) * 1.2, 20.0),
+                          label, False)
+    # a region is its districts together, framed on the middle of the whole,
+    # because no one part of it is the centre
+    lon, lat, span = _extent_window([r for area in homes for r in area.rings])
     return AreaWindow(lon, lat, max(span * 1.2, 20.0), label, False)
 
 
-def _mask_outside_country(ax, outline: AdminArea, style: HouseStyle,
-                          fill: str | None = None):
-    """White out everything beyond the national boundary.
+def _local_box(window: AreaWindow) -> Box:
+    """The ground a local map covers.
 
-    A compound path (a large rectangle with the country rings as
-    holes, even-odd filled) hides the neighbouring countries' geology
-    without needing polygon clipping.
+    A position off the bundled ground has no such map: nothing is known
+    there, and drawn all the same it was a blank sea named the Atlantic
+    Ocean, in the middle of Ivory Coast. It is a zone typed wrongly that
+    puts a site there, so that is what is said in place of the map.
     """
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    pad = 2.0
-    rect = np.array(
-        [
-            [x0 - pad, y0 - pad], [x1 + pad, y0 - pad],
-            [x1 + pad, y1 + pad], [x0 - pad, y1 + pad],
-            [x0 - pad, y0 - pad],
-        ]
-    )
-    vertices = [rect]  # counter-clockwise outer rectangle
-    codes = [
-        [MplPath.MOVETO] + [MplPath.LINETO] * (len(rect) - 2) + [MplPath.CLOSEPOLY]
-    ]
-    for ring in outline.rings:
-        # holes must wind opposite to the outer ring or they fill solid
-        hole = ring[::-1] if _ring_area(ring) > 0 else ring
-        vertices.append(hole)
-        codes.append(
-            [MplPath.MOVETO] + [MplPath.LINETO] * (len(hole) - 2) + [MplPath.CLOSEPOLY]
-        )
-    compound = MplPath(
-        np.concatenate(vertices), np.concatenate(codes).tolist()
-    )
-    # Filled with sea rather than with the page. This compound path is what
-    # stops a geological unit running on across the Atlantic, and while it
-    # was painted the background colour it also painted out the sea drawn
-    # underneath it - so every coastal map came back with the country in a
-    # white void, which is what made them look unfinished.
-    mask = PathPatch(compound, facecolor=fill or style.background,
-                     edgecolor="none", zorder=4)
-    ax.add_patch(mask)
-    return mask
+    if not on_known_ground(window.lon, window.lat):
+        from ..ingestion.checks import outside_country_sentence
 
-
-def _paint_foreign_land(ax, mask, box) -> None:
-    """Guinea and Liberia in the paper tone over the sea mask.
-
-    The mask paints everything outside the country as sea so that no
-    unit runs on across the Atlantic; the land across the border is then
-    put back, clipped to the mask so nothing lands inside the country.
-    """
-    for ring in foreign_land_rings(box):
-        patch = plt.Polygon(ring, closed=True, facecolor=carto.FOREIGN_LAND,
-                            edgecolor="none", zorder=4.2)
-        ax.add_patch(patch)
-        patch.set_clip_path(mask)
-
-
-def style_background(ax) -> str:
-    """The figure's own background colour, for text plates drawn over data."""
-    return ax.figure.get_facecolor()
-
-
-def _geo_axes_finish(ax, mean_lat: float, credit: str) -> float:
-    """Aspect, graticule, scale bar, north arrow and attribution.
-
-    Every map in the package ends here, so the furniture is the same on
-    all of them - which is the point. It used to be open-coded in three
-    files with three sets of numbers, and the same site came out looking
-    like three different maps depending on which function drew it.
-    """
-    ax.set_aspect(1.0 / math.cos(math.radians(mean_lat)))
-    carto.graticule(ax)
-    carto.scale_bar(ax, mean_lat)
-    carto.north_arrow(ax)
-    below = carto.attribution(ax, credit)
-    carto.neatline(ax)
-    ax.set_xlabel("")
-    ax.set_ylabel("")
-    return below
-
-
-def _mark_site(ax, site: SiteMetadata, color: str) -> tuple[float, float] | None:
-    lonlat = _site_lonlat(site)
-    if lonlat is None:
-        return None
-    lon, lat = lonlat
-    ax.plot(lon, lat, marker="*", ms=16, mfc=color, mec="white", mew=1.2,
-            zorder=8)
-    ax.annotate(site.community or "Site", xy=(lon, lat), xytext=(8, 8),
-                textcoords="offset points", fontsize=9, fontweight="bold",
-                color=color, zorder=8)
-    return lonlat
+        raise ValueError(outside_country_sentence(window.lat, window.lon))
+    return window_box(window.lon, window.lat, window.radius_km)
 
 
 def _ring_meets_country(ring: np.ndarray, country: list[np.ndarray],
-                        holes: tuple = ()) -> bool:
+                        holes: tuple = (), box: Box | None = None) -> bool:
     """Does this unit polygon cover any ground inside Sierra Leone?
 
     The bundled layers are clipped to a rectangle, not to the border, so
@@ -788,32 +680,65 @@ def _ring_meets_country(ring: np.ndarray, country: list[np.ndarray],
     outlines cross without either carrying a vertex inside the other,
     which no polygon pair in these layers does. A border vertex in one of
     the unit's ``holes`` is not inside the unit - some other unit covers
-    that ground - which is how the browser's ``meetsOutline`` reads it.
+    that ground - which is how the browser's ``unitShows`` reads it.
+
+    With a ``box`` it is asked of the ground inside that window alone, of
+    which the corners of the window and the places where an outline leaves
+    it are points too. A unit that is in the window out at sea or across the
+    border, and in the country somewhere else, is not on that map.
     """
-    extent = (ring[:, 0].min(), ring[:, 1].min(),
-              ring[:, 0].max(), ring[:, 1].max())
-    unit_path = MplPath(ring)
-    for border in country:
-        if (border[:, 0].max() < extent[0] or border[:, 0].min() > extent[2]
-                or border[:, 1].max() < extent[1]
-                or border[:, 1].min() > extent[3]):
+    rings = (ring, *holes)
+    if _covered(country, _outline_in(rings, box)).any() or _covered(rings, _outline_in(country, box)).any():
+        return True
+    if box is None:
+        return False
+    corners = np.array([(x, y) for x in (box[0], box[2]) for y in (box[1], box[3])])
+    return bool((_covered(country, corners) & _covered(rings, corners)).any())
+
+
+def _outline_in(rings: Iterable[np.ndarray], box: Box | None) -> np.ndarray:
+    """The points of some outlines in a window, and those where they leave it."""
+    points = [np.empty((0, 2))]
+    for ring in rings:
+        if box is None:
+            points.append(ring)
             continue
-        if MplPath(border).contains_points(ring).any():
-            return True
-        inside = unit_path.contains_points(border)
-        for hole in holes:
-            inside &= ~MplPath(hole).contains_points(border)
-        if inside.any():
-            return True
-    return False
+        points.append(ring[(ring[:, 0] > box[0]) & (ring[:, 0] < box[2])
+                           & (ring[:, 1] > box[1]) & (ring[:, 1] < box[3])])
+        for axis, limit in ((0, box[0]), (1, box[1]), (0, box[2]), (1, box[3])):
+            crosses = (ring[:-1, axis] < limit) != (ring[1:, axis] < limit)
+            start, end = ring[:-1][crosses], ring[1:][crosses]
+            share = (limit - start[:, axis]) / (end[:, axis] - start[:, axis])
+            at, other = start + share[:, None] * (end - start), 1 - axis
+            points.append(at[(at[:, other] > box[other]) & (at[:, other] < box[other + 2])])
+    return np.vstack(points)
 
 
-def _unmapped_land_in_view(
-    outline: AdminArea,
-    units: list[GeologyUnit],
-    box: tuple[float, float, float, float],
-    samples: int = 56,
-) -> bool:
+def _covered(rings: Iterable[np.ndarray], points: np.ndarray) -> np.ndarray:
+    """Which of the points lie in these outlines, one inside another being a hole in it."""
+    on = np.zeros(len(points), dtype=bool)
+    if len(points):
+        west, south, east, north = *points.min(axis=0), *points.max(axis=0)
+        for ring in rings:
+            if (ring[:, 0].max() >= west and ring[:, 0].min() <= east
+                    and ring[:, 1].max() >= south and ring[:, 1].min() <= north):
+                on ^= MplPath(ring).contains_points(points)
+    return on
+
+
+#: The points a side at which a map is asked for ground that is not mapped:
+#: about a millimetre apart on the printed page.
+_ASKED = 160
+
+
+def _clear_of_the_frame(box: Box) -> Box:
+    """A window without the half millimetre at its edge that the line of the
+    frame is drawn over: what lies there alone is not on the map."""
+    across, up = (box[2] - box[0]) / _ASKED / 2, (box[3] - box[1]) / _ASKED / 2
+    return box[0] + across, box[1] + up, box[2] - across, box[3] - up
+
+
+def _unmapped_land_in_view(outline: AdminArea, units: list[GeologyUnit], box: Box) -> bool:
     """Is there ground in view that the source layer draws no polygon for?
 
     The bundled layers stop short of the coast in places - the Bullom
@@ -822,30 +747,76 @@ def _unmapped_land_in_view(
     reader guessing whether it is sea, a gap, or a unit whose colour they
     have misread, so the key has to carry it. Only when it is actually on
     screen, though: a window over the interior has no gaps in it and a
-    legend entry for something not on the map is its own small lie.
+    legend entry for something not on the map is its own small lie. The
+    points are close enough to find the strips left open between two rocks.
     """
-    xs = np.linspace(box[0], box[2], samples)
-    ys = np.linspace(box[1], box[3], samples)
+    x0, y0, x1, y1 = _clear_of_the_frame(box)
+    xs = np.linspace(x0, x1, _ASKED)
+    ys = np.linspace(y0, y1, _ASKED)
     grid = np.meshgrid(xs, ys)
     pts = np.column_stack([grid[0].ravel(), grid[1].ravel()])
-    land = np.zeros(len(pts), dtype=bool)
-    for ring in outline.rings:
-        land |= MplPath(ring).contains_points(pts)
-    for parts in outline.holes:
-        for hole in parts:
-            land &= ~MplPath(hole).contains_points(pts)
-    if not land.any():
-        return False
+    # the units first: their outlines are short, the country's is long, and
+    # it is then asked at the few points that no unit covers
     for unit in units:
         covered = MplPath(unit.ring).contains_points(pts)
         # ground a hole cuts out is not covered by this unit, so it stays in
         # the running as ground the layer maps nothing for
         for hole in unit.holes:
             covered &= ~MplPath(hole).contains_points(pts)
-        land &= ~covered
-        if not land.any():
-            return False
-    return True
+        pts = pts[~covered]
+    land = np.zeros(len(pts), dtype=bool)
+    for ring in outline.rings:
+        land |= MplPath(ring).contains_points(pts)
+    for parts in outline.holes:
+        for hole in parts:
+            land &= ~MplPath(hole).contains_points(pts)
+    return bool(land.any())
+
+
+def _units_in_view(units: list[GeologyUnit], outline: AdminArea, box: Box) -> list[GeologyUnit]:
+    """The units that cover ground of the country inside a window. What the
+    layers call water is no unit: left out, it shows as land they do not map,
+    with the real river on it."""
+    box = _clear_of_the_frame(box)
+    return [unit for unit in _without_water(units)
+            if _ring_in_box(unit.ring, box)
+            and _ring_meets_country(unit.ring, outline.rings, unit.holes, box)]
+
+
+def _unit_keys(units: list[GeologyUnit], outline: AdminArea, box: Box, district: str | None,
+               credit: str, *, name_lithology: bool = True, label_with_code: bool = True,
+               source_colours: bool = False) -> tuple[list[Key], list[str], list[str]]:
+    """The key of the units in a window, the notes it needs and its credits.
+
+    A unit is called what the rock is, where the crosswalk knows; by the
+    source's own wording where it does not, because a guess in a key is worse
+    than a coarse truth. The crosswalk is scoped by where the polygon is, not
+    by the site's ``district``. The youngest comes first and the basement
+    last, and then the land the source draws nothing for, named rather than
+    left as an unexplained tint.
+    """
+    keys: dict[str, tuple[tuple[int, str], Key]] = {}
+    notes: list[str] = []
+    named = False
+    for unit in units:
+        rock = lithology_for(unit.glg, _unit_district(unit) or district) if name_lithology else None
+        label = f"{unit.unit} ({unit.glg})" if label_with_code and unit.glg else unit.unit
+        if rock is not None:
+            named = True
+            label, note = rock.legend_label(unit.unit, unit.glg), rock.provenance_note(unit.unit)
+            if note and note not in notes:
+                notes.append(note)
+        era = _ERA_ORDER.index(unit.era) if unit.era in _ERA_ORDER else 99
+        keys.setdefault(label, ((era, unit.glg), Key(
+            label, "area", carto.geology_colour(unit.glg, unit.color, source_colours))))
+    if _unmapped_land_in_view(outline, units, box):
+        gap = phrase("maps.key_not_mapped")
+        keys[gap] = ((100, "~"), Key(gap, "area", carto.NOT_MAPPED))
+        notes.append(phrase("maps.note_not_mapped"))
+    credits = [credit] if keys else []
+    if named:
+        credits.append(LITHOLOGY_CREDIT)
+    return [key for _, key in sorted(keys.values(), key=lambda row: row[0])], notes, credits
 
 
 def _plot_units_map(
@@ -875,147 +846,79 @@ def _plot_units_map(
     # Precambrian formations alongside the two units actually under the
     # site, and a reader has no way to tell which two those were.
     window = area_window(site, radius_km, admin_path) if radius_km else None
-    if window is not None:
-        dlat = window.radius_km / 111.32
-        dlon = window.radius_km / (111.32 * math.cos(math.radians(window.lat)))
-        box = (window.lon - dlon, window.lat - dlat,
-               window.lon + dlon, window.lat + dlat)
-    else:
-        all_pts = np.concatenate(outline.rings)
-        box = (all_pts[:, 0].min() - 0.15, all_pts[:, 1].min() - 0.12,
-               all_pts[:, 0].max() + 0.15, all_pts[:, 1].max() + 0.12)
-    in_view = [unit for unit in units
-               if _ring_in_box(unit.ring, box)
-               and _ring_meets_country(unit.ring, outline.rings, unit.holes)]
+    box = _local_box(window) if window is not None else country_box()
+    in_view = _units_in_view(units, outline, box)
     # None, not "": an unknown district is not the interior, and the
     # crosswalk treats the two differently
     district = (site.district if site is not None else "") or None
+    keys, notes, credits = _unit_keys(
+        in_view, outline, box, district, credit, name_lithology=name_lithology,
+        label_with_code=label_with_code, source_colours=prefer_source_colours)
+    # the Rokel River Group belt sits inside the USGS Precambrian polygon,
+    # which the 1:5M map does not separate from the granite around it; the
+    # aquifer map beside this one shows the belt as fracture flow in indurated
+    # sediments, and a reader comparing the two was given nothing to reconcile
+    # them with
+    if (name_lithology and any(u.glg == "pCm" for u in in_view)
+            and region_of(district) in ("coastal plain", "north and centre")):
+        notes.append(
+            "The Precambrian polygon here spans both the Leonean "
+            "granite-gneiss and the Rokel River Group belt (Port Loko, "
+            "Kambia, Moyamba, Tonkolili), which the 1:5,000,000 map does "
+            "not separate; the aquifer map shows the belt as fracture flow "
+            "in indurated sediments."
+        )
+    # the window that was drawn, not the one that was asked for: a radius the
+    # site could not be placed in falls back to the national map, and a
+    # national map carrying "4% of this 60 km window" is a figure asserting
+    # something that is not on it
+    caveat = _scale_caveat(window.radius_km if window is not None else None,
+                           source_scale, publisher_note)
+    if keys and caveat:
+        notes.append(caveat)
+    elif window is not None and not keys:
+        # none of the country is in the window, and no unit is on the map
+        from ..ingestion.checks import outside_country_sentence
 
+        notes.append(outside_country_sentence(window.lat, window.lon))
+    if title is None:
+        if window is not None:
+            title = f"Local {scope_word.lower()} setting - {window.label}"
+            if not window.exact:
+                title += " (no site position recorded)"
+        elif site is not None and (site.community or ""):
+            title = f"{scope_word} map - {site.community}"
+        else:
+            title = f"{scope_word} map of Sierra Leone"
+
+    own = _own_lines(admin_path)
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, 5.8))
-        ax.set_xlim(box[0], box[2])
-        ax.set_ylim(box[1], box[3])
-        carto.sea_and_neighbours(ax, outline.rings, carto.NOT_MAPPED)
-        legend_handles: dict[str, PathPatch] = {}
-        legend_order: dict[str, tuple[int, str]] = {}
-        notes: list[str] = []
+        sheet = MapSheet(
+            box, style, title=title, notes=notes, key_title=legend_title if keys else "",
+            credits=[*credits, *credits_for_ground(box, ("district",), named=True, thematic=True, own=own)],
+            key=[*keys, *key_for_ground(box, ("district",), thematic=True, own=own)],
+        )
+        sheet.ground(land=carto.NOT_MAPPED)
         for unit in in_view:
-            patch = _unit_patch(
+            sheet.lay(_unit_patch(
                 unit,
-                facecolor=carto.geology_colour(unit.glg, unit.color,
-                                               prefer_source_colours),
+                facecolor=carto.geology_colour(unit.glg, unit.color, prefer_source_colours),
                 edgecolor=carto.LINES["contact"].color,
                 lw=carto.LINES["contact"].width, zorder=2,
-            )
-            ax.add_patch(patch)
-            # what the rock is, where the crosswalk knows; the source's own
-            # wording where it does not, because a guess in a key is worse
-            # than a coarse truth. Scoped by where the polygon is, not by
-            # the site's district.
-            rock = (lithology_for(unit.glg, _unit_district(unit) or district)
-                    if name_lithology else None)
-            if rock is not None:
-                label = rock.legend_label(unit.unit, unit.glg)
-                note = rock.provenance_note(unit.unit)
-                if note and note not in notes:
-                    notes.append(note)
-            else:
-                label = (
-                    f"{unit.unit} ({unit.glg})" if label_with_code and unit.glg
-                    else unit.unit
-                )
-            legend_handles.setdefault(label, patch)
-            era_rank = (
-                _ERA_ORDER.index(unit.era) if unit.era in _ERA_ORDER else 99
-            )
-            legend_order.setdefault(label, (era_rank, unit.glg))
-
-        # ground the source draws nothing for, named in the key rather
-        # than left as an unexplained tint
-        if _unmapped_land_in_view(outline, in_view, box):
-            gap_label = "Not mapped at this scale"
-            legend_handles[gap_label] = plt.Polygon(
-                [[box[0], box[1]]], closed=True, facecolor=carto.NOT_MAPPED,
-                edgecolor=carto.LINES["contact"].color,
-                lw=carto.LINES["contact"].width,
-            )
-            legend_order[gap_label] = (100, "~")
-            notes.append(
-                "The not-mapped tint is land inside Sierra Leone that the "
-                "source layer draws no polygon for; at this scale its "
-                "coastal units stop short of the shore."
-            )
-
-        # the Rokel River Group belt sits inside the USGS Precambrian
-        # polygon, which the 1:5M map does not separate from the granite
-        # around it; the aquifer map beside this one shows the belt as
-        # fracture flow in indurated sediments, and a reader comparing the
-        # two was given nothing to reconcile them with
-        if (name_lithology and any(u.glg == "pCm" for u in in_view)
-                and region_of(district) in ("coastal plain", "north and centre")):
-            notes.append(
-                "The Precambrian polygon here spans both the Leonean "
-                "granite-gneiss and the Rokel River Group belt (Port Loko, "
-                "Kambia, Moyamba, Tonkolili), which the 1:5,000,000 map does "
-                "not separate; the aquifer map shows the belt as fracture flow "
-                "in indurated sediments."
-            )
-
-        _mark_site(ax, site, carto.SITE) if site else None
-
-        mask = _mask_outside_country(ax, outline, style, fill=carto.SEA)
-        _paint_foreign_land(ax, mask, box)
-        for ring in outline.rings:
-            ax.plot(ring[:, 0], ring[:, 1], color=carto.COAST,
-                    lw=carto.LINES["coast"].width, zorder=5)
-
-        mean_lat = float(np.mean(ax.get_ylim()))
-        sources = f"{credit}. {ADMIN_CREDIT}"
-        if name_lithology and any(
-            lithology_for(u.glg, district) is not None for u in in_view
-        ):
-            sources = f"{credit}. {LITHOLOGY_CREDIT}. {ADMIN_CREDIT}"
-        below = _geo_axes_finish(ax, mean_lat, sources)
-        ordered = sorted(legend_handles, key=lambda k: legend_order[k])
-        # legend outside the axes so it never covers the map; the tight
-        # bounding box at save time grows the canvas around it
-        ax.legend(
-            [legend_handles[k] for k in ordered],
-            [textwrap.fill(k, 24) for k in ordered],
-            loc="upper left", bbox_to_anchor=(1.02, 1.0),
-            fontsize=6.5, framealpha=0.95, borderaxespad=0.0,
-            title=textwrap.fill(legend_title, 24), title_fontsize=7.5,
-        )
-        if title is None:
-            if window is not None:
-                scope = f"Local {scope_word.lower()} setting"
-                title = f"{scope} - {window.label}"
-                if not window.exact:
-                    title += " (no site position recorded)"
-            elif site is not None and (site.community or ""):
-                title = f"{scope_word} map - {site.community}"
-            else:
-                title = f"{scope_word} map of Sierra Leone"
-        ax.set_title(title)
-        # the window that was drawn, not the one that was asked for: a
-        # radius the site could not be placed in falls back to the
-        # national map, and a national map carrying "4% of this 60 km
-        # window" is a figure asserting something that is not on it
-        caveat = _scale_caveat(
-            window.radius_km if window is not None else None,
-            source_scale, publisher_note,
-        )
-        footnotes = [n for n in notes]
-        if caveat:
-            footnotes.append(caveat)
-        if footnotes:
-            ax.text(0.5, below - 0.012, textwrap.fill("  ".join(footnotes), 98),
-                    transform=ax.transAxes, ha="center", va="top",
-                    fontsize=6.4, color="#8A5A00")
-        fig.tight_layout()
-        if path is not None:
-            return save_figure(fig, path, style)
-        return fig
+            ))
+        sheet.reference(thematic=True, borders=("district",), own=own)
+        spots = _mark_sites(sheet, site)
+        if window is not None:
+            sheet.inset(spots)
+        sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
+        _name_sites(sheet, site)
+        sheet.district_names()
+        sheet.places(most=max(6, sheet.detail["places"] // 2))
+        sheet.river_names()
+        sheet.country_names()
+        sheet.finish()
+        return sheet.save(path)
 
 
 def plot_geological_map(
@@ -1083,47 +986,39 @@ def plot_portfolio_map(
     from ..portfolio import STATUS_COLORS, STATUS_LABELS
 
     style = style or HouseStyle()
-    outline, districts = load_admin(admin_path)
+    box = country_box()
+    off = [str(p.get("label") or "site") for p in points if not in_box(box, p["lon"], p["lat"])]
+    points = [p for p in points if in_box(box, p["lon"], p["lat"])]
+    colours = {p.get("status", "other"): STATUS_COLORS.get(p.get("status", "other"),
+                                                           STATUS_COLORS["other"])
+               for p in points}
+    own = _own_lines(admin_path)
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, 5.8))
-        all_pts = np.concatenate(outline.rings)
-        ax.set_xlim(all_pts[:, 0].min() - 0.25, all_pts[:, 0].max() + 0.2)
-        ax.set_ylim(all_pts[:, 1].min() - 0.2, all_pts[:, 1].max() + 0.15)
-        carto.sea_and_neighbours(ax, outline.rings, carto.LAND,
-                                 foreign_rings=foreign_land_rings())
-        for district in districts:
-            for ring in district.rings:
-                ax.add_patch(
-                    plt.Polygon(ring, closed=True, facecolor=carto.LAND,
-                                edgecolor=carto.DISTRICT,
-                                lw=carto.LINES["district"].width, zorder=2)
-                )
-        for ring in outline.rings:
-            ax.plot(ring[:, 0], ring[:, 1], color=carto.COAST,
-                    lw=carto.LINES["coast"].width, zorder=5)
-        handles: dict[str, object] = {}
+        sheet = MapSheet(
+            box, style, title=title,
+            credits=credits_for_ground(box, ("district",), named=True, own=own),
+            notes=[phrase("maps.note_off_the_map", names=", ".join(off))] if off else (),
+            key=[*(Key(STATUS_LABELS.get(status, status), "point", colour, edge="#FFFFFF",
+                       size=7.0) for status, colour in colours.items()),
+                 *key_for_ground(box, ("district",), own=own)],
+        )
+        sheet.ground(relief_colour=True)
+        sheet.reference(borders=("district",), own=own)
+        spots = []
         for point in points:
-            status = point.get("status", "other")
-            colour = STATUS_COLORS.get(status, STATUS_COLORS["other"])
-            handle, = ax.plot(
-                point["lon"], point["lat"], "o", ms=8, mfc=colour,
-                mec="white", mew=1.0, zorder=7,
-            )
-            handles.setdefault(status, handle)
-        _neighbour_labels(ax)
-        _geo_axes_finish(ax, float(np.mean(ax.get_ylim())), ADMIN_CREDIT)
-        if handles:
-            # the Atlantic corner: lower right is Liberia and Pujehun
-            ax.legend(
-                list(handles.values()),
-                [STATUS_LABELS.get(s, s) for s in handles],
-                loc="upper left", fontsize=7, framealpha=0.95,
-            )
-        ax.set_title(title)
-        fig.tight_layout()
-        if path is not None:
-            return save_figure(fig, path, style)
-        return fig
+            lon, lat = point["lon"], point["lat"]
+            sheet.marker(lon, lat, "o", 7.5, colours[point.get("status", "other")])
+            spots.append((lon, lat))
+        sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
+        _name_points(sheet, points)
+        sheet.district_names()
+        sheet.peaks()
+        sheet.places()
+        sheet.river_names()
+        sheet.country_names()
+        sheet.finish()
+        return sheet.save(path)
 
 
 def plot_admin_map(
@@ -1133,157 +1028,114 @@ def plot_admin_map(
     admin_path: str | Path | None = None,
     title: str | None = None,
 ):
-    """Administrative location map from the geoBoundaries polygons."""
+    """Where the site is in the country: its district, the rivers, the roads.
+
+    A site with no position has its district lit and no star, and the key
+    says why: a locator map with no locator on it is the kind of figure that
+    gets signed off by mistake. A position that is off the map is said under
+    it for the same reason.
+    """
+    from ..ingestion.checks import outside_country_sentence
+
     style = style or HouseStyle()
-    outline, districts = load_admin(admin_path)
-    home_name, home_names, home_chiefdoms = _home_district(site, districts)
+    box = country_box()
+    _, districts = load_admin(admin_path)
+    home_name, home_names = _home_district(site)
+    if title is None:
+        title = (
+            f"Location map - {site.community}"
+            + (f", {home_name} District" if home_name else "")
+            if site and site.community
+            else "Administrative map of Sierra Leone"
+        )
+    lit = [area for area in districts if area.name.strip().lower() in home_names]
+    star, notes = [], []
+    lonlat = _site_lonlat(site) if site is not None else None
+    if lonlat is not None and in_box(box, *lonlat):
+        star = [Key("Site", "point", carto.SITE, edge="#FFFFFF", marker="*", size=9.0)]
+    elif lonlat is not None:
+        notes = [outside_country_sentence(lonlat[1], lonlat[0])]
+    elif site is not None:
+        star = [Key(phrase("maps.key_no_position"), "point", "#FFFFFF", edge="#8A8A8A",
+                    marker="*", size=8.0)]
+    own = _own_lines(admin_path)
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, 5.8))
-        all_pts = np.concatenate(outline.rings)
-        ax.set_xlim(all_pts[:, 0].min() - 0.25, all_pts[:, 0].max() + 0.2)
-        ax.set_ylim(all_pts[:, 1].min() - 0.2, all_pts[:, 1].max() + 0.15)
-        # sea first, then the country laid on top of it
-        carto.sea_and_neighbours(ax, outline.rings, carto.LAND,
-                                 foreign_rings=foreign_land_rings(
-                                     (*ax.get_xlim()[:1], *ax.get_ylim()[:1],
-                                      ax.get_xlim()[1], ax.get_ylim()[1])))
-        labels, weights = [], []
-        for district in districts:
-            is_home = district.name.strip().lower() in home_names
-            for ring in district.rings:
-                ax.add_patch(
-                    plt.Polygon(
-                        ring, closed=True,
-                        facecolor=carto.LAND_HIGHLIGHT if is_home else carto.LAND,
-                        edgecolor=carto.DISTRICT,
-                        lw=carto.LINES["district"].width, zorder=2,
-                    )
-                )
-            labels.append((*district.label_point, district.name))
-            weights.append(
-                (2.0 if is_home else 1.0)
-                * max(abs(_ring_area(r)) for r in district.rings)
-            )
-        # Karene and Falaba have no polygon of their own in the layer:
-        # their chiefdoms are lit instead, and the district named once
-        # over them
-        if home_chiefdoms:
-            for area in home_chiefdoms:
-                for ring in area.rings:
-                    ax.add_patch(
-                        plt.Polygon(ring, closed=True,
-                                    facecolor=carto.LAND_HIGHLIGHT,
-                                    edgecolor=carto.CHIEFDOM,
-                                    lw=carto.LINES["chiefdom"].width, zorder=2.5)
-                    )
-            pts = np.concatenate([r for a in home_chiefdoms for r in a.rings])
-            labels.append((float(pts[:, 0].mean()), float(pts[:, 1].mean()), home_name))
-            weights.append(3.0 * max(weights) if weights else 1.0)
-        # the site star is drawn last and must not go through a name
-        reserved = []
-        if site is not None and site.latlon is not None:
-            lat, lon = site.latlon
-            dx = (ax.get_xlim()[1] - ax.get_xlim()[0]) * 0.03
-            dy = (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.03
-            reserved.append((lon - dx, lat - dy, lon + dx, lat + dy))
-        for lon, lat, name in carto.declutter(
-            labels, (*ax.get_xlim()[:1], *ax.get_ylim()[:1],
-                     ax.get_xlim()[1], ax.get_ylim()[1]),
-            min_sep_frac=0.045, priority=weights, reserved=reserved,
-        ):
-            is_home = name.strip().lower() in home_names or name == home_name
-            carto.place_label(
-                ax, lon, lat, name,
-                size=7.5 if is_home else 6.8,
-                weight="bold" if is_home else "normal",
-                color=carto.SITE if is_home else carto.INK_MUTED,
-            )
-        for ring in outline.rings:
-            ax.plot(ring[:, 0], ring[:, 1], color=carto.COAST,
-                    lw=carto.LINES["coast"].width, zorder=6)
-        if site is not None:
-            _mark_site(ax, site, carto.SITE)
-        _neighbour_labels(ax)
-        mean_lat = float(np.mean(ax.get_ylim()))
-        _geo_axes_finish(ax, mean_lat, ADMIN_CREDIT)
-        if title is None:
-            title = (
-                f"Location map - {site.community}"
-                + (f", {home_name} District" if home_name else "")
-                if site and site.community
-                else "Administrative map of Sierra Leone"
-            )
-        ax.set_title(title)
-        fig.tight_layout()
-        if path is not None:
-            return save_figure(fig, path, style)
-        return fig
+        sheet = MapSheet(
+            box, style, title=title, notes=notes,
+            credits=credits_for_ground(box, ("district",), named=True, own=own),
+            key=[
+                *star,
+                *([Key(f"{home_name} District" if len(lit) == 1 else home_name, "area",
+                       style_colour("home"), edge=style_colour("district"))] if lit else []),
+                *key_for_ground(box, ("district",), own=own),
+            ],
+        )
+        sheet.ground(relief_colour=True)
+        for area in lit:
+            sheet.polygon(area.rings, 2, facecolor=style_colour("home"), alpha=0.62, lw=0)
+        sheet.reference(borders=("district",), own=own)
+        spots = _mark_sites(sheet, site)
+        sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
+        _name_sites(sheet, site)
+        sheet.district_names(home=home_names)
+        sheet.peaks()
+        sheet.places()
+        sheet.river_names()
+        sheet.country_names()
+        sheet.finish()
+        return sheet.save(path)
 
 
-def _home_district(site, districts) -> tuple[str, set[str], list]:
-    """Which district a location map highlights, and under what name.
+def _home_district(site: SiteMetadata | None) -> tuple[str, set[str]]:
+    """Which district a location map lights, and under what name.
 
     The position decides when there is one: "Western Area" written on a
-    sheet resolves to Western Area Rural from the coordinates, and used to
-    highlight nothing while the title named a district that does not
-    exist. Without a position the written name is used, read as the area
-    window reads it: "Port Loko District" is Port Loko, "Western Area"
-    lights both halves of the peninsula, and Karene or Falaba, which the
-    boundary layer predates, light the chiefdoms the crosswalk assigns to
-    them. Returns ``(name for the title, polygon names to highlight,
-    chiefdom areas to highlight)``.
+    sheet resolves to Western Area Rural from the coordinates. Without a
+    position the written name is used, read as the area window reads it:
+    "Port Loko District" is Port Loko, and "Western Area" lights both halves
+    of the peninsula. Returns the name for the title and the districts to
+    light, in lower case.
     """
     if site is None:
-        return "", set(), []
+        return "", set()
     name = (site.district or "").strip()
     if site.latlon is not None:
-        found = district_of(site.latlon[0], site.latlon[1])
-        if found:
-            name = found
+        name = district_of(site.latlon[0], site.latlon[1]) or name
     if not name:
-        return "", set(), []
-    # read as the area window reads it: "Port Loko District" lit nothing
-    # while the title named a "Port Loko District District"
+        return "", set()
     from ..ingestion.checks import district_display_name
 
-    _, names = _district_named(name)
-    known = {d.name.strip().lower() for d in districts}
-    lit = {n.lower() for n in names if n.lower() in known}
-    missing = {n.lower() for n in names if n.lower() not in known}
-    chiefdoms = []
-    if missing:
-        crosswalk = _current_district_of_chiefdom()
-        chiefdoms = [
-            area for area in load_chiefdoms()
-            if crosswalk.get(area.name, "").strip().lower() in missing
-        ]
-    return district_display_name(name), lit, chiefdoms
+    return district_display_name(name), {n.lower() for n in _district_named(name)[1]}
 
 
-#: Where the neighbours' names go, as fractions of the frame rather than
-#: as fixed coordinates. Written at -11.2, 9.82 and -10.95, 7.15 they were
-#: correct on the national map and nowhere near the right place on any
-#: other, because a label pinned to a longitude does not move with the
-#: window - "GUINEA" sat inside Sierra Leone on every zoomed figure.
-_NEIGHBOURS = (
-    (0.80, 0.955, "GUINEA"),
-    (0.86, 0.075, "LIBERIA"),
-    (0.075, 0.30, "ATLANTIC\nOCEAN"),
-)
+def _own_lines(admin_path: str | Path | None) -> dict[str, tuple[Line, ...]] | None:
+    """The borders of a replacement boundary layer, or None for the bundled ones."""
+    if admin_path is None:
+        return None
+    outline, districts = load_admin(admin_path)
+    return {
+        "border": tuple(Line.of(ring) for ring in outline.rings),
+        "district": tuple(Line.of(ring) for area in districts for ring in area.rings),
+        "chiefdom": (),
+    }
 
 
-def _neighbour_labels(ax) -> None:
-    """Name what is across the border and across the shore."""
-    for fx, fy, text in _NEIGHBOURS:
-        # spaced out by hand: matplotlib has no letter-spacing, and a
-        # country name set solid reads as a label on the map rather than
-        # as the land it names
-        spaced = "\n".join(" ".join(line) for line in text.split("\n"))
-        ax.text(
-            fx, fy, spaced, transform=ax.transAxes, ha="center", va="center",
-            fontsize=6.8, color=carto.INK_FAINT, fontweight="bold",
-            zorder=3, linespacing=1.5, path_effects=carto.halo(2.0),
-        )
+def _mark_sites(sheet: MapSheet, site: SiteMetadata | None) -> list[tuple[float, float]]:
+    """The site's star, over every other mark, and where it is for the
+    furniture to stay clear of."""
+    lonlat = _site_lonlat(site) if site is not None else None
+    if lonlat is None or not in_box(sheet.box, *lonlat):
+        return []
+    sheet.marker(*lonlat, "*", 14.0, carto.SITE, zorder=7.9)
+    return [lonlat]
+
+
+def _name_sites(sheet: MapSheet, site: SiteMetadata | None) -> None:
+    lonlat = _site_lonlat(site) if site is not None else None
+    if site is not None and lonlat is not None:
+        sheet.marker_name(*lonlat, site.community or "Site", 8.6, carto.SITE,
+                          weight="bold", gap=8.0, must=True)
 
 
 def plot_coverage_choropleth(
@@ -1292,10 +1144,11 @@ def plot_coverage_choropleth(
     style: HouseStyle | None = None,
     chiefdom_path: str | Path | None = None,
     admin_path: str | Path | None = None,
-    title: str = "Water coverage gap by district",
+    title: str = "",
     legend_label: str = "People per functional water point",
     credit: str = ADMIN_CREDIT,
     group_labels: dict[str, str] | None = None,
+    data_credits: Sequence[str] = (WPDX_CREDIT, POPULATION_CREDIT),
 ):
     """Choropleth of unmet water need, one colour per chiefdom polygon.
 
@@ -1303,73 +1156,48 @@ def plot_coverage_choropleth(
     worse; ``None`` is drawn grey (no data) and an infinite value dark (no
     functional source). For the district view, pass district values expanded
     onto every chiefdom (see ``coverage.expand_district_values``) with
-    ``group_labels`` mapping each chiefdom to its district, so the district
-    names are annotated once at their centroid; for the chiefdom view, omit
-    ``group_labels`` (166 labels would be unreadable).
+    ``group_labels`` mapping each chiefdom to its district, so no chiefdom
+    border is drawn through a district of one colour; for the chiefdom view,
+    omit ``group_labels``. The title says which of the two it is.
+    ``data_credits`` are the sources of the figures the colours stand for:
+    a map saved from the page leaves the page's own credits behind.
     """
     style = style or HouseStyle()
-    outline, _ = load_admin(admin_path)
+    title = title or f"Water coverage gap by {'district' if group_labels else 'chiefdom'}"
     areas = load_chiefdoms(chiefdom_path)
-    all_pts = np.concatenate(outline.rings)
     # A fixed scale, not one stretched to whatever is on this map. Rescaling
     # per figure made two maps of the same country incomparable: a chiefdom at
     # 900 people per functional point was pale beside a worst case of 40,000
     # and dark beside a worst case of 1,200, and no key said what a colour
     # meant. The bands and their colours come from the table both engines read.
     classes = load_service_classes()
+    box, own = country_box(), _own_lines(admin_path)
+    borders = ("district",) if group_labels else ("chiefdom", "district")
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, 5.8))
-        ax.set_xlim(all_pts[:, 0].min() - 0.25, all_pts[:, 0].max() + 0.2)
-        ax.set_ylim(all_pts[:, 1].min() - 0.2, all_pts[:, 1].max() + 0.15)
-        carto.sea_and_neighbours(ax, outline.rings, carto.LAND,
-                                 foreign_rings=foreign_land_rings())
-        label_pts: dict[str, list[tuple[float, float]]] = {}
-        for area in areas:
-            face = service_class_of(chiefdom_values.get(area.name), classes).colour
-            for ring in area.rings:
-                ax.add_patch(
-                    plt.Polygon(ring, closed=True, facecolor=face,
-                                edgecolor=carto.CHIEFDOM,
-                                lw=carto.LINES["chiefdom"].width, zorder=2)
-                )
-            group = group_labels.get(area.name) if group_labels else None
-            if group:
-                label_pts.setdefault(group, []).append(area.label_point)
-        for ring in outline.rings:
-            ax.plot(ring[:, 0], ring[:, 1], color=carto.COAST,
-                    lw=carto.LINES["coast"].width, zorder=5)
-        named = [
-            (sum(p[0] for p in pts) / len(pts),
-             sum(p[1] for p in pts) / len(pts), district)
-            for district, pts in label_pts.items()
-        ]
-        x0, x1 = ax.get_xlim()
-        y0, y1 = ax.get_ylim()
-        for lx, ly, district in carto.declutter(
-            named, (x0, y0, x1, y1), min_sep_frac=0.042,
-            priority=[len(label_pts[d]) for *_rest, d in named],
-        ):
-            carto.place_label(ax, lx, ly, district, size=6.2,
-                              color=carto.INK, weight="bold")
-        _neighbour_labels(ax)
-        _geo_axes_finish(ax, float(np.mean(ax.get_ylim())), credit)
         # Every class is a key, including the two that are not on the ramp, so
         # a reader can tell the darkest areas are the worst case rather than
         # the top of whatever range this particular map happened to span.
-        from matplotlib.patches import Patch
-
-        ax.legend(
-            handles=[
-                Patch(facecolor=c.colour, edgecolor="#8FA6B8", label=c.label)
-                for c in classes
-            ],
-            loc="upper left", fontsize=7, framealpha=0.95, title=legend_label,
+        sheet = MapSheet(
+            box, style, title=title, key_title=legend_label,
+            credits=list(dict.fromkeys([
+                *data_credits, credit, *credits_for_ground(box, borders, named=True, relief=False, own=own)])),
+            key=[*(Key(c.label, "area", c.colour) for c in classes),
+                 *key_for_ground(box, borders, thematic=True, roads=False, rivers=False, own=own)],
         )
-        ax.set_title(title)
-        fig.tight_layout()
-        if path is not None:
-            return save_figure(fig, path, style)
-        return fig
+        sheet.ground()
+        for area in areas:
+            face = service_class_of(chiefdom_values.get(area.name), classes).colour
+            # an edge in the fill's own colour: two fills that share a border
+            # otherwise leave a hairline of paper between them
+            sheet.polygon(area.rings, 2, area.holes, facecolor=face, edgecolor=face, lw=0.3)
+        sheet.reference(thematic=True, relief=0.0, roads=False, rivers=False, borders=borders, own=own)
+        sheet.scale_and_north()
+        sheet.keep_headquarters()
+        sheet.district_names()
+        sheet.places(rank=1, most=12)
+        sheet.country_names()
+        sheet.finish()
+        return sheet.save(path)
 
 
 # Both bundled unit datasets are published at 1:5,000,000. At that scale a
@@ -1420,94 +1248,6 @@ def _scale_caveat(
     return f"{note} {publisher_note}".strip()
 
 
-def _corner_occupancy(
-    ax, lonlats: list[tuple[float, float]]
-) -> dict[str, int]:
-    """How many drawn points fall in each corner of the axes.
-
-    The locator inset and the legend both sit on top of the map, so
-    where they go has to depend on where the data is not. Fixing them to
-    a corner drew a survey point underneath the inset on the first real
-    site this was tried on.
-    """
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    counts = {"lower right": 0, "upper left": 0, "lower left": 0, "upper right": 0}
-    for lon, lat in lonlats:
-        if not (x0 <= lon <= x1 and y0 <= lat <= y1):
-            continue
-        fx = (lon - x0) / (x1 - x0)
-        fy = (lat - y0) / (y1 - y0)
-        # the corner boxes the inset and legend actually occupy
-        if fx > 0.62 and fy < 0.42:
-            counts["lower right"] += 1
-        if fx < 0.38 and fy > 0.58:
-            counts["upper left"] += 1
-        if fx < 0.38 and fy < 0.42:
-            counts["lower left"] += 1
-        if fx > 0.62 and fy > 0.58:
-            counts["upper right"] += 1
-    return counts
-
-
-#: Where each corner's inset sits, in axes fractions.
-_INSET_BOXES = {
-    "lower right": (0.695, 0.02, 0.29, 0.34),
-    "upper left": (0.015, 0.63, 0.29, 0.34),
-    "lower left": (0.015, 0.02, 0.29, 0.34),
-    "upper right": (0.695, 0.63, 0.29, 0.34),
-}
-
-
-def _locator_inset(ax, outline: AdminArea, window: AreaWindow,
-                   districts: list[AdminArea], style: HouseStyle,
-                   corner: str = "lower right") -> None:
-    """A thumbnail of the country with the study area marked on it.
-
-    A study-area map at 20 km across is unreadable as a location unless
-    the reader already knows the district. The inset is what makes the
-    figure answer "where is this?" as well as "what is here?", and it is
-    the one piece of furniture the existing maps had no equivalent of.
-    """
-    inset = ax.inset_axes(_INSET_BOXES.get(corner, _INSET_BOXES["lower right"]))
-    for district in districts:
-        for ring in district.rings:
-            inset.add_patch(
-                plt.Polygon(ring, closed=True, facecolor="#EEF3F8",
-                            edgecolor="#B6C6D4", lw=0.3, zorder=2)
-            )
-    for ring in outline.rings:
-        inset.plot(ring[:, 0], ring[:, 1], color="#333333", lw=0.8, zorder=4)
-    # the study area as a box where it is big enough to see, a dot where not
-    dlat = window.radius_km / 111.32
-    dlon = window.radius_km / (111.32 * math.cos(math.radians(window.lat)))
-    if max(dlat, dlon) > 0.09:
-        inset.add_patch(
-            plt.Rectangle(
-                (window.lon - dlon, window.lat - dlat), 2 * dlon, 2 * dlat,
-                facecolor="none", edgecolor="#C1272D", lw=1.4, zorder=6,
-            )
-        )
-    else:
-        inset.plot(window.lon, window.lat, "o", ms=5, mfc="#C1272D",
-                   mec="white", mew=0.9, zorder=6)
-    pts = np.concatenate(outline.rings)
-    inset.set_xlim(pts[:, 0].min() - 0.1, pts[:, 0].max() + 0.1)
-    inset.set_ylim(pts[:, 1].min() - 0.1, pts[:, 1].max() + 0.1)
-    inset.set_aspect(1.0 / math.cos(math.radians(float(np.mean(inset.get_ylim())))))
-    inset.set_xticks([])
-    inset.set_yticks([])
-    inset.grid(False)
-    for spine in inset.spines.values():
-        spine.set_edgecolor("#888888")
-        spine.set_linewidth(0.8)
-    inset.patch.set_facecolor(style.background)
-    # opaque: at 0.95 the chiefdom names underneath showed through the
-    # thumbnail as ghost text across Sierra Leone
-    inset.patch.set_alpha(1.0)
-    inset.set_title("Sierra Leone", fontsize=6.5, pad=2.0)
-
-
 def plot_study_area_map(
     site: SiteMetadata | None = None,
     path: str | Path | None = None,
@@ -1520,6 +1260,7 @@ def plot_study_area_map(
     show_geology: bool = False,
     geology_path: str | Path | None = None,
     mark_site: bool = True,
+    drawn: dict[str, Any] | None = None,
 ):
     """The study area at a readable scale, with a locator inset.
 
@@ -1544,7 +1285,14 @@ def plot_study_area_map(
     survey's "site" is the first sounding's position, and the star drawn
     over it read as "drill here" on the runner-up peg while the recommended
     one was an undistinguished triangle 20 km away; such a report passes
-    False and marks the recommended sounding among ``points`` instead.
+    False and marks the recommended sounding among ``points`` instead. A
+    sounding on the site's own position is drawn in place of the star.
+
+    ``drawn`` is told, for the caption, whether the map has its ``inset``,
+    which is left out where points lie in every corner, whether any of the
+    ``boundaries`` is in the picture, and the names of the points ``beyond``
+    its edge. Those are said under the map as well: a sounding with a digit of
+    its northing mistyped was left off it without a word.
     """
     style = style or HouseStyle()
     window = area_window(site, radius_km, admin_path, chiefdom_path)
@@ -1554,230 +1302,110 @@ def plot_study_area_map(
             "a chiefdom or a district. None of the three is recorded for this "
             "site, so there is no study area to draw."
         )
-    outline, districts = load_admin(admin_path)
-    chiefdoms = load_chiefdoms(chiefdom_path)
-    dlat = window.radius_km / 111.32
-    dlon = window.radius_km / (111.32 * math.cos(math.radians(window.lat)))
-    box = (window.lon - dlon, window.lat - dlat,
-           window.lon + dlon, window.lat + dlat)
+    box = _local_box(window)
+    if title is None:
+        title = f"Study area - {window.label}"
+        if not window.exact:
+            title += " (no site position recorded)"
+    # only what the window holds: a key that names a sounding 20 km off the map
+    # sends its reader looking for it
+    positioned = [p for p in points or [] if p.get("lon") is not None and p.get("lat") is not None]
+    placed = [p for p in positioned if in_box(box, p["lon"], p["lat"])]
+    # the water points are the neighbours', and past the edge are not missed
+    beyond = [str(p["label"]) for p in positioned if not in_box(box, p["lon"], p["lat"])
+              and p.get("label") and p.get("kind") != "water point"]
+    lonlat = _site_lonlat(site) if site is not None and window.exact and mark_site else None
+    starred = lonlat is not None and not any(
+        p.get("kind") in ("VES point", "recommended point")
+        and abs(p["lon"] - lonlat[0]) < 1e-6 and abs(p["lat"] - lonlat[1]) < 1e-6 for p in placed)
+
+    keys: list[Key] = []
+    if starred:
+        keys.append(Key("site", "point", carto.SITE, edge="#FFFFFF", marker="*", size=9.0))
+    for kind in dict.fromkeys(str(p.get("kind") or "point") for p in placed):
+        marker, colour, _ = marker_style(kind)
+        keys.append(Key(kind, "point", colour, edge="#FFFFFF", marker=marker,
+                        size={"*": 9.0, ".": 9.0}.get(marker, 6.5)))
+    own = _own_lines(admin_path)
+    keys += key_for_ground(box, thematic=show_geology, own=own)
+    notes: list[str] = []
+    credits: list[str] = []
+    units: list[GeologyUnit] = []
+    if show_geology:
+        outline, _ = load_admin(admin_path)
+        units = _units_in_view(load_geology(geology_path), outline, box)
+        rocks, notes, credits = _unit_keys(
+            units, outline, box, (site.district if site is not None else "") or None, GEOLOGY_CREDIT)
+        keys += rocks
+        if rocks:
+            notes.append(_scale_caveat(window.radius_km, _USGS_SOURCE_SCALE))
+    if beyond:
+        notes.insert(0, phrase("maps.note_beyond_the_map", names=", ".join(beyond)))
+    if any(p.get("kind") == "water point" for p in placed):
+        credits.append(WPDX_CREDIT)
+    credits += credits_for_ground(box, named=True, thematic=show_geology, own=own)
 
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, 5.8))
-        ax.set_xlim(box[0], box[2])
-        ax.set_ylim(box[1], box[3])
-        carto.sea_and_neighbours(ax, outline.rings, carto.LAND,
-                                 foreign_rings=foreign_land_rings(box))
-
-        credit = ADMIN_CREDIT
-        if show_geology:
-            for unit in load_geology(geology_path):
-                if not _ring_in_box(unit.ring, box):
-                    continue
-                # with its holes left open: painted from the outer ring
-                # alone, the Precambrian lay over every dyke it encloses
-                # and the two tints mixed into a colour neither unit has
-                ax.add_patch(
-                    _unit_patch(unit, facecolor=unit.color,
-                                edgecolor="none", alpha=0.45, zorder=1)
-                )
-            credit = f"{GEOLOGY_CREDIT}. {credit}"
-
-        # chiefdoms first: they are the boundaries a community is found by
-        candidates: list[tuple[float, float, str]] = []
-        weights: list[float] = []
-        for area in chiefdoms:
-            drawn = [r for r in area.rings if _ring_in_box(r, box)]
-            for ring in drawn:
-                ax.add_patch(
-                    plt.Polygon(ring, closed=True, facecolor="none",
-                                edgecolor=carto.CHIEFDOM,
-                                lw=carto.LINES["chiefdom"].width, zorder=3)
-                )
-            # one label per chiefdom, on the part of it that is in view.
-            # Labelling every ring wrote "Kaffu Bullom" five times across the
-            # top of the first map this drew: the chiefdom reaches the window
-            # as five islands, and each one asked for its own name.
-            spot = _label_spot(drawn, box)
-            if spot is not None:
-                candidates.append((*spot, area.label))
-                weights.append(sum(abs(_ring_area(r)) for r in drawn))
-        # Where the inset goes is settled before the names are placed, and
-        # from the DATA only. Counting chiefdom names as occupancy put the
-        # inset on top of a survey point, because three droppable labels in
-        # one corner outvoted the one thing on the map that cannot move.
-        drawn_at = [
-            (pt.get("lon"), pt.get("lat")) for pt in (points or [])
-            if pt.get("lon") is not None and pt.get("lat") is not None
-        ]
-        if site is not None and window.exact and site.latlon is not None and mark_site:
-            drawn_at.append((site.latlon[1], site.latlon[0]))
-        occupancy = _corner_occupancy(ax, drawn_at)
-        free = sorted(("lower right", "upper left"), key=lambda c: occupancy[c])
-        # both furniture corners are kept clear of names: the inset takes
-        # one and the legend the other, and a chiefdom name under the
-        # legend read as part of it ("East I ecommended point")
-        reserved_boxes = [_corner_box(ax, free[0])]
-        if points:
-            reserved_boxes.append(_corner_box(ax, free[1]))
-        visible = [
-            (c, w) for c, w in zip(candidates, weights, strict=True)
-            if not any(_inside(c[0], c[1], box) for box in reserved_boxes)
-        ]
-        for lon, lat, name in carto.declutter(
-            [c for c, _ in visible], box, min_sep_frac=0.05,
-            priority=[w for _, w in visible],
-        ):
-            carto.place_label(ax, lon, lat, name, size=6.6,
-                              color=carto.INK_MUTED, style="italic")
-        for district in districts:
-            for ring in district.rings:
-                if _ring_in_box(ring, box):
-                    ax.plot(ring[:, 0], ring[:, 1], color=carto.DISTRICT,
-                            lw=carto.LINES["district"].width, zorder=5)
-        for ring in outline.rings:
-            if _ring_in_box(ring, box):
-                ax.plot(ring[:, 0], ring[:, 1], color=carto.COAST,
-                        lw=carto.LINES["coast"].width, zorder=6)
-
-        handles = _plot_area_points(ax, points or [], style)
-        if site is not None and window.exact and mark_site:
-            _mark_site(ax, site, carto.SITE)
-
-        below = _geo_axes_finish(ax, window.lat, credit)
-        # the scale bar owns the lower left and the north arrow the upper
-        # right; the inset and the legend share what is left, and which
-        # corner each gets was settled above, before the names were placed
-        _locator_inset(ax, outline, window, districts, style, corner=free[0])
-        if handles:
-            # lifted clear of the attribution line, which sits on the axes
-            # floor and which the legend box otherwise lands on top of
-            lift = 0.035 if free[1].startswith("lower") else 0.0
-            ax.legend(
-                handles.values(), handles.keys(), loc=free[1],
-                bbox_to_anchor=(0.0, lift, 1.0, 1.0 - lift),
-                fontsize=7, framealpha=0.95,
-            )
-        if title is None:
-            title = f"Study area - {window.label}"
-            if not window.exact:
-                title += " (no site position recorded)"
-        ax.set_title(title)
-        if show_geology:
-            note = _scale_caveat(window.radius_km, _USGS_SOURCE_SCALE)
-            if note:
-                # wrapped by hand: an unwrapped line under the axes is one
-                # long line, and the tight bounding box at save time grows
-                # the canvas sideways to hold it, leaving the map off-centre
-                # in its own figure
-                ax.text(0.5, below - 0.012, textwrap.fill(note, 96),
-                        transform=ax.transAxes, ha="center", va="top",
-                        fontsize=6.5, color="#8A5A00")
-        fig.tight_layout()
-        if path is not None:
-            return save_figure(fig, path, style)
-        return fig
+        sheet = MapSheet(box, style, title=title, credits=credits, notes=notes, key=keys)
+        sheet.ground(relief_colour=not show_geology, land=carto.NOT_MAPPED if show_geology else carto.LAND)
+        for unit in units:
+            sheet.lay(_unit_patch(
+                unit, facecolor=carto.geology_colour(unit.glg, unit.color),
+                edgecolor="none", alpha=0.75, zorder=2))
+        # the chiefdom borders are the ones a community is found by; the
+        # rocks end at the border, and so does the tint of land without one
+        sheet.reference(thematic=show_geology, own=own)
+        _plot_area_points(sheet, placed, style)
+        spots = [(p["lon"], p["lat"]) for p in placed]
+        # the site last: forty water points round it would bury its star
+        if starred:
+            spots += _mark_sites(sheet, site)
+        inset = sheet.inset(spots)
+        sheet.scale_and_north(spots)
+        sheet.keep_headquarters()
+        if starred:
+            _name_sites(sheet, site)
+        _name_points(sheet, placed)
+        sheet.places(most=8, rank=2)
+        shown = [area for area in load_chiefdoms(chiefdom_path)
+                 if any(_ring_in_box(ring, box) for ring in area.rings)]
+        for area in sorted(shown, key=lambda a: -max(abs(_ring_area(r)) for r in a.rings)):
+            sheet.area_name(area.rings, area.label, sheet.table["type"]["chiefdom"],
+                            sheet.colours["chiefdom_name"], slant="italic", need=0.85)
+        if drawn is not None:
+            drawn.update(inset=inset, beyond=beyond, boundaries=sheet.bounded)
+        sheet.peaks()
+        sheet.river_names()
+        sheet.places()
+        sheet.country_names()
+        sheet.finish()
+        return sheet.save(path)
 
 
-#: Marker and colour per point kind on the study-area map.
-_AREA_MARKERS = {
-    "VES point": ("^", "#1F5C8B"),
-    #: the sounding the survey recommends drilling at: the one marker on a
-    #: siting map that has to be unmistakable
-    "recommended point": ("*", "#B00020"),
-    "borehole": ("o", "#0F7B3F"),
-    "water point": ("s", "#7B5AA6"),
-    "settlement": (".", "#555555"),
-}
+def _plot_area_points(sheet: MapSheet, points: list[dict], style: HouseStyle) -> None:
+    """The study-area overlays, the recommended point over the others."""
+    for point in sorted(points, key=lambda p: p.get("kind") == "recommended point"):
+        shape, colour, size = marker_style(str(point.get("kind") or "point"))
+        sheet.marker(point["lon"], point["lat"], shape, size, colour,
+                     zorder=7.8 if shape == "*" else 7.4)
 
 
-def _plot_area_points(ax, points: list[dict], style: HouseStyle) -> dict:
-    """Draw the study-area overlays, one legend entry per kind."""
-    handles: dict[str, object] = {}
-    for point in points:
-        lon, lat = point.get("lon"), point.get("lat")
-        if lon is None or lat is None:
-            continue
-        kind = str(point.get("kind") or "point")
-        marker, colour = _AREA_MARKERS.get(kind, ("D", style.secondary_color))
-        size = {"*": 15, ".": 10}.get(marker, 8)
-        handle, = ax.plot(
-            lon, lat, marker, ms=size, mfc=colour,
-            mec="white", mew=0.9, zorder=8 if marker == "*" else 7,
-        )
-        handles.setdefault(kind, handle)
-        label = point.get("label")
-        if label:
-            # below the marker, because the site star labels itself above
-            # its own point and the two collided wherever a sounding sat on
-            # the wellhead - which is most surveys
-            ax.annotate(str(label), xy=(lon, lat), xytext=(7, -11),
-                        textcoords="offset points", fontsize=7.5,
-                        color="#222222", zorder=8)
-    return handles
-
-
-def _clear_of(
-    spot: tuple[float, float],
-    placed: list[tuple[float, float]],
-    box: tuple[float, float, float, float],
-    min_sep_frac: float = 0.055,
-) -> bool:
-    """Is there room to write another name here?
-
-    Matplotlib will happily draw two labels through each other, and on a
-    window crossing the Western Area the chiefdoms are small enough that
-    three or four names landed in the same centimetre. A name that cannot
-    be read is worse than no name: the reader cannot tell which polygon
-    the legible one belongs to either.
-    """
-    gap = max(box[2] - box[0], box[3] - box[1]) * min_sep_frac
-    return all(
-        math.hypot(spot[0] - other[0], spot[1] - other[1]) > gap
-        for other in placed
-    )
-
-
-def _corner_box(ax, corner: str) -> tuple[float, float, float, float]:
-    """The data-coordinate rectangle an inset will cover."""
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    fx, fy, fw, fh = _INSET_BOXES.get(corner, _INSET_BOXES["lower right"])
-    return (
-        x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy,
-        x0 + (x1 - x0) * (fx + fw), y0 + (y1 - y0) * (fy + fh),
-    )
-
-
-def _inside(lon: float, lat: float, box: tuple[float, float, float, float]) -> bool:
-    return box[0] <= lon <= box[2] and box[1] <= lat <= box[3]
-
-
-def _label_spot(
-    rings: list[np.ndarray], box: tuple[float, float, float, float]
-) -> tuple[float, float] | None:
-    """Where to write an area's name, given only the parts of it in view.
-
-    The centroid of the largest ring is the right answer for a whole
-    country and the wrong one for a chiefdom clipped by the window: it
-    lands outside the frame, and the name is either not drawn or drawn
-    on the edge pointing at nothing. The mean of the vertices that are
-    actually inside the window is inside the window by construction.
-    """
-    inside = [
-        v for ring in rings for v in ring
-        if box[0] < v[0] < box[2] and box[1] < v[1] < box[3]
-    ]
-    if len(inside) < 3:
-        return None
-    pts = np.asarray(inside, dtype=float)
-    return float(pts[:, 0].mean()), float(pts[:, 1].mean())
+def _name_points(sheet: MapSheet, points: list[dict]) -> None:
+    """The names of the points. The recommended one has its choice of place,
+    and is always named."""
+    for point in sorted(points, key=lambda p: p.get("kind") != "recommended point"):
+        if point.get("label"):
+            size = marker_style(str(point.get("kind") or "point"))[2]
+            sheet.marker_name(point["lon"], point["lat"], str(point["label"]), 7.2, "#222222",
+                              weight="bold", gap=max(6.0, size / 2 + 1.5),
+                              must=point.get("kind") == "recommended point")
 
 
 def _ring_in_box(ring: np.ndarray, box: tuple[float, float, float, float]) -> bool:
     """Does a ring actually reach into the window?
 
     The extents are tested first because they reject almost everything
-    almost free - drawing all 166 chiefdoms and the whole geological map
+    almost free - drawing all 209 chiefdoms and the whole geological map
     into a 25 km window and letting matplotlib discard them costs a
     second a figure, and the reports draw several.
 

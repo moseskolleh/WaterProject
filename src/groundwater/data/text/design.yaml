@@ -34,3 +34,114 @@ fill_short: >-
 # has no room for a screen ("The ... leaves no room").
 under_seal: >-
   the {seal:g} m grouted interval with the {pack:g} m of {fill} under it
+
+# A hole drilled narrower than the casing below some depth, which is how hard
+# rock is left open under a casing set at its top. The design puts the string
+# to the bottom of the hole, so it cannot be built in this one.
+casing_too_wide: >-
+  The {casing:g} inch casing does not go into the {hole:g} inch hole logged
+  below {top:g} m, so the string and its screens cannot be set there as
+  designed. Ream the hole, use a smaller casing, or end the casing at {top:g} m
+  and leave the rock below it open.
+
+# The same where the whole hole is that narrow.
+casing_too_wide_all: >-
+  The {casing:g} inch casing does not go into the {hole:g} inch hole the log
+  records, so the string and its screens cannot be set as designed. Ream the
+  hole, use a smaller casing, or check the diameter on the log.
+
+# The annular fill in the basis of such a design.
+fill_no_room: >-
+  no annular fill below {top:g} m: the {casing:g} inch casing does not go into
+  the {hole:g} inch hole drilled there
+
+# The hole in the basis where the log records more than one diameter.
+# {sections} is "10 inch to 20 m, 6.5 inch to 70 m".
+hole_sections: >-
+  {casing:g} inch {material} casing in a hole drilled {sections}, as logged
+
+# What the basis says of the static water level where the design's own rule
+# does not hold: no level is recorded, or somebody else set the screens.
+swl_unknown: >-
+  no static water level is recorded, so the depth of the screens below it is
+  not checked
+
+screen_near_swl: >-
+  top screen {distance:g} m below the static water level, where the design
+  rules keep {rule:g} m
+
+screen_over_swl: >-
+  top screen {distance:g} m above the static water level, where the design
+  rules keep it {rule:g} m below
+
+# How the construction was arrived at, under the drawing and in the reports:
+# who placed the screens, then what the drilling log records of them. Where the
+# screens are the ones it records as installed, the string is as built and the
+# first sentence stands alone; before drilling there is no log to speak of.
+note_as_built: >-
+  As built: the screens are those recorded as installed on the drilling log;
+  the rest of the string follows the design rules.
+
+note_rules: >-
+  Construction generated from the drilling log by the design rules.
+
+note_analyst: >-
+  The screens are where the analyst placed them; the rest of the construction
+  follows the design rules.
+
+note_no_record: >-
+  The log records no casing string, so this is a design, not an as-built record.
+
+note_other_record: >-
+  The log records other screens as installed, at {screens}, so this is a
+  design, not an as-built record.
+
+note_no_log: >-
+  There is no drilling log yet, so this is a design, not an as-built record.
+
+# What the log records of the string, at the end of an item of the works done:
+# "... as designed in section 5; {one of these}."
+record_none: the drilling log records no casing string as installed
+
+record_other: the drilling log records other screens as installed, at {screens}
+
+record_no_log: there is no drilling log yet
+
+# In the drawing's title block and its caption: "design, {this}".
+by_analyst: the screens placed by the analyst
+
+# A pump intake the analyst set is not the recommended one: in the summary and
+# the drawing, in the completion report's summary, and in the check of it.
+intake_row_analyst: Pump intake set by the analyst
+
+intake_analyst: pump intake {intake} m (the analyst's)
+
+# After "The recommended safe yield is 0.391 m3/h, ":
+intake_summary: >-
+  worked out with the pump intake at {rec:num} m below the top of the casing.
+  The analyst has set the intake at {intake:num} m.
+
+intake_too_shallow: >-
+  The pump intake the analyst set at {intake:g} m is shallower than the
+  {floor:g} m the pumping test supports (the deepest level it reached with the
+  submergence margin).
+
+# Screens given for the hole of which none is in it: the hole was made
+# shallower after they were placed, or the record does not belong to it.
+placed_left_out: >-
+  The screens placed by hand at {screens} do not fit above the {sump:g} m sump
+  of a hole {depth:g} m deep. The design is made without them.
+
+record_left_out: >-
+  The screens recorded as installed at {screens} do not fit above the
+  {sump:g} m sump of a hole {depth:g} m deep. The design is made without them.
+  Check the record against the hole.
+
+# Why no design is made. The page that asked for one prints it.
+no_depth: >-
+  A design needs the total depth of the hole, from the drilling log or from a
+  survey.
+
+depth_outside: >-
+  A hole {depth:num} m deep is outside the {low:g} to {high:g} m the design
+  rules cover. Check the total depth.

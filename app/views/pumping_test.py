@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from groundwater.depth_spine.kept import take_test
 from groundwater.hydraulics import analyse_pumping_test
 from groundwater.hydraulics.analysis import (
     METHOD_LABELS,
@@ -41,7 +42,7 @@ from shared import (
     parse_source,
     report_gate,
     show_flags,
-    _source_signature,
+    spine_decisions,
     workdir,
     _working,
 )
@@ -67,17 +68,10 @@ def render() -> None:
 
         # The discharge boxes are keyed by step number, so they outlive the
         # sheet they were typed for: opening a second borehole whose sheet
-        # also lacks discharges silently reused the first one's rates, and
+        # also lacks discharges reused the first one's rates, and
         # transmissivity, safe yield and pump depth are all proportional to
-        # them. Clear them when the source changes - but not on the run a
-        # saved project is restored, which brings back both together.
-        pump_sig = repr(_source_signature(st.session_state.get("src_pump")))
-        if st.session_state.get("pump_source_sig") != pump_sig:
-            st.session_state["pump_source_sig"] = pump_sig
-            if not st.session_state.get("project_just_loaded"):
-                for stale_q in [k for k in list(st.session_state)
-                                if k.startswith("q_")]:
-                    st.session_state.pop(stale_q, None)
+        # them.
+        take_test(st.session_state, test)
 
         missing = [s for s in test.steps if s.discharge_m3_per_h is None]
         if missing:
@@ -111,7 +105,7 @@ def render() -> None:
                     plot_recovery, test.recovery_time_min, test.residual_drawdown(),
                     analysis.recovery.pumping_time_min, analysis.recovery,
                     file_name="rec.png")))
-        if test.test_type.startswith("step"):
+        if test.test_type.startswith("step") and test.steps:
             st.image(str(figure(plot_step_test, test, analysis.step_test,
                                 file_name="steps.png")))
 
@@ -225,7 +219,7 @@ def render() -> None:
     field_kit_panel("pump")
 
     _next_step("Assess water quality →", "Water quality",
-               "Yield established. Check the water is safe to drink.")
+               "Next, check that the water is safe to drink.")
 
 
 @st.cache_data(show_spinner=False, max_entries=16)
@@ -238,16 +232,13 @@ def analysed(test):
     return analyse_pumping_test(test, CONFIG.pumping)
 
 
-@st.fragment
 def _through_the_year(test, analysis) -> None:
-    """The seasonal projection and the report, which rerun on their own.
+    """The month of the test and the annual swing, and what follows from them.
 
-    The month and the swing change nothing above them, so a change to
-    either reruns this part of the page alone. Neither is saved in the
-    project file, so the sidebar's Save project, drawn on the last full run,
-    does not fall behind. The borehole design follows them (it takes the
-    intake the report prints) and is brought up to date on the next full
-    run, before any page reads it.
+    Both are saved in the project file, because they can hang the pump
+    deeper, so they stand outside the fragment below: a change to either
+    reruns the whole app, and the sidebar's Save project and the borehole
+    design follow it.
     """
     # --- through the year ------------------------------------------
     # A test measures one day; the borehole has to supply the village on
@@ -278,9 +269,14 @@ def _through_the_year(test, analysis) -> None:
     )
     if _month_note:
         st.warning(_month_note)
-    _seasonal = seasonal_yield(
-        analysis, app_config().pumping,
-        month=(_picked or None), annual_range_m=_swing)
+    _projection(analysis, _picked or None, _swing)
+
+
+@st.fragment
+def _projection(analysis, month: int | None, swing: float) -> None:
+    """The yield through the year and the report, whose button reruns this
+    part of the page alone."""
+    _seasonal = seasonal_yield(analysis, app_config().pumping, month=month, annual_range_m=swing)
     if not _seasonal.is_established:
         st.info(_seasonal.pending_reason or
                 "The seasonal projection is not available for this test.")
@@ -323,7 +319,9 @@ def _through_the_year(test, analysis) -> None:
       with _working("Building the pumping test report..."):
         report_path = build_pumping_report(
             PumpingReportInputs(analysis=analysis, figures_dir=workdir(),
-                                readiness=_pump_gate, seasonal=_seasonal),
+                                readiness=_pump_gate, seasonal=_seasonal,
+                                decisions=spine_decisions(),
+                                design=st.session_state.get("borehole_design")),
             workdir() / "Pumping_Test_Report.docx",
             app_config(),
             issue=issue_for("pumping"),

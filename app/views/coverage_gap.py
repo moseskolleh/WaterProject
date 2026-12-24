@@ -43,6 +43,7 @@ from groundwater.waterpoints import (
 
 from shared import (
     allocation_cost,
+    current_cost_estimate,
     app_config,
     content_token,
     cov_chiefdom_population,
@@ -350,29 +351,24 @@ def _planning_view(chiefdom, unit, area_population, counts, grouped,
     # was left out of, because there is a ranking for it to be missing
     # from - unlike the parse-time discards reported with the source above.
     if unassigned:
-        st.caption(
-            f"{len(unassigned)} water point(s) fell outside every chiefdom "
-            "polygon (border, offshore, or geometry held back by the "
-            "boundary review) and were not counted in any area above."
-        )
+        left_out = {"points": f"{len(unassigned):,}", "n": len(unassigned)}
+        st.caption(phrase("coverage.unplaced_chiefdom", **left_out) if chiefdom
+                   else phrase("coverage.unplaced_district", **left_out))
+    st.caption(" ".join([phrase("coverage.boundaries")]
+                        + ([phrase("coverage.chiefdoms_counted")] if chiefdom else [])))
     _allocation_view(rows, chiefdom)
     if chiefdom and members:
-        aggregated = {gb: names for gb, names in sorted(members.items())
-                      if len(names) > 1}
-        with st.expander(
-            f"How chiefdoms were reconciled ({len(aggregated)} polygons "
-            "aggregate 2+ census chiefdoms)"
-        ):
+        together = {name: rows_of for name, rows_of in sorted(members.items())
+                    if len(rows_of) > 1}
+        with st.expander(f"Census rows counted together ({len(together)})"):
             st.caption(
-                "The boundary polygons predate the 2017 chiefdom split, so "
-                "post-2017 census chiefdoms fold into their pre-2017 parent. "
-                "District totals are exact; only which polygon a new "
-                "chiefdom joins is best-effort. Edit "
-                "data/sl_census_crosswalk.csv to correct any assignment."
+                "Each chiefdom here holds the people of more than one row of "
+                "the census. data/sl_census_crosswalk.csv says which chiefdom "
+                "each row is counted in. District totals are exact either way."
             )
             st.dataframe(
-                [{"Chiefdom polygon": gb, "Census chiefdoms": ", ".join(names)}
-                 for gb, names in aggregated.items()],
+                [{"Chiefdom": name, "Census rows": ", ".join(rows_of)}
+                 for name, rows_of in together.items()],
                 hide_index=True, width="stretch",
             )
     st.caption(f"{WPDX_CREDIT}. {POPULATION_CREDIT}.")
@@ -388,7 +384,10 @@ def _allocation_view(rows, chiefdom: bool) -> None:
     st.subheader(phrase("allocation.heading"))
     cost = allocation_cost()
     if cost is None:
-        st.info(phrase("allocation.no_estimate"))
+        st.info("The cost estimate is not of the design and the inputs the Costing & BoQ page "
+                "has now. Estimate the cost again there, and the boreholes are priced from it."
+                if st.session_state.get("cost_estimate") is not None and current_cost_estimate() is None
+                else phrase("allocation.no_estimate"))
         return
     budget = st.number_input(phrase("allocation.col_budget"), min_value=0.0, value=0.0,
                              step=10000.0, key="cov_budget")

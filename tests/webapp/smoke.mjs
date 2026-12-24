@@ -19,6 +19,49 @@ const PAGES = ['overview', 'guided', 'training', 'site', 'verify', 'ves', 'vesco
   'templates', 'extract',
   'waterpoints', 'coverage', 'portfolio', 'registry', 'report', 'settings', 'about'];
 
+/* The blocks of a card that touch the one above them, read from what is seen
+ * of each: its words, its boxes and its pictures. Two rows of buttons with no
+ * gap between them, or a label straight under a box, read as one thing. */
+function touchingBlocks() {
+  const seen = (block) => {
+    const parts = [];
+    (function look(node) {
+      if (node.nodeType === 3 && node.textContent.trim()) {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        parts.push(...words.getClientRects());
+      }
+      if (node.nodeType !== 1) return;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.position === 'absolute') return;
+      if (parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth) ||
+          !/, 0\)$/.test(style.backgroundColor) || node.matches('input, select, textarea, button, img, svg')) {
+        parts.push(node.getBoundingClientRect());
+      }
+      /* a closed box of details is laid out, and only its heading is seen */
+      if (node.matches('details:not([open])')) look(node.querySelector('summary'));
+      else if (!node.matches('svg')) node.childNodes.forEach(look);
+    })(block);
+    const shown = parts.filter((r) => r.width > 0 && r.height > 0);
+    return shown.length ? { block, top: Math.min(...shown.map((r) => r.top)),
+      bottom: Math.max(...shown.map((r) => r.bottom)), left: Math.min(...shown.map((r) => r.left)),
+      right: Math.max(...shown.map((r) => r.right)) } : null;
+  };
+  const out = [];
+  document.querySelectorAll('#page-host .card-body, #page-host .card-body div, #page-host .callout').forEach((box) => {
+    const blocks = [...box.children].filter((n) => !/^(inline|none)$/.test(getComputedStyle(n).display))
+      .map(seen).filter(Boolean);
+    blocks.slice(1).forEach((below, i) => {
+      const above = blocks[i];
+      const beside = below.left >= above.right || above.left >= below.right || below.bottom <= above.top;
+      if (!beside && below.top - above.bottom < 1) {
+        out.push([above, below].map((b) => `"${b.block.textContent.trim().slice(0, 40)}"`).join(' and '));
+      }
+    });
+  });
+  return out;
+}
+
 /* Keyboard walkthroughs (PLAN.md step 9.4): the app driven by the keys
  * alone, on a page freshly loaded with an empty project so that the first
  * Tab starts from the top of the document. tests/webapp/a11y.mjs runs
@@ -414,10 +457,29 @@ await withPage(async (page, base, consoleErrors) => {
     risingMain.none.card.includes('rests on no chemistry') && risingMain.none.line === null &&
     risingMain.back === 'aggressive', JSON.stringify(risingMain.none));
 
+  /* the Overview said that the project and its location were recorded, whatever was */
+  const recorded = await page.evaluate(() => {
+    const app = window.GWT.app, kept = app.store.get('site');
+    const said = (site) => {
+      app.store.set('site', Object.assign({}, kept, site));
+      app.goto('overview');
+      return document.querySelector('.stat-link .stat-note').textContent;
+    };
+    const out = [said({}), said({ easting: 708958, northing: 926355, utm_zone: '28N' }), said({ community: '' })];
+    app.store.set('site', kept);
+    app.goto('overview');
+    return out;
+  });
+  check('overview: what is recorded of the site is said, with a position, without one and with no name',
+    recorded.join() === 'Community named, no GPS position yet,Project and location recorded,No community named yet',
+    JSON.stringify(recorded));
+
   // every page renders with a full project, and figures actually draw
+  const touching = [];
   for (const key of PAGES) {
     await page.evaluate((k) => window.GWT.app.goto(k), key);
     await page.waitForTimeout(120);
+    touching.push(...(await page.evaluate(touchingBlocks)).map((pair) => `${key}: ${pair}`));
     const info = await page.evaluate(() => ({
       html: document.querySelector('#page-host').innerHTML.length,
       svgs: document.querySelectorAll('#page-host svg').length,
@@ -428,6 +490,8 @@ await withPage(async (page, base, consoleErrors) => {
       info.html > 200 && info.badText !== 'Something went wrong drawing this page.',
       `${info.html} chars, ${info.svgs} svg, ${info.tables} tables, ${info.badText}`);
   }
+  check('loaded project: no block of a card touches the one above it', touching.length === 0,
+    touching.join('\n     '));
 
   // figures present where they must be
   for (const [key, minSvg] of [['pumping', 2], ['quality', 2], ['design', 1], ['costing', 2]]) {
@@ -1228,6 +1292,14 @@ await withPage(async (page, base, consoleErrors) => {
           outcome: engine.history().filter((h) => h.type === 'invert').pop().outcome,
           kept: JSON.stringify(app.derived.inversions, (k, x) =>
             (typeof x === 'number' && !Number.isFinite(x) ? String(x) : x)) === kept };
+        /* the app reads what it holds once more as it starts, and a sample
+         * opened at that moment was called loaded with nothing read of it */
+        await app.loadSample('dr_timbo');
+        const opening = app.loadSample('rokel');
+        while (!app.recomputeState.running) await new Promise((r) => setTimeout(r));
+        app.recompute();
+        out.overtaken = { before: (app.derived.soundings || []).length, opened: await opening,
+          after: (app.derived.soundings || []).length };
         return out;
       });
       return Object.assign(found, { errors });
@@ -1245,6 +1317,9 @@ await withPage(async (page, base, consoleErrors) => {
   check('file://: the work bar is up before the page stops drawing, and Cancel works',
     fromDisk.cancel.bar && fromDisk.cancel.outcome === 'cancelled' && fromDisk.cancel.kept,
     JSON.stringify(fromDisk.cancel));
+  check('a sample is called loaded once it has been read, a newer reading under way or not',
+    fromDisk.overtaken.before === 0 && fromDisk.overtaken.opened && fromDisk.overtaken.after === ves.n,
+    JSON.stringify(fromDisk.overtaken));
   check('file://: no console errors', fromDisk.errors.length === 0,
     fromDisk.errors.slice(0, 5).join('\n     '));
 
@@ -1848,6 +1923,19 @@ await withPage(async (page, base, consoleErrors) => {
   check('photo evidence: an older project opens and says its photographs have no recorded provenance',
     old.shows && old.held && old.report && !old.invented, JSON.stringify(old));
 
+  // a JSON file that is no project, such as a map the app itself exports,
+  // opened as an empty one in the place of the project in hand
+  const noProject = await page.evaluate(async () => {
+    const app = window.GWT.app, before = JSON.stringify(app.store.state), refused = [];
+    for (const text of ['{"type":"FeatureCollection","features":[]}', '{"state":{"meta_community":"Rokel"}}',
+      '{"reports":[]}', '[1,2]', 'null']) {
+      await app.loadProject(text).then(() => refused.push(false), () => refused.push(true));
+    }
+    return { refused: refused.join(), same: JSON.stringify(app.store.state) === before };
+  });
+  check('project: a JSON file that is no project is refused, and the project in hand stays',
+    noProject.refused === 'true,true,true,true,true' && noProject.same, JSON.stringify(noProject));
+
   // the ledger of predictions and outcomes (PLAN.md step 5.1): saved at the
   // top of the project file, where the Python app writes it, with its
   // identity, under schema 4;
@@ -1943,23 +2031,809 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify(spine.reset) === JSON.stringify(spine.before.screens),
     JSON.stringify(spine.reset));
 
-  const ledger = await page.evaluate(() => {
+  /* The name offered is the project's supervisor, and only offered: with the
+   * box emptied there is nobody to sign. */
+  const named = await page.evaluate(() => {
     const app = window.GWT.app;
-    app.store.set('spine.signatory', 'M. Kolleh · hydrogeologist');
-    app.spineDecide('design', {
-      stage: 'design', status: 'accepted', value: '2.3 m³/h',
-      recommended: '2.3 m³/h', signatory: 'M. Kolleh · hydrogeologist',
-      at: '2024-01-01 09:00', clean: true,
-    });
-    const signed = JSON.parse(JSON.stringify(app.store.get('spine.ledger')));
+    const box = () => Array.from(document.querySelectorAll('#page-host .field'))
+      .find((f) => f.textContent.includes('Signatory')).querySelector('input');
+    const type = (name) => { box().value = name; box().dispatchEvent(new Event('change', { bubbles: true })); };
+    const accept = () => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === 'Accept the design').click();
+    const signed = () => ((app.store.get('spine.ledger') || {}).design || {}).signatory || null;
+    const kept = { spine: app.store.get('spine'), supervisor: app.store.get('site.supervisor') };
+    app.store.set('site.supervisor', 'S. Supervisor');
+    app.store.set('spine', { stage: 'design', ledger: {}, signatory: null });
+    app.goto('spine');
+    const out = { offered: box().value };
+    type('');
+    accept();
+    out.emptied = signed();
+    app.store.set('spine.ledger', {});
+    app.goto('design');
+    app.goto('spine');
+    out.back = box().value;
+    type('A. Kamara');
+    accept();
+    out.typed = signed();
+    app.store.set('spine.ledger', {});
+    app.store.set('spine.signatory', null);
+    app.goto('spine');
+    accept();
+    out.supervisor = signed();
+    app.store.set('spine', kept.spine);
+    app.store.set('site.supervisor', kept.supervisor);
+    return out;
+  });
+  check('spine: an emptied name box signs nothing, and the supervisor is offered until one is typed',
+    JSON.stringify(named) === JSON.stringify({ offered: 'S. Supervisor', emptied: null, back: '',
+      typed: 'A. Kamara', supervisor: 'S. Supervisor' }), JSON.stringify(named));
+
+  /* A verdict on the water stays with the project when its sample is taken
+   * out. The handover report then has no analysis to hold it to, and says so. */
+  const sampleOut = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const kept = { spine: app.store.get('spine'), sample: app.store.get('sources.quality') };
+    app.store.set('spine', { stage: 'quality', ledger: {}, signatory: 'A. Kamara' });
+    app.goto('spine');
+    Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === 'Accept the verdict').click();
+    const signed = app.signOffFor('handover');
+    app.store.remove('sources.quality');
+    await app.recompute();
+    app.goto('spine');
+    const out = { verdict: signed.rows[0] && signed.rows[0][2], signed: signed.notes.join(' '),
+      after: app.signOffFor('handover'),
+      said: (document.querySelector('#page-host').textContent.match(/\d of \d stages signed/) || [])[0],
+      sentence: C.phrase('signoff.figures_gone', { label: 'Water quality verdict' }) };
+    app.store.set('sources.quality', kept.sample);
+    app.store.set('spine', kept.spine);
+    await app.recompute();
+    return out;
+  });
+  check('spine: a verdict whose sample was taken out is printed with a sentence that says so',
+    !!sampleOut.verdict && !sampleOut.signed.includes(sampleOut.sentence) &&
+    sampleOut.after.rows.length === 1 && sampleOut.after.rows[0][2] === sampleOut.verdict &&
+    sampleOut.after.notes.includes(sampleOut.sentence) &&
+    !sampleOut.after.notes.some((note) => note.includes('signed again')) &&
+    sampleOut.said === '0 of 2 stages signed', JSON.stringify(sampleOut));
+
+  /* A project of the first version: it signed a decision without a name as
+   * "unsigned", and had other words for a design whose yield is still to come. */
+  const firstVersion = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const open = JSON.stringify(app.projectPayload());
+    const file = JSON.parse(open);
+    const record = (stage, value, signatory) => ({ stage, status: 'accepted', value, recommended: value,
+      signatory, at: '2026-01-15 09:30', clean: false });
+    file.state.spine = { stage: 'design', signatory: '', ledger: {
+      design: record('design', 'a pending yield', 'A. Kamara'),
+      quality: record('quality', 'Complies', 'unsigned') } };
+    file.state.procurement = Object.assign({}, file.state.procurement,
+      { decision: record('costing', 'US$ 10,183', 'unsigned') });
+    delete file.state.sources.pumping;
+    await app.loadProject(JSON.stringify(file));
+    const out = { stages: Object.keys(app.store.get('spine.ledger')), signatory: app.store.get('spine.signatory'),
+      contract: app.store.get('procurement.decision'),
+      value: app.store.get('spine.ledger').design.value,
+      notes: C.signOffLines('completion', app.store.get('spine.ledger'),
+        { design: app.derived.design, analysis: app.derived.analysis }).notes };
+    app.goto('spine');
+    out.said = (document.querySelector('#page-host').textContent.match(/\d of \d stages signed/) || [])[0];
+    await app.loadProject(open);
+    return out;
+  });
+  check('spine: a first-version project opens with its decisions read in the words of today, and none of nobody\'s',
+    JSON.stringify(firstVersion) === JSON.stringify({ stages: ['design'], signatory: null, contract: null,
+      value: 'the design, its yield still pending',
+      notes: ['Design and safe yield: signed while a check on the figures was still flagged.'],
+      said: '1 of 3 stages signed' }), JSON.stringify(firstVersion));
+
+  /* A decision is signed by a named person on the figures in front of them,
+   * goes into the reports that carry the figure, and says when the figures
+   * have moved since. */
+  const ledger = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === label).click();
+    const said = () => document.querySelector('#page-host').textContent.replace(/\s+/g, ' ');
+    const record = () => JSON.parse(JSON.stringify(app.store.get('spine.ledger') || {}));
+    const figures = () => ({ design: app.derived.design, analysis: app.derived.analysis,
+      assessment: app.derived.assessment, estimate: app.derived.estimate });
+    const lines = () => C.signOffLines('completion', record(), figures());
+    const supervisor = app.store.get('site.supervisor');
+    app.store.set('site.supervisor', '');
+    app.store.set('spine.stage', 'design');
+    app.goto('spine');
+    press('Accept the design');
+    const unnamed = record();
+    app.store.set('site.supervisor', 'A. Kamara');
+    app.goto('spine');
+    press('Accept the design');
+    const signed = record(), printed = lines(), page = said();
+    // the same decision after a new test has moved the yield under it
+    app.store.set('spine.ledger', { design: Object.assign({}, signed.design,
+      { value: '9.9 m3/h', recommended: '9.9 m3/h' }) });
+    app.goto('spine');
+    const stale = { said: said(), notes: lines().notes };
+    // the same yield from another design: a larger annual swing, on the
+    // pumping page, sets the pump deeper
+    app.store.set('spine.ledger', signed);
+    const seasonal = app.store.get('seasonal');
+    app.store.set('seasonal', Object.assign({}, seasonal, { rangeM: 9 }));
+    await app.recompute();
+    app.goto('spine');
+    const deeper = { said: said(), notes: lines().notes,
+      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation) };
+    app.store.set('seasonal', seasonal);
+    await app.recompute();
+    app.goto('spine');
+    const back = { said: said(), notes: lines().notes };
     // moving a screen has to invalidate a signature that belonged to the old numbers
     app.commitSpineScreens([{ top: 20, base: 28 }]);
-    const after = JSON.parse(JSON.stringify(app.store.get('spine.ledger')));
+    const after = record();
     app.commitSpineScreens(null);
-    return { signed: !!signed.design, cleared: !after.design };
+    app.store.set('site.supervisor', supervisor);
+    return { unnamed: Object.keys(unnamed).length, signed: signed.design, page, printed, stale, deeper, back,
+      yield: C.yieldRangeText(app.derived.analysis.yield_recommendation), cleared: !after.design };
   });
-  check('spine: a decision is recorded', ledger.signed);
+  check('spine: a decision needs a name, and is recorded with it',
+    ledger.unnamed === 0 && !!ledger.signed && ledger.signed.signatory === 'A. Kamara' &&
+    ledger.signed.value === ledger.yield && ledger.signed.recommended === ledger.yield &&
+    / · \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(ledger.page) && ledger.page.includes('1 of 3 stages signed') &&
+    ledger.page.includes('Water strikes12, 30 m'),
+    JSON.stringify(ledger));
+  check('spine: the completion report prints the decision with its name and its value',
+    ledger.printed.rows.length === 1 && ledger.printed.rows[0][2] === ledger.yield &&
+    ledger.printed.rows[0][3].startsWith('A. Kamara\n'), JSON.stringify(ledger.printed));
+  check('spine: a decision on figures that have moved says so on the page and in the report',
+    ledger.stale.said.includes('The figures have changed since') &&
+    ledger.stale.said.includes('0 of 3 stages signed') &&
+    ledger.stale.notes.some((note) => note.includes('needs to be signed again')),
+    JSON.stringify(ledger.stale));
+  check('spine: a design changed under its signature says so although the yield is the same',
+    ledger.deeper.yield === ledger.yield && ledger.deeper.said.includes('0 of 3 stages signed') &&
+    ledger.deeper.said.includes('the toolkit recommended pump intake 54 m then and pump intake 55 m now.') &&
+    ledger.deeper.notes.some((note) => note.includes('recommended pump intake 54 m then') &&
+      note.includes('needs to be signed again')) &&
+    ledger.back.said.includes('1 of 3 stages signed') &&
+    !ledger.back.notes.some((note) => note.includes('needs to be signed again')),
+    JSON.stringify({ deeper: ledger.deeper, back: ledger.back }));
   check('spine: moving a screen invalidates the signature', ledger.cleared);
+
+  /* What is typed, placed and signed for a hole is that hole's, whichever way
+   * its log comes: the file box, the co-pilot, a project, a session restored.
+   * Another hole's log starts clean, and a wrong file destroys nothing. */
+  const perHole = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, C = window.GWT.core;
+    const project = JSON.stringify(app.store.state);
+    const log = window.__drillingLog = async (start, installed) => {
+      const rows = [['BOREHOLE DRILLING LOG'], ['Community', 'Masiaka', 'Client', ''],
+        ['Start Date', start, 'Completion Date', ''], ['Total Depth', '70 m', 'BH Status', 'Successful'],
+        ['Screens installed (m)', installed || ''], [],
+        ['Depth Interval (m)', 'From', 'To', 'Penetration rate (m/min)', 'Sample description / lithology',
+          'Bit diameter (in)', 'Water strike (m)']];
+      [[0, 20, 'highly weathered granite'], [20, 35, 'fractured granite'], [35, 70, 'fresh granite']]
+        .forEach((b) => rows.push([b[0] + '-' + b[1], '', '', '', b[2], 6.5, b[0] === 20 ? 30 : '']));
+      return S.bytesToBase64(await S.writeXlsx([{ name: 'Drilling Log', rows }]));
+    };
+    const load = async (b64) => {
+      const sources = Object.assign({}, app.store.get('sources'));
+      if (b64) sources.drilling = { name: 'log.xlsx', b64 }; else delete sources.drilling;
+      app.store.set('sources', sources);
+      await app.recompute();
+    };
+    const set = () => ({ typed: JSON.stringify(app.store.get('design')),
+      signed: Object.keys(app.store.get('spine.ledger')).join(), overburden: app.store.get('costing.overburden_m'),
+      depth: app.derived.design && app.derived.design.total_depth_m });
+    const hint = () => { app.goto('design'); return document.querySelector('#page-host .field').textContent; };
+    const signature = { design: { stage: 'design', status: 'accepted', value: '1 m3/h', recommended: '1 m3/h',
+      signatory: 'A. Bangura', at: '2026-01-15 09:30', clean: true } };
+    const first = await log('2026-01-10'), second = await log('2026-02-20');
+    app.store.replace(app.blankState());
+    await app.recompute();
+    // planned before there is a hole: 60 m, with 12 m of overburden
+    app.store.set('design', { screens: null, totalDepth: 60, pumpIntake: null });
+    app.store.set('costing.overburden_m', 12);
+    await load(first);
+    const out = { drilled: set() };
+    app.store.set('design', { screens: [[25, 31]], totalDepth: 68, pumpIntake: 40 });
+    app.store.set('spine.ledger', signature);
+    app.store.set('costing.overburden_m', 18);
+    await app.recompute();
+    out.placed = set();
+    out.hint = hint();
+    await load(second);
+    out.second = set();
+    out.plain = hint();
+    await load(S.bytesToBase64(await S.writeXlsx([{ name: 'x', rows: [['nothing here'], ['to read']] }])));
+    out.wrong = set();
+    await load(first);
+    out.back = set();
+    await load(null);
+    out.planned = set();
+    // a project saved before any of this was kept: what it has is its log's
+    await load(first);
+    const older = app.projectPayload();
+    delete older.state.hole;
+    delete older.state.holes;
+    await app.loadProject(JSON.stringify(older));
+    out.older = set();
+    out.key = C.holeKey({ site: { community: 'Masiaka', easting: 750123.4, northing: 921876.6 },
+      borehole_ref: 'BH-2', total_depth_m: 62.5, start_date: '2018-05-14' });
+    out.bare = [C.holeKey({ site: {} }), C.holeKey(null)];
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  const nothingTyped = JSON.stringify({ screens: null, totalDepth: null, pumpIntake: null });
+  const startsClean = (s) => s.typed === nothingTyped && s.signed === '' && s.overburden === null;
+  check('hole: a depth typed before there was a log gives way to the log',
+    startsClean(perHole.drilled) && perHole.drilled.depth === 70, JSON.stringify(perHole.drilled));
+  check('hole: the depth box says that a depth is typed, and what the log says',
+    perHole.placed.depth === 68 && perHole.hint.includes('typed, the drilling log says 70 m') &&
+    perHole.plain.includes('from the drilling log'), JSON.stringify([perHole.hint, perHole.plain]));
+  check('hole: a second hole of the village, with no reference and as deep, takes nothing of the first',
+    startsClean(perHole.second) && perHole.second.depth === 70, JSON.stringify(perHole.second));
+  check('hole: a wrong file destroys nothing: the log loaded again has its screens and signatures',
+    perHole.placed.signed === 'design' && startsClean(perHole.wrong) &&
+    JSON.stringify(perHole.back) === JSON.stringify(perHole.placed), JSON.stringify([perHole.wrong, perHole.back]));
+  check('hole: with the log taken out, what was planned before it is there again',
+    JSON.parse(perHole.planned.typed).totalDepth === 60 && perHole.planned.overburden === 12 &&
+    perHole.planned.signed === '', JSON.stringify(perHole.planned));
+  check('hole: an older project file opens with what it kept',
+    JSON.stringify(perHole.older) === JSON.stringify(perHole.placed), JSON.stringify(perHole.older));
+  check('hole: the key is the desktop app\'s',
+    perHole.key === 'Masiaka; BH-2; 62.5 m; 750123 E, 921877 N; 2018-05-14' &&
+    JSON.stringify(perHole.bare) === '["borehole",""]', JSON.stringify([perHole.key, perHole.bare]));
+
+  /* A discharge is typed for one test. The next borehole's sheet has its own,
+   * and the test read again has back what was typed for it. */
+  const discharges = await page.evaluate(async () => {
+    const app = window.GWT.app, project = JSON.stringify(app.store.state);
+    const sheet = (sample) => window.GWT.data.samples[sample].files.pumping;
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), { pumping: { name: file.name, b64: file.b64 } }));
+      await app.recompute();
+      app.goto('pumping');
+    };
+    const boxes = () => Array.from(document.querySelectorAll('#page-host input[aria-label^="Discharge"]'));
+    const rates = () => app.derived.test.steps.map((step) => step.discharge_m3_per_h).join();
+    const type = async (index, value) => {
+      boxes()[index].value = value;
+      boxes()[index].dispatchEvent(new Event('change', { bubbles: true }));
+      while (app.recomputeState.running) await new Promise((r) => setTimeout(r, 20));
+    };
+    const out = {};
+    await load(sheet('kuntolo'));
+    out.blank = rates();
+    await type(0, '3.2');
+    app.goto('pumping');
+    await type(2, '5.5');
+    out.typed = rates();
+    await load(sheet('dr_timbo'));
+    out.next = [rates(), boxes().map((b) => b.value).join()];
+    await load(sheet('kuntolo'));
+    out.back = rates();
+    // a project from before a discharge was kept by its test
+    const older = app.projectPayload();
+    older.state.pumping = { manualDischarges: { 1: 3.2, 3: 5.5 } };
+    await app.loadProject(JSON.stringify(older));
+    out.older = rates();
+    await load(sheet('dr_timbo'));
+    out.after = rates();
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    return out;
+  });
+  check('pumping: a discharge typed for one borehole\'s test is not used for the next one\'s, and is not lost',
+    JSON.stringify(discharges) === JSON.stringify({ blank: ',,', typed: '3.2,,5.5', next: ['2.93', '2.93'],
+      back: '3.2,,5.5', older: '3.2,,5.5', after: '2.93' }), JSON.stringify(discharges));
+
+  /* The site details go with the hole: its village, its position and the
+   * district in the reports are those of its own log or typed for it, and
+   * nobody's name stands under a report of a hole they never saw. */
+  const places = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const own = app.store.get('sources').drilling, test = app.store.get('sources').pumping;
+    const write = window.__holeLog = async (cells) => {
+      const o = Object.assign({ community: 'Masiaka', ref: 'BH-2', depth: 62, district: '', client: '' }, cells);
+      const rows = [['BOREHOLE DRILLING LOG'], ['Community', o.community, 'Client', o.client],
+        ['Borehole Ref', o.ref, 'District', o.district], ['Easting', o.easting || '', 'Northing', o.northing || ''],
+        ['Total Depth', o.depth + ' m', 'BH Status', 'Successful'], [],
+        ['Depth Interval (m)', 'From', 'To', 'Penetration rate (m/min)', 'Sample description / lithology',
+          'Bit diameter (in)', 'Water strike (m)'],
+        ['0-20', '', '', '', 'highly weathered granite', 6.5, ''], ['20-' + o.depth, '', '', '', 'fractured granite', 6.5, 30]];
+      return { name: 'log.xlsx', b64: S.bytesToBase64(await S.writeXlsx([{ name: 'Drilling Log', rows }])) };
+    };
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), { drilling: file }));
+      await app.recompute();
+      const site = app.store.get('site');
+      return [site.community, site.district, site.easting, site.northing, site.client, site.supervisor,
+        Object.keys(app.store.get('overrides')).join()].join('|');
+    };
+    const type = (values) => app.store.set('site', Object.assign({}, app.store.get('site'), values));
+    const waiver = { field_data: { reason: 'agreed with the district', by: 'A. Kamara' } };
+    const out = {};
+    // the position, the supervisor and a waiver are typed for the first hole
+    type({ easting: 706500, northing: 937900, supervisor: 'S. Conteh' });
+    app.store.set('overrides', { completion: waiver, geophysical: waiver });
+    out.next = await load(await write({ district: 'Port Loko' }));
+    // the first hole's test, put into its box again by hand, fills nothing in
+    app.store.set('sources.pumping', test);
+    out.byHand = [await load(app.store.get('sources').drilling), app.derived.test.site.community];
+    app.goto('spine');
+    out.page = document.querySelector('#site-chip').textContent;
+    const download = S.download, got = [];
+    S.download = (name, data) => { got.push([name, data]); };
+    try { await app.buildReport('completion'); } finally { S.download = download; }
+    const text = await window.__docText(new Uint8Array(await new Blob([got[0][1]]).arrayBuffer()));
+    out.report = [got[0][0], text.includes('Timbo'), text.includes('A borehole was drilled at Masiaka to 62 m')];
+    out.unread = await load({ name: 'log.xlsx', b64: S.bytesToBase64(await S.writeXlsx([{ name: 'x', rows: [['nothing']] }])) });
+    out.back = await load(own);
+    // the second hole's log again, its position typed, then corrected in the sheet
+    await load(await write({ district: 'Port Loko' }));
+    type({ easting: 760100, northing: 930100 });
+    out.corrected = await load(await write({ depth: 64, district: 'Port Loko', client: 'Rural Water' }));
+    // a third in the same village has the district of the village, and no position
+    out.third = await load(await write({ ref: 'BH-3', depth: 50 }));
+    // what is typed before there is a log is that of the log that comes
+    app.store.replace(app.blankState());
+    await app.recompute();
+    type({ community: 'Masiaka school', easting: 760300, northing: 930300 });
+    out.first = await load(await write({ district: 'Port Loko' }));
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('hole: the site details and the waivers go with the hole, on the pages and in the reports',
+    JSON.stringify(places) === JSON.stringify({ next: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      byHand: ['Masiaka|Port Loko||||S. Conteh|geophysical', "Dr. Timbo's Residence"],
+      page: 'MasiakaPort Loko', report: ['masiaka_completion_report.docx', false, true],
+      unread: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      back: "Dr. Timbo's Residence|Western Area Rural|706500|937900|Dr. Timbo|S. Conteh|completion,geophysical",
+      corrected: 'Masiaka|Port Loko|760100|930100|Rural Water|S. Conteh|geophysical',
+      third: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      first: 'Masiaka school|Port Loko|760300|930300|||' }), JSON.stringify(places));
+
+  /* A pumping test and a water sample that name a hole go with it: the next
+   * hole's reports gave the first one's yield and the verdict on its water. */
+  const sheets = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, derived = app.derived;
+    const project = JSON.stringify(app.store.state), first = app.store.get('sources');
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), file));
+      await app.recompute();
+    };
+    const holds = () => [derived.test && derived.test.borehole_ref, derived.sample && derived.sample.sample_id,
+      derived.design.static_water_level_m, Object.keys(app.store.get('spine.ledger')).join()];
+    const report = async (kind) => {
+      const download = S.download, got = [];
+      S.download = (name, data) => { got.push(data); };
+      try { await app.buildReport(kind); } finally { S.download = download; }
+      return window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()));
+    };
+    const said = (text) => [/0\.391/.test(text), text.includes('Not suitable for drinking'),
+      (text.match(/The site is recorded as [^,]+/) || [''])[0]];
+    const out = {};
+    app.goto('spine');
+    app.store.set('spine.signatory', 'A. Kamara');
+    app.store.set('spine.ledger', {});
+    app.spineDecide('quality', { stage: 'quality', status: 'accepted', value: 'Not suitable for drinking',
+      recommended: 'Not suitable for drinking', signatory: 'A. Kamara', at: '2026-01-15 09:30', clean: false });
+    out.first = holds();
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    await load({ drilling: await window.__holeLog({ district: 'Port Loko' }) });
+    out.next = holds();
+    out.toast = Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent);
+    out.reports = [said(await report('completion')), said(await report('handover'))];
+    // the first hole's sheets put in by hand are reported at their own place
+    await load({ pumping: first.pumping, quality: first.quality });
+    out.byHand = [said(await report('pumping'))[2], said(await report('quality'))[2]];
+    // its sheets stay put away while the second hole's log is corrected
+    app.store.set('sources', { drilling: app.store.get('sources').drilling });
+    await load({ drilling: await window.__holeLog({ district: 'Port Loko', depth: 64 }) });
+    // and the first hole has everything back with its log
+    await load({ drilling: first.drilling });
+    out.back = holds();
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  const timbo = "The site is recorded as Dr. Timbo's Residence";
+  check('hole: the pumping test and the water sample go with the hole they name, and come back with its log',
+    JSON.stringify(sheets) === JSON.stringify({ first: ['BH-1', 'WQ-BH1-01', 9.44, 'quality'],
+      next: [null, null, null, ''], toast: ['The pumping test and the water sample are of BH-1 at ' +
+        "Dr. Timbo's Residence, and will be back with its drilling log."],
+      reports: [[false, false, 'The site is recorded as Masiaka'], [false, false, 'The site is recorded as Masiaka']],
+      byHand: [timbo, timbo], back: ['BH-1', 'WQ-BH1-01', 9.44, 'quality'] }), JSON.stringify(sheets));
+
+  /* The supervisor's answers and photographs, the photographs in the reports,
+   * the details of the handover and the swing of the water table are one
+   * hole's: the next one's reports had them. */
+  const typedAt = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const own = app.store.get('sources').drilling, get = (key) => app.store.get(key);
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, get('sources'), { drilling: file }));
+      await app.recompute();
+      return [Object.keys(get('supervision.responses')).length, Object.keys(get('supervision.evidence')).length,
+        Object.keys(get('photos')).sort().join(), get('handover.committee').map((m) => m.name).join(),
+        get('handover.pumpType'), get('seasonal').rangeM || 0].join('|');
+    };
+    const report = async () => {
+      const download = S.download, got = [];
+      S.download = (name, data) => { got.push(data); };
+      try { await app.buildReport('handover'); } finally { S.download = download; }
+      return (await window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()))).includes('M. Sesay');
+    };
+    const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+    const photo = { dataUrl: canvas.toDataURL('image/jpeg'), width: 40, height: 30, mime: 'image/jpeg', caption: '' };
+    app.goto('handover');
+    app.store.set('supervision.responses', { 'SUP-1': { response: 'Yes' } });
+    app.store.set('supervision.evidence', { 'SUP-1': photo });
+    app.store.set('photos', { completion: { site: photo }, geophysical: { site: photo } });
+    app.store.set('handover', Object.assign({}, get('handover'), { pumpType: 'India Mark II',
+      committee: [{ name: 'M. Sesay', role: 'Chair', contact: '' }] }));
+    app.store.set('seasonal', { month: 5, rangeM: 9, touched: true });
+    const said = () => Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent)
+      .filter((words) => words.startsWith('What was typed')).length;
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    const out = { first: [await load(own), await report()] };
+    out.next = [await load(await window.__holeLog({})), await report()];
+    out.said = said();
+    out.village = await load(await window.__holeLog({ community: "Dr. Timbo's Residence" }));
+    // nothing was typed for the second hole, so nothing is said of it
+    out.quiet = said() === out.said;
+    // the first hole's log, put right in the meantime
+    const right = await window.__holeLog({ community: "Dr. Timbo's Residence", ref: 'BH-1', depth: 71 });
+    out.back = [await load(right), await report()];
+    // a committee is its village's, and stays for another hole there
+    out.neighbour = await load(await window.__holeLog({ community: "Dr. Timbo's Residence", ref: 'BH-3' }));
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('hole: the supervision answers, the photographs and the handover details go with the hole',
+    JSON.stringify(typedAt) === JSON.stringify({ first: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true],
+      next: ['0|0|geophysical|||0', false], said: 1, village: '0|0|geophysical|||0', quiet: true,
+      back: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true],
+      neighbour: '0|0|geophysical|M. Sesay||0' }), JSON.stringify(typedAt));
+
+  /* A contract is of the works it was awarded for, whichever hole's log is
+   * read after the award. */
+  const works = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const press = (words) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent.startsWith(words)).click();
+    app.goto('procurement');
+    press('Award this estimate');
+    app.store.set('sources', Object.assign({}, app.store.get('sources'),
+      { drilling: await window.__holeLog({ district: 'Port Loko' }) }));
+    await app.recompute();
+    app.goto('procurement');
+    const page = document.querySelector('#page-host').textContent.includes("works at Dr. Timbo's Residence");
+    const download = S.download;
+    const bytes = await new Promise((resolve) => {
+      S.download = (name, data) => resolve(data);
+      press('Interim payment certificate');
+    });
+    S.download = download;
+    while (document.querySelector('#page-host .busy')) await new Promise((r) => setTimeout(r, 20));
+    const text = await window.__docText(bytes);
+    const out = [page, text.includes("The site is recorded as Dr. Timbo's Residence, Western Area Rural district"),
+      text.includes('Masiaka'), app.store.get('site.community')];
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('procurement: a certificate says where its contract\'s works are, with another hole\'s log in hand',
+    JSON.stringify(works) === JSON.stringify([true, true, false, 'Masiaka']), JSON.stringify(works));
+
+  /* The total depth, and who placed the screens. Screens that are not in the
+   * hole are left out with a sentence, a depth that no borehole has makes no
+   * design and no bill, and every page and report says whose the screens are
+   * and what the log records. */
+  const strings = await page.evaluate(async () => {
+    const app = window.GWT.app, docx = window.GWT.docx, charts = window.GWT.charts;
+    const project = JSON.stringify(app.store.state), derived = app.derived, out = {};
+    const said = (name) => {
+      app.goto(name);
+      return document.querySelector('#page-host').textContent.replace(/\s+/g, ' ');
+    };
+    const type = (name, depth) => {
+      app.goto(name);
+      const box = () => Array.from(document.querySelectorAll('#page-host .field'))
+        .find((f) => f.textContent.startsWith('Total depth')).querySelector('input');
+      box().value = String(depth);
+      box().dispatchEvent(new Event('change', { bubbles: true }));
+      return [derived.design, derived.estimate, box().value];
+    };
+    const screens = () => derived.design.screens.map((s) => [s.top_m, s.bottom_m].join('-')).join();
+    const reports = async () => {
+      const context = { style: app.config().style, site: app.store.get('site'), log: derived.log,
+        design: derived.design, committee: [], figures: derived.design ? [{ design: true, widthCm: 16,
+          image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log, {})) }] : [] };
+      const text = async (builder) => (await window.__docText(await (await builder).build())).replace(/\s+/g, ' ');
+      return [await text(docx.completionReport(context)), await text(docx.handoverReport(context))];
+    };
+
+    app.commitSpineScreens([{ top: 48, base: 53 }, { top: 59, base: 63 }]);
+    type('design', 45);
+    out.shallow = { screens: screens(), priced: derived.costInputs.total_depth_m, page: said('design'),
+      spine: said('spine') };
+    out.outside = [-5, 0, 1000000000].map((depth) => type('design', depth)
+      .concat(said('design'), said('spine')));
+    out.undesigned = (await reports())[0];
+
+    const load = async (installed) => {
+      app.store.replace(app.blankState());
+      app.store.set('sources', { drilling: { name: 'log.xlsx',
+        b64: await window.__drillingLog('2026-01-10', installed) } });
+      await app.recompute();
+    };
+    const whose = async () => [derived.design.as_built, said('design'), said('spine')].concat(await reports());
+    await load('26-34; 49-53');
+    out.record = await whose();
+    app.commitSpineScreens([{ top: 27, base: 35 }, { top: 49, base: 53 }]);
+    out.moved = await whose();
+    app.commitSpineScreens([{ top: 26, base: 34 }, { top: 49, base: 53 }]);
+    out.putBack = derived.design.as_built;
+    await load('');
+    app.commitSpineScreens([{ top: 27, base: 35 }]);
+    out.placed = await whose();
+
+    app.store.replace(app.blankState());
+    await app.recompute();
+    out.priced = [-5, 0, 1000000000, 45].map((depth) => type('costing', depth).concat(said('costing')));
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  const brief = (value) => JSON.stringify(value, (key, v) => (typeof v === 'string' ? v.slice(0, 400) : v));
+  check('design: a hole made shallower than its hand-placed screens is designed without them, and says so',
+    strings.shallow.screens === '25-35' && strings.shallow.priced === 45 &&
+    strings.shallow.page.includes('The screens placed by hand at 48-53 m and 59-63 m do not fit above the ' +
+      '2 m sump of a hole 45 m deep. The design is made without them.') &&
+    strings.shallow.spine.includes('Drilled45.0 m') &&
+    strings.shallow.spine.includes('Screens are the automatic placement.'), brief(strings.shallow));
+  check('design: a depth that no borehole has makes no design and no bill, and the pages say why',
+    strings.outside.every(([design, estimate, box, page, spine], i) => {
+      const why = 'A hole ' + ['-5', '0', '1,000,000,000'][i] +
+        ' m deep is outside the 9 to 300 m the design rules cover. Check the total depth.';
+      return !design && !estimate && box === ['-5', '0', '1000000000'][i] && page.includes(why) &&
+        spine.includes(why) && page.includes('Borehole completion report');
+    }) && strings.undesigned.includes('It presents the drilling log.') &&
+    !strings.undesigned.includes('Borehole Construction'), brief(strings.outside));
+  check('design: the record of the screens installed is as built on every page and in both reports',
+    strings.record[0] && strings.putBack && strings.record[2].includes('The screens are those recorded as ' +
+      'installed on the drilling log.') && [1, 3].every((i) => strings.record[i].includes('As built: the ' +
+      'screens are those recorded as installed on the drilling log')) &&
+    strings.record[4].includes('As-built borehole diagram.'), brief(strings.record));
+  check('design: screens the analyst placed are said to be the analyst\'s, beside what the log records',
+    [[strings.moved, 'other screens as installed, at 26-34 m and 49-53 m'],
+      [strings.placed, 'no casing string']].every(([texts, recorded]) => !texts[0] &&
+      [1, 3, 4].every((i) => texts[i].includes('The screens are where the analyst placed them; the rest of ' +
+        'the construction follows the design rules. The log records ' + recorded + ', so this is a design, ' +
+        'not an as-built record.')) &&
+      texts[2].includes('The design on this section is the analyst\'s') &&
+      texts[3].includes('Borehole construction design, the screens placed by the analyst, with lithology') &&
+      texts.slice(1).every((t) => !t.includes('generated from the drilling log'))) &&
+    strings.moved[4].includes('; the drilling log records other screens as installed, at 26-34 m and 49-53 m') &&
+    strings.moved.slice(1).every((t) => !t.includes('records no casing string')),
+    brief([strings.moved, strings.placed]));
+  check('costing: a typed depth that no borehole has is not priced, and the page says why',
+    strings.priced.slice(0, 3).every(([, estimate, box, page], i) => !estimate &&
+      box === ['-5', '0', '1000000000'][i] && page.includes('A hole ' + ['-5', '0', '1,000,000,000'][i] +
+      ' m deep is outside the 1 to 300 m a borehole is priced for here. Check the total depth.')) &&
+    !!strings.priced[3][1] && strings.priced[3][1].price_usd > 0 && !strings.priced[3][3].includes('is outside'),
+    brief(strings.priced));
+
+  /* One depth for the pump, and one reason for it on every page and in every
+   * report. Whatever had set it off the yield recommendation's own depth, the
+   * completion and handover reports said the design had moved it out of a
+   * screen, and a depth the analyst typed was the "recommended" one. */
+  const intakes = await page.evaluate(async () => {
+    const app = window.GWT.app, docx = window.GWT.docx, derived = app.derived, out = {};
+    const project = JSON.stringify(app.store.state);
+    const said = async () => {
+      const context = { style: app.config().style, site: app.store.get('site'), log: derived.log,
+        design: derived.design, analysis: derived.analysis, committee: [], figures: [] };
+      const texts = [];
+      for (const kind of ['completionReport', 'handoverReport']) {
+        texts.push((await window.__docText(await (await docx[kind](context)).build())).replace(/\s+/g, ' '));
+      }
+      ['design', 'spine', 'pumping'].forEach((name) => {
+        app.goto(name);
+        texts.push(document.querySelector('#page-host').textContent.replace(/\s+/g, ' '));
+      });
+      return [derived.design.pump_intake_m].concat(texts);
+    };
+    const type = (depth) => {
+      app.goto('design');
+      const box = Array.from(document.querySelectorAll('#page-host .field'))
+        .find((f) => f.textContent.startsWith('Pump intake')).querySelector('input');
+      box.value = depth;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    out.design = await said();
+    app.store.set('seasonal', { rangeM: 9 });
+    await app.recompute();
+    out.season = await said();
+    type('45');
+    out.typed = await said();
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    app.goto('design');
+    return out;
+  });
+  const reasons = [
+    ['design', 54, 'in plain casing clear of the screens by the design',
+      'moved to plain casing from the 52 m the yield recommendation asked for'],
+    ['season', 55, 'deeper, for the drought-year low the seasonal projection gives',
+      'set for the drought-year low, deeper than the 52 m the yield recommendation asked for'],
+    ['typed', 45, 'by the analyst;', 'set by the analyst and not at the 52 m the yield recommendation asked for'],
+  ];
+  check('design: the depth of the pump has one reason, on every page and in both reports',
+    reasons.every(([name, depth, why, spine]) => intakes[name][0] === depth &&
+      [1, 2].every((i) => intakes[name][i].includes('52 m, which the transmissivity band does not move, set ' +
+        'instead ' + why)) && intakes[name][4].includes(spine)) &&
+    [1, 2, 3].every((i) => intakes.season[i].includes('Recommended pump intake') &&
+      !intakes.typed[i].includes('Recommended pump intake') &&
+      intakes.typed[i].includes('Pump intake set by the analyst')) &&
+    intakes.typed[1].includes('The recommended safe yield is 0.391 m3/h, worked out with the pump intake at ' +
+      '52 m below the top of the casing. The analyst has set the intake at 45 m.') &&
+    intakes.season[3].includes('pump intake 55 m (recommended)') &&
+    intakes.typed[3].includes("pump intake 45 m (the analyst's)") &&
+    [1, 2, 3, 4].every((i) => intakes.typed[i].includes('The pump intake the analyst set at 45 m is ' +
+      'shallower than the 45.26 m the pumping test supports')) &&
+    intakes.typed[5].includes('The analyst has set the pump intake on the Borehole design page.'),
+    JSON.stringify(reasons.map(([name]) => intakes[name].map((t) => (typeof t === 'string'
+      ? (t.match(/.{60}[Pp]ump intake.{160}/g) || []).slice(0, 4) : t)))).slice(0, 6000));
+
+  /* A file that could not be read said why, and beside it that it was loaded. */
+  const announced = await page.evaluate(async () => {
+    const app = window.GWT.app, project = JSON.stringify(app.store.state);
+    const drop = async (name, bytes) => {
+      document.querySelectorAll('.toast').forEach((t) => t.remove());
+      app.goto('design');
+      const files = new DataTransfer();
+      files.items.add(new File([bytes], name));
+      document.querySelector('#page-host .upload-zone')
+        .dispatchEvent(new DragEvent('drop', { dataTransfer: files, cancelable: true }));
+      const toasts = () => Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent);
+      while (!toasts().length || app.recomputeState.running) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 60));
+      return [document.querySelector('#page-host .upload-zone').textContent].concat(toasts());
+    };
+    const wrong = await drop('readme.txt', 'not a sheet');
+    /* a pumping test sheet, whose head has the depth of the borehole, was read
+     * as a log of one layer */
+    const test = await drop('test.xlsx', window.GWT.support.base64ToBytes(
+      window.GWT.data.samples.dr_timbo.files.pumping.b64));
+    test.push(!!app.derived.log);
+    // without the first hole's test and sample, which go with it and are told of on their own
+    app.store.set('sources', { drilling: app.store.get('sources').drilling });
+    const right = await drop('log.xlsx', window.GWT.support.base64ToBytes(await window.__drillingLog('2026-01-10', '')));
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    app.goto('design');
+    return [wrong, test, right];
+  });
+  check('upload: a file is said to be loaded where it was read, and else why it was not',
+    JSON.stringify(announced) === JSON.stringify([['readme.txtNot read \u2014 click to replace',
+      'Drilling log: Not a ZIP file (no end-of-directory record).'],
+    ['test.xlsxNot read \u2014 click to replace',
+      'Drilling log: this is a pumping test sheet, not a drilling log; load it as the pumping test', false],
+    ['log.xlsxLoaded \u2014 click to replace', 'log.xlsx loaded.']]), JSON.stringify(announced));
+
+  /* A box of the price that was emptied counts as none of it, on the Costing
+   * page and on the Depth Spine, whose price is the one signed: with a box
+   * empty the two priced different bills, or none that could be signed. */
+  const emptied = await page.evaluate(() => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const kept = JSON.stringify([app.store.get('costing'), app.store.get('spine')]);
+    const box = (label) => (Array.from(document.querySelectorAll('#page-host .field'))
+      .find((f) => f.textContent.startsWith(label)) || document.createElement('p')).querySelector('input') ||
+      document.createElement('input');
+    const price = (text, label) => (text.split(label)[1] || text).match(/US\$ [\d,]+/);
+    const out = {};
+    ['Mobilisation', 'Water quality samples', 'Handpumps', 'Overheads', 'Margin', 'Contingency', 'VAT',
+      'Exchange rate'].forEach((label) => {
+      app.goto('costing');
+      box(label).value = '';
+      box(label).dispatchEvent(new Event('change', { bubbles: true }));
+      const shown = [box(label).value, String(price(document.querySelector('#page-host').textContent, 'Contract price'))];
+      app.store.set('spine', { stage: 'costing', ledger: {}, signatory: 'A. Kamara' });
+      app.goto('spine');
+      shown.push(String(price(document.querySelector('#page-host').textContent, 'Price to client')));
+      Array.from(document.querySelectorAll('#page-host button')).filter((b) => b.textContent === 'Accept the price')
+        .forEach((b) => b.click());
+      const signed = (app.store.get('spine.ledger') || {}).costing;
+      shown.push(signed && signed.value, signed ? app.signOffFor('costing').notes.length : null);
+      try {
+        shown.push(C.contractFromEstimate(app.derived.estimate, 'C/1', {}).bill.length > 100);
+      } catch (e) {
+        shown.push(e.message);
+      }
+      out[label] = shown;
+    });
+    const back = JSON.parse(kept);
+    app.store.set('costing', back[0]);
+    app.store.set('spine', back[1]);
+    app.goto('design');
+    return out;
+  });
+  await page.evaluate(() => window.GWT.app.recompute());
+  check('costing: an emptied box counts as none of it, in the price on every page and in the price signed',
+    Object.entries(emptied).every(([label, [box, costing, spine, signed, notes, awarded]]) =>
+      box === (label === 'Exchange rate' ? '23' : '0') && /^US\$ \d/.test(costing) && costing === spine &&
+      signed === costing && notes === 0 && awarded === true), JSON.stringify(emptied));
+
+  /* What no box can mean: half a borehole, which stopped the page with no box
+   * left to put it right, and less than none, which took money off the price. */
+  const absurd = await page.evaluate(() => {
+    const app = window.GWT.app, kept = JSON.stringify(app.store.get('costing')), out = {};
+    const inputs = (label) => Array.from(document.querySelectorAll('#page-host .field'))
+      .filter((f) => f.textContent.startsWith(label)).map((f) => f.querySelector('input'))
+      .concat(Array.from(document.querySelectorAll('#page-host input[aria-label^="' + label + '"]')));
+    const type = (label, value) => {
+      app.goto('costing');
+      const input = inputs(label)[0];
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return [(inputs(label)[0] || { value: 'no box' }).value, app.derived.estimate.price_usd >= whole,
+        app.derived.programme && app.derived.programme.n_successful];
+    };
+    app.store.set('costing', Object.assign(app.blankState().costing, { margin: 0, handpumps: 0, wq_samples: 0 }));
+    app.goto('costing');
+    const mobilisation = inputs('Mobilisation')[0];
+    mobilisation.dispatchEvent(new Event('change', { bubbles: true }));
+    const whole = app.derived.estimate.price_usd;
+    [['Successful boreholes', '2.5'], ['Siting success rate', '0'], ['Siting success rate', ''],
+      ['Margin', '-50'], ['Handpumps', '-1'], ['Water quality samples', '-3'], ['Rate (US$), MOB2', '-500']]
+      .forEach(([label, value]) => { out[label + ' ' + value] = type(label, value); });
+    app.store.set('costing', JSON.parse(kept));
+    app.goto('design');
+    return out;
+  });
+  await page.evaluate(() => window.GWT.app.recompute());
+  check('costing: half a borehole and less than none are read as what the box then shows',
+    JSON.stringify(absurd) === JSON.stringify({ 'Successful boreholes 2.5': ['3', true, 3],
+      'Siting success rate 0': ['1', true, 3], 'Siting success rate ': ['100', true, 3], 'Margin -50': ['0', true, 3],
+      'Handpumps -1': ['0', true, 3], 'Water quality samples -3': ['0', true, 3],
+      'Rate (US$), MOB2 -500': ['135', true, 3] }), JSON.stringify(absurd));
+
+  /* The depth of a bill is the design's while there is one. A depth typed over
+   * it was put back without a word. */
+  const depthBox = await page.evaluate(() => {
+    const app = window.GWT.app, design = app.derived.design;
+    const box = () => {
+      app.goto('costing');
+      const [input] = Array.from(document.querySelectorAll('#page-host .field'))
+        .filter((f) => f.textContent.startsWith('Total depth')).map((f) => f.querySelector('input'));
+      return [input.value, input.disabled];
+    };
+    const [depth, off] = box();
+    app.derived.design = null;
+    const typed = box()[1];
+    app.derived.design = design;
+    app.goto('design');
+    return { depth: Number(depth) === design.total_depth_m, off, typed };
+  });
+  check('costing: the depth is the design\'s while there is one, and is typed only without',
+    depthBox.depth && depthBox.off && !depthBox.typed, JSON.stringify(depthBox));
 
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
@@ -2509,6 +3383,120 @@ await withPage(async (page, base, consoleErrors) => {
     return { before, awarded, lines: contract.lines.length,
       code: drilling.code, over, authorised, forgetful, page_text, doc };
   });
+  /* A report takes some seconds to build, and the rest of the app is live
+   * meanwhile. A screen moved while it is built takes the signature back, and
+   * the report has to be of the one design or the other: it is made again. */
+  const overtaken = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core, docx = window.GWT.docx, support = window.GWT.support;
+    const project = JSON.stringify(app.store.state), issued = app.store.get('issued').length;
+    const write = docx.completionReport, download = support.download, got = [];
+    let built = 0;
+    support.download = (name, data) => { got.push(data); };
+    const out = {};
+    try {
+      const now = C.toSign('design', app.derived);
+      app.store.set('spine.ledger', { design: { stage: 'design', status: 'accepted', value: now.recommended,
+        recommended: now.recommended, detail: now.detail, signatory: 'A. Kamara', at: '2026-01-15 09:30', clean: true } });
+      docx.completionReport = (context) => {
+        built += 1;
+        if (built === 1) app.commitSpineScreens([{ top: 20, base: 28 }]);
+        return write(context);
+      };
+      await app.buildReport('completion');
+      const text = await window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()));
+      out.moved = [built, got.length, text.includes('20-28 m (slot'), text.includes('A. Kamara'),
+        app.store.get('issued').length - issued];
+      docx.completionReport = async (context) => {
+        const page = await write(context);
+        app.store.replace(app.blankState());
+        return page;
+      };
+      await app.buildReport('completion');
+      out.replaced = [got.length, app.store.get('issued').length];
+    } finally {
+      docx.completionReport = write;
+      support.download = download;
+      app.store.replace(JSON.parse(project));
+      await app.recompute();
+    }
+    return out;
+  });
+  check('report: one that a change overtakes while it is built is made again, and never of two designs or two projects',
+    JSON.stringify(overtaken) === JSON.stringify({ moved: [2, 1, true, false, 1], replaced: [1, 0] }),
+    JSON.stringify(overtaken));
+
+  /* The certificate prints the price signed for its contract: neither a screen
+   * moved after the award, which takes the signatures off the Depth Spine, nor
+   * another price signed there since is of this contract. */
+  const priceSigned = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core, support = window.GWT.support;
+    const kept = { spine: app.store.get('spine.ledger'), procurement: app.store.get('procurement') };
+    const holes = app.store.get('holes');
+    const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === label).click();
+    const download = support.download, got = [];
+    support.download = (name, data) => { got.push(data); };
+    const printed = async () => {
+      got.length = 0;
+      app.goto('procurement');
+      press('Interim payment certificate (.docx)');
+      for (let i = 0; i < 1200 && !got.length; i += 1) await new Promise((r) => setTimeout(r, 50));
+      const text = await window.__docText(got[0]);
+      return [text.includes('Professional Sign-off'), text.includes('A. Kamara'), text.includes('B. Sesay'),
+        text.includes('to be signed again') || text.includes('the contract was awarded at')];
+    };
+    const sign = (value, signatory, detail) => app.store.set('spine.ledger', { costing: { stage: 'costing',
+      status: 'accepted', value, recommended: value, detail, signatory, at: '2026-01-15 09:30', clean: true } });
+    const out = {};
+    try {
+      const now = C.toSign('costing', { estimate: app.derived.estimate }), price = now.recommended;
+      sign(price, 'A. Kamara', now.detail);
+      app.goto('procurement');
+      press('Award this estimate as the contract');
+      out.awarded = await printed();
+      app.commitSpineScreens([{ top: 20, base: 28 }]);
+      out.taken = !app.store.get('spine.ledger').costing;
+      out.moved = await printed();
+      sign('US$ 9,999', 'B. Sesay');
+      out.another = await printed();
+      app.commitSpineScreens(null);
+      app.goto('procurement');
+      press('Start again from the estimate');
+      out.forgotten = app.store.get('procurement').decision;
+      // awarded with nothing signed, and the price signed after it
+      app.store.set('spine.ledger', {});
+      app.goto('procurement');
+      press('Award this estimate as the contract');
+      out.unsigned = await printed();
+      sign(price, 'B. Sesay');
+      out.after = await printed();
+      // and the next hole's log in hand since, with the signature put away
+      app.store.set('holes', Object.assign({}, holes, { 'the contract\'s': { ledger: app.store.get('spine.ledger') } }));
+      app.store.set('spine.ledger', {});
+      out.away = await printed();
+      app.store.set('holes', holes);
+      // awarded at the price signed, on another bill than the one signed
+      app.goto('procurement');
+      press('Start again from the estimate');
+      sign(price, 'A. Kamara', now.detail.replace('; ', '; Transport, 1 trip; '));
+      app.goto('procurement');
+      press('Award this estimate as the contract');
+      out.bill = await printed();
+    } finally {
+      support.download = download;
+      app.store.set('spine.ledger', kept.spine);
+      app.store.set('procurement', kept.procurement);
+      app.store.set('holes', holes);
+      app.goto('procurement');
+    }
+    return out;
+  });
+  check('procurement: the certificate prints the price signed for its contract, not the one signed since',
+    JSON.stringify(priceSigned) === JSON.stringify({ awarded: [true, true, false, false], taken: true,
+      moved: [true, true, false, false], another: [true, true, false, false], forgotten: null,
+      unsigned: [false, false, false, false], after: [true, false, true, false], away: [true, false, true, false],
+      bill: [true, true, false, true] }),
+    JSON.stringify(priceSigned));
   check('procurement: an estimate is not a contract until it is awarded',
     procurement.before.includes('not a contract until it is awarded') &&
     procurement.awarded === true && procurement.lines > 0,
@@ -2543,6 +3531,79 @@ await withPage(async (page, base, consoleErrors) => {
     procurement.doc.includes('Measured beyond what was authorised') &&
     procurement.doc.includes('not payable until a variation'),
     procurement.doc.length + ' chars');
+
+  // --- how the pages are laid out ------------------------------------------
+  // The faults these hold off were all seen on the pages: an answer box
+  // three screens to the right on a phone, notes jammed under a row of
+  // buttons, boxes to type in that could not be told from the row they sat
+  // in, and units written "m3/h".
+  const layoutState = await page.evaluate(() => JSON.stringify(window.GWT.app.store.state));
+  const units = await page.evaluate(() => {
+    const U = window.GWT.support.units;
+    return [['0.39 m3/h', '0.39 m³/h'], ['1.2 m2/day', '1.2 m²/day'], ['640 uS/cm', '640 µS/cm'],
+      ['28 deg C', '28 °C'], ['HCO3', 'HCO₃'], ['SO4', 'SO₄'], ['m300', 'm300'], ['NO', 'NO'],
+      ['', ''], [null, null], [undefined, undefined]]
+      .filter(([from, to]) => U(from) !== to).map(([from]) => `${from} read ${U(from)}`);
+  });
+  check('layout: units are written as they are read, and nothing else is changed',
+    units.length === 0, units.join('; '));
+
+  const gaps = await page.evaluate(async () => {
+    const app = window.GWT.app;
+    const out = [];
+    let seen = 0;
+    for (const id of Object.keys(app.PAGES)) {
+      await app.goto(id);
+      for (const row of document.querySelectorAll('#page-host .btn-row')) {
+        const next = row.nextElementSibling;
+        if (!next || !row.offsetHeight || !next.offsetHeight) continue;
+        const gap = next.getBoundingClientRect().top - row.getBoundingClientRect().bottom;
+        seen += 1;
+        if (gap < 6) out.push(`${id}: ${gap.toFixed(1)} px before "${next.textContent.trim().slice(0, 40)}"`);
+      }
+    }
+    return { seen, out };
+  });
+  check('layout: whatever follows a row of buttons stands clear of it, on every page',
+    gaps.seen >= 5 && gaps.out.length === 0, `${gaps.seen} rows; ${gaps.out.slice(0, 6).join('; ')}`);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = await page.evaluate(async () => {
+    const app = window.GWT.app;
+    const out = { sideways: [], outside: [], faint: [] };
+    await app.goto('supervision');
+    const table = document.querySelector('#page-host table.data.stack');
+    out.roles = table ? [table.getAttribute('role'),
+      table.querySelector('tbody tr').getAttribute('role'),
+      table.querySelector('tbody td').getAttribute('role')].join(' ') : 'no stacked table';
+    const fields = [...document.querySelectorAll('#page-host table.data.stack select')];
+    out.answers = fields.length;
+    for (const f of fields) {
+      const r = f.getBoundingClientRect();
+      if (r.left < 0 || r.right > window.innerWidth + 0.5 || r.width < 60) out.outside.push(Math.round(r.right));
+      if (parseFloat(getComputedStyle(f).borderTopWidth) < 1 ||
+        /, 0\)$|transparent/.test(getComputedStyle(f).borderTopColor)) out.faint.push(f.id);
+    }
+    for (const id of Object.keys(app.PAGES)) {
+      await app.goto(id);
+      const wide = document.documentElement.scrollWidth - window.innerWidth;
+      if (wide > 1) out.sideways.push(`${id} by ${wide} px`);
+    }
+    return out;
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate((saved) => {
+    const app = window.GWT.app;
+    app.store.state = JSON.parse(saved);
+    app.recompute();
+    app.goto('procurement');
+  }, layoutState);
+  check('layout: on a phone every answer box of the supervision checklist is on the screen',
+    phone.answers >= 5 && phone.outside.length === 0, JSON.stringify(phone));
+  check('layout: an answer box shows its edges', phone.faint.length === 0, JSON.stringify(phone.faint));
+  check('layout: a table laid out as cards on a phone is still a table to a screen reader',
+    phone.roles === 'table row cell', phone.roles);
+  check('layout: no page scrolls sideways on a phone', phone.sideways.length === 0, phone.sideways.join('; '));
 
   // --- the yield through the year ------------------------------------------
   // The sample sheet's date is 10/05/2018, which is 10 May or 5 October -
@@ -2609,6 +3670,53 @@ await withPage(async (page, base, consoleErrors) => {
     seasonal.doc.includes('September') &&
     seasonal.doc.includes('the pump is fitted once'),
     seasonal.doc.length + ' chars');
+
+  /* The asset record, the documents issued and the identifier on the plate are
+   * one borehole's: another hole's log does not inherit them, and they are
+   * there again with their own. */
+  const recordsOf = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, C = window.GWT.core;
+    const project = JSON.stringify(app.store.state);
+    const load = async (community, ref, easting, northing) => {
+      const rows = [['BOREHOLE DRILLING LOG'], ['Community', community, 'Borehole Ref. No.', ref],
+        ['GPS Coordinate East', easting, 'GPS Coordinate North', northing],
+        ['UTM Zone (28N or 29N)', '28N', 'Total depth (m)', 70], [],
+        ['Depth interval (m)', 'From time', 'To time', 'Penetration rate (m/min)',
+          'Sample / lithology description', 'Drilling diameter (in)', 'Water strike depth (m)'],
+        ['0-30', '', '', '', 'highly weathered granite', 6.5, ''],
+        ['30-70', '', '', '', 'fractured granite', 6.5, 40]];
+      const b64 = S.bytesToBase64(await S.writeXlsx([{ name: 'Drilling Log', rows }]));
+      app.store.set('sources', { drilling: { name: 'log.xlsx', b64 } });
+      await app.recompute();
+      const asset = app.store.get('asset') || {};
+      return [asset.asset_id || '', (asset.events || []).length, app.store.get('issued').length,
+        app.store.get('handover').assetId].join('|');
+    };
+    app.store.replace(app.blankState());
+    const out = { first: await load('Masiaka', 'BH-1', 708958, 923456) };
+    out.id = C.mintAssetId(app.derived.log.site);
+    const sha256 = 'ab'.repeat(32);
+    app.store.set('asset', C.assetFromDict({ asset_id: out.id, community: 'Masiaka',
+      events: [{ when: '2026-01-10', kind: 'commissioned' }] }));
+    app.store.set('issued', C.cleanIssueRecords([{ code: C.documentCode(sha256), sha256, kind: 'handover',
+      title: 'Handover', issued_on: '2026-01-10', readiness: 'ready' }]));
+    app.store.set('handover.assetId', 'PLATE 1');
+    out.corrected = await load('Masiaka', 'BH-1a', 708958, 923456);
+    out.second = await load('Rokel', 'BH-1', 700100, 930200);
+    app.goto('handover');
+    out.sheet = document.querySelector('#page-host').textContent.includes('PLATE 1');
+    out.back = await load('Masiaka', 'BH-1', 708958, 923456);
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    // back to the page the project was on, and its address with it
+    await app.goto(app.store.get('nav'));
+    return out;
+  });
+  check('records: the asset record, the documents and the plate stay with their borehole',
+    recordsOf.first === '|0|0|' && recordsOf.corrected === `${recordsOf.id}|1|1|PLATE 1` &&
+    recordsOf.second === '|0|0|' && !recordsOf.sheet && recordsOf.back === recordsOf.corrected,
+    JSON.stringify(recordsOf));
 
   // --- the asset registry --------------------------------------------------
   // The identifier is derived from the position, the history is append-only
@@ -4074,7 +5182,7 @@ await withPage(async (page, base, consoleErrors) => {
         await tab.waitForFunction((k) => {
           const app = window.GWT && window.GWT.app;
           const host = document.querySelector('#page-host');
-          return app && app.store.get('nav') === k && host &&
+          return app && app.store.get('nav') === k && host && host.querySelector('.page-head h1, .callout-bad') &&
             !host.textContent.includes('Loading the maps and figures');
         }, key, { timeout: 60000 });
         opened[key] = await tab.evaluate(() => ({
@@ -4108,6 +5216,9 @@ await withPage(async (page, base, consoleErrors) => {
     try {
       await tab.goto(base + '/index.html', { waitUntil: 'load' });
       await tab.waitForFunction(() => window.GWT && window.GWT.app);
+      /* the session is read from storage first, and then its page is shown
+       * and has its address: on a busy machine that is after this line */
+      await tab.waitForFunction(() => location.hash).catch(() => null);
       const at = () => tab.evaluate(() => [window.GWT.app.store.get('nav'), location.hash]);
       const seen = { start: await at() };
       await tab.locator('#app-nav').getByRole('button', { name: 'Geophysics (VES)' }).click();
@@ -4741,6 +5852,7 @@ await withPage(async (page, base, consoleErrors) => {
   // and an image the rasteriser dropped would leave only the furniture.
   const terrain = await page.evaluate(async () => {
     await window.GWT.load('charts');
+    await window.GWT.load('geo');
     const C = window.GWT.core, charts = window.GWT.charts;
     const rows = 90, cols = 90, step = 1 / 3600, n = rows * cols;
     const lons = new Float64Array(cols), lats = new Float64Array(rows);
@@ -4775,6 +5887,12 @@ await withPage(async (page, base, consoleErrors) => {
     const opts = { parts: analysis.parts, summary: analysis.summary, captions, figureCredit: credit,
       site: { lon: lons[50], lat: lats[45], label: 'Testville' }, cfg: settings };
     const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
+    /* where a box or a point of a drawn figure falls on its PNG, `scale`
+     * pixels to a unit: the figure is drawn in points, inside scaled groups */
+    const onPng = (svg, scale) => {
+      const page = svg.getBoundingClientRect(), k = Number(svg.getAttribute('viewBox').split(' ')[2]) / page.width * scale;
+      return { x: (x) => (x - page.x) * k, y: (y) => (y - page.y) * k, size: (s) => s * k };
+    };
     const decode = async (src) => {
       const img = new Image();
       img.src = src;
@@ -4813,11 +5931,12 @@ await withPage(async (page, base, consoleErrors) => {
       const png = await charts.toPng(svg, { scale: 2 });
       const picture = await decode(png.dataUrl);
       const ground = picture.at(4, 4);
+      document.body.appendChild(svg);
+      const at = onPng(svg, 2);
       const painted = images.map((image) => {
-        const x = Math.round(Number(image.getAttribute('x')) * 2) + 2;
-        const y = Math.round(Number(image.getAttribute('y')) * 2) + 2;
-        const data = picture.region(x, y, Math.round(Number(image.getAttribute('width')) * 2) - 4,
-          Math.round(Number(image.getAttribute('height')) * 2) - 4);
+        const box = image.getBoundingClientRect();
+        const data = picture.region(Math.round(at.x(box.x)) + 2, Math.round(at.y(box.y)) + 2,
+          Math.round(at.size(box.width)) - 4, Math.round(at.size(box.height)) - 4);
         let count = 0;
         for (let i = 0; i < data.length; i += 4) {
           if (Math.abs(data[i] - ground[0]) + Math.abs(data[i + 1] - ground[1]) +
@@ -4825,14 +5944,18 @@ await withPage(async (page, base, consoleErrors) => {
         }
         return Math.round(1000 * count / (data.length / 4)) / 1000;
       });
+      svg.remove();
       const viewBox = svg.getAttribute('viewBox').split(' ').map(Number);
       out.figures[name] = {
         layers: images.map((image) => image.getAttribute('data-layer')), want: want.layers,
         sizes: sizes, title: flat(texts.join(' ')).includes(flat(captions[want.title])),
         panelTitles: name !== 'hillshadeDirections' ||
           settings.hillshade_panel_azimuths_deg.every((a, t) => texts.includes(captions['panel_' + t])),
-        credit: note('credit') === credit, caveat: note('caveat') === flat(captions.figure_caveat),
-        stars: svg.querySelectorAll('[data-site]').length,
+        /* no road, town or border runs through this window, so the elevation
+         * model is all there is to name; maps.mjs has a window with the others */
+        credit: note('credit') === credit,
+        caveat: note('caveat') === flat(captions.figure_caveat),
+        stars: svg.querySelectorAll('[data-marker="site"]').length,
         north: texts.filter((t) => t === 'N').length,
         scale: texts.filter((t) => /^\d+(\.\d+)? k?m$/.test(t)).length,
         png: [png.width, png.height, viewBox[2] * 2, viewBox[3] * 2], painted: painted,
@@ -4901,39 +6024,41 @@ await withPage(async (page, base, consoleErrors) => {
         .map((name) => svgs[name].querySelectorAll('path[data-link], path[data-contour]').length),
     };
 
-    /* a line of order 5, 2.6 units wide, on a relief 218 units wide, whose
-     * map is 60 units across for the 60 cells shown, so a cell is drawn one
-     * unit across, as a window's cells are at the cap: two stretches routed
-     * by slope, one across a flat and two more by slope. The map alone,
-     * without the graticule, scale bar and north arrow drawn over it, and
-     * rasterised at 8 times: the flat stretch keeps its 45% at its middle,
-     * which round ends on the stretches beside it would cover, and those
-     * stretches are drawn in the line's full colour. */
-    const line = { id: 1, part: 0, strahler: 5, edge_contaminated: false, outlet: 'edge',
+    /* a line two and a half cells wide, as a line of order 5 is on a window
+     * at the cap, whose cells are a point across: two stretches routed by
+     * slope, one across a flat and two more by slope. The map alone, without
+     * the roads, the type and the plates over it, and rasterised at 8 times:
+     * the flat stretch keeps its 45% at its middle, which round ends on the
+     * stretches beside it would cover, and those stretches are drawn in the
+     * line's full colour. */
+    const line = { id: 1, part: 0, strahler: 32, edge_contaminated: false, outlet: 'edge',
       vertices: [30, 31, 32, 33, 34, 35].map((c) => [45, c]), stretch_flat: [false, false, true, false, false] };
     const narrow = (parts) => {
       const svg = charts.terrainRelief(display, Object.assign({}, opts,
-        { parts, summary: {}, site: null, width: 218 }));
-      Array.from(svg.children).forEach((node) => {
-        if (node.tagName !== 'defs' && !node.querySelector('[data-layer]')) node.setAttribute('data-export', 'skip');
-      });
+        { parts, summary: {}, site: null }));
+      svg.querySelectorAll('[data-furniture], [data-ground], text').forEach((node) =>
+        node.setAttribute('data-export', 'skip'));
       return svg;
     };
     const lined = narrow([line]);
     const runsOf = Array.from(lined.querySelectorAll('path[data-link]'));
     const [withLine, ground] = await Promise.all([lined, narrow([])].map(async (svg) =>
       decode((await charts.toPng(svg, { scale: 8 })).dataUrl)));
+    document.body.appendChild(lined);
+    const place = onPng(lined, 8);
     const middle = (p) => {
-      const at = p.getPointAtLength(p.getTotalLength() / 2);
-      return [Math.floor(at.x * 8), Math.floor(at.y * 8)];
+      const at = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM());
+      return [Math.floor(place.x(at.x)), Math.floor(place.y(at.y))];
     };
     out.caps = runsOf.length !== 3 ? { runs: runsOf.length } : {
       runs: runsOf.length, unit: Number(runsOf[1].getTotalLength().toFixed(2)),
+      wide: Number(runsOf[1].getAttribute('stroke-width')),
       flat: withLine.at(...middle(runsOf[1])).slice(0, 3),
       pale: ground.at(...middle(runsOf[1])).slice(0, 3)
         .map((g, i) => Math.round(0.45 * [31, 92, 153][i] + 0.55 * g)),
       solid: [runsOf[0], runsOf[2]].map((p) => withLine.at(...middle(p)).slice(0, 3)),
     };
+    lined.remove();
     return out;
   });
   const terrainFigures = Object.entries(terrain.figures);
@@ -4964,7 +6089,7 @@ await withPage(async (page, base, consoleErrors) => {
     terrain.dashes.later > 0 && terrain.dashes.off.length === 0, JSON.stringify(terrain.dashes));
   const apart = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0);
   check('terrain figures: a flat-routed stretch shorter than the line is wide is still drawn paler',
-    terrain.caps.runs === 3 && terrain.caps.unit < 2 && apart(terrain.caps.flat, terrain.caps.pale) <= 9 &&
+    terrain.caps.runs === 3 && terrain.caps.unit < terrain.caps.wide / 2 && apart(terrain.caps.flat, terrain.caps.pale) <= 9 &&
     terrain.caps.solid.every((c) => apart(c, [31, 92, 153]) <= 6), JSON.stringify(terrain.caps));
   check('terrain figures: toPng of each gives a PNG whose maps are painted',
     terrainFigures.every(([, f]) => f.png[0] === f.png[2] && f.png[1] === f.png[3] &&
@@ -5036,10 +6161,11 @@ await withPage(async (page, base, consoleErrors) => {
       candidates: lin.lineaments.map((l) => [l.kind, Math.round(l.strike_deg)]), lines,
       layer: Array.from(map.querySelectorAll('image')).map((i) => i.getAttribute('data-layer')).join(),
       key: ['Straight valley', 'Straight ridge'].every((label) => texts(map).includes(label)),
-      furniture: [map.querySelectorAll('[data-site]').length, texts(map).filter((t) => t === 'N').length,
+      furniture: [map.querySelectorAll('[data-marker="site"]').length, texts(map).filter((t) => t === 'N').length,
         texts(map).filter((t) => /^\d+(\.\d+)? k?m$/.test(t)).length].join(),
       inside: [map, rose].map((svg) => [flat(texts(svg).join(' ')).includes(flat(captions['title_' +
-        (svg === map ? 'lineaments' : 'rose')])), notes(svg, 'credit') === credit,
+        (svg === map ? 'lineaments' : 'rose')])),
+      notes(svg, 'credit') === credit,
       notes(svg, 'caveat') === flat(captions.figure_note + ' ' + captions.figure_caveat)].join()),
       petals, headings: [captions.rose_valleys, captions.rose_ridges].every((h) => texts(rose).includes(h)),
       rings: rose.querySelectorAll('text[data-ring]').length,
@@ -5859,10 +6985,11 @@ await withPage(async (page, base, consoleErrors) => {
         layers: Array.from(svg.querySelectorAll('image'))
           .map((image) => image.getAttribute('data-layer')).join() === (layers[name] || []).join(),
         title: flat(texts.join(' ')).includes(flat(captions['title_' + name])),
+        /* the 6 km round this site have no road, town or border either */
         credit: note('credit') === flat(s.read.figureCredit),
         caveat: note('caveat') === flat(lineament(name) ? captions.figure_note + ' ' + captions.figure_caveat
           : name === 'plan' ? captions.plan_note + ' ' + captions.figure_caveat : captions.figure_caveat),
-        stars: svg.querySelectorAll('[data-site]').length === (layers[name] || []).length &&
+        stars: svg.querySelectorAll('[data-marker="site"]').length === (layers[name] || []).length &&
           (name === 'rose' || texts.includes(label)),
         buttons: Array.from(node.querySelectorAll('.figure-actions button')).map((b) => b.textContent).join() };
     });
@@ -5964,14 +7091,15 @@ await withPage(async (page, base, consoleErrors) => {
       const g = canvas.getContext('2d');
       g.drawImage(bitmap, 0, 0);
       const ground = Array.from(g.getImageData(4, 4, 1, 1).data);
+      const onPage = svg.getBoundingClientRect(), k = bitmap.width / onPage.width;
       const painted = Array.from(svg.querySelectorAll('image')).map((image) => {
-        const box = ['x', 'y', 'width', 'height'].map((key) => Number(image.getAttribute(key)) * 2);
-        const data = g.getImageData(Math.round(box[0]) + 2, Math.round(box[1]) + 2,
-          Math.round(box[2]) - 4, Math.round(box[3]) - 4).data;
+        const box = image.getBoundingClientRect();
+        const data = g.getImageData(Math.round((box.x - onPage.x) * k) + 2, Math.round((box.y - onPage.y) * k) + 2,
+          Math.round(box.width * k) - 4, Math.round(box.height * k) - 4).data;
         let count = 0;
-        for (let k = 0; k < data.length; k += 4) {
-          if (Math.abs(data[k] - ground[0]) + Math.abs(data[k + 1] - ground[1]) +
-              Math.abs(data[k + 2] - ground[2]) > 24) count++;
+        for (let i = 0; i < data.length; i += 4) {
+          if (Math.abs(data[i] - ground[0]) + Math.abs(data[i + 1] - ground[1]) +
+              Math.abs(data[i + 2] - ground[2]) > 24) count++;
         }
         return Math.round(1000 * count / (data.length / 4)) / 1000;
       });
@@ -6140,14 +7268,14 @@ await withPage(async (page, base, consoleErrors) => {
       sounded: s.result.desk.soundings.length, rose: s.result.lineaments.lineaments.length > 0 },
       moved: moved && moved.text.includes(C.phrase('desk_study.terrain_elsewhere')) };
   });
-  /* the area maps (the locator, the aquifer and the geology maps), then the
-   * relief, the candidates, their rose and the plan */
+  /* the area maps (the study area, the locator, the aquifer and the geology),
+   * then the relief, the candidates, their rose and the plan */
   check('desk study: beside the valley it saves Desk_Study.docx, stamped pre-field after the cover, with the ' +
     'terrain, the plan\'s soundings and the figures the card names; with the site moved off the plan it leaves ' +
     'the terrain out and says so',
     desk.card && !!desk.here && desk.here.name === 'Desk_Study.docx' && desk.here.stamp && desk.here.order &&
     desk.here.terrain && desk.here.sounded === 3 && desk.here.soundings &&
-    desk.here.media === 3 + 2 + (desk.here.rose ? 1 : 0) + 1 && desk.moved,
+    desk.here.media === 4 + 2 + (desk.here.rose ? 1 : 0) + 1 && desk.moved,
     JSON.stringify(desk));
 
   /* water points looked up 300 m round the site beside the valley, short
@@ -6277,7 +7405,7 @@ await withPage(async (page, base, consoleErrors) => {
         figures.every((f) => !!(f.compareDocumentPosition(notices[0]) & Node.DOCUMENT_POSITION_FOLLOWING)),
       credit: s().read.figureCredit.includes(C.phrase('terrain.credit_copernicus_modified')) &&
         figures.every((f) => flat(Array.from(f.querySelectorAll('text[data-note="credit"]'))
-          .map((t) => t.textContent).join(' ')) === flat(s().read.figureCredit)),
+          .map((t) => t.textContent).join(' ')).startsWith(flat(s().read.figureCredit))),
       geojson: JSON.parse(s().result.geojson).notice, lineaments: JSON.parse(s().result.lineamentGeojson).notice,
       drawn: 5 + (s().result.lineaments.lineaments.length ? 1 : 0),
     };

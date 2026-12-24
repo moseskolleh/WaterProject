@@ -19,6 +19,7 @@ from conftest import goto  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 APP = str(REPO / "app" / "streamlit_app.py")
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 # Each AppTest executes the whole app script, several times over: this module
 # is a quarter of the suite's running time, so pull request CI runs it on one
@@ -219,8 +220,8 @@ def test_two_points_with_one_id_each_show_their_own_odds(app):
         app.session_state["ves_results"] = ([soundings[1], soundings[0]], results2, points)
         app.session_state["ves_ranges"] = (results2, ranges2)
         goto(app, "Geophysics (VES)")
-        table = next(d.value for d in app.dataframe
-                     if phrase("odds.col_short") in d.value.columns)
+        table = next(t.value for t in app.table
+                     if phrase("odds.col_short") in t.value.columns)
         assert table[phrase("odds.col_short")].tolist() == [
             odds_short(expected[lead]), odds_short(expected[1 - lead])]
         written = " ".join(str(m.value) for m in app.markdown)
@@ -464,8 +465,10 @@ def test_no_water_no_pay_is_priced_on_dry_attempts(app):
     assert loaded == pytest.approx(estimate.price_with_vat_usd
                                    + estimate.dry_attempt_price_usd / 4)
     said = [str(w.value) for w in app.warning if "No water no pay" in str(w.value)]
-    assert said and f"${fmt_usd(loaded)}" in said[0]
-    assert f"(${fmt_usd(estimate.dry_attempt_price_usd)})" in said[0]
+    # both dollar signs escaped, or Streamlit sets the words between them as
+    # LaTeX
+    assert said and f"\\${fmt_usd(loaded)}" in said[0]
+    assert f"(\\${fmt_usd(estimate.dry_attempt_price_usd)})" in said[0]
     assert "siting, set-up and drilling" in said[0]
     app.number_input(key="cost_success").set_value(100.0)
     app.run()
@@ -620,6 +623,20 @@ def test_programme_flow(app):
     assert gantt_path.exists()
     assert spread.estimate_usd == pytest.approx(programme.price_with_vat_usd)
     assert spread.n_boreholes == programme.n_successful and spread_path.exists()
+
+    # estimated from other inputs than the page has now, it says so, and the
+    # cost report leaves it out
+    def outdated():
+        return [str(w.value) for w in app.warning if "programme below was estimated" in str(w.value)]
+
+    assert not outdated()
+    app.number_input(key="cost_prog_n").set_value(20)
+    app.run()
+    assert not app.exception and len(outdated()) == 1
+    assert app.session_state["programme_estimate"][0] is programme
+    app.button(key="run_programme").click()
+    app.run()
+    assert not outdated() and app.session_state["programme_estimate"][0].n_successful == 20
 
 
 def test_the_programme_figure_follows_the_range_as_the_borehole_figure_does(app):
@@ -824,30 +841,42 @@ def test_two_translations_of_one_name_are_told_apart_by_their_codes(sample_data,
         "community_sheet_zw.docx")
 
 
-def test_maps_flow(app):
+def _site_maps(at) -> list[Path]:
+    """The maps the Site maps page draws."""
+    goto(at, "Site maps")
+    at.button(key="run_maps").click()
+    at.run()
+    assert not at.exception
+    return at.session_state["map_paths"]
+
+
+def test_maps_flow(sample_data):
     """With no position and no area recorded, the national maps still draw."""
-    goto(app, "Site maps")
-    app.button(key="run_maps").click()
-    app.run()
-    assert not app.exception
-    paths = app.session_state["map_paths"]
+    # a session of its own: a drilling log in hand has a position
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    paths = _site_maps(at)
     assert len(paths) >= 3 and all(p.exists() for p in paths)
     # a study area needs somewhere to centre on, and the sidebar has
     # recorded neither a position nor a district, so it is skipped rather
     # than drawn over the whole country
     assert not any("study_area" in p.name for p in paths)
 
+    # the position in the drilling log is somewhere to centre on
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    study = [p for p in _site_maps(at) if "study_area" in p.name]
+    assert study and study[0].exists()
 
-def test_a_recorded_district_is_enough_for_a_study_area_map(app):
+
+def test_a_recorded_district_is_enough_for_a_study_area_map():
     """No GPS fix is not no map: the district is still an area worth drawing."""
-    app.session_state["meta_district"] = "Port Loko"
-    app.session_state["meta_community"] = "Kuntoloh"
-    goto(app, "Site maps")
-    app.button(key="run_maps").click()
-    app.run()
-    assert not app.exception
-    paths = app.session_state["map_paths"]
-    study = [p for p in paths if "study_area" in p.name]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["meta_district"] = "Port Loko"
+    at.session_state["meta_community"] = "Kuntoloh"
+    study = [p for p in _site_maps(at) if "study_area" in p.name]
     assert study and study[0].exists()
 
 
@@ -1073,7 +1102,7 @@ def _analysis_kept(at: AppTest) -> list[str]:
     return found
 
 
-def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_data):
+def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_data, monkeypatch):
     """The Topography tab drew a map of the tiles and nothing more. "Analyse
     the terrain" reads the window with its margin, analyses it, finds its
     lineament candidates, lays the survey plan across them, and draws the
@@ -1088,12 +1117,25 @@ def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_d
     refused, and the figures of the square before go with it."""
     import json
     import pickle
-    import re
     import xml.etree.ElementTree as ET
 
     from streamlit.runtime.forward_msg_queue import ForwardMsgQueue
 
+    from groundwater.mapping.basemap import MapSheet
     from groundwater.text import phrase
+
+    # the names written beside a marker, and the marker each stands by: a
+    # name with a halo goes into an SVG as outlines, so it cannot be read
+    # back from the file
+    named = []
+    marker_name = MapSheet.marker_name
+
+    def recorded(sheet, lon, lat, text, *args, **kwargs):
+        done = marker_name(sheet, lon, lat, text, *args, **kwargs)
+        named.append((text, round(lon, 4), round(lat, 4), done))
+        return done
+
+    monkeypatch.setattr(MapSheet, "marker_name", recorded)
 
     dem = Path(__file__).resolve().parent / "webapp" / "fixtures" / "dem"
     pair = [(n, (dem / n).read_bytes(), "image/tiff")
@@ -1167,12 +1209,9 @@ def test_the_topography_tab_analyses_a_geotiff_and_offers_its_downloads(sample_d
     assert Path(result["geojson"]) == Path(result["folder"]) / "drainage_lines.geojson"
     assert Path(result["lineament_geojson"]) == Path(result["folder"]) / "lineament_candidates.geojson"
     # every panel marks the site, labelled "Site" for want of a community
-    # name; matplotlib writes each line of text in an SVG as a comment; a
-    # rose is not a map, and has nowhere to mark it
+    # name; a rose is not a map, and has nowhere to mark it
     panels = {"relief": 1, "wetness": 1, "curvature": 2, "directions": 4, "lineaments": 1, "rose": 0, "plan": 1}
-    for key, _, svg in result["figures"]:
-        drawn = re.findall(r"<!-- (.*?) -->", Path(svg).read_text(encoding="utf-8"), re.S)
-        assert " ".join(drawn).split().count("Site") == panels[key], key
+    assert [entry for entry in named if entry[0] == "Site"] == [("Site", -11.0, 8.995, True)] * sum(panels.values())
     lines = json.loads(Path(result["geojson"]).read_text(encoding="utf-8"))
     assert lines["features"], "a 0.05 km2 threshold traces lines on the tiles"
     # the default 0.5 km2 traces a line on these tiles too, so the threshold
@@ -1658,6 +1697,45 @@ def test_guided_wizard_flow(app):
     app.button(key="wiz_next").click()
     app.run()
     assert app.session_state["wiz_step"] == 3
+
+
+def test_the_costing_page_opens_with_what_the_guided_start_priced():
+    """The guided start's estimate is the one the Costing page shows, so that
+    page opens with the depth, the overburden and the distance it was made
+    from, and has its workbook and report to offer. Typed over on the guided
+    start afterwards, the estimate there says that it is of other figures."""
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["wiz_step"] = 2
+    goto(at, "Guided start")
+    for key, value in (("wiz_cost_depth", 45.0), ("wiz_cost_over", 12.0), ("wiz_cost_dist", 80.0)):
+        at.number_input(key=key).set_value(value)
+    at.button(key="wiz_cost_run").click()
+    at.run()
+    assert not at.exception and not at.warning, (at.exception, [w.value for w in at.warning])
+    at.number_input(key="wiz_cost_depth").set_value(50.0)
+    at.run()
+    assert any("made with other figures for the total depth" in str(w.value) for w in at.warning)
+    goto(at, "Costing & BoQ")
+    assert not at.exception, at.exception
+    assert [at.number_input(key=key).value for key in ("cost_depth", "cost_overburden", "cost_distance")] == [
+        45.0, 12.0, 80.0]
+    assert not [w for w in at.warning if "not of the design" in str(w.value)]
+    assert "build_cost_report" in {b.key for b in at.button}
+
+    # the last step gives the budget while the estimate holds, and not after
+    def last_step() -> str:
+        at.session_state["wiz_step"] = 3
+        goto(at, "Guided start")
+        assert not at.exception, at.exception
+        return next(str(s.value) for s in at.success if "**Site**" in str(s.value))
+
+    assert "planning budget $" in last_step()
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_distance").set_value(300.0)
+    at.run()
+    said = last_step()
+    assert "Estimate the cost again there" in said and "$" not in said
 
 
 def test_wizard_unlocks_after_first_ves_run(sample_data):
@@ -2247,6 +2325,33 @@ def test_a_set_put_in_force_reads_the_survey_on_show_again(sample_data):
     assert at.session_state["ves_results"][2][0].depth_to_basement_m is None
 
 
+def test_a_figure_from_the_cache_still_says_what_is_on_it(tmp_path, monkeypatch):
+    """The sentence under a crowded drill-target map follows from what the
+    drawing says of itself, and the map is drawn once and then kept."""
+    import sys
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    monkeypatch.setattr(shared, "workdir", lambda: tmp_path)
+    calls = []
+
+    def draw(words, path, drawn=None):
+        calls.append(words)
+        Path(path).write_bytes(words.encode())
+        if drawn is not None:
+            drawn["names_only"] = True
+
+    for _ in range(2):
+        on_map: dict = {}
+        picture = shared.figure(draw, "sixty pegs", file_name="map.png", drawn=on_map)
+        assert picture.read_bytes() == b"sixty pegs"
+        assert on_map == {"names_only": True}
+    assert shared.figure(draw, "three pegs", file_name="map.png").read_bytes() == b"three pegs"
+    assert calls == ["sixty pegs", "three pegs"]
+
+
 def test_the_project_file_carries_the_works_record_and_brings_the_contract_back(sample_data, monkeypatch):
     """PLAN.md step 6.3: what the project records of its contractor's work
     goes into the project file as the works record, from the checklist, the
@@ -2349,6 +2454,7 @@ def test_the_project_file_carries_the_works_record_and_brings_the_contract_back(
     fresh.run()
     assert not fresh.exception, fresh.exception
     assert "proc_contract_lines" not in fresh.session_state
+    goto(fresh, "Procurement")
     assert not fresh.session_state["proc_due"]
 
 
@@ -2488,7 +2594,11 @@ def test_portfolio_drilldown_flow(sample_data):
 
 
 def test_coverage_tab_csv_flow(sample_data):
-    """Upload a WPDx CSV export (offline path) and get the district ranking."""
+    """Upload a WPDx CSV export (offline path) and get the district ranking,
+    with what each view says of the points it could not place and of the
+    boundaries it placed the others by."""
+    from groundwater.text import phrase
+
     csv_text = (
         "lat_deg,lon_deg,status_clean,water_source_clean\n"
         "7.8767,-11.1875,Functional,Borehole\n"      # Kenema
@@ -2496,6 +2606,8 @@ def test_coverage_tab_csv_flow(sample_data):
         "8.8820,-12.0450,Non-Functional,Borehole\n"  # Bombali (broken)
         "8.4657,-13.2317,Functional,Borehole\n"      # Western Area Urban
         "8.0000,-14.0000,Functional,Borehole\n"      # offshore -> unassigned
+        # in Port Loko, on ground that is in no chiefdom of today
+        "8.8568,-12.8662,Functional,Borehole\n"
     )
     at = AppTest.from_file(APP, default_timeout=600)
     at.session_state["nav"] = "Coverage gap"
@@ -2514,7 +2626,11 @@ def test_coverage_tab_csv_flow(sample_data):
     by_district = dict(zip(ranking["District"], ranking["Functional"], strict=True))
     assert by_district["Bombali"] == 1  # one functional of the two Bombali points
     assert by_district["Kenema"] == 1
+    assert by_district["Port Loko"] == 1
     assert any(m.label == "Districts" for m in at.metric)
+    captions = [c.value for c in at.caption]
+    assert phrase("coverage.unplaced_district", points="1", n=1) in captions
+    assert phrase("coverage.boundaries") in captions
 
     # Chiefdom mode: finer ranking with a Chiefdom column
     at.radio(key="cov_resolution").set_value("Chiefdom")
@@ -2522,8 +2638,14 @@ def test_coverage_tab_csv_flow(sample_data):
     assert not at.exception
     chief_ranking = next(t.value for t in at.dataframe
                          if "Chiefdom" in t.value.columns and "Rank" in t.value.columns)
-    assert len(chief_ranking) == 166  # all chiefdom polygons ranked
+    # every chiefdom the census counts: two undivided pieces of ground of the
+    # 209 on the map have no population of their own
+    assert len(chief_ranking) == 207
     assert any(m.label == "Chiefdoms" for m in at.metric)
+    captions = [c.value for c in at.caption]
+    assert phrase("coverage.unplaced_chiefdom", points="2", n=2) in captions
+    assert phrase("coverage.boundaries") + " " + phrase("coverage.chiefdoms_counted") in captions
+    assert not any("review" in c or "predate" in c for c in captions)
 
 
 def test_coverage_chooses_where_to_drill_within_a_budget(sample_data):
@@ -2592,6 +2714,15 @@ def test_coverage_chooses_where_to_drill_within_a_budget(sample_data):
     want = allocation_csv(allocate(coverage_rows(population, counts), 200000.0, cost, level="district"))
     path = Path(at.session_state["artifacts"][phrase("allocation.download")])
     assert path.read_text(encoding="utf-8") == want
+
+    # nor is a programme priced from a bill that is held back
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_distance").set_value(250.0)
+    at.run()
+    goto(at, "Coverage gap")
+    assert not at.exception
+    assert any("Estimate the cost again there" in i.value for i in at.info)
+    assert not [n for n in at.number_input if n.key == "cov_budget"]
 
 
 def test_coverage_says_why_when_every_row_was_discarded(sample_data):
@@ -2738,6 +2869,8 @@ def test_the_depth_spine_prices_as_the_costing_page_does(sample_data):
     the catalogue rates, the default percentages and no mobilisation, so with
     the Costing page's overheads, VAT and distance changed the two disagreed.
     """
+    from groundwater.signoff import to_sign
+
     at = AppTest.from_file(APP, default_timeout=600)
     at.run()
     assert not at.exception, at.exception
@@ -2753,15 +2886,430 @@ def test_the_depth_spine_prices_as_the_costing_page_does(sample_data):
     at.run()
     assert not at.exception, at.exception
     estimate = at.session_state["cost_estimate"]
+    # the log goes through weathered granite into slightly weathered granite
+    # at 30 m: the bill is split there and says that it is by the log
+    assert (estimate.inputs.overburden_m, estimate.inputs.bedrock_m) == (30.0, 40.0)
+    assert any("reaches rock at 30 m" in str(c.value) for c in at.caption)
 
     goto(at, "Depth Spine")
     assert not at.exception, at.exception
     [workspace] = at.get("component_instance")
     costing = json.loads(workspace.proto.json_args)["view"]["costing"]
+    assert costing["quantityBasis"]["overburdenM"] == 30.0
     assert costing["price"] == pytest.approx(estimate.price_usd, abs=0.005)
     assert costing["vat"] == pytest.approx(estimate.vat_usd, abs=0.005) and costing["vat"] > 0
     assert costing["directCost"] == pytest.approx(estimate.direct_cost_usd, abs=0.005)
     assert costing["overheadsPercent"] == 25.0
+    # and so is the bill behind the price, line for line, or a price signed
+    # here would read as out of date in the report built there
+    now = to_sign("costing", estimate=estimate)
+    signed = json.loads(workspace.proto.json_args)["view"]["signOff"]["costing"]
+    assert {key: signed[key] for key in now} == now
+
+
+def test_screens_placed_on_the_depth_spine_are_the_projects_design(sample_data):
+    """The Borehole design page drew its own design, without the screens the
+    analyst had placed on the Depth Spine, and built the completion report
+    from it, while the spine said a moved screen was used there. Going back
+    to the generated design in a loaded project left the discarded one in
+    the bill of quantities."""
+    from groundwater.depth_spine.kept import hole_key
+
+    def screens():
+        return [(s.top_m, s.bottom_m) for s in at.session_state["borehole_design"].screens]
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    for role, name in (("log", "drilling_log"), ("pump", "constant_test")):
+        at.session_state[f"src_{role}"] = {"sample": f"dr_timbo/dr_timbo_{name}.xlsx"}
+    at.session_state["_project_files"] = ["log", "pump"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    assert not at.exception, at.exception
+    generated = screens()
+    # the intake is the pumping report's from the moment the project is open
+    assert at.session_state["borehole_design"].pump_intake_m == 54.0
+
+    goto(at, "Depth Spine")
+    workspace = f"spine_workspace {hole_key(at.session_state['drilling_log'])}"
+    placed = [(27.5, 35.0), (48.0, 52.0)]
+    at.session_state[workspace] = {"id": "1-1", "ledger": {}, "screens": [list(s) for s in placed]}
+    at.run()
+    assert not at.exception, at.exception
+    assert screens() == placed
+    [drawn] = at.get("component_instance")
+    args = json.loads(drawn.proto.json_args)
+    assert args["applied"] == "1-1" and args["view"]["edited"]
+    assert [(s["top"], s["base"]) for s in args["view"]["design"]["screens"]] == placed
+
+    goto(at, "Borehole design")
+    assert not at.exception, at.exception
+    assert screens() == placed
+    assert any("set by the analyst on the borehole section (27.5-35 m, 48-52 m)" in str(m.value)
+               for m in at.markdown)
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    assert at.session_state["cost_estimate"].inputs.screen_m == pytest.approx(11.5)
+
+    goto(at, "Depth Spine")
+    at.session_state[workspace] = {"id": "1-2", "ledger": {}, "screens": None}
+    at.run()
+    assert not at.exception, at.exception
+    assert screens() == generated
+    assert "spine_kept" not in at.session_state or not at.session_state["spine_kept"]
+
+    # a project file's screens that are not in the hole were taken out of the
+    # project without a word; they stay in it, and the design says it is made
+    # without them
+    hole = workspace.removeprefix("spine_workspace ")
+    at.session_state["spine_kept"] = {hole: {"screens": [(69.0, 75.0)]}}
+    at.run()
+    [drawn] = at.get("component_instance")
+    assert not json.loads(drawn.proto.json_args)["view"]["edited"] and screens() == generated
+    goto(at, "Borehole design")
+    assert any("The screens placed by hand at 69-75 m do not fit above the 2 m sump of a hole 70 m deep. "
+               "The design is made without them." in str(w.value) for w in at.warning)
+    assert at.session_state["spine_kept"][hole]["screens"] == [(69.0, 75.0)]
+
+
+def test_a_depth_that_no_borehole_has_is_not_priced():
+    """The Costing page priced whatever depth was typed. The box has limits
+    now, and one that a project file holds outside them is named, where
+    Streamlit puts the box back to its start without a word."""
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["cost_depth"] = 320.0
+    goto(at, "Costing & BoQ")
+    box = at.number_input(key="cost_depth")
+    assert (box.min, box.max, box.value) == (1.0, 300.0, 60.0)
+    assert [str(w.value) for w in at.warning] == [
+        "A hole 320 m deep is outside the 1 to 300 m a borehole is priced for here. Check the total depth."]
+
+
+def test_the_bill_of_an_earlier_design_is_held_back(sample_data):
+    """After a screen was moved on the Depth Spine the Costing page went on
+    showing the bill of the design before, and gave it out as the workbook,
+    the cost report and the contract. It says so now, names what differs, and
+    holds all three back until the cost is estimated again."""
+    from groundwater.depth_spine.kept import hole_key
+
+    workbook = "Download bill of quantities (.xlsx)"
+
+    def outdated():
+        return [str(w.value) for w in at.warning if "not of the design and the inputs above" in str(w.value)]
+
+    def offered():
+        return ("build_cost_report" in {b.key for b in at.button}, workbook in at.session_state["artifacts"])
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    assert not at.exception, at.exception
+    first = at.session_state["cost_estimate"]
+    assert not outdated() and offered() == (True, True)
+
+    goto(at, "Depth Spine")
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {}, "screens": [[25.0, 30.0], [48.0, 53.0]]}
+    at.run()
+    assert not at.exception, at.exception
+    assert any("estimate it again on the Costing & BoQ page" in str(s.value) for s in at.success)
+    [drawn] = at.get("component_instance")
+    price = json.loads(drawn.proto.json_args)["view"]["costing"]["price"]
+    assert workbook not in at.session_state["artifacts"]
+    goto(at, "Overview")
+    assert any("Made for another design or other inputs" in str(m.value) for m in at.markdown)
+    goto(at, "Procurement")
+    assert at.button(key="proc_award").disabled
+    at.button(key="goto_costing").click()
+    at.run()
+
+    assert at.session_state["nav"] == "Costing & BoQ" and at.session_state["cost_estimate"] is first
+    [said] = outdated()
+    assert "other figures for the screens and plain casing. Press Estimate cost" in said
+    assert offered() == (False, False)
+    at.button(key="run_cost").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["cost_estimate"].price_usd == pytest.approx(price, abs=0.005)
+    assert first.price_usd - price > 50.0, "the screens moved the price"
+    assert not outdated() and offered() == (True, True)
+
+    # an input typed over is the same, until it is put back
+    at.number_input(key="cost_margin").set_value(25.0)
+    at.run()
+    [said] = outdated()
+    assert "other figures for the margin." in said and offered() == (False, False)
+    at.number_input(key="cost_margin").set_value(20.0)
+    at.run()
+    assert not outdated() and offered() == (True, True)
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    assert at.session_state["proc_contract_lines"]
+
+
+def test_a_signed_decision_is_shown_and_saved_with_the_project(sample_data):
+    """A decision is signed with the project's supervisor offered, not one
+    name for every borehole, and is in the project file once made."""
+    from groundwater.depth_spine.kept import hole_key
+    from groundwater.project_io import serialize_project
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.text_input(key="meta_supervisor").set_value("A. Kamara")
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    args = json.loads(drawn.proto.json_args)
+    assert (args["signatory"], args["ledger"], args["applied"]) == ("A. Kamara", {}, None)
+
+    record = {"stage": "costing", "status": "overridden", "value": "US$ 9,000",
+              "recommended": "US$ 9,463", "reason": "US$ 463 of access works is the client's.",
+              "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {"costing": record}}
+    at.run()
+    assert not at.exception, at.exception
+    said = " ".join(str(m.value) for m in [*at.markdown, *at.caption])
+    # every dollar sign escaped, or Streamlit sets what is between two as a formula
+    assert r"US\$ 9,000" in said and r"US\$ 463 of access works" in said
+    assert "A. Kamara · 2026-01-15 09:30 UTC" in said
+    kept = {"spine_kept": at.session_state["spine_kept"]}
+    assert "US$ 9,000" in serialize_project(kept, "0.3.0").decode()
+    # and it is still there after a visit to another page
+    goto(at, "Overview")
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    assert json.loads(drawn.proto.json_args)["ledger"]["costing"]["value"] == "US$ 9,000"
+
+
+def test_the_list_of_decisions_is_held_to_the_figures_there_now(sample_data):
+    """The list under the section went by what had been signed, and called a
+    price accepted, in green, under a section that said it had changed. In
+    the browser demo of this app nothing else shows a decision."""
+    from groundwater.depth_spine.kept import hole_key
+
+    def said() -> dict[str, str]:
+        goto(at, "Depth Spine")
+        notes = [str(c.value) for c in at.caption]
+        return {name: next(line for line in (str(m.value) for m in at.markdown) if line.startswith(f"**{name}**"))
+                + " ".join(note for note in notes if label in note)
+                for name, label in (("Design", "Design and safe yield"), ("Water quality", "Water quality verdict"),
+                                    ("Costing & BoQ", "Price to client"))}
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    for role, name in (("log", "drilling_log"), ("pump", "constant_test"), ("wq", "water_quality")):
+        at.session_state[f"src_{role}"] = {"sample": f"dr_timbo/dr_timbo_{name}.xlsx"}
+    at.session_state["_project_files"] = ["log", "pump", "wq"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    now = json.loads(drawn.proto.json_args)["view"]["signOff"]
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {stage: {
+            "stage": stage, "status": "accepted", "value": what["recommended"], "recommended": what["recommended"],
+            "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True,
+            **({"detail": what["detail"]} if what["detail"] else {})} for stage, what in now.items()}}
+    at.run()
+    assert not at.exception, at.exception
+    assert all(line.endswith(":green[accepted]") for line in said().values()), said()
+
+    goto(at, "Pumping test")
+    at.number_input(key="seasonal_range").set_value(9.0)
+    at.run()
+    lines = said()
+    assert "pump intake 54 m then and recommends pump intake 55 m now" in lines["Design"]
+    # every dollar sign escaped, or Streamlit sets what is between two as a formula
+    assert r"recommended US\$ 10,873 then and recommends US\$ 10,901 now" in lines["Costing & BoQ"]
+    assert not any(":green[" in lines[name] for name in ("Design", "Costing & BoQ"))
+    assert lines["Water quality"].endswith(":green[accepted]")
+
+    # the sample taken out: the verdict was of figures that are gone
+    for key in ("src_wq", "wq_assessment"):
+        del at.session_state[key]
+    at.session_state["_project_files"] = ["log", "pump"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    lines = said()
+    assert "the figures this was signed on are no longer in the project" in lines["Water quality"]
+    assert ":green[" not in lines["Water quality"]
+
+
+def test_the_reports_print_the_decision_signed_on_their_figures(sample_data, monkeypatch):
+    """The page signed decisions that no report printed. The completion
+    report prints the design's as it was signed; a level typed afterwards
+    makes another design, and takes the signature with it. One that changes
+    from elsewhere, here with the annual swing the pumping page takes, keeps
+    the signature and has to say so, although the yield is the same."""
+    import sys
+
+    from docx import Document
+    from groundwater.depth_spine.kept import hole_key
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    from views import borehole_design
+
+    built = []
+    build = borehole_design.build_completion_report
+    monkeypatch.setattr(borehole_design, "build_completion_report",
+                        lambda *args, **more: built.append(build(*args, **more)) or built[-1])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Pumping test")
+    at.selectbox(key="sample_pump").select("dr_timbo/dr_timbo_constant_test.xlsx")
+    at.run()
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    now = json.loads(drawn.proto.json_args)["view"]["signOff"]["design"]
+    recommended = now["recommended"]
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {"design": {
+            "stage": "design", "status": "accepted", "value": recommended, "recommended": recommended,
+            "detail": now["detail"], "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}}}
+    at.run()
+    assert not at.exception, at.exception
+
+    def signed(note: str = "") -> list[list[str]]:
+        goto(at, "Borehole design")
+        at.button(key="build_completion_report").click()
+        at.run()
+        assert not at.exception, at.exception
+        document = Document(str(built.pop()))
+        # what the report says has moved since it was signed
+        said = [p.text for p in document.paragraphs if "to be signed again" in p.text]
+        assert len(said) == bool(note) and all(note in text for text in said), said
+        return [[cell.text for cell in row.cells] for table in document.tables for row in table.rows
+                if "A. Kamara\n" in row.cells[-1].text]
+
+    row = ["Design and safe yield", "Accepted", recommended, "A. Kamara\n2026-01-15 09:30 UTC"]
+    assert signed() == [row]
+    goto(at, "Pumping test")
+    at.number_input(key="seasonal_range").set_value(9.0)
+    at.run()
+    assert signed("recommended pump intake 54 m then and recommends pump intake 55 m now") == [row]
+    at.number_input(key="design_swl").set_value(12.0)
+    at.run()
+    assert signed() == []
+
+
+def test_the_certificate_prints_the_price_signed_for_its_contract(sample_data, monkeypatch):
+    """A contract is frozen when it is awarded, and its certificate asked the
+    Depth Spine who had signed: a screen moved afterwards took the signature
+    out of it, and a rate changed afterwards said that the price had to be
+    signed again. The price signed is kept with the contract, in the project
+    file too, and so is the bill it was awarded on, which another bill of the
+    same sum is not."""
+    import sys
+
+    from docx import Document
+    from groundwater.depth_spine.kept import hole_key
+    from groundwater.project_io import serialize_project
+    from groundwater.text import phrase
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+    from views import procurement
+
+    built, saved = [], []
+    build = procurement.build_payment_certificate
+    monkeypatch.setattr(procurement, "build_payment_certificate",
+                        lambda *args, **more: built.append(build(*args, **more)) or built[-1])
+    monkeypatch.setattr(shared, "serialize_project",
+                        lambda *args: saved.append(serialize_project(*args)) or saved[-1])
+
+    def printed(at, notes=()) -> list[list[str]]:
+        goto(at, "Procurement")
+        at.button(key="proc_build").click()
+        at.run()
+        assert not at.exception, at.exception
+        document = Document(str(built.pop()))
+        assert [p.text for p in document.paragraphs if p.text.startswith("Price to client:")] == list(notes)
+        return [[cell.text for cell in row.cells] for table in document.tables for row in table.rows
+                if row.cells[0].text == "Price to client"]
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["src_log"] = {"sample": "dr_timbo/dr_timbo_drilling_log.xlsx"}
+    at.session_state["_project_files"] = ["log"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    now = json.loads(drawn.proto.json_args)["view"]["signOff"]["costing"]
+    workspace = f"spine_workspace {hole_key(at.session_state['drilling_log'])}"
+    at.session_state[workspace] = {"id": "1-1", "ledger": {"costing": {
+        "stage": "costing", "status": "accepted", "value": now["recommended"],
+        "recommended": now["recommended"], "detail": now["detail"],
+        "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}}}
+    at.run()
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    row = ["Price to client", "Accepted", now["recommended"], "A. Kamara\n2026-01-15 09:30 UTC"]
+    assert printed(at) == [row]
+
+    # the margin raised, and then a screen moved, which takes the signatures off the section
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_margin").set_value(35.0)
+    at.run()
+    at.button(key="run_cost").click()
+    at.run()
+    assert printed(at) == [row]
+    goto(at, "Depth Spine")
+    at.session_state[workspace] = {"id": "1-2", "ledger": {}, "screens": [[27.5, 35.0]]}
+    at.run()
+    assert not at.exception, at.exception
+    assert not (at.session_state["spine_kept"].popitem()[1]).get("decisions")
+    assert printed(at) == [row]
+
+    # what Save project holds now; the next session saves its own
+    data = saved[-1]
+    fresh = AppTest.from_file(APP, default_timeout=600)
+    fresh.run()
+    fresh.file_uploader(key="project_upload").set_value(("timbo.yaml", data, "application/x-yaml"))
+    fresh.run()
+    fresh.button(key="project_load").click()
+    fresh.run()
+    assert printed(fresh) == [row]
+
+    # the same sum, signed on a bill with one line of another quantity
+    signed = fresh.session_state["proc_contract_decision"]
+    line = now["detail"].split("; ")[0]
+    fresh.session_state["proc_contract_decision"] = {
+        **signed, "detail": signed["detail"].replace(line, "Transport, 1 trip")}
+    assert printed(fresh, [phrase("signoff.contract_bill_differs", label="Price to client",
+                                  before="Transport, 1 trip", now=line)]) == [row]
+
+    # awarded with nothing signed, signed after it, and the next hole's log loaded since
+    fresh.session_state["proc_contract_decision"] = None
+    fresh.session_state["spine_kept"] = {
+        hole_key(fresh.session_state["drilling_log"]): {"decisions": {"costing": signed}}}
+    goto(fresh, "Borehole design")
+    timbo = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    fresh.file_uploader(key="upload_log").set_value(("log.xlsx", _another_villages(timbo), XLSX))
+    fresh.run()
+    assert not fresh.exception, fresh.exception
+    assert hole_key(fresh.session_state["drilling_log"]) not in fresh.session_state["spine_kept"]
+    assert printed(fresh) == [row]
 
 
 def test_the_scanned_sheets_page_says_what_it_could_not_read(sample_data):
@@ -2828,14 +3376,448 @@ def test_the_static_level_box_shows_the_level_the_design_uses(sample_data):
     assert at.number_input(key="design_swl").value == 12.0
     assert at.session_state["borehole_design"].static_water_level_m == 12.0
 
+    # with this hole: another hole's log is designed without it, and without
+    # the test, which names the first hole; the first one's, opened once more,
+    # is designed for the level typed
+    timbo = (REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    for name, blob, shown, used in (("masiaka.xlsx", _another_villages(timbo), 0.0, None),
+                                    ("timbo.xlsx", timbo, 12.0, 12.0)):
+        at.file_uploader(key="upload_log").set_value((name, blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        assert at.number_input(key="design_swl").value == shown, name
+        assert at.session_state["borehole_design"].static_water_level_m == used, name
 
-def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data):
+
+def _another_villages(log: bytes, community: str = "Masiaka", cells=()) -> bytes:
+    """The Dr Timbo drilling log as another village's: the same hole in the
+    ground, recorded for Masiaka. ``cells`` are other cells of its heading,
+    as pairs of a label and what stands beside it."""
+    import io
+
+    import openpyxl
+
+    book = openpyxl.load_workbook(io.BytesIO(log))
+    for label, value in [("Community", community), *cells]:
+        [cell] = [row[k + 1] for row in book.active.iter_rows(max_row=10)
+                  for k in range(len(row) - 1) if row[k].value == label]
+        cell.value = value
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_a_project_keeps_the_sheets_that_went_with_another_hole(sample_data, monkeypatch):
+    """The pumping test and the water sample of a borehole that is not in hand
+    were in the session alone: a project saved under the next borehole's log
+    had lost them, whatever the note beside it said."""
+    import sys
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    build, saved = shared.serialize_project, []
+    monkeypatch.setattr(shared, "serialize_project", lambda *args: saved.append(build(*args)) or saved[-1])
+    timbo = sample_data / "dr_timbo"
+    log = (timbo / "dr_timbo_drilling_log.xlsx").read_bytes()
+
+    def load(at, page: str, key: str, blob: bytes) -> tuple:
+        goto(at, page)
+        at.file_uploader(key=f"upload_{key}").set_value((f"{key}.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        state = at.session_state
+        safe = (round(state["pump_analysis"].yield_recommendation.safe_yield_m3_per_h, 3)
+                if "pump_analysis" in state else None)
+        return safe, "wq_assessment" in state
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    load(at, "Borehole design", "log", log)
+    load(at, "Pumping test", "pump", (timbo / "dr_timbo_constant_test.xlsx").read_bytes())
+    goto(at, "Water quality")
+    at.selectbox(key="sample_wq").select("dr_timbo/dr_timbo_water_quality.xlsx")
+    at.run()
+    assert load(at, "Borehole design", "log", _another_villages(log)) == (None, False)
+
+    at.run()
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("masiaka.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert "pump_analysis" not in at.session_state and "wq_assessment" not in at.session_state
+    assert load(at, "Borehole design", "log", log) == (0.391, True)
+
+
+def test_what_is_typed_at_a_hole_goes_with_it(sample_data, monkeypatch):
+    """The next hole's supervision record had the last one's answers and
+    photographs, and its handover report named another village's committee."""
+    import sys
+
+    from docx import Document
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    build, saved = shared.serialize_project, []
+    monkeypatch.setattr(shared, "serialize_project", lambda *args: saved.append(build(*args)) or saved[-1])
+    log = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    away = "What was typed and photographed for the last borehole"
+
+    def load(at, blob: bytes) -> tuple:
+        goto(at, "Borehole design")
+        at.file_uploader(key="upload_log").set_value(("log.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        said = any(i.value.startswith(away) for i in at.info)
+        goto(at, "Handover")
+        assert not at.exception, at.exception
+        state = at.session_state
+        names = [row["Name"] for row in state["ho_committee_data"] if row["Name"]]
+        return (answer in state and state[answer], "sup_evidence" in state, names,
+                at.text_input(key="ho_pump_type").value or None, said)
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Supervision")
+    radio = next(r for r in at.radio if str(r.key).startswith("chkw_"))
+    answer = radio.key.replace("chkw_", "chk_")
+    load(at, log)
+    goto(at, "Supervision")
+    at.radio(key=radio.key).set_value("Yes")
+    at.run()
+    at.session_state["sup_evidence"] = {answer[4:]: {"name": "seal.jpg", "mime": "image/jpeg", "b64": "AAAA"}}
+    at.session_state["ho_committee_data"] = [{"Role": "Chair", "Name": "M. Sesay", "Phone": ""}]
+    goto(at, "Handover")
+    at.text_input(key="ho_pump_type").set_value("India Mark II")
+    at.run()
+
+    assert load(at, _another_villages(log)) == (False, False, [], None, True)
+    at.button(key="build_handover").click()
+    at.run()
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join([p.text for p in Document(report).paragraphs]
+                     + [cell.text for table in Document(report).tables for row in table.rows for cell in row.cells])
+    assert "Masiaka" in said and "M. Sesay" not in said and "India Mark II" not in said
+
+    # it is in the project saved under the next hole's log, and comes back
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("masiaka.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert load(at, log) == ("Yes", True, ["M. Sesay"], "India Mark II", False)
+    # a committee is its village's
+    second = _another_villages(log, "Dr. Timbo's Residence", [("Borehole Ref. No.", "BH-2")])
+    assert load(at, second) == (False, False, ["M. Sesay"], None, True)
+    assert load(at, log) == ("Yes", True, ["M. Sesay"], "India Mark II", False)
+
+
+def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
+    """The details typed in the sidebar win over what the sheets say, and
+    stayed when another borehole's log was loaded: its handover report handed
+    over the last one's village, at the last one's position, while its
+    completion report named its own. Whoever issued a report of the last one
+    with something outstanding stood for the next one's as well."""
+    from docx import Document
+
+    from groundwater.registry import asset_from_dict
+
+    timbo = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    east, north, ref = "GPS Coordinate East", "GPS Coordinate North", "Borehole Ref. No."
+    one = _another_villages(timbo, cells=[(east, 708958), (north, 923456)])
+    two = _another_villages(timbo, "Rokel", [(east, 700100), (north, 930200), (ref, "BH-9")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def log(blob: bytes) -> dict:
+        goto(at, "Borehole design")
+        at.file_uploader(key="upload_log").set_value(("log.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        return {key: at.session_state[key] for key in typed}
+
+    typed = {"meta_community": "Masiaka Town", "meta_easting": 709000.0, "meta_northing": 923500.0,
+             "meta_client": "The District Council", "meta_supervisor": "A. Kamara", "meta_zone": "28N"}
+    log(one)
+    # the position is the log's, in the log's zone, though the box says 29N
+    assert asset_from_dict(at.session_state["asset_record"]).latlon == pytest.approx((8.35, -13.10), abs=0.01)
+    for key, value in typed.items():
+        at.session_state[key] = value
+    at.run()
+    override = {"yield_established": {"reason": "Interim issue", "by": "A. Kamara"}}
+    at.session_state["_override_completion"] = override
+    form = {"ovr_by_completion": "A. Kamara", "ovr_why_completion": "The test is next week",
+            "ovr_keys_completion": ["yield_established"]}
+    at.text_input(key="ovr_by_completion").set_value(form["ovr_by_completion"])
+    at.text_area(key="ovr_why_completion").set_value(form["ovr_why_completion"])
+    at.multiselect(key="ovr_keys_completion").set_value(form["ovr_keys_completion"])
+    # the same borehole's log, corrected, leaves them where they are
+    assert log(_another_villages(timbo, cells=[(east, 708950), (north, 923456)])) == typed
+    # another's takes away what is of the borehole and what its own log says
+    # (its client); who supervises the project is said nowhere else
+    assert log(two) == {**typed, "meta_community": "", "meta_easting": 0.0, "meta_northing": 0.0, "meta_client": ""}
+    assert "_override_completion" not in at.session_state
+    # nor does what stood in the form, half filled in, wait for a signature there
+    assert [at.text_input(key="ovr_by_completion").value, at.text_area(key="ovr_why_completion").value,
+            at.multiselect(key="ovr_keys_completion").value] == ["", "", []]
+    goto(at, "Handover")
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join(p.text for p in Document(report).paragraphs)
+    assert "\nat Rokel, Western Area Rural District\n" in said and "Masiaka" not in said
+    # and they are there again with their borehole
+    assert log(one) == typed and at.session_state["_override_completion"] == override
+
+
+def test_every_page_names_the_borehole_its_log_names(sample_data, monkeypatch):
+    """With nothing typed in the sidebar the completion report and the asset
+    record had the village and the position from the log, while the Overview
+    said "New project", the Site maps and Water points pages asked for the
+    coordinates, and the project was saved for the Portfolio without a name."""
+    monkeypatch.syspath_prepend(str(REPO / "app"))
+    import shared
+
+    saved = []
+    keep = shared.serialize_project
+    monkeypatch.setattr(shared, "serialize_project",
+                        lambda session, version: saved.append(session["project_summary"]) or keep(session, version))
+    log = _another_villages((sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes(), "Masiaka", [
+        ("GPS Coordinate East", 708958), ("GPS Coordinate North", 923456), ("UTM Zone (28N or 29N)", "28N")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.file_uploader(key="upload_log").set_value(("log.xlsx", log, XLSX))
+    at.run()
+    for page in ("Overview", "Site maps", "Water points"):
+        goto(at, page)
+        assert not at.exception, at.exception
+        said = [e.value for e in (*at.markdown, *at.caption)]
+        assert any("Masiaka" in text and "New project" not in text for text in said), page
+        if page != "Overview":
+            assert any(text.startswith("Site at 8.3") for text in said), page
+            assert not [e.value for e in at.info if "Enter the GPS coordinates" in e.value], page
+    held = {key: saved[-1].get(key) for key in ("community", "easting", "northing", "utm_zone")}
+    assert held == {"community": "Masiaka", "easting": 708958.0, "northing": 923456.0, "utm_zone": 28}
+
+
+def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data, monkeypatch):
+    """Both name the hole they were recorded at, and stayed under another
+    hole's log: its completion and handover reports gave the last one's safe
+    yield, water level and pump depth, and the verdict on its water, as its
+    own."""
+    from docx import Document
+
+    def sheet(*name: str) -> bytes:
+        return sample_data.joinpath(*name).read_bytes()
+
+    monkeypatch.syspath_prepend(str(REPO / "app"))
+    import shared
+
+    saved = []
+    serialize = shared.serialize_project
+    monkeypatch.setattr(shared, "serialize_project", lambda *of: saved.append(serialize(*of)) or saved[-1])
+    timbo = sheet("dr_timbo", "dr_timbo_drilling_log.xlsx")
+    kuntoloh = _another_villages(timbo, "Kuntoloh", [("Borehole Ref. No.", "KTL-01")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def load(page: str, key: str, blob: bytes) -> None:
+        goto(at, page)
+        at.file_uploader(key=f"upload_{key}").set_value((f"{key}.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+
+    def held() -> tuple:
+        state = at.session_state
+        test = state["pump_analysis"].test if "pump_analysis" in state else None
+        return (test and (test.borehole_ref, [step.discharge_m3_per_h for step in test.steps]),
+                state["wq_assessment"].sample.sample_id if "wq_assessment" in state else None,
+                state["borehole_design"].static_water_level_m, "src_pump" in state, "src_wq" in state)
+
+    load("Borehole design", "log", timbo)
+    load("Pumping test", "pump", sheet("dr_timbo", "dr_timbo_constant_test.xlsx"))
+    load("Water quality", "wq", sheet("dr_timbo", "dr_timbo_water_quality.xlsx"))
+    first = (("BH-1", [2.93]), "WQ-BH1-01", 9.44, True, True)
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == (None, None, None, False, False)
+    assert ("The pumping test and the water sample are of BH-1 at Dr. Timbo's Residence, "
+            "and will be back with its drilling log.") in [i.value for i in at.info]
+    goto(at, "Handover")
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join(p.text for p in Document(report).paragraphs)
+    assert "Kuntoloh" in said and "0.391" not in said and "WQ-BH1-01" not in said
+
+    # its own test, analysed at the discharges typed for it, goes and comes
+    # back in the same way
+    load("Pumping test", "pump", sheet("kuntolo", "kuntolo_step_test.xlsx"))
+    for step, value in ((1, 1.5), (2, 2.5), (3, 3.5)):
+        at.number_input(key=f"q_{step}").set_value(value)
+    at.run()
+    second = (("KTL-01", [1.5, 2.5, 3.5]), None, 19.28, True, False)
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
+    load("Borehole design", "log", timbo)
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
+    goto(at, "Pumping test")
+    assert not at.exception and held() == second
+
+    # and a project saved with the one hole in hand has the other's sheets
+    load("Borehole design", "log", timbo)
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("project.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
+
+
+def test_the_asset_record_is_of_the_borehole_in_hand(sample_data):
+    """The record drafted from the first position there was stayed for good.
+    With another borehole's log loaded, the handover sheet and the project
+    saved had the first one's identifier; a position put right kept the
+    identifier of the wrong one; and a test loaded after the log left the
+    record without a yield."""
+    from groundwater.registry import Asset, AssetEvent, asset_from_dict
+
+    timbo = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    east, north = "GPS Coordinate East", "GPS Coordinate North"
+    one = _another_villages(timbo, cells=[(east, 708958), (north, 923456)])
+    two = _another_villages(timbo, "Rokel", [(east, 700100), (north, 930200)])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def log(blob: bytes) -> Asset:
+        goto(at, "Borehole design")
+        at.file_uploader(key="upload_log").set_value(("log.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        return asset_from_dict(at.session_state["asset_record"])
+
+    first = log(one)
+    assert (first.community, first.easting, first.safe_yield_m3_per_h) == ("Masiaka", 708958.0, None)
+    goto(at, "Pumping test")
+    at.selectbox(key="sample_pump").select("dr_timbo/dr_timbo_constant_test.xlsx")
+    at.run()
+    record = asset_from_dict(at.session_state["asset_record"])
+    assert record.safe_yield_m3_per_h == pytest.approx(0.391, abs=0.001)
+    # a position typed for the site, wrong at first
+    for northing in (993456.0, 923500.0):
+        at.session_state["meta_easting"], at.session_state["meta_northing"] = 709000.0, northing
+        at.run()
+        record = asset_from_dict(at.session_state["asset_record"])
+        assert (record.easting, record.northing) == (709000.0, northing)
+    assert record.asset_id != first.asset_id
+    at.session_state["meta_easting"] = at.session_state["meta_northing"] = 0.0
+    at.run()
+
+    # what is recorded on it and issued about it is the borehole's own
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == first.asset_id
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [issued] = at.session_state["issued_documents"]
+    recorded = asset_from_dict(at.session_state["asset_record"])
+    assert recorded.documents == [issued] and at.session_state["handover_built"]
+    recorded.events = [AssetEvent("2026-01-10", "commissioned")]
+    at.session_state["asset_record"] = recorded.as_dict()
+    # a corrected log of the same borehole keeps its history
+    assert log(_another_villages(one, cells=[("Borehole Ref. No.", "BH-2")])).events
+    second = log(two)
+    assert (second.community, second.easting) == ("Rokel", 700100.0) and second.asset_id != first.asset_id
+    assert not second.events and not second.documents
+    assert not at.session_state["issued_documents"] and "handover_built" not in at.session_state
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == second.asset_id
+    # an identifier typed stays, and is of the borehole it was typed for
+    at.text_input(key="ho_sheet_asset").set_value("PLATE 9")
+    at.run()
+    goto(at, "Overview")
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == "PLATE 9"
+    again = log(one)
+    assert (again.asset_id, again.documents) == (first.asset_id, [issued])
+    assert [event.kind for event in again.events] == ["commissioned"]
+    assert at.session_state["issued_documents"] == [issued]
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == first.asset_id
+
+
+def test_a_log_that_gives_no_depth_stops_no_page(tmp_path):
+    """The design is made before the sidebar is drawn, whichever page is on
+    screen. A project whose drilling log gave no depth (an unfilled template,
+    or another workbook in its box) was one error with no sidebar, from
+    which nothing could be opened, removed or saved."""
+    from groundwater.ingestion.templates import write_drilling_template
+
+    blank = write_drilling_template(tmp_path / "blank.xlsx")
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    pages = [page for group in at.sidebar.radio for page in group.options]
+    assert "Water quality" in pages
+    at.session_state["src_log"] = {"name": "blank.xlsx", "bytes": blank.read_bytes()}
+    at.session_state["_project_files"] = ["log"]
+    at.session_state["_recompute_pending"] = True
+    for page in pages:
+        goto(at, page)
+        assert at.sidebar.button(key="project_load"), page
+    assert at.session_state["drilling_log"].total_depth_m is None
+    goto(at, "Borehole design")
+    assert any("No design can be made from this drilling log." in str(e.value) for e in at.error)
+    # the hole has been drilled all the same, and its record can be handed over
+    at.button(key="build_completion_report").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert any(b.label == "Download borehole completion report (.docx)" for b in at.download_button)
+    goto(at, "Depth Spine")
+    assert at.button(key="spine_goto_design")
+    # and the right log puts it right
+    goto(at, "Borehole design")
+    log = REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx"
+    at.file_uploader(key="upload_log").set_value(("timbo.xlsx", log.read_bytes(), XLSX))
+    at.run()
+    assert not at.exception, at.exception
+    assert not any("No design" in str(e.value) for e in at.error)
+    assert at.session_state["borehole_design"].total_depth_m == 70.0
+
+
+def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data, monkeypatch):
     """With an annual swing entered the pumping report set the intake deeper,
     for the drought year, and the design kept the test day's depth: the
     drawing and the completion report named one depth and the pumping report
     another (hydraulics-6; the browser app had the same fault)."""
+    import sys
+
     from groundwater.hydraulics import pump_intake_depth
     from groundwater.seasonal import seasonal_yield
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    build, saved = shared.serialize_project, []
+    monkeypatch.setattr(shared, "serialize_project", lambda *args: saved.append(build(*args)) or saved[-1])
 
     at = AppTest.from_file(APP, default_timeout=600)
     at.run()
@@ -2857,6 +3839,20 @@ def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data):
     assert reported > analysis.yield_recommendation.pump_installation_depth_m
     design = at.session_state["borehole_design"]
     assert design.pump_intake_m >= reported
+
+    # and the project saved keeps the swing: opened again, it hung the pump
+    # at the depth of the test day
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("timbo.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["borehole_design"].pump_intake_m == design.pump_intake_m
+    goto(at, "Pumping test")
+    assert (at.selectbox(key="seasonal_month").value, at.number_input(key="seasonal_range").value) == (month, 8.0)
 
 
 def test_the_design_chooses_the_rising_main_from_the_sample(sample_data):

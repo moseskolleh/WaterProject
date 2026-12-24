@@ -7,14 +7,16 @@ samples can be plotted on one Piper diagram for comparison.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.patheffects import withStroke
 
 from ..config import HouseStyle
 from ..models import WaterQualitySample
-from ..plotting import figure_context, save_figure
+from ..plotting import figure_context, fit_title, key_below, save_figure
 from .ionic import ionic_balance
 
 _SQ3 = np.sqrt(3.0)
@@ -31,36 +33,159 @@ def _ternary_xy(a: float, b: float, c: float, origin=(0.0, 0.0), size=1.0):
     return x, y
 
 
-def _triangle(ax, origin, size, labels, ticks=True):
-    x0, y0 = origin
-    verts = np.array(
-        [[x0, y0], [x0 + size, y0], [x0 + 0.5 * size, y0 + _SQ3 / 2 * size], [x0, y0]]
-    )
-    ax.plot(verts[:, 0], verts[:, 1], color="#444444", lw=1.2)
-    for frac in (0.2, 0.4, 0.6, 0.8):
-        # grid lines parallel to each side
-        ax.plot(
-            [x0 + frac * size, x0 + 0.5 * size + 0.5 * frac * size],
-            [y0, y0 + _SQ3 / 2 * size * (1 - frac)],
-            color="#DDDDDD", lw=0.6, zorder=0,
-        )
-        ax.plot(
-            [x0 + (1 - frac) * size, x0 + 0.5 * size - 0.5 * frac * size],
-            [y0, y0 + _SQ3 / 2 * size * (1 - frac)],
-            color="#DDDDDD", lw=0.6, zorder=0,
-        )
-        ax.plot(
-            [x0 + 0.5 * frac * size, x0 + size - 0.5 * frac * size],
-            [y0 + _SQ3 / 2 * size * frac, y0 + _SQ3 / 2 * size * frac],
-            color="#DDDDDD", lw=0.6, zorder=0,
-        )
-    la, lb, lc = labels
-    # The two base labels sit under their own vertex, centred, so the
-    # cation triangle's "Na+K" and the anion triangle's "HCO3" no longer
-    # meet in the gap between the triangles and print as "HNO3+K".
-    ax.text(x0, y0 - 0.05, la, ha="center", va="top", fontsize=9)
-    ax.text(x0 + size, y0 - 0.05, lb, ha="center", va="top", fontsize=9)
-    ax.text(x0 + 0.5 * size, y0 + _SQ3 / 2 * size + 0.04, lc, ha="center", fontsize=9)
+#: The ions as a laboratory writes them: on the axes, and in the margins of
+#: the Stiff diagram. Carbonate is counted with bicarbonate throughout.
+ION_TEXT = {
+    "Ca": "Ca²⁺", "Mg": "Mg²⁺", "Na+K": "Na⁺ + K⁺",
+    "Cl": "Cl⁻", "HCO3": "HCO₃⁻ + CO₃²⁻", "SO4": "SO₄²⁻",
+}
+
+
+def water_type_text(facies: str) -> str:
+    """A water type as it is printed: ``Ca-HCO3`` with its subscript."""
+    return facies.replace("HCO3", "HCO₃").replace("SO4", "SO₄")
+
+
+#: The gap between the two triangles, in lengths of a side. It sets where the
+#: diamond sits, and holds the names of the two sides that face it.
+_PIPER_GAP = 0.34
+
+
+def _piper_sides() -> list[tuple]:
+    """Every graduated side of the Piper diagram, for a triangle side of 1.
+
+    Each is where it reads 0 and 100 percent, the direction its grid lines
+    leave the frame in (which is where a number has to stand for the eye to
+    take it down the right line), and its name with the arrow it grows along.
+    ``piperSides`` in the browser's charts is the same table.
+    """
+    half, up = 0.5, _SQ3 / 2.0
+    o = 1.0 + _PIPER_GAP
+    ca, nak, mg = (0.0, 0.0), (1.0, 0.0), (half, up)
+    hco3, cl, so4 = (o, 0.0), (o + 1.0, 0.0), (o + half, up)
+    left, top, right = (_piper_diamond(0, 1), _piper_diamond(1, 1), _piper_diamond(1, 0))
+    return [
+        (nak, ca, (half, -up), "← " + ION_TEXT["Ca"]),
+        (ca, mg, (-1.0, 0.0), ION_TEXT["Mg"] + " →"),
+        (mg, nak, (half, up), ION_TEXT["Na+K"] + " →"),
+        (hco3, cl, (-half, -up), ION_TEXT["Cl"] + " →"),
+        (so4, hco3, (-half, up), "← " + ION_TEXT["HCO3"]),
+        (cl, so4, (1.0, 0.0), "← " + ION_TEXT["SO4"]),
+        (left, top, (-half, up), f"{ION_TEXT['SO4']} + {ION_TEXT['Cl']} →"),
+        (right, top, (half, up), f"← {ION_TEXT['Ca']} + {ION_TEXT['Mg']}"),
+    ]
+
+
+def _piper_diamond(so4_cl: float, ca_mg: float) -> tuple[float, float]:
+    """Where a water with these shares of the anions and the cations plots.
+
+    The four corners are the four water types: bottom sodium bicarbonate,
+    left calcium bicarbonate, right sodium chloride, top calcium chloride
+    and sulphate.
+    """
+    return (1.0 + _PIPER_GAP / 2.0 + 0.5 * (so4_cl - ca_mg),
+            _SQ3 / 2.0 * (_PIPER_GAP + so4_cl + ca_mg))
+
+
+#: The quarters of the diamond and the water type each holds, lightly named.
+_PIPER_FIELDS = (
+    (0.25, 0.75, "Ca-Mg-HCO₃"), (0.75, 0.25, "Na-Cl"),
+    (0.75, 0.75, "Ca-Mg-Cl-SO₄"), (0.25, 0.25, "Na-HCO₃"),
+)
+
+
+#: How the letters of the Piper diagram stand on its lines: these stop short of
+#: them, and the three frames, drawn over both, are whole.
+_OVER_LINES = {"zorder": 1.8, "path_effects": [withStroke(linewidth=2.4, foreground="white")]}
+
+
+def _piper_frame(ax, points: list) -> None:
+    """The two triangles and the diamond, ruled and numbered every 20 percent.
+
+    A number stands a little farther off where the mark of one of the
+    ``points`` on the side would touch it: the water of the sea is at the 20
+    of the calcium and magnesium.
+    """
+    o = 1.0 + _PIPER_GAP
+    up = _SQ3 / 2.0
+    for x0 in (0.0, o):
+        ax.plot([x0, x0 + 1.0, x0 + 0.5, x0], [0, 0, up, 0], color="#333333", lw=1.1, zorder=2)
+        for f in (0.2, 0.4, 0.6, 0.8):
+            for a, b in (((f, 0), (0.5 + 0.5 * f, up * (1 - f))),
+                         ((1 - f, 0), (0.5 - 0.5 * f, up * (1 - f))),
+                         ((0.5 * f, up * f), (1 - 0.5 * f, up * f))):
+                ax.plot([x0 + a[0], x0 + b[0]], [a[1], b[1]], color="#D2D2D2", lw=0.6, zorder=1)
+    corners = [_piper_diamond(*c) for c in ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0))]
+    ax.plot(*zip(*corners, strict=True), color="#333333", lw=1.1, zorder=2)
+    for f in (0.2, 0.4, 0.5, 0.6, 0.8):
+        rule = dict(color="#9A9A9A", lw=0.8, ls=(0, (4, 3))) if f == 0.5 else \
+            dict(color="#D2D2D2", lw=0.6)
+        for ends in ((_piper_diamond(f, 0), _piper_diamond(f, 1)),
+                     (_piper_diamond(0, f), _piper_diamond(1, f))):
+            ax.plot(*zip(*ends, strict=True), zorder=1, **rule)
+    for zero, full, out, name in _piper_sides():
+        dx, dy = full[0] - zero[0], full[1] - zero[1]
+        for f in (0.2, 0.4, 0.6, 0.8):
+            near, far = ((zero[0] + f * dx + off * out[0], zero[1] + f * dy + off * out[1]) for off in (0.045, 0.075))
+            touched = out[1] != 0 and any(_passes_box(p, p, *near, 0.065, 0.05) for p in points)
+            ax.text(*(far if touched else near), f"{f * 100:.0f}", fontsize=7.5, color="#555555", va="center",
+                    ha="center" if abs(out[0]) < 1 else ("right" if out[0] < 0 else "left"), **_OVER_LINES)
+        # the name runs along the side, outside its numbers
+        nx, ny = dy, -dx
+        if nx * out[0] + ny * out[1] < 0:
+            nx, ny = -nx, -ny
+        angle = np.degrees(np.arctan2(dy, dx))
+        ax.text(zero[0] + 0.5 * dx + 0.15 * nx, zero[1] + 0.5 * dy + 0.15 * ny, name,
+                rotation=(angle + 90) % 180 - 90, rotation_mode="anchor",
+                ha="center", va="center", fontsize=9, color="#222222", **_OVER_LINES)
+    ax.text(0.5, -0.25, "Cations (% of meq/L)", ha="center", va="center", fontsize=8.5,
+            fontweight="bold", color="#333333")
+    ax.text(o + 0.5, -0.25, "Anions (% of meq/L)", ha="center", va="center", fontsize=8.5,
+            fontweight="bold", color="#333333")
+
+
+def _passes_box(a, b, x: float, y: float, half_width: float, half_height: float) -> bool:
+    """Whether the line from ``a`` to ``b`` passes through the box about (x, y)."""
+    enter, leave = 0.0, 1.0
+    for start, end, middle, half in ((a[0], b[0], x, half_width), (a[1], b[1], y, half_height)):
+        along, near, far = end - start, middle - half - start, middle + half - start
+        if abs(along) < 1e-9:
+            if not near < 0.0 < far:
+                return False
+            continue
+        enter, leave = max(enter, min(near / along, far / along)), min(leave, max(near / along, far / along))
+    return enter < leave
+
+
+def _field_name(name: str, x: float, y: float, points: list, lines: list) -> tuple[float, float, str]:
+    """Where the name of a field is written about (``x``, ``y``), the middle of
+    its quarter, and whether on one line or two.
+
+    The nearest place to the middle that is clear of every sample, then in the
+    inner half of its quarter, so that nobody reads it as the name of the next
+    one, then clear of the ``lines`` drawn over the diamond, or of as many as
+    can be, a line that touches the margin of the name counting for half. It is
+    never on a side of the diamond, where the numbers stand. ``fieldName`` in
+    the browser's charts.
+    """
+    middle = _piper_diamond(0.5, 0.5)
+    places = []
+    for broken, words in enumerate((name, name.replace("Mg-", "Mg-\n"))):
+        rows = words.split("\n")
+        half_width, half_height = 0.017 * max(map(len, rows)) + 0.01, 0.035 * len(rows)
+        for across, rise in ((a / 50.0, r / 50.0) for a in range(-10, 11) for r in range(-16, 17)):
+            at = (x + across, y + rise)
+            # the diamond is 1 wide and the root of 3 high, a quarter half that
+            out = abs(across) / 0.25 + abs(rise) / (_SQ3 / 4.0)
+            if out > 1.0 or (abs(at[0] - middle[0]) + half_width) / 0.5 + (
+                    abs(at[1] - middle[1]) + half_height) / (_SQ3 / 2.0) > 1.0:
+                continue
+            covered = sum(_passes_box(p, p, *at, half_width + 0.04, half_height + 0.04) for p in points)
+            struck = sum(_passes_box(a, b, *at, half_width - margin, half_height - margin)
+                         for a, b in lines for margin in (0.0, 0.01)) / 2.0
+            cost = 10 * covered + 5 * (out > 0.5) + struck + math.hypot(across, rise) + broken / 50.0
+            places.append((round(cost, 9), *at, words))
+    return min(places, key=lambda place: place[0])[1:]
 
 
 def plot_piper(
@@ -73,43 +198,21 @@ def plot_piper(
 
     The diamond point is the classical construction: the intersection
     of the +60 degree line through the cation point and the -60 degree
-    line through the anion point. Samples without a complete major ion
-    analysis are skipped.
+    line through the anion point. Both triangles and the diamond are ruled
+    and numbered every 20 percent, each side named with the ions read along
+    it, and the key names each sample with its water type. Samples without a
+    complete major ion analysis are skipped.
     """
     style = style or HouseStyle()
-    size = 1.0
-    gap = 0.34
-    cat_origin = (0.0, 0.0)
-    an_origin = (size + gap, 0.0)
-
-    # diamond vertices from the projection geometry
-    x_mid = size + gap / 2.0
-    y_bot = _SQ3 / 2.0 * gap
-    diamond = np.array(
-        [
-            [x_mid, y_bot],  # bottom: Ca+Mg with HCO3
-            [x_mid + size / 2.0, y_bot + _SQ3 / 2.0 * size],  # right: Na+K with SO4+Cl
-            [x_mid, y_bot + _SQ3 * size],  # top: Ca+Mg with SO4+Cl
-            [x_mid - size / 2.0, y_bot + _SQ3 / 2.0 * size],  # left
-            [x_mid, y_bot],
-        ]
-    )
-
+    an_origin = (1.0 + _PIPER_GAP, 0.0)
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.9, 5.6))
+        # as wide as the drawing comes out, so that the key keeps to that width
+        fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.83, 5.1), layout="constrained")
         ax.set_aspect("equal")
         ax.axis("off")
-        _triangle(ax, cat_origin, size, ("Ca", "Na+K", "Mg"))
-        _triangle(ax, an_origin, size, ("HCO3", "Cl", "SO4"))
-        ax.plot(diamond[:, 0], diamond[:, 1], color="#444444", lw=1.2)
-        ax.annotate(
-            "SO4 + Cl increases upward; Na + K increases to the right",
-            xy=(x_mid, y_bot + _SQ3 * size + 0.06),
-            ha="center", fontsize=7.5, color="#555555",
-        )
 
         markers = ["o", "s", "^", "D", "v", "P", "X"]
-        plotted = []
+        points, inside, ways = [], [], []
         for i, sample in enumerate(samples):
             ionic = ionic_balance(sample)
             if ionic is None:
@@ -122,8 +225,8 @@ def plot_piper(
             so4 = an.get("sulfate", 0)
             hco3 = an.get("bicarbonate", 0) + an.get("carbonate", 0)
 
-            p_cat = _ternary_xy(ca, nak, mg, cat_origin, size)
-            p_an = _ternary_xy(hco3, cl, so4, an_origin, size)
+            p_cat = _ternary_xy(ca, nak, mg)
+            p_an = _ternary_xy(hco3, cl, so4, an_origin)
             if p_cat is None or p_an is None:
                 continue
             # intersection of +60 deg line through the cation point and
@@ -132,19 +235,31 @@ def plot_piper(
             xa, ya = p_an
             xd = 0.5 * (xc + xa) + (ya - yc) / (2.0 * _SQ3)
             yd = yc + _SQ3 * (xd - xc)
-            marker = markers[i % len(markers)]
+            inside.append((xd, yd))
+            points += [p_cat, p_an, (xd, yd)]
             label = sample.sample_id or sample.site.community or f"sample {i + 1}"
+            facies = facies_of(sample)
+            if facies is not None:
+                label += f": {water_type_text(facies['facies'])} type"
             color = style.accent_color if i % 2 == 0 else style.secondary_color
-            first = True
-            for px, py in ((xc, yc), (xa, ya), (xd, yd)):
-                ax.plot(px, py, marker, ms=6, mfc=color, mec="white", mew=0.8,
-                        label=label if first else None)
-                first = False
-            plotted.append(label)
-        if plotted:
-            ax.legend(loc="upper left", fontsize=8, frameon=True)
+            ways += [((xc, yc), (xd, yd), color), ((xd, yd), (xa, ya), color)]
+            ax.plot([xc, xa, xd], [yc, ya, yd], markers[i % len(markers)], ls="none", ms=7,
+                    mfc=color, mec="white", mew=0.8, label=label, zorder=4)
+        _piper_frame(ax, points)
+        # how the point in the diamond comes from the two under it, while there
+        # are few enough of them to follow
+        if len(inside) > 3:
+            ways = []
+        for start, end, color in ways:
+            ax.plot(*zip(start, end, strict=True), color=color, lw=0.8, ls=(0, (2, 3)), alpha=0.8, zorder=1.5)
+        lines = [way[:2] for way in ways] + [(_piper_diamond(0.5, 0), _piper_diamond(0.5, 1)),
+                                             (_piper_diamond(0, 0.5), _piper_diamond(1, 0.5))]
+        for so4_cl, ca_mg, name in _PIPER_FIELDS:
+            x, y, words = _field_name(name, *_piper_diamond(so4_cl, ca_mg), inside, lines)
+            ax.text(x, y, words, ha="center", va="center", fontsize=8, color="#8C8C8C", linespacing=1.1,
+                    **_OVER_LINES)
         ax.set_title(title)
-        fig.tight_layout()
+        key_below(fig, *ax.get_legend_handles_labels(), most=2)
         if path is not None:
             return save_figure(fig, path, style)
         return fig
@@ -156,7 +271,11 @@ def plot_stiff(
     style: HouseStyle | None = None,
     title: str | None = None,
 ):
-    """Stiff diagram: Na+K / Ca / Mg on the left, Cl / HCO3 / SO4 right."""
+    """Stiff diagram: Na+K / Ca / Mg on the left, Cl / HCO3 / SO4 right.
+
+    The ions and their milliequivalents stand in the margins, where neither
+    can fall on the outline they describe.
+    """
     style = style or HouseStyle()
     ionic = ionic_balance(sample)
     if ionic is None:
@@ -169,29 +288,31 @@ def plot_stiff(
         (cat.get("magnesium", 0), an.get("sulfate", 0), "Mg", "SO4"),
     ]
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.7, 2.8))
+        fig, ax = plt.subplots(figsize=(style.figure_width_in * 0.8, 2.7), layout="constrained")
         ys = [2, 1, 0]
         xs_left = [-r[0] for r in rows]
         xs_right = [r[1] for r in rows]
         poly_x = xs_left + xs_right[::-1]
         poly_y = ys + ys[::-1]
-        ax.fill(poly_x, poly_y, color=style.accent_color, alpha=0.25, lw=0)
-        ax.plot(poly_x + [poly_x[0]], poly_y + [poly_y[0]], color=style.accent_color, lw=1.6)
-        ax.axvline(0, color="#555555", lw=1.0)
-        for y, (c_meq, a_meq, _c_label, _a_label) in zip(ys, rows, strict=True):
-            ax.plot([-c_meq], [y], "o", ms=4, color=style.accent_color)
-            ax.plot([a_meq], [y], "o", ms=4, color=style.accent_color)
-            ax.text(ax.get_xlim()[0], y, "", fontsize=8)
-        span = max(max(map(abs, xs_left)), max(xs_right), 0.5) * 1.3
+        ax.fill(poly_x, poly_y, color=style.accent_color, alpha=0.25, lw=0, zorder=2)
+        ax.plot(poly_x + [poly_x[0]], poly_y + [poly_y[0]], color=style.accent_color, lw=1.6,
+                zorder=3)
+        ax.axvline(0, color="#555555", lw=1.0, zorder=3)
+        span = max(max(map(abs, xs_left)), max(xs_right), 0.5) * 1.12
         ax.set_xlim(-span, span)
-        ax.set_ylim(-0.6, 2.6)
-        for y, (_c, _a, c_label, a_label) in zip(ys, rows, strict=True):
-            ax.text(-span * 0.98, y, c_label, ha="left", va="center", fontsize=9)
-            ax.text(span * 0.98, y, a_label, ha="right", va="center", fontsize=9)
-        ax.set_yticks([])
-        ax.set_xlabel("meq/L (cations left, anions right)")
-        ax.set_title(title or f"Stiff diagram - {sample.sample_id or sample.site.community}")
-        fig.tight_layout()
+        ax.set_ylim(-0.45, 2.45)
+        for y, (c_meq, a_meq, c_label, a_label) in zip(ys, rows, strict=True):
+            ax.plot([-c_meq, a_meq], [y, y], "o", ms=4.5, color=style.accent_color, mec="white",
+                    mew=0.6, zorder=4)
+            for x, side, label, meq in ((-0.02, "right", c_label, c_meq), (1.02, "left", a_label, a_meq)):
+                ax.text(x, y, f"{ION_TEXT[label]}\n{meq:.2f}", transform=ax.get_yaxis_transform(),
+                        ha=side, va="center", fontsize=9, color="#222222", linespacing=1.35)
+        ax.set_yticks(ys, ["", "", ""])
+        ax.tick_params(axis="y", length=0)
+        # both sides count up from the middle: there is no negative meq/L
+        ax.xaxis.set_major_formatter(lambda value, _position: f"{abs(value):g}")
+        ax.set_xlabel("← Cations (meq/L)      Anions (meq/L) →")
+        fit_title(ax.set_title(title or f"Stiff diagram - {sample.sample_id or sample.site.community}"))
         if path is not None:
             return save_figure(fig, path, style)
         return fig

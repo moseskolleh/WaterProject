@@ -108,9 +108,16 @@ def test_the_wheel_carries_the_bundled_data_tables(wheel):
         "groundwater/data/who_guidelines.csv",
         "groundwater/data/borehole_cost_items.csv",
         "groundwater/data/sl_districts.csv",
-        "groundwater/data/sl_chiefdoms_geoboundaries.geojson",
+        # the ground every map is drawn on, and how it is drawn
+        "groundwater/data/sl_boundaries_cod_ab.topojson",
+        "groundwater/data/sl_basemap_osm.json",
+        "groundwater/data/sl_relief_shade.jpg",
+        "groundwater/data/sl_relief_tint.jpg",
+        "groundwater/data/map_style.json",
         # every Config() is built from it
         "groundwater/data/defaults.json",
+        # the symbols every log and section is drawn with
+        "groundwater/data/lithology_patterns.json",
         # the co-pilots' and the field kit's schedules
         "groundwater/data/field.yaml",
         # the prior and the likelihood ratios of the chance of success

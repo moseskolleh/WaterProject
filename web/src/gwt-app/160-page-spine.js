@@ -4,19 +4,29 @@
   /* The sign-off layer, as a layer rather than a second application.
    *
    * Every stage produces one professional opinion. The toolkit recommends it,
-   * a named person accepts or overrides it, and an override carries a reason
-   * that travels into the report. The ledger lives in the project state, so it
-   * is saved with the project and survives a refresh - a signature that
-   * evaporated on reload would be worth nothing. */
+   * a named person accepts or overrides it, and the decision travels into the
+   * reports that carry the figure (C.signOffLines). The ledger lives in the
+   * project state, so it is saved with the project and survives a refresh - a
+   * signature that evaporated on reload would be worth nothing. */
   var SPINE_STAGES = [
     ['design', 'Design'], ['quality', 'Water quality'], ['costing', 'Costing & BoQ'],
   ];
 
   function spineLedger() { return store.get('spine.ledger') || {}; }
 
+  /* Who signs: whoever was typed last. The project's supervisor is offered
+   * until something is typed, and a box that was emptied signs nothing. */
   function spineSignatory() {
-    return store.get('spine.signatory') ||
-      store.get('site.supervisor') || 'unsigned';
+    var typed = store.get('spine.signatory');
+    if (typed === null || typed === undefined) typed = store.get('site.supervisor');
+    return String(typed || '').trim();
+  }
+
+  /* Whether a decision still belongs to the figures on the page. A new pumping
+   * test, log, sample or rate changes what is recommended, or the design or the
+   * bill behind it, and a signature made before it is of another one. */
+  function decisionStands(record, view) {
+    return !C.superseded(record, view.signOff[record.stage]);
   }
 
   function spineDecide(stage, record) {
@@ -32,34 +42,55 @@
 
   /* Accepting is one press. Overriding costs a value and a reason, because the
    * override is the thing that ends up in front of the client with a name on
-   * it. */
-  function signOffCard(spec) {
-    var record = spineLedger()[spec.stage] || null;
+   * it. Either way a person puts their name to it. */
+  function signOffCard(view, spec) {
+    var record = spineLedger()[spec.stage] || null, said = view.signOff[spec.stage];
     if (record) {
+      var accepted = record.status === 'accepted', changed = C.superseded(record, said);
       return card('Signed off', [
-        el('div.callout' + (record.status === 'accepted' ? '.callout-ok' : '.callout-warn'), [
-          el('p', el('strong',
-            (record.status === 'accepted' ? 'Accepted' : 'Overridden') +
-            ' — ' + record.value)),
-          el('p.muted', record.signatory + ' · ' + record.at +
+        el('div.callout' + (accepted && !changed ? '.callout-ok' : '.callout-warn'), [
+          el('p', el('strong', (accepted ? 'Accepted' : 'Overridden') + ': ' + record.value)),
+          el('p.muted', record.signatory + ' · ' + record.at + ' UTC' +
             (record.clean ? '' : ' · signed over an open flag')),
-          record.status === 'overridden' ? el('p', [
+          accepted ? null : el('p', [
             el('span.muted', 'The toolkit recommended ' + record.recommended + '. '),
             record.reason,
-          ]) : null,
+          ]),
+          changed ? el('p', 'The figures have changed since: the toolkit recommended ' +
+            changed[0] + ' then and ' + changed[1] + ' now. Reopen the decision ' +
+            'and sign again.') : null,
         ]),
         button('Reopen decision', function () { spineDecide(spec.stage, null); },
           { variant: 'ghost' }),
       ]);
     }
+    function sign(decision) {
+      var name = spineSignatory();
+      if (!name) {
+        S.toast('Enter who is signing first.', 'warn');
+        return;
+      }
+      /* the figures on the page are of the design before a screen that the
+       * keys have only just moved, and the signature would go with them */
+      if (leaveKeys()) {
+        S.toast('A screen was moved just now. The figures are those of the design with it: ' +
+          'look at them, then sign.', 'warn');
+        return;
+      }
+      store.set('spine.overriding', null);
+      spineDecide(spec.stage, Object.assign({
+        stage: spec.stage, recommended: said.recommended, signatory: name,
+        at: spineStamp(), clean: spec.clean,
+      }, said.detail ? { detail: said.detail } : {}, decision));
+    }
     var overrideValue = { value: spec.overrideStart, reason: '' };
     var open = store.get('spine.overriding') === spec.stage;
     return card('Sign off', [
-      el('p.muted', spec.writesTo +
-        (spec.clean ? '.' : ' · one check is still flagged.')),
+      el('p.muted', 'The decision is saved with the project and printed in ' + said.printedIn + '.' +
+        (spec.clean ? '' : ' A check is still flagged.')),
       field('Signatory', S.textInput(spineSignatory(), function (value) {
         store.set('spine.signatory', value);
-      }), 'Named on the decision, and in the report.'),
+      }), 'Name and role. A decision needs one, and the reports print it.'),
       open ? el('div.section', [
         spec.overrideChoices
           ? field(spec.overrideLabel, S.selectInput(spec.overrideStart,
@@ -68,22 +99,23 @@
             S.numberInput(spec.overrideStart, function (value) {
               overrideValue.value = value;
             }, { step: spec.overrideStep || 0.01 })),
-        field('Reason — required, and it goes in the report',
+        field('Reason (required, and printed in the reports)',
           S.textInput('', function (value) { overrideValue.reason = value; })),
         el('div.btn-row', [
           button('Record override', function () {
-            if (!String(overrideValue.reason).trim()) {
+            var reason = String(overrideValue.reason).trim();
+            if (!spec.overrideChoices && !(S.isNum(overrideValue.value) && overrideValue.value >= 0)) {
+              S.toast('Enter the value to sign.', 'warn');
+              return;
+            }
+            if (!reason) {
               S.toast('An override needs a reason.', 'warn');
               return;
             }
-            store.set('spine.overriding', null);
-            spineDecide(spec.stage, {
-              stage: spec.stage, status: 'overridden',
+            sign({
+              status: 'overridden', reason: reason,
               value: spec.formatOverride
                 ? spec.formatOverride(overrideValue.value) : String(overrideValue.value),
-              recommended: spec.recommended,
-              reason: String(overrideValue.reason).trim(),
-              signatory: spineSignatory(), at: spineStamp(), clean: spec.clean,
             });
           }),
           button('Cancel', function () {
@@ -92,12 +124,8 @@
         ]),
       ]) : null,
       el('div.btn-row', [
-        button('Accept ' + (spec.acceptLabel || spec.recommended), function () {
-          spineDecide(spec.stage, {
-            stage: spec.stage, status: 'accepted', value: spec.recommended,
-            recommended: spec.recommended, signatory: spineSignatory(),
-            at: spineStamp(), clean: spec.clean,
-          });
+        button('Accept ' + spec.what, function () {
+          sign({ status: 'accepted', value: said.recommended });
         }),
         open ? null : button('Override…', function () {
           store.set('spine.overriding', spec.stage); render();
@@ -107,16 +135,17 @@
   }
 
   /* Where a page prints the yield recommendation's pump intake and the
-   * borehole design has moved that depth out of a screen into plain casing,
-   * say so in the design's words: the design page, the drawing and the
+   * borehole design has another, moved out of a screen into plain casing or
+   * set by the analyst, say so: the design page, the drawing and the
    * completion and handover reports all print design.pump_intake_m. */
   function pumpIntakeMovedNote() {
     var design = derived.design;
     if (!design || !design.flags) return null;
     var moved = design.flags.filter(function (f) { return f.code === 'pump_intake_moved'; });
-    if (!moved.length) return null;
+    var typed = design.pump_intake_by === 'analyst';
+    if (!moved.length && !typed) return null;
     return el('div.callout', [
-      el('p', moved[0].message),
+      el('p', typed ? 'The analyst has set the pump intake on the Borehole design page.' : moved[0].message),
       el('p.muted', 'The borehole design and the completion and handover reports ' +
         'print the intake at ' + C.formatG(design.pump_intake_m) + ' m.'),
     ]);
@@ -134,95 +163,183 @@
     }));
   }
 
-  /* Moving a screen re-runs the design and everything downstream of it, and
-   * invalidates the design and costing signatures: a signature has to belong
-   * to the numbers that were in front of the person at the time. */
+  /* The screens where the analyst left them, or null for the generated ones. */
   function commitSpineScreens(screens) {
-    store.set('design.screens', screens && screens.length
-      ? screens.map(function (s) { return [s.top, s.base]; }) : null);
-    var ledger = Object.assign({}, spineLedger());
-    delete ledger.design; delete ledger.costing;
-    store.set('spine.ledger', ledger);
-    rebuildDesign(); rebuildCosting();
-    render();
+    var held = handleInUse();
+    /* a move that still waits for the keys to rest does not come after this one */
+    restKeys(null);
+    setDesign({ screens: screens && screens.length
+      ? screens.map(function (s) { return [s.top, s.base]; }) : null });
+    keepInPlace(function () {
+      var part = $('[data-edge]');
+      return part && part.ownerSVGElement;
+    }, render);
+    if (!held || !derived.design) return;
+    /* the designer joins two screens that touch, and the next one takes the
+     * number of the second: the keyboard goes with the depth it was at */
+    held.screen = derived.design.screens.findIndex(function (s) {
+      return tenth(s.top_m) <= held.depth && held.depth <= tenth(s.bottom_m);
+    });
+    useHandle(held);
   }
 
-  /* Direct manipulation of the screened intervals. Dragging moves the drawing
-   * locally, because a pointer has to feel attached to what it is dragging;
-   * releasing hands the intervals back to the engine, which re-runs
-   * designBorehole and everything downstream. No hydrogeological rule is
-   * applied here - the clamping is only enough to keep the drawing sane while
-   * the pointer is down; the real validation is the designer's. */
-  function attachScreenDrag(svg, view, redraw) {
-    var limits = view.section.screenLimits;
-    var base = (view.design.screens || []).map(function (s) {
-      return { top: s.top, base: s.base };
+  /* A handle is made anew with the drawing it is on. The one the keyboard was
+   * on takes the focus back, or every press of an arrow key would be the last. */
+  function handleInUse() {
+    var at = document.activeElement, edge = at && at.getAttribute('data-edge');
+    return edge ? { edge: edge, screen: Number(at.getAttribute('data-screen')),
+      depth: tenth(Number(at.getAttribute('aria-valuenow'))) } : null;
+  }
+  function useHandle(held) {
+    var handle = held && $('[data-screen="' + held.screen + '"][data-edge="' + held.edge + '"]');
+    if (handle) handle.focus({ preventScroll: true });
+  }
+
+  /* A screen is placed to the tenth of a metre. */
+  function tenth(depth) { return Math.round(depth * 10) / 10; }
+
+  function sameDepths(a, b) {
+    return a.length === b.length && a.every(function (s, i) {
+      return tenth(s.top) === tenth(b[i].top) && tenth(s.base) === tenth(b[i].base);
     });
+  }
 
-    function round(n) { return Math.round(n * 10) / 10; }
-    function clamp(list) {
-      return list.map(function (s) {
-        var top = Math.max(limits.top, Math.min(s.top, limits.base - limits.minLength));
-        var bottom = Math.max(top + limits.minLength, Math.min(s.base, limits.base));
-        return { top: round(top), base: round(bottom) };
-      });
+  /* One screen moved by so many metres, by one edge or whole. A screen pushed
+   * against the end of the hole keeps its length and stops there, and an edge
+   * stops short of the other one. They are the rules of the desktop app's
+   * section, in ui/depth-spine/src/components/useScreenDrag.ts: the same pull
+   * leaves the same screens in both. */
+  function moveScreen(screens, index, edge, by, limits) {
+    return screens.map(function (s, i) {
+      if (i !== index) return s;
+      if (edge === 'top') {
+        return { base: s.base,
+          top: tenth(Math.min(Math.max(s.top + by, limits.top), s.base - limits.minLength)) };
+      }
+      if (edge === 'base') {
+        return { top: s.top,
+          base: tenth(Math.max(Math.min(s.base + by, limits.base), s.top + limits.minLength)) };
+      }
+      var slide = Math.min(Math.max(by, limits.top - s.top), limits.base - s.base);
+      return { top: tenth(s.top + slide), base: tenth(s.base + slide) };
+    });
+  }
+
+  /* How long after the last key press the screens count as left where they
+   * are, and the move that waits for it. */
+  var KEYS_REST_MS = 500, keysResting = 0, keysMove = null;
+
+  function restKeys(move) {
+    clearTimeout(keysResting);
+    keysMove = move;
+    if (move) keysResting = setTimeout(leaveKeys, KEYS_REST_MS);
+  }
+
+  /* Leave the screens where the keys have them, without waiting any longer.
+   * True where the design is another one by it. */
+  function leaveKeys() {
+    var move = keysMove, design = derived.design;
+    restKeys(null);
+    if (move) move();
+    return derived.design !== design;
+  }
+
+  /* Direct manipulation of the screened intervals. Moving a screen moves the
+   * drawing alone, because a pointer has to feel attached to what it is
+   * dragging; leaving it hands the intervals back to the engine, which re-runs
+   * designBorehole and everything downstream. No hydrogeological rule is
+   * applied here: the limits of moveScreen only keep the drawing sane while a
+   * screen is in hand, and the real validation is the designer's.
+   *
+   * `holder` is the box the drawing stands in, and `draw` makes the drawing in
+   * it anew with the screens it is given. */
+  function attachScreenDrag(holder, view, draw) {
+    var limits = view.section.screenLimits, log = derived.log;
+    var placed = view.design.screens, drawn = placed;
+    var pointer = null;
+
+    /* the screen under an event, and whether it is held by an edge or whole */
+    function partOf(event) {
+      var edge = event.target.getAttribute('data-edge');
+      return edge ? { screen: Number(event.target.getAttribute('data-screen')), edge: edge } : null;
     }
-    function moved(origin, index, edge, dm) {
-      return clamp(origin.map(function (s, i) {
-        if (i !== index) return { top: s.top, base: s.base };
-        if (edge === 'top') return { top: round(s.top + dm), base: s.base };
-        if (edge === 'base') return { top: s.top, base: round(s.base + dm) };
-        return { top: round(s.top + dm), base: round(s.base + dm) };
-      }));
+    function show(screens) {
+      var held = handleInUse();
+      drawn = screens;
+      draw(screens);
+      useHandle(held);
+    }
+    /* What was signed goes with the screens it was signed on, so a click, a
+     * slip of the hand and a step that was taken back change nothing. Nor
+     * does a move left once another project is open: it was of another hole. */
+    function leave(screens) {
+      if (derived.log !== log) return;
+      if (sameDepths(screens, placed)) show(placed); else commitSpineScreens(screens);
     }
 
-    svg.addEventListener('pointerdown', function (event) {
-      var target = event.target;
-      var index = target.getAttribute && target.getAttribute('data-screen');
-      if (index === null || index === undefined) return;
-      event.preventDefault();
-      var edge = target.getAttribute('data-edge');
-      var startY = event.clientY;
-      var origin = base.map(function (s) { return { top: s.top, base: s.base }; });
-      var latest = origin;
-      var scale = svg.spineScale;
+    /* A finger that lands on a screen moves it, and one that lands beside it
+     * scrolls the page. A browser does not heed touch-action on the parts of
+     * a drawing and would take the drag for a scroll after a few pixels, so
+     * the touch is claimed as it starts, by a listener that may do so. Two
+     * fingers zoom, and are left to the browser. */
+    holder.addEventListener('touchstart', function (event) {
+      if (event.cancelable && event.touches.length === 1 && partOf(event)) event.preventDefault();
+    }, { passive: false });
+
+    holder.addEventListener('pointerdown', function (event) {
+      var part = partOf(event);
+      /* the main button and the first finger, and one screen at a time */
+      if (!part || pointer !== null || event.button !== 0 || !event.isPrimary) return;
       /* the SVG is scaled to its box, so client pixels become user units
        * through the rendered height before they become metres. A zero-height
        * box (hidden tab, mid-layout) would make that ratio infinite and send
        * the screen to the bottom of the hole on the first move. */
+      var svg = event.target.ownerSVGElement;
       var rendered = svg.getBoundingClientRect().height;
       if (!(rendered > 0)) return;
-      var factor = svg.viewBox.baseVal.height / rendered;
+      var metres = svg.spineScale.depthAt(svg.viewBox.baseVal.height / rendered);
+      var from = drawn, startY = event.clientY;
+      event.preventDefault();
+      /* the drawing is made anew at every move, and what was taken hold of
+       * with it: the pointer is held by the box, which stays */
+      holder.setPointerCapture(event.pointerId);
+      pointer = event.pointerId;
+      restKeys(null);
+      if (part.edge !== 'body') event.target.focus({ preventScroll: true });
 
       function move(e) {
-        var dm = round(scale.depthAt((e.clientY - startY) * factor));
-        latest = moved(origin, Number(index), edge, dm);
-        redraw(latest);
+        if (e.pointerId !== pointer) return;
+        show(moveScreen(from, part.screen, part.edge, (e.clientY - startY) * metres, limits));
       }
-      function end() {
+      /* a drag the browser breaks off was not left anywhere */
+      function end(e) {
+        if (e.pointerId !== pointer) return;
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);
-        commitSpineScreens(latest);
+        pointer = null;
+        leave(e.type === 'pointerup' ? drawn : from);
       }
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', end);
       window.addEventListener('pointercancel', end);
     });
 
-    svg.addEventListener('keydown', function (event) {
-      var target = event.target;
-      var index = target.getAttribute && target.getAttribute('data-screen');
-      if (index === null || index === undefined) return;
-      var edge = target.getAttribute('data-edge');
-      if (edge === 'body') return;
-      var step = event.shiftKey ? 1 : 0.1;
-      var dm = event.key === 'ArrowUp' ? -step : (event.key === 'ArrowDown' ? step : 0);
-      if (!dm) return;
+    /* A held key repeats, so the design is worked out once the keys rest and
+     * not at every press. */
+    holder.addEventListener('keydown', function (event) {
+      var part = partOf(event), step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!part || !step) return;
       event.preventDefault();
-      commitSpineScreens(moved(base, Number(index), edge, dm));
+      if (pointer !== null) return;
+      show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
+      restKeys(function () { leave(drawn); });
     });
   }
+
+  /* How far the section was slid sideways, where the page is narrower than
+   * the drawing: the page is drawn again after every move. */
+  var spineSlid = 0;
 
   PAGES.spine = function () {
     var head = pageHead('Depth Spine', 'The whole borehole on one depth axis: ' +
@@ -240,22 +357,30 @@
       ]))];
     }
 
-    var view;
+    if (!derived.design) {
+      return [head, S.empty('There is no design of this hole to draw. ' +
+        (derived.designNote || 'Its total depth is not known.'),
+      el('div.btn-row', [button('Borehole design', function () { goto('design'); })]))];
+    }
+
+    var view, costing = costingTyped();
     try {
       view = C.buildSpineView({
         name: store.get('site.community') || 'Borehole',
         log: derived.log, analysis: derived.analysis,
+        /* the project's design, the one every page and report draws */
+        design: derived.design,
         assessment: derived.assessment, config: config(),
-        mobilisationDistanceKm: store.get('costing.mobilisation_km') || 0,
+        mobilisationDistanceKm: costing.mobilisation_km,
         /* the same rates and percentages the Costing page uses: the spine's
          * price is the one a named person signs */
         costing: Object.assign({
           rates: costingRates(),
-          wqSamples: store.get('costing.wq_samples'),
-          handpumps: store.get('costing.handpumps'),
+          wqSamples: costing.wq_samples,
+          handpumps: costing.handpumps,
           overburdenM: overburdenFromData(),
         }, costingOptions()),
-      }, store.get('design.screens'));
+      });
     } catch (e) {
       return [head, el('div.callout.callout-bad', [
         el('p', el('strong', 'The spine could not be built.')),
@@ -269,21 +394,25 @@
     });
     if (!stages.some(function (s) { return s[0] === stage; })) stage = 'design';
     var ledger = spineLedger();
-    var signed = stages.filter(function (s) { return ledger[s[0]]; }).length;
+    var signed = stages.filter(function (s) {
+      return ledger[s[0]] && decisionStands(ledger[s[0]], view);
+    }).length;
 
     var nodes = [head, card('Stage', [
       el('div.chips', stages.map(function (s) {
         var record = ledger[s[0]];
+        var ok = record && record.status === 'accepted' && decisionStands(record, view);
         return el('button.chip' + (stage === s[0] ? '.active' : ''), {
           type: 'button',
           onclick: function () { store.set('spine.stage', s[0]); render(); },
         }, [s[1], record ? ' ' : null,
-          record ? S.badge(record.status === 'accepted' ? '✓' : '↺',
-            record.status === 'accepted' ? 'ok' : 'warn') : null]);
+          record ? S.badge(ok ? '✓' : '↺', ok ? 'ok' : 'warn') : null]);
       })),
       el('p.muted', signed + ' of ' + stages.length + ' stages signed. ' +
         (view.edited ? 'The design on this section is the analyst\'s, not the ' +
-          'automatic placement.' : 'Screens are the automatic placement.')),
+          'automatic placement.'
+          : derived.design.as_built ? 'The screens are those recorded as installed on the drilling log.'
+            : 'Screens are the automatic placement.')),
     ])];
 
     if (stage === 'design') nodes = nodes.concat(spineDesignStage(view));
@@ -308,22 +437,30 @@
     var clean = !errors.length &&
       design.flags.every(function (f) { return f.level === 'info'; });
 
-    /* one holder redrawn in place, so a drag does not re-render the page */
-    var holder = el('div');
+    /* one holder redrawn in place, so a drag does not re-render the page. It
+     * scrolls sideways where the page is narrower than the words need. */
+    var holder = el('div', { style: { overflowX: 'auto', maxWidth: '1080px', margin: '0 auto' },
+      onscroll: function () { spineSlid = holder.scrollLeft; } });
     function draw(screens) {
+      var svg = charts.depthSpine(view, { screens: screens });
+      svg.style.display = 'block';
+      svg.style.minWidth = '880px';
+      var figure = charts.figure(svg, 'The borehole on one depth axis.', { filename: 'depth_spine' });
       S.clear(holder);
-      var svg = charts.depthSpine(view, { screens: screens, width: 720, height: 640 });
-      attachScreenDrag(svg, view, draw);
-      holder.appendChild(svg);
+      holder.appendChild(figure);
     }
-    draw(null);
+    draw(design.screens);
+    attachScreenDrag(holder, view, draw);
+    /* it can be slid only once it is on the page, which is when this one has
+     * been put together */
+    Promise.resolve().then(function () { holder.scrollLeft = spineSlid; });
 
     return [
       card('The hole', [
         S.statRow([
           S.stat('Drilled', section.totalDepth.toFixed(1) + ' m'),
           S.stat('Water strikes', section.waterStrikes.length
-            ? section.waterStrikes.map(function (s) { return s.toFixed(0); }).join(', ') + ' m'
+            ? section.waterStrikes.map(function (s) { return C.formatG(s); }).join(', ') + ' m'
             : 'none'),
           S.stat('Screened', design.totalScreenM + ' m',
             design.screenShare + '% of the hole'),
@@ -354,7 +491,9 @@
             y.safetyFactor),
           S.stat('Transmissivity', y.transmissivity + ' m²/day', 'preferred method'),
           S.stat('Pump intake', intakeM + ' m', 'below the top of the casing' +
-            (intakeMoved ? ', moved to plain casing from the ' + y.pumpDepthM +
+            (intakeMoved ? ', ' + ({ analyst: 'set by the analyst and not at',
+              seasonal: 'set for the drought-year low, deeper than' }[derived.design.pump_intake_by] ||
+              'moved to plain casing from') + ' the ' + y.pumpDepthM +
               ' m the yield recommendation asked for' : '')),
           S.stat('Specific capacity', y.specificCapacity + ' m³/h per m'),
         ]),
@@ -377,14 +516,12 @@
         flagList(design.flags, 'No flags raised on the design or the test.'),
       ]),
 
-      signOffCard({
-        stage: 'design', clean: clean,
-        recommended: y.pending ? 'a pending yield' : (y.rangeText || 'the design'),
-        acceptLabel: 'the design',
-        writesTo: 'Accepting writes to the completion and pumping-test reports',
+      signOffCard(view, {
+        stage: 'design', what: 'the design', clean: clean,
         overrideLabel: 'Certified safe yield', overrideUnit: 'm³/h',
         overrideStart: y.safeYieldM3PerH || 0, overrideStep: 0.01,
-        formatOverride: function (n) { return n + ' m³/h'; },
+        /* as the recommendation it replaces writes the unit */
+        formatOverride: function (n) { return n + ' m3/h'; },
       }),
     ];
   }
@@ -401,15 +538,6 @@
     var ungraded = judged.filter(function (r) {
       return r.status === 'indeterminate' || r.status === 'not_measured';
     });
-    /* Driven by the verdict state, so an unevaluable panel can never be
-     * signed off as "Complies". */
-    var headline = {
-      health_fail: 'Not suitable for drinking',
-      national_fail: 'Fails the national standard',
-      indeterminate: 'Not proven safe — results incomplete',
-      aesthetic: 'Potable — acceptability exceeded',
-      pass: 'Complies',
-    }[q.verdictState] || 'Not proven safe — results incomplete';
     var clean = q.verdictState === 'pass';
     var cor = q.corrosivity;
     var spine = charts.guidelineSpine(q.rows);
@@ -502,15 +630,10 @@
         flagList(q.flags, 'No flags raised on the sample.'),
       ]),
 
-      signOffCard({
-        stage: 'quality', clean: clean, recommended: headline,
-        acceptLabel: 'the verdict',
-        writesTo: 'Accepting writes to the water-quality and handover reports',
-        overrideLabel: 'Certified verdict', overrideUnit: '',
-        overrideStart: headline,
-        overrideChoices: ['Complies', 'Potable — acceptability exceeded',
-          'Potable after treatment', 'Not proven safe — results incomplete',
-          'Fails the national standard', 'Not suitable for drinking'],
+      signOffCard(view, {
+        stage: 'quality', what: 'the verdict', clean: clean,
+        overrideLabel: 'Certified verdict',
+        overrideStart: view.signOff.quality.recommended, overrideChoices: q.verdictChoices,
       }),
     ].filter(Boolean);
   }
@@ -610,12 +733,9 @@
         flagList(c.flags, 'No flags raised on the estimate.'),
       ]),
 
-      signOffCard({
-        stage: 'costing',
+      signOffCard(view, {
+        stage: 'costing', what: 'the price',
         clean: c.flags.every(function (f) { return f.level === 'info'; }),
-        recommended: S.money(c.price, 0),
-        acceptLabel: 'the price',
-        writesTo: 'Accepting writes to the cost estimate and the bill of quantities',
         overrideLabel: 'Price to client', overrideUnit: 'US$',
         overrideStart: Math.round(c.price), overrideStep: 50,
         formatOverride: function (n) { return S.money(n, 0); },

@@ -81,6 +81,7 @@ BROWSER_SUITES = [
     "tests/webapp/offline.mjs",
     "tests/webapp/review.mjs",
     "tests/webapp/smoke.mjs",
+    "tests/webapp/section.mjs",
     "tests/webapp/copilot.mjs",
     "tests/webapp/fieldkit.mjs",
     "tests/webapp/community_sheet.mjs",
@@ -88,6 +89,8 @@ BROWSER_SUITES = [
     "tests/webapp/training.mjs",
     "tests/webapp/a11y.mjs",
     "tests/webapp/guide.mjs",
+    "tests/webapp/figures.mjs",
+    "tests/webapp/maps.mjs",
 ]
 
 # The one install line for the browser suites' npm packages, both at once:
@@ -270,10 +273,6 @@ def coverage(session: nox.Session) -> None:
 def bundles(session: nox.Session) -> None:
     """The bundled browser data must match the source tables.
 
-    The chiefdom layer is checked before the bundle is built from it, so a
-    withheld boundary fragment that never made it back into the committed
-    data is reported as itself rather than as a puzzling bundle diff.
-
     The three large scripts are held to their parts under web/src before
     gwt-data.js is built, because its engine digest is a hash of
     gwt-core.js. They are checked and not joined again: an edit made to
@@ -282,7 +281,6 @@ def bundles(session: nox.Session) -> None:
     build_js.py --check names the first line that differs and the part it
     comes from, where the comparison below could only say the file changed.
     """
-    _python(session, "web/build_boundary_review.py", "--check")
     _python(session, "web/build_js.py", "--check")
     _python(session, "web/build_webapp_data.py")
     # The guide's page is checked, like the three scripts, and not rebuilt:
@@ -326,13 +324,15 @@ def fuzz(session: nox.Session) -> None:
 def browser(session: nox.Session) -> None:
     """Drive the standalone app end to end in headless Chromium.
 
-    The last three suites run axe-core, over the training page as it is
+    Three of the suites run axe-core, over the training page as it is
     answered, over every page of the app and over the user guide, so this
-    needs axe-core beside Playwright, at the version CI installs. After them
-    the guide's screenshots are held to the app: each
-    page a picture shows is opened and its words compared with the words
-    the picture was taken of (web/guide_shots.mjs says why the words and not
-    the pixels). A picture that has gone stale is retaken with nox -s guide.
+    needs axe-core beside Playwright, at the version CI installs. The last
+    two draw every chart and every map and look for lettering that is
+    covered or cut. After them the guide's screenshots are held to the app:
+    each page a picture shows is opened and its words compared with the
+    words the picture was taken of (web/guide_shots.mjs says why the words
+    and not the pixels). A picture that has gone stale is retaken with
+    nox -s guide.
     """
     _need_playwright(session)
     _need_axe(session)
@@ -436,7 +436,6 @@ def build(session: nox.Session) -> None:
     session.run("npm", "ci", "--no-audit", "--no-fund")
     session.run("npm", "run", "build:all")
     session.chdir(REPO)
-    _python(session, "web/build_boundary_review.py")
     _python(session, "web/build_js.py")
     _python(session, "web/build_webapp_data.py")
     _python(session, "web/build_demo.py")

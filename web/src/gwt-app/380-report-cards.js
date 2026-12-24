@@ -61,28 +61,11 @@
     ], { note: 'Photos stay on this machine and travel inside the project file.' });
   }
 
-  /* Which Depth Spine decisions belong in which report.
-   *
-   * The sign-off card tells the analyst what accepting writes to; this is the
-   * other half of that promise. A design decision certifies the yield and the
-   * construction, so it belongs in the completion and pumping-test reports; a
-   * quality decision certifies the verdict the handover carries; a costing
-   * decision certifies the price. */
-  var SIGN_OFF_REPORTS = {
-    completion: [['design', 'Design and safe yield']],
-    pumping: [['design', 'Design and safe yield']],
-    quality: [['quality', 'Water quality verdict']],
-    handover: [['design', 'Design and safe yield'],
-      ['quality', 'Water quality verdict']],
-    costing: [['costing', 'Price to client']],
-  };
-
+  /* The decisions signed on the Depth Spine that a report prints, beside the
+   * figures it prints them with. */
   function signOffFor(kind) {
-    var ledger = spineLedger();
-    return (SIGN_OFF_REPORTS[kind] || []).map(function (pair) {
-      var record = ledger[pair[0]];
-      return record ? Object.assign({ label: pair[1] }, record) : null;
-    }).filter(Boolean);
+    return C.signOffLines(kind, spineLedger(), { design: derived.design, analysis: derived.analysis,
+      assessment: derived.assessment, estimate: derived.estimate });
   }
 
   /* Build and download a report, rasterising the on-screen figures so the

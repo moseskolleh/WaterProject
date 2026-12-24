@@ -8,24 +8,27 @@ across. It joins three bundled, verifiable inputs:
 - **District population** - Statistics Sierra Leone, 2015 Population and
   Housing Census (``data/sl_population_district.csv``; the 16 districts sum
   to the official national total of 7,092,113).
-- **A chiefdom -> current-district crosswalk**
-  (``data/sl_chiefdom_district.csv``) so a water point is placed in a
-  district via the bundled chiefdom polygons (point -> chiefdom ->
-  district). This is needed because the bundled ADM2 boundaries predate the
-  2017 creation of Karene and Falaba, while the census population is for the
-  current 16 districts.
+- **The chiefdoms and the district each belongs to**
+  (``data/sl_boundaries_cod_ab.topojson`` and
+  ``data/sl_chiefdom_district.csv``), so a water point is placed in a
+  district through the chiefdom it stands in (point -> chiefdom ->
+  district). Both follow the 209 chiefdoms and 16 districts in force since
+  2017, as the census population does.
 - **Water points** - from the Water Point Data Exchange (WPDx), passed in
   as already-parsed :class:`~groundwater.waterpoints.WaterPoint` records
   (a live national fetch or an uploaded CSV export).
 
 Pure and matplotlib-free (only the choropleth in ``mapping.regional``
 draws), so the join, the ranking and the division-by-zero handling are
-fully unit-testable offline. A point that falls in the seam two
-independently simplified chiefdom rings leave along one border is placed on
-the chiefdom it is nearest to, within ``CHIEFDOM_EDGE_TOLERANCE_M``; a point
-further out than that is returned as ``unassigned`` - counted and surfaced,
-never silently dropped and never given the nearest name for want of a
-better one.
+fully unit-testable offline. Neighbouring chiefdoms share their border line
+exactly, so a point inside the country is in one of them. A point just
+outside the country, on a jetty or a river bank, is placed on the chiefdom it
+is nearest to, within ``CHIEFDOM_EDGE_TOLERANCE_M``; a point further out than
+that is returned as ``unassigned`` - counted and surfaced, never silently
+dropped and never given the nearest name for want of a better one. So, in the
+view by chiefdom, is a point on one of the two pieces of ground that are in no
+chiefdom of today: the census counts nobody under their names, so no row of
+the ranking would show it.
 """
 
 from __future__ import annotations
@@ -35,37 +38,32 @@ import io
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 
 import numpy as np
 
 from ._geometry import RingIndex
-from ._resources import bundled_json, bundled_text
+from ._resources import bundled_boundaries, bundled_json, bundled_text
+from .text import phrase
 from .waterpoints import WaterPoint
 
-POPULATION_CREDIT = (
-    "Population: Statistics Sierra Leone, 2015 Population and Housing Census"
-)
+POPULATION_CREDIT = phrase("maps.credit_population")
 
 #: How far outside every chiefdom a point may fall and still be placed on the
 #: chiefdom whose ring it is nearest to, in metres.
 #:
-#: Each ring of the bundled layer was simplified on its own, so two rings that
-#: were once one shared border no longer meet exactly, and the thin slivers
-#: between them - about 37 km2 of ground nationally - are inside no chiefdom at
-#: all (ROADMAP data-ingestion-7). A point in one of those seams is metres from
-#: the border it belongs on, and which side of that border it fell on is below
-#: the resolution of the layer, so it is resolved to the nearest ring. Nearly
-#: every seam in the bundled layer is far narrower than this; the few places
-#: that are wider are where three chiefdoms meet, and a point there is left
-#: unplaced rather than given one of the three.
+#: The bundled layer is one topology: two chiefdoms share the line between
+#: them, with no gap and no overlap, so inside the country this is never used.
+#: It is for the outline of the country, which is thinned as every border is,
+#: nearly everywhere to within this distance of the released one
+#: (``ingestion.checks.DISTRICT_EDGE_TOLERANCE_M``). A point that close outside
+#: it can be on either side of the real one.
 #:
-#: The number is metres and not kilometres on purpose. Beyond it a point is not
-#: on a border at all but in a real hole in the layer - the Maforki wedge
-#: withheld pending review is 20 km2 of such ground - and there every lookup
-#: answers with nothing rather than with the name of whatever lies nearest,
-#: because an unplaced point is a flag on a report while a placed one is a
-#: district on a document somebody signs.
+#: The number is metres and not kilometres on purpose. Beyond it a point is in
+#: the sea, on an island the boundary file leaves out, or in Guinea or
+#: Liberia, and there every lookup answers with nothing rather than with the
+#: name of whatever lies nearest, because an unplaced point is a flag on a
+#: report while a placed one is a district on a document somebody signs.
 CHIEFDOM_EDGE_TOLERANCE_M = 50.0
 
 # Metres per degree of latitude, and per degree of longitude at the equator
@@ -192,13 +190,14 @@ def load_chiefdom_district(path: str | Path | None = None) -> dict[str, str]:
 
 
 def load_chiefdom_polys(path: str | Path | None = None) -> list[ChiefdomPoly]:
-    """Chiefdom polygons from the bundled geoBoundaries layer.
+    """The chiefdom polygons as they are today (OCHA COD-AB).
 
     The layer is parsed once per process and shared with
     ``mapping.regional`` (see ``groundwater._resources``); the rings are
     built fresh on each call, so they are the caller's own.
     """
-    data = bundled_json("sl_chiefdoms_geoboundaries.geojson", path)
+    data = (bundled_json("", path) if path is not None
+            else bundled_boundaries("chiefdoms"))
     polys: list[ChiefdomPoly] = []
     for feature in data.get("features", []):
         name = feature.get("properties", {}).get("name", "")
@@ -350,14 +349,24 @@ def group_points_by_district(
 
 
 def group_points_by_chiefdom(
-    points: Iterable[WaterPoint], polys: list[ChiefdomPoly]
+    points: Iterable[WaterPoint],
+    polys: list[ChiefdomPoly],
+    counted: Container[str] | None = None,
 ) -> tuple[dict[str, list[WaterPoint]], list[WaterPoint]]:
-    """The points themselves per chiefdom polygon."""
+    """The points themselves per chiefdom polygon.
+
+    ``counted`` is the chiefdoms the ranking has a row for: the ones
+    :func:`chiefdom_population` has people in. The boundary file also names
+    two pieces of ground after chiefdoms divided in 2017, which are in no
+    chiefdom of today (``QUESTIONS.md`` item 7). A point on one of them is
+    returned with the unassigned ones, because grouped under a name no row
+    has it would be in neither place.
+    """
     points = list(points)
     grouped: dict[str, list[WaterPoint]] = {}
     unassigned: list[WaterPoint] = []
     for wp, chiefdom in zip(points, assign_chiefdoms(points, polys), strict=True):
-        if not chiefdom:
+        if not chiefdom or (counted is not None and chiefdom not in counted):
             unassigned.append(wp)
             continue
         grouped.setdefault(chiefdom, []).append(wp)
@@ -543,13 +552,13 @@ class ChiefdomRow:
 def load_census_crosswalk(
     path: str | Path | None = None,
 ) -> dict[tuple[str, str], str]:
-    """(district, census chiefdom) -> geoBoundaries chiefdom polygon."""
+    """(district, census chiefdom) -> the chiefdom polygon it is counted in."""
     text = bundled_text("sl_census_crosswalk.csv", path)
     # strip like the sibling loaders: the crosswalk is user-editable, so a
     # stray space in a hand edit must not break the (district, chiefdom) join.
     return {
         (row["district"].strip(), row["census_chiefdom"].strip()):
-            row["gb_chiefdom"].strip()
+            row["chiefdom"].strip()
         for row in csv.DictReader(io.StringIO(text))
     }
 
@@ -561,10 +570,11 @@ def chiefdom_population(
     """Population per chiefdom polygon, aggregated from the census.
 
     Returns ``(population, members)`` where ``population`` maps each
-    geoBoundaries chiefdom polygon to the sum of the 2015 census chiefdoms
-    assigned to it, and ``members`` lists those census chiefdoms (for the
-    reconciliation panel - it shows how post-2017 chiefdoms fold into the
-    pre-2017 polygons). District totals are conserved exactly by construction.
+    chiefdom polygon to the 2015 census rows counted in it, and ``members``
+    lists those rows. The two agree chiefdom for chiefdom but for one: Port
+    Loko City has a census row and no polygon of its own, and is counted in
+    Maforki, which surrounds it. District totals are conserved exactly by
+    construction.
     """
     census_text = bundled_text("sl_population_chiefdom.csv", census_path)
     crosswalk = load_census_crosswalk(crosswalk_path)
@@ -573,12 +583,12 @@ def chiefdom_population(
     missing: list[tuple[str, str]] = []
     for row in csv.DictReader(io.StringIO(census_text)):
         key = (row["district"].strip(), row["chiefdom"].strip())
-        gb = crosswalk.get(key)
-        if gb is None:  # a hand-edited crosswalk dropped or renamed this row
+        polygon = crosswalk.get(key)
+        if polygon is None:  # a hand-edited crosswalk dropped or renamed this row
             missing.append(key)
             continue
-        population[gb] = population.get(gb, 0.0) + float(row["population"])
-        members.setdefault(gb, []).append(row["chiefdom"].strip())
+        population[polygon] = population.get(polygon, 0.0) + float(row["population"])
+        members.setdefault(polygon, []).append(row["chiefdom"].strip())
     if missing:
         raise KeyError(
             f"{len(missing)} census chiefdom(s) have no crosswalk row, e.g. "
@@ -606,10 +616,15 @@ def chiefdom_of_point(
 
 
 def count_points_by_chiefdom(
-    points: Iterable[WaterPoint], polys: list[ChiefdomPoly]
+    points: Iterable[WaterPoint],
+    polys: list[ChiefdomPoly],
+    counted: Container[str] | None = None,
 ) -> tuple[dict[str, dict[str, int]], list[WaterPoint]]:
-    """Total and functional water-point counts per chiefdom polygon."""
-    grouped, unassigned = group_points_by_chiefdom(points, polys)
+    """Total and functional water-point counts per chiefdom polygon.
+
+    ``counted`` as in :func:`group_points_by_chiefdom`.
+    """
+    grouped, unassigned = group_points_by_chiefdom(points, polys, counted)
     return counts_from_groups(grouped), unassigned
 
 

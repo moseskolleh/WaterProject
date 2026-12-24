@@ -123,10 +123,21 @@
       reports: { queue: [], held: [] },
       sources: {},
       ves: { preferredOrder: [] },
+      /* manualDischarges: the discharges typed, by test and step: see takeTest */
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
+      /* the hole the design, the signatures and the overburden typed are of
+       * (C.holeKey of its log, '' before there is a log), and those put away
+       * for other holes, by key: see takeHole */
+      hole: '', holes: {},
+      /* the hole the site details are of, with its names as its log has them,
+       * what its sheets say of each detail, the details put away for other
+       * holes, by key, with what was typed and photographed there, and their
+       * tests and samples, by name: see takeSite and takeSheets */
+      siteOf: { hole: '', log: null, given: {}, others: {}, sheets: {} },
       costing: {
-        mobilisation_km: 0, wq_samples: 1, handpumps: 1,
+        /* overburden_m: null takes it from the drilling log or the sounding */
+        overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,
         overheads: 15, margin: 20, contingency: 10, vat: 0,
         exchange: 23, programme_n: 1, success_rate: 100, inter_site_km: 15,
         rateOverrides: {},
@@ -144,14 +155,19 @@
       photoPosition: false,
       coverage: { level: 'district' },
       waterpoints: { radius: 1000 },
-      spine: { stage: 'design', ledger: {}, signatory: '' },
+      /* signatory: the name typed there; null until one is */
+      spine: { stage: 'design', ledger: {}, signatory: null },
       extraction: { model: '' },
       /* per report kind: { requirementKey: {reason, by} } */
       overrides: {},
       asset: null,
+      /* the hole the asset record and the documents issued are of, and those
+       * put away for other holes, by key: see takeRecords */
+      records: { hole: '', others: {} },
       seasonal: {},
-      /* due: the contract's completion date, for the contractor scorecards */
-      procurement: { contract: null, measured: {}, variations: [],
+      /* site: the site details the contract was awarded for. due: the
+       * contract's completion date, for the contractor scorecards */
+      procurement: { contract: null, decision: null, site: null, measured: {}, variations: [],
         number: 1, date: '', previous: 0, due: '' },
       /* 'auto' follows the device's light or dark setting; the theme button
        * goes round auto, light, dark */
@@ -725,20 +741,29 @@
    * runs, so two recomputes can overlap - a discharge typed while a sample is
    * still loading. The newest wins. An older one's requests are cancelled
    * and it commits nothing, and until the newest commits, the page keeps
-   * the last complete set of results rather than half of two. */
-  async function recompute() {
+   * the last complete set of results rather than half of two. An older one is
+   * done when the newest is: whoever asked for it goes on to speak of the
+   * results, and a sample was called loaded before anything was read of it. */
+  function recompute() {
     var seq = ++recomputeSeq;
-    recomputeState.running += 1;
-    try {
-      await recomputeInner(seq);
-    } finally {
-      recomputeState.running -= 1;
-      recomputeState.generation += 1;
-    }
+    newestRecompute = (async function () {
+      recomputeState.running += 1;
+      try {
+        await recomputeInner(seq);
+      } finally {
+        recomputeState.running -= 1;
+        recomputeState.generation += 1;
+      }
+      /* an error of the newest one is told to whoever asked for that one */
+      if (seq !== recomputeSeq) await newestRecompute.catch(function () {});
+    }());
+    return newestRecompute;
   }
 
   var recomputeState = { running: 0, generation: 0 };
   var recomputeSeq = 0;
+  /** @type {Promise<void>} */
+  var newestRecompute = Promise.resolve();
 
   /* The order the sheets were always read in, which is the order their
    * notices are shown in. */
@@ -787,6 +812,10 @@
       throw e2;
     }
     if (seq !== recomputeSeq) return;
+    if (takeSheets(next)) {
+      await recomputeInner(seq);
+      return;
+    }
 
     next.analysis = null;
     next.analysisNote = null;
@@ -805,7 +834,9 @@
     if (next.skippedVesSheets) derived.skippedVesSheets = next.skippedVesSheets;
     var inverting = adoptInversions(cfg);
     derived.log = next.log;
+    takeHole();
     derived.test = next.test;
+    takeTest();
     derived.analysis = next.analysis;
     derived.analysisNote = next.analysisNote;
     derived.sample = next.sample;
@@ -815,9 +846,13 @@
       notices.forEach(function (n) { if (n[0] === role) S.toast(n[1], n[2]); });
     });
 
+    takeSite();
     adoptSiteMetadata();
+    /* the top of the page names the project by them */
+    renderChrome();
     rebuildDesign();
     rebuildCosting();
+    takeRecords();
     /* the soundings the cache could not answer, inverted without holding up
      * the page, which is drawn again once they are in */
     if (inverting) inverting().then(refresh);
@@ -863,25 +898,199 @@
     rebuildCosting();
   }
 
+  function filled(value) { return value !== '' && value !== null && value !== undefined; }
+
   /* The first sheet that carries a header block seeds the project metadata,
    * and later sheets only fill blanks - a typo in one sheet must not overwrite
-   * a value the analyst has already corrected. */
+   * a value the analyst has already corrected.
+   *
+   * Once a second hole has been in hand, a test or a sample in its box may be
+   * the first one's. It then fills a blank only where it names this hole. */
   function adoptSiteMetadata() {
-    var site = store.get('site');
-    var candidates = [derived.log, derived.test, derived.sample]
-      .concat(derived.soundings || [])
-      .filter(Boolean).map(function (o) { return o.site; }).filter(Boolean);
+    var site = Object.assign({}, store.get('site')), held = store.get('siteOf') || {};
+    var several = severalHoles();
+    var sheets = [derived.log, derived.test, derived.sample].concat(derived.soundings || [])
+      .filter(function (sheet) {
+        return sheet && sheet.site && (!several || sheet === derived.log || sameHole(sheet, held.log));
+      });
     var changed = false;
-    candidates.forEach(function (source) {
+    sheets.forEach(function (sheet) {
       Object.keys(site).forEach(function (key) {
-        var value = source[key];
-        var empty = site[key] === '' || site[key] === null || site[key] === undefined;
-        if (empty && value !== '' && value !== null && value !== undefined) {
-          site[key] = value; changed = true;
-        }
+        if (!filled(site[key]) && filled(sheet.site[key])) { site[key] = sheet.site[key]; changed = true; }
       });
     });
     if (changed) store.set('site', site);
+    if (!derived.log || store.get('hole') !== held.hole) return;
+    /* What the sheets of this hole say, to tell from it later what was typed.
+     * It is kept as they say it, whatever stands in the box now, so that a
+     * project opened again is the one that was saved. */
+    var given = {};
+    Object.keys(site).forEach(function (key) {
+      var said = sheets.map(function (sheet) { return sheet.site[key]; }).filter(filled);
+      if (said.length) given[key] = said;
+    });
+    store.set('siteOf', Object.assign({ others: {} }, held, { given: given }));
+  }
+
+  function severalHoles() {
+    return Object.keys((store.get('siteOf') || {}).others || {}).length > 0;
+  }
+
+  /* The site details of a sheet that names another hole than the one in hand,
+   * or null. With one hole they are the project's, however it is spelt. */
+  function placeOfAnother(sheet) {
+    return severalHoles() && derived.log && sheet && sheet.site && sheet.site.community &&
+      !sameHole(sheet, derived.log) ? Object.assign({}, blankState().site, sheet.site) : null;
+  }
+
+  /* The pumping test and the water sample go with the hole they name, before
+   * anything is worked out from what was `read`: a second borehole's reports
+   * gave the first one's yield, water level and verdict on its water as its
+   * own. A sheet that does not name the last hole, by community and reference,
+   * stays in its box. The first hole gets its own back with its log, into a
+   * box that is empty. True where a box changed. */
+  function takeSheets(read) {
+    var held = store.get('siteOf') || {}, log = read.log;
+    if (!log || !held.log || C.holeKey(log) === C.holeKey({ site: {} }) || sameHole(held.log, log)) return false;
+    var name = function (hole) {
+      return S.normaliseKey(hole.borehole_ref) + ' ' + S.normaliseKey((hole.site || {}).community);
+    };
+    var sources = Object.assign({}, store.get('sources')), away = Object.assign({}, held.sheets);
+    var left = {}, own = away[name(log)] || {}, back = {}, moved = false;
+    [['pumping', read.test], ['quality', read.sample]].forEach(function (pair) {
+      var role = pair[0], sheet = pair[1];
+      if (sources[role] && sheet && sameHole(sheet, held.log)) {
+        left[role] = sources[role];
+        delete sources[role];
+        moved = true;
+      }
+      if (!sources[role] && own[role]) {
+        sources[role] = own[role];
+        moved = true;
+      } else if (own[role]) back[role] = own[role];
+    });
+    if (!moved) return false;
+    if (Object.keys(left).length) away[name(held.log)] = Object.assign({}, away[name(held.log)], left);
+    if (Object.keys(back).length) away[name(log)] = back; else delete away[name(log)];
+    store.set('siteOf', Object.assign({}, held, { sheets: away }));
+    store.set('sources', sources);
+    if (Object.keys(left).length) {
+      S.toast((left.pumping && left.quality ? 'The pumping test and the water sample are'
+        : left.pumping ? 'The pumping test is' : 'The water sample is') + ' of ' + held.log.borehole_ref +
+        ' at ' + held.log.site.community + ', and will be back with its drilling log.', 'warn');
+    }
+    return true;
+  }
+
+  /* By name: one community and one reference, both written. */
+  function sameHole(a, b) {
+    var ref = S.normaliseKey(a.borehole_ref);
+    return !!ref && ref === S.normaliseKey(b.borehole_ref) &&
+      S.normaliseKey((a.site || {}).community) === S.normaliseKey((b.site || {}).community);
+  }
+
+  /* The site details that are one hole's own, and those it shares with its
+   * village. The others say whose project it is. */
+  var OF_THE_HOLE = ['easting', 'northing', 'utm_zone', 'elevation_m', 'date'];
+  var OF_THE_VILLAGE = ['community', 'chiefdom', 'district'];
+  /* What else is typed or photographed at one hole: the supervisor's answers
+   * with their evidence, the photographs in its reports, the details of its
+   * handover and the swing of its water table. */
+  var AT_THE_HOLE = ['supervision', 'photos', 'handover', 'seasonal'];
+
+  /* The site details go with the hole, as its design does (takeHole): under
+   * another hole's log the reports went on naming the last one's village and
+   * mapping its position. What the last hole's sheets gave goes, and what was
+   * typed of where it is; what was typed of the project stays where the new
+   * log says nothing of it. So do the names of those who had its reports
+   * issued with something outstanding: they stand for that hole. And so does
+   * what was typed and photographed at it (takeTyped). The last hole gets its
+   * own back with its log. A log that is taken out, or a file with
+   * nothing of a hole in it, changes nothing here, and the same hole's log
+   * corrected leaves what was typed. */
+  function takeSite() {
+    var log = derived.log, hole = store.get('hole');
+    if (!log || !hole || hole === C.holeKey({ site: {} })) return;
+    var held = store.get('siteOf') || {}, others = Object.assign({}, held.others);
+    if (held.hole && held.hole !== hole) {
+      var site = store.get('site'), given = held.given || {}, blank = blankState().site;
+      var corrected = sameHole(held.log, log), waived = store.get('overrides') || {}, last = {};
+      AT_THE_HOLE.forEach(function (key) { last[key] = store.get(key); });
+      if (!corrected) others[held.hole] = Object.assign({ site: site, overrides: waived }, last);
+      var known = keyAmong(others, log);
+      var own = Object.prototype.hasOwnProperty.call(others, known) ? others[known] : {};
+      delete others[known];
+      var next = own.site || Object.assign({}, site);
+      var says = log.site || {}, village = S.normaliseKey(site.community) === S.normaliseKey(says.community);
+      if (!own.site) Object.keys(site).forEach(function (key) {
+        var typed = filled(site[key]) && (given[key] || []).indexOf(site[key]) < 0;
+        var stays = corrected ? typed
+          : OF_THE_VILLAGE.indexOf(key) >= 0 ? village && (typed || !filled(says[key]))
+            : OF_THE_HOLE.indexOf(key) < 0 && typed && !filled(says[key]);
+        if (!stays) next[key] = blank[key] === undefined ? null : blank[key];
+      });
+      store.set('site', next);
+      if (!corrected) {
+        /* the survey is of no one hole */
+        waived = Object.assign({}, waived);
+        C.BOREHOLE_KINDS.forEach(function (kind) { if (kind !== 'geophysical') delete waived[kind]; });
+        store.set('overrides', Object.assign({}, own.overrides, waived));
+        var away = Object.keys(site).some(function (key) {
+          return filled(site[key]) && site[key] !== next[key] && site[key] !== blank[key] &&
+            (given[key] || []).indexOf(site[key]) < 0;
+        });
+        /* out of sight, and not lost */
+        if (takeTyped(own, last, village) || away) {
+          S.toast('What was typed and photographed for the last borehole (' + held.hole.split('; ').join(', ') +
+            ') is put away, and will be back with its drilling log.', 'warn');
+        }
+      }
+    }
+    store.set('siteOf', { hole: hole, others: others, given: held.given || {}, sheets: held.sheets || {},
+      log: { borehole_ref: log.borehole_ref, site: { community: (log.site || {}).community } } });
+  }
+
+  /* Whether anything is typed, ticked or photographed in what is kept so. */
+  function anyTyped(value) {
+    if (!value || typeof value !== 'object') return filled(value) && value !== false;
+    return Object.keys(value).some(function (key) { return anyTyped(value[key]); });
+  }
+
+  /* What was typed or photographed at the hole now in hand, or nothing yet.
+   * The next hole's handover report named the last one's committee, and its
+   * supervision record had the last one's answers and photographs. A committee
+   * is its village's, and stays for another hole there. The photographs of the
+   * survey are of no one hole, and the identifier on the plate goes with the
+   * asset record (takeRecords). True where something of the last hole went. */
+  function takeTyped(own, last, village) {
+    var blank = blankState(), handover = last.handover || {};
+    return AT_THE_HOLE.filter(function (key) {
+      var next = Object.assign({}, own[key] || blank[key]);
+      if (key === 'handover') {
+        if (!own.handover && village) {
+          next.committee = handover.committee || [];
+          next.language = handover.language || '';
+        }
+        next.assetId = handover.assetId || '';
+      }
+      if (key === 'photos' && (last.photos || {}).geophysical) next.geophysical = last.photos.geophysical;
+      store.set(key, next);
+      return Object.keys(last[key] || {}).some(function (part) {
+        return last[key][part] !== next[part] && anyTyped(last[key][part]);
+      });
+    }).length > 0;
+  }
+
+  /* The key the things of the log's hole are kept under: its own, or that of
+   * another version of its log, which gives the same community and the same
+   * reference. This is key_among in depth_spine/kept.py. */
+  function keyAmong(kept, log) {
+    var hole = C.holeKey(log), community = (log.site || {}).community, start;
+    if (Object.prototype.hasOwnProperty.call(kept, hole) || !community || !log.borehole_ref) return hole;
+    start = (community + '; ' + log.borehole_ref + '; ').toLowerCase();
+    return Object.keys(kept).filter(function (key) {
+      return (key + '; ').toLowerCase().indexOf(start) === 0;
+    })[0] || hole;
   }
 
   /* The one pump intake depth every document prints (C.pumpIntakeDepth):
@@ -896,23 +1105,26 @@
 
   function rebuildDesign() {
     derived.design = null;
+    /* why there is none, in the engine's words, for the pages that ask */
+    derived.designNote = '';
     var cfg = config();
     var interp = bestInterpretation();
     var swl = derived.test ? derived.test.static_water_level_m : null;
     var custom = store.get('design') || {};
-    var totalDepth = custom.totalDepth;
-    if (!totalDepth && derived.log && derived.log.total_depth_m) {
-      totalDepth = derived.log.total_depth_m;
-    }
-    if (!totalDepth && interp) totalDepth = interp.max_drilling_depth_m;
-    if (!totalDepth) return;
+    /* a depth that is typed is the depth, 0 included: the box went on showing
+     * 0 while the hole was designed at the log's 70 m */
+    var totalDepth = S.isNum(custom.totalDepth) ? custom.totalDepth
+      : (derived.log && derived.log.total_depth_m) || (interp && interp.max_drilling_depth_m);
+    if (!S.isNum(totalDepth)) return;
     var rec = derived.analysis ? derived.analysis.yield_recommendation : null;
+    var advised = recommendedIntake()[0], intake = S.isNum(custom.pumpIntake) ? custom.pumpIntake : advised;
     try {
       derived.design = C.designBorehole({
         log: derived.log, interpretation: interp,
         staticWaterLevelM: swl === undefined ? null : swl,
-        pumpIntakeM: custom.pumpIntake !== null && custom.pumpIntake !== undefined
-          ? custom.pumpIntake : recommendedIntake()[0],
+        pumpIntakeM: intake,
+        pumpIntakeBy: intake !== advised ? 'analyst'
+          : (rec && advised !== rec.pump_installation_depth_m ? 'seasonal' : ''),
         /* the shallowest intake the test supports, whoever chose the depth:
          * the design moves an intake up out of a screen only as far as that */
         pumpIntakeFloorM: rec
@@ -923,8 +1135,70 @@
         quality: derived.assessment || null,
       });
     } catch (e) {
+      derived.designNote = e.message;
       S.toast('Borehole design: ' + e.message, 'warn');
     }
+  }
+
+  /* The analyst changes the design: its depth, its intake or its screens. The
+   * drawing and the bill follow, and the signatures on the design and on the
+   * price go: a signature has to belong to the numbers that were in front of
+   * the person at the time. */
+  function setDesign(change) {
+    store.set('design', Object.assign({}, store.get('design'), change));
+    var ledger = Object.assign({}, spineLedger());
+    delete ledger.design; delete ledger.costing;
+    store.set('spine.ledger', ledger);
+    rebuildDesign(); rebuildCosting();
+  }
+
+  /* Make the hole of the log just read the one in hand. What the analyst set
+   * for the last one (the depth, the intake and the screens, the signatures,
+   * the overburden typed for its price) is put away under that hole's key,
+   * and what was set for this one comes back if it was in hand before. Every
+   * way a log can come or go (the file box and its Remove, the drilling
+   * co-pilot, a project, the session restored) is read by a recompute, which
+   * calls this: one hole's screens and signatures never pass to another's
+   * log, and a wrong file destroys nothing. What was typed before there was
+   * a log is a plan's, and gives way to the log in the same way. */
+  function takeHole() {
+    var hole = C.holeKey(derived.log), last = store.get('hole', null);
+    if (hole === last) return;
+    store.set('hole', hole);
+    /* null in a session or a project file from before this was recorded:
+     * what is set there belongs to the log that came with it */
+    if (last === null) return;
+    var holes = Object.assign({}, store.get('holes'));
+    holes[last] = { design: store.get('design'), ledger: spineLedger(),
+      overburden_m: store.get('costing.overburden_m') };
+    var own = Object.prototype.hasOwnProperty.call(holes, hole) ? holes[hole] : {};
+    delete holes[hole];
+    store.set('holes', holes);
+    store.set('design', Object.assign(blankState().design, own.design));
+    store.set('spine.ledger', own.ledger || {});
+    store.set('costing.overburden_m', S.isNum(own.overburden_m) ? own.overburden_m : null);
+  }
+
+  /* The discharges typed on the Pumping test page are kept by the test they
+   * were typed for (C.testKey), so that another borehole's sheet is analysed at
+   * its own. A project from before that has them by step alone: they are those
+   * of the test it came with. */
+  function takeTest() {
+    var typed = store.get('pumping.manualDischarges') || {}, held = {}, loose = {};
+    Object.keys(typed).forEach(function (key) {
+      (typed[key] && typeof typed[key] === 'object' ? held : loose)[key] = typed[key];
+    });
+    if (!derived.test || !Object.keys(loose).length) return;
+    held[C.testKey(derived.test)] = loose;
+    store.set('pumping.manualDischarges', held);
+  }
+
+  function typeDischarge(test, step, value) {
+    var typed = Object.assign({}, store.get('pumping.manualDischarges')), key = C.testKey(test);
+    var own = Object.assign({}, typed[key]);
+    own[step] = value;
+    typed[key] = own;
+    store.set('pumping.manualDischarges', typed);
   }
 
   /* The rate catalogue with the analyst's edits applied. Used by the Costing
@@ -934,14 +1208,39 @@
     return C.loadRates().map(function (rate) {
       var override = overrides[rate.code];
       /* an edited rate keeps its relative spread, so the cost distribution
-       * is drawn around the rate typed */
-      return override === undefined || override === null || override === ''
+       * is drawn around the rate typed; nobody is paid for work done to them */
+      return override === undefined || override === null || override === '' || Number(override) < 0
         ? rate : C.rateWithLikely(rate, Number(override));
     });
   }
 
+  /* The least each box of the Costing page can hold, as on the desktop app's
+   * page, and those that count whole things. */
+  var COST_LEAST = { mobilisation_km: 0, wq_samples: 0, handpumps: 0, overheads: 0, margin: 0,
+    contingency: 0, vat: 0, programme_n: 1, success_rate: 1, inter_site_km: 0 };
+  var COST_COUNTS = ['wq_samples', 'handpumps', 'programme_n'];
+
+  /* What the Costing page's boxes hold, for every page that prices the hole.
+   * A box that was emptied counts as none of it, and an exchange or a success
+   * rate as the toolkit's own. An empty box was no number at all: the bill had
+   * no handpump where the Depth Spine, whose price is the one signed, had one,
+   * and a bill with no figure for its overheads could be neither signed nor
+   * awarded. Half a borehole stopped the page the same way, and a number below
+   * none took money off the price. */
+  function costingTyped() {
+    var costing = Object.assign({}, store.get('costing')), start = blankState().costing;
+    if (!S.isNum(costing.success_rate)) costing.success_rate = start.success_rate;
+    Object.keys(COST_LEAST).forEach(function (key) {
+      var value = S.isNum(costing[key]) ? costing[key] : 0;
+      costing[key] = Math.max(COST_COUNTS.indexOf(key) < 0 ? value : Math.round(value), COST_LEAST[key]);
+    });
+    costing.success_rate = Math.min(costing.success_rate, 100);
+    if (!(costing.exchange > 0)) costing.exchange = start.exchange;
+    return costing;
+  }
+
   function costingOptions() {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     return {
       overheadsPercent: costing.overheads, marginPercent: costing.margin,
       contingencyPercent: costing.contingency, vatPercent: costing.vat,
@@ -949,17 +1248,26 @@
     };
   }
 
+  /* the least and the greatest depth a borehole is priced for with no design */
+  var COST_DEPTH_M = [1, C.MAX_TOTAL_DEPTH_M];
+
   function rebuildCosting() {
     derived.estimate = null; derived.programme = null;
     derived.costInputs = null; derived.costRates = null;
-    var costing = store.get('costing');
+    derived.costNote = '';
+    var costing = costingTyped();
     var inputs;
     if (derived.design) {
       inputs = C.inputsFromDesign(derived.design, {
         mobilisationDistanceKm: costing.mobilisation_km,
         overburdenM: overburdenFromData(),
       });
-    } else if (costing.total_depth_m) {
+    } else if (S.isNum(costing.total_depth_m)) {
+      if (costing.total_depth_m < COST_DEPTH_M[0] || costing.total_depth_m > COST_DEPTH_M[1]) {
+        derived.costNote = C.phrase('costing.depth_outside',
+          { depth: costing.total_depth_m, low: COST_DEPTH_M[0], high: COST_DEPTH_M[1] });
+        return;
+      }
       /* no drawing yet: the diameters and the seal come from the rules the
        * Settings page holds, not from the engine's own defaults */
       var rules = config().design;
@@ -968,6 +1276,7 @@
       var choice = C.risingMainChoice(derived.assessment || null, rules);
       inputs = C.costingInputs({
         total_depth_m: costing.total_depth_m,
+        overburden_m: costing.overburden_m > 0 ? costing.overburden_m : null,
         mobilisation_distance_km: costing.mobilisation_km,
         borehole_diameter_in: rules.borehole_diameter_in,
         casing_diameter_in: rules.casing_diameter_in,
@@ -997,19 +1306,21 @@
     }
   }
 
-  /* The weathered zone thickness the cost model wants: from the drilling log's
-   * fresh-rock contact when there is one, else the VES depth to basement. */
+  /* The overburden the cost model wants, and the sentence saying where it
+   * came from: the engine's overburdenBasis over this project's log and its
+   * first-ranked sounding, as the Streamlit app asks it. */
+  function overburdenFromBasis() {
+    return C.overburdenBasis(derived.log || null, bestInterpretation(),
+      derived.design ? derived.design.total_depth_m : null);
+  }
+
+  /* The thickness typed on the Costing page, else what the project's data
+   * gives; null leaves it to the rule of thumb. */
   function overburdenFromData() {
-    if (derived.log && derived.log.intervals && derived.log.intervals.length) {
-      for (var i = 0; i < derived.log.intervals.length; i++) {
-        if (/fresh|unweathered|competent/i.test(derived.log.intervals[i].description || '')) {
-          return derived.log.intervals[i].top_m;
-        }
-      }
-    }
-    var interp = bestInterpretation();
-    if (interp && interp.depth_to_basement_m !== null) return interp.depth_to_basement_m;
-    return null;
+    var typed = store.get('costing.overburden_m');
+    if (typed > 0) return typed;
+    var basis = overburdenFromBasis();
+    return basis ? basis.depth : null;
   }
 
   function bestInterpretation() {
@@ -1117,12 +1428,27 @@
 
   /* A project saved before the checklists carried stable ids keys its
    * answers by position. Carry them onto the questions they answered so a
-   * row inserted in the CSV never moves anybody's ticks. */
+   * row inserted in the CSV never moves anybody's ticks.
+   *
+   * The decisions signed on the Depth Spine are held to what a decision
+   * needs, the one kept with a contract too. An empty name in an older file
+   * is one that was never typed. */
   function migrateLoadedState(state) {
     var sup = state && state.supervision;
     if (sup && sup.responses && typeof sup.responses === 'object') {
       sup.responses = C.migrateChecklistResponses(sup.responses);
     }
+    var spine = state && state.spine;
+    if (spine) {
+      var ledger = {};
+      SPINE_STAGES.forEach(function (stage) {
+        var record = C.cleanDecision(stage[0], (spine.ledger || {})[stage[0]]);
+        if (record) ledger[stage[0]] = record;
+      });
+      state.spine = Object.assign({}, spine, { ledger: ledger, signatory: spine.signatory || null });
+    }
+    var awarded = state && state.procurement;
+    if (awarded && awarded.decision) awarded.decision = C.cleanDecision('costing', awarded.decision);
     return state;
   }
 
@@ -1168,8 +1494,13 @@
    * did. Resolves once any inversion it needed is in. */
   async function loadProject(text) {
     var payload = JSON.parse(text);
-    var state = payload.state || payload;
-    if (!state || typeof state !== 'object') throw new Error('not a project file');
+    var state = payload && (payload.state || payload);
+    /* Every project has its site details. Any other JSON file, a map's or a
+     * list of reports, opened as an empty project in the place of the one in
+     * hand. */
+    if (!state || !state.site || typeof state.site !== 'object') {
+      throw new Error('there are no site details in it. The project in hand is as it was.');
+    }
     var schema = payload.state ? C.payloadSchema(payload) : 1;
     /* a file of a later schema says so instead of half-loading in silence */
     var newer = schema > C.PROJECT_SCHEMA;
@@ -1183,7 +1514,8 @@
     if (state.extraction) delete state.extraction.apiKey;
     stopInversionsForNewProject();
     forgetTerrain();
-    store.replace(keepBrowserState(migrateLoadedState(Object.assign(blankState(), state))));
+    store.replace(keepBrowserState(migrateLoadedState(
+      Object.assign(blankState(), { hole: null }, state))));
     applyTheme();
     inversionsStopped = false;
     /* any inversion still needed is started in here, before the page is
@@ -1243,6 +1575,13 @@
 
   /* --------------------------------------------------------------- uploading */
 
+  /* Whether the sheet of a box could be read. One that could not has said why,
+   * and was announced as loaded all the same. */
+  function sheetRead(role) {
+    return role === 'ves' ? !!(derived.soundings || []).length
+      : !!derived[{ drilling: 'log', pumping: 'test', quality: 'sample' }[role]];
+  }
+
   function uploadZone(role, label, hint, accept) {
     var sources = store.get('sources') || {};
     var loaded = sources[role];
@@ -1254,7 +1593,8 @@
       },
     }, [
       el('strong', loaded ? loaded.name : label),
-      el('span', loaded ? 'Loaded — click to replace' : (hint || 'Click or drop the file here')),
+      el('span', loaded ? (sheetRead(role) || recomputeState.running ? 'Loaded' : 'Not read') +
+        ' — click to replace' : (hint || 'Click or drop the file here')),
     ]);
 
     async function take(file) {
@@ -1266,7 +1606,7 @@
         if (role === 'ves') inversionsStopped = false;
         await S.withBusy($('#page-host'), 'Reading ' + file.name + '…', recompute);
         render();
-        S.toast(file.name + ' loaded.', 'ok');
+        if (sheetRead(role)) S.toast(file.name + ' loaded.', 'ok');
         await inversionsSettled();
       } catch (e) {
         S.toast('Could not read ' + file.name + ': ' + e.message, 'error');
@@ -1750,7 +2090,7 @@
     }
     var cfg = config();
     var depth = C.depthSpread(survey.range, cfg);
-    var costing = store.get('costing');
+    var costing = costingTyped();
     held = {
       range: survey.range, p: p, programmeEstimate: derived.programme,
       single: C.sampleCost(derived.costInputs, derived.costRates,
@@ -1985,7 +2325,8 @@
   PAGES.overview = function () {
     var samples = GWT.data.samples || {};
     var stages = [
-      ['Site', 'site', !!store.get('site.community'), 'Project and location recorded'],
+      ['Site', 'site', !!store.get('site.community'), !store.get('site.community') ? 'No community named yet'
+        : C.sitePosition(store.get('site')) ? 'Project and location recorded' : 'Community named, no GPS position yet'],
       ['Geophysics', 'ves', pageDone('ves'),
         derived.interpretations ? derived.interpretations.length + ' soundings interpreted'
           : 'No sounding loaded'],
@@ -2001,7 +2342,7 @@
           ? (derived.assessment.health_exceedances.length
             ? derived.assessment.health_exceedances.length + ' health ' +
               S.plural(derived.assessment.health_exceedances.length, 'exceedance')
-            : C.VERDICT_LONG[derived.assessment.verdict_state])
+            : C.verdictLong(derived.assessment.verdict_state))
           : 'No analysis loaded'],
       ['Cost', 'costing', pageDone('costing'),
         derived.estimate ? S.money(derived.estimate.total_cost_usd, 0) + ' total cost'
@@ -2241,45 +2582,26 @@
     }
 
     var districts = (GWT.data.districts || []).map(function (d) { return d.district; });
+    /* Two chiefdoms are called Koya, and two Gbanti, so the table writes the
+     * district after them in brackets. With the district chosen above, the
+     * name alone is enough, and it is what a sheet and a report say. */
     var chiefdoms = (GWT.data.chiefdomDistrict || [])
       .filter(function (row) { return !site.district || row.district === site.district; })
-      .map(function (row) { return row.chiefdom; });
+      .map(function (row) { return site.district ? C.chiefdomLabel(row.chiefdom) : row.chiefdom; });
+    /* A project opened from an older file, or read off an older sheet, may
+     * carry a name that is not in today's list ("Makari Gbanti" was split in
+     * 2017). It is kept and shown as it is written: a list without it would
+     * show an empty box, as if no chiefdom had been recorded. */
+    if (site.chiefdom && chiefdoms.indexOf(site.chiefdom) < 0) chiefdoms.unshift(site.chiefdom);
 
     var latlon = siteLatLon();
     /* degrees typed into the two boxes: no position until converted */
     var degreeBoxes = C.degreesInUtmBoxes(site.easting, site.northing);
     var districtWarning = districtNote(site, latlon);
-    var mapNode = null;
-    if (mapLayers() && mapLayers().adminBoundaries) {
-      var boundaries = mapLayers().adminBoundaries.features || [];
-      var home = locatorHome(site, latlon);
-      var legendItems = [];
-      if (latlon) {
-        legendItems.push({ label: 'Project site', kind: 'diamond',
-          colour: charts.mapPalette().secondary });
-      }
-      if (home.legend) legendItems.push(home.legend);
-      legendItems.push({ label: 'other districts', colour: OTHER_FILL });
-      mapNode = charts.siteMap({
-        context: boundaries,
-        /* the bundled layer is geoBoundaries; the credit named a dataset this
-         * repository does not carry, and the map had no sea or neighbours to
-         * tell the Atlantic from unmapped ground */
-        outline: nationalOutline(mapLayers()),
-        labelContext: true,
-        contextFill: home.fill,
-        highlight: home.highlight, highlightFill: HOME_FILL,
-        highlightLabel: home.highlight.length ? home.name : '',
-        points: latlon ? [{
-          lon: latlon.lon, lat: latlon.lat, label: siteLabel(),
-          colour: charts.mapPalette().secondary, size: 6.5,
-        }] : [],
-        title: 'Site location',
-        legendItems: legendItems,
-        credit: 'District boundaries: geoBoundaries (CC BY 4.0).',
-        width: 620, height: 560,
-      });
-    }
+    var mapNode = mapLayers().adminBoundaries ? locatorNode() : null;
+    var areaNode = studyAreaNode();
+    var local = latlon ? areaWindow(mapRadius) : null;
+    var aquiferNode = unitMapNode('aquifer', local), geologyNode = unitMapNode('geology', local);
 
     return [
       pageHead('Site & maps', 'The header block every report carries, and where ' +
@@ -2344,11 +2666,12 @@
           ])),
         latlon ? el('p.muted', 'Interpreted position: ' + degreesText(latlon) +
           ' (converted from UTM zone ' + latlon.zone + ')' +
-          (latlon.chiefdom ? ' — inside ' + latlon.chiefdom + ' chiefdom' +
+          (latlon.chiefdom ? ' — inside ' + C.chiefdomLabel(latlon.chiefdom) + ' chiefdom' +
             (districtOf(latlon.chiefdom) ? ', ' + districtOf(latlon.chiefdom) +
               ' district' : '') : '')) : null,
-        /* a position outside the country is on no map below: it is said
-         * where the position is shown, in the words the engine uses */
+        /* a position outside the country is said where it is shown, in the
+         * words the engine uses. Where the bundled ground does not reach it
+         * either, there is no map of the area round it below. */
         latlon && latlon.outside
           ? el('div.callout.callout-bad', el('p', latlon.outside)) : null,
         /* the commonest copy-over error on a field sheet is a district that
@@ -2360,18 +2683,21 @@
       mapNode ? card('Where the site sits', [
         charts.figure(mapNode, 'Project location within Sierra Leone',
           { filename: 'site_location' }),
-        el('p.muted', C.POPULATION_CREDIT),
       ]) : null,
 
-      studyAreaNode() ? card('Study area', [
+      areaNode ? card('Study area', [
         el('p.muted', 'The study area at a scale where the distances can be ' +
-          'read off the scale bar: the chiefdom boundaries around the site, ' +
-          'the survey points and any water points already found, with a ' +
-          'thumbnail of the country showing where in it this is. It is the ' +
-          'map the geophysical survey and handover reports open on.'),
-        charts.figure(studyAreaNode(), 'Study area with its location in ' +
-          'Sierra Leone inset. Boundaries from geoBoundaries (CC BY 4.0).',
-          { filename: 'study_area_map' }),
+          'read off the scale bar: the chiefdom borders, the rivers, the roads ' +
+          'and the villages around the site, the survey points and any water ' +
+          'points already found' + ((derived.waterPoints || []).length > WATER_POINTS_MARKED
+            ? ' (the ' + WATER_POINTS_MARKED + ' nearest of the ' +
+              S.thousands(derived.waterPoints.length) + ' loaded)' : '') +
+          ', with a thumbnail of the country showing where in it this is. The ' +
+          'thumbnail is left out where points lie in every corner of the map. It ' +
+          'is the map the reports open on.'),
+        charts.figure(areaNode, 'Study area' + (hasInset(areaNode)
+          ? ' with its location in Sierra Leone inset. ' : '. ') +
+          studyAreaSources(areaNode), { filename: 'study_area_map' }),
       ]) : null,
 
       card('Geology and aquifers', [
@@ -2386,41 +2712,13 @@
           }, { min: 5, max: 400, step: 5 })) : el('p.muted',
           'Without site coordinates the national maps are drawn unmarked; ' +
           'enter a position above for the local window.'),
-        el('div.grid.grid-2', [
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().hydrogeology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Aquifer productivity around the site'
-              : 'Aquifer productivity, Sierra Leone',
-            credit: 'BGS Africa Groundwater Atlas, CC BY-SA 4.0.',
-            sourceScale: charts.bgsSourceScale,
-            publisherNote: charts.bgsPublisherNote,
-            legendTitle: 'AQUIFER TYPE AND PRODUCTIVITY',
-            // the BGS colours ARE the classification, so they stay
-            sourceColours: true,
-            outline: nationalOutline(mapLayers()),
-            width: 560, height: 680,
-          }), 'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
+        latlon && !geologyNode ? el('div.callout.callout-bad',
+          el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))) : null,
+        charts.figure(aquiferNode,
+          'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
           { filename: 'aquifer_map' }),
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().geology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Geology around the site' : 'Geology, Sierra Leone',
-            credit: 'USGS Geologic Map of Africa. Lithology: Geology of ' +
-              'Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000).',
-            legendTitle: 'GEOLOGICAL UNIT',
-            sourceScale: charts.usgsSourceScale,
-            outline: nationalOutline(mapLayers()),
-            nameLithology: true, district: store.get('site.district') || '',
-            width: 560, height: 680,
-          }), 'Geology (USGS Geologic Map of Africa)', { filename: 'geology_map' }),
-        ]),
+        charts.figure(geologyNode, 'Geology (USGS Geologic Map of Africa)',
+          { filename: 'geology_map' }),
       ]),
 
       terrainCard(),
@@ -2539,13 +2837,15 @@
 
   /* --- topography and terrain (PLAN.md step 4.1) ---------------------------
    *
-   * No elevation model is bundled with the app and none is downloaded, so
-   * the terrain is worked out from tiles the operator drops on the card. They
-   * are not kept with the sources a sheet is: a File costs nothing until it
-   * is read, and it is read only in the parts asked for - its directories
-   * when it is added, and the blocks the window meets when the terrain is
-   * analysed. Nothing of it is saved with the project, and another project,
-   * opened or started, or the workspace reset, drops it all (forgetTerrain).
+   * No elevation model is bundled with the app and none is downloaded (the
+   * relief behind the other maps is a coloured picture of about 1 km a cell,
+   * and nothing is calculated from it), so the terrain is worked out from
+   * tiles the operator drops on the card. They are not kept with the sources
+   * a sheet is: a File costs nothing until it is read, and it is read only in
+   * the parts asked for - its directories when it is added, and the blocks
+   * the window meets when the terrain is analysed. Nothing of it is saved
+   * with the project, and another project, opened or started, or the
+   * workspace reset, drops it all (forgetTerrain).
    */
   function blankTerrainSession() {
     return {
@@ -3133,7 +3433,8 @@
     });
     return itemNode('terrain', card('Topography and terrain', [
       el('p.muted', 'No elevation model is bundled with this app and none is ' +
-        'downloaded, so the terrain is worked out from tiles you supply: ' +
+        'downloaded. ' + C.phrase('terrain.relief_picture') + ' The terrain ' +
+        'is worked out from tiles you supply: ' +
         'GeoTIFF tiles (.tif) in longitude and latitude, as Copernicus GLO-30 ' +
         'and USGS EarthExplorer SRTM tiles are published and as QGIS saves a ' +
         'clip, and SRTM-format tiles (.hgt), several tiles joined into one ' +
@@ -3223,46 +3524,35 @@
    * groundwater.mapping.area_window held to it by the parity suite, so the
    * browser report and the report the desktop toolkit writes cover the same
    * ground at the same size. The page used to work it out with rules of its
-   * own - the largest ring only, the layer's truncated chiefdom names, a
-   * district name compared as typed - and gave Dema a window a third
-   * narrower than the Python's, no map at all for Karene, Falaba, "Western
-   * Area" or "Port Loko District", and "Bureh Kasseh Ma chiefdom" in a
-   * caption.
+   * own - the largest ring only, a district name compared as typed - and gave
+   * Dema a window a third narrower than the Python's, and no map at all for
+   * "Western Area" or "Port Loko District".
    */
 
-  /* The district a location map lights, and the legend entry that names it.
-   * The fill is applied to the polygons C.homeDistrict names, and to the
-   * chiefdoms it names in place of a district the boundary layer predates;
-   * the legend names the district only when something is lit, because a key
-   * entry in a colour that is nowhere on the map is a key that lies. */
-  var HOME_FILL = '#CFE0D6';
-  var OTHER_FILL = '#EDEAE3';
-
-  function locatorHome(site, latlon) {
-    var home = C.homeDistrict(site, latlon);
-    var lit = {};
-    home.chiefdoms.forEach(function (name) { lit[name] = true; });
-    var chiefdoms = (((mapLayers() || {}).chiefdomBoundaries || {}).features || [])
-      .filter(function (f) { return lit[(f.properties || {}).name] === true; });
-    return {
-      name: home.name,
-      fill: function (feature) {
-        var props = feature.properties || {};
-        var name = String(props.name || props.shapeName || '').trim().toLowerCase();
-        return home.districts.indexOf(name) >= 0 ? HOME_FILL : OTHER_FILL;
-      },
-      highlight: chiefdoms,
-      legend: home.districts.length || chiefdoms.length
-        ? { label: C.districtLabel(home.name), colour: HOME_FILL } : null,
-    };
+  /* The site as every map marks it, or null where its position is not
+   * recorded. */
+  function siteMark() {
+    var latlon = siteLatLon();
+    return latlon ? { lon: latlon.lon, lat: latlon.lat, label: siteLabel() } : null;
   }
 
-  /* The national outline on its own. The geology and aquifer maps need it
-   * to tell sea from a hole in the source layer, and to drop units that
-   * lie wholly across the border. */
-  function nationalOutline(geo) {
-    return (((geo || {}).adminBoundaries || {}).features || []).filter(
-      function (f) { return (f.properties || {}).level === 'ADM0'; });
+  /* Where the site is in the country: its district, the rivers, the roads and
+   * the towns. The Site page and every report carry this one. */
+  function locatorNode() {
+    var site = store.get('site') || {}, home = C.homeDistrict(site, siteLatLon());
+    return charts.siteMap({
+      title: site.community ? 'Location map - ' + site.community +
+        (home.name ? ', ' + home.name + (home.districts.length > 1 ? '' : ' District') : '')
+        : 'Administrative map of Sierra Leone',
+      site: siteMark(), home: home,
+    });
+  }
+
+  /* The geology or the aquifers of an area window, or of the country without
+   * one. */
+  function unitMapNode(kind, window_) {
+    return charts.thematicMap({ kind: kind, window: window_, site: siteMark(),
+      district: (store.get('site') || {}).district || '' });
   }
 
   /* The study area map for the Site page and the reports. Everything it
@@ -3280,8 +3570,7 @@
     var surveyOnly = (options || {}).surveyOnly;
     var window_ = areaWindow(store.get('site.mapRadiusKm', 40));
     if (!window_) return null;
-    var geo = mapLayers() || {};
-    var points = [];
+    var points = [], mark = null;
     /* two points the ranking cannot separate get no star between them, as on
      * the drill-target map: the report's text calls them indistinguishable */
     var tie = surveyTie(derived.interpretations);
@@ -3299,29 +3588,37 @@
       return Math.abs(p.lat - window_.lat) < 1e-6 && Math.abs(p.lon - window_.lon) < 1e-6;
     });
     if (window_.exact && !onASounding && !surveyOnly) {
-      points.push({ lat: window_.lat, lon: window_.lon, label: siteLabel(),
-        kind: derived.log ? 'borehole' : 'site' });
+      /* once there is a drilling log the site is a borehole, and is marked as
+       * one */
+      if (derived.log) points.push(Object.assign({ kind: 'borehole' }, siteMark()));
+      else mark = siteMark();
     }
-    /* the water points the Water points page looked up, if it has run */
-    (surveyOnly ? [] : (derived.waterPoints || [])).slice(0, 40).forEach(function (wp) {
-      if (typeof wp.lat === 'number' && typeof wp.lon === 'number') {
-        points.push({ lat: wp.lat, lon: wp.lon, kind: 'water point' });
-      }
-    });
-    return charts.studyAreaMap({
-      window: window_,
-      outline: nationalOutline(geo),
-      districts: ((geo.adminBoundaries || {}).features || []).filter(
-        function (f) { return (f.properties || {}).level !== 'ADM0'; }),
-      areas: (geo.chiefdomBoundaries || {}).features || [],
-      points: points,
-      title: 'Study area — ' + window_.label +
-        (window_.exact ? '' : ' (no site position recorded)'),
-      credit: 'Boundaries: geoBoundaries, CC BY 4.0 (predates the 2017 ' +
-        'Karene and Falaba districts).',
-      legendTitle: 'ON THE MAP',
-      width: 620, height: 560,
-    });
+    if (!surveyOnly) points = points.concat(waterPointMarks(window_));
+    return charts.studyAreaMap({ window: window_, points: points, site: mark });
+  }
+
+  /* Whether a map carries the thumbnail of the country, for its caption: it is
+   * left out where points lie in every corner. */
+  function hasInset(map) { return !!map && !!map.querySelector('[data-furniture="inset"]'); }
+
+  /* Whose data is on a study area map, for its caption: one full of points can
+   * be without any border and any name from the boundaries. */
+  function studyAreaSources(map) {
+    return map && map.getAttribute('data-boundaries') === 'none' ? C.phrase('maps.caption_sources_no_boundary')
+      : C.phrase('maps.caption_sources');
+  }
+
+  /* The water points the Water points page loaded, as the study area map marks
+   * them: the nearest to a position, at most WATER_POINTS_MARKED of them. The
+   * first of the file were marked, and a file for the whole country begins
+   * with points from anywhere in it: a site with hundreds around it was drawn
+   * with two. reporting/desk_study.py _marks. */
+  var WATER_POINTS_MARKED = 40;
+
+  function waterPointMarks(at) {
+    if (!derived.waterPoints || !at) return [];
+    return C.pointsWithin(derived.waterPoints, at.lat, at.lon, Infinity).slice(0, WATER_POINTS_MARKED)
+      .map(function (wp) { return { lat: wp.lat, lon: wp.lon, kind: 'water point' }; });
   }
 
   /* The survey's one tie, as reporting/geophysical.py computes it once for the
@@ -3358,89 +3655,37 @@
     return C.areaMapNote(store.get('site') || {}, siteLatLon());
   }
 
-  /* The figures themselves, rasterised for the .docx. `detail` adds the
-   * aquifer and geological setting to the locator. */
-  async function areaFigures(detail) {
-    var geo = mapLayers() || {};
-    if (!geo.adminBoundaries) return [];
-    var site = store.get('site') || {};
-    var latlon = siteLatLon();
-    var window_ = areaWindow();
-    if (!window_) return [];
-
-    var home = locatorHome(site, latlon);
-    var legendItems = [];
-    if (latlon) {
-      legendItems.push({ label: 'Project site', kind: 'diamond',
-        colour: charts.mapPalette().secondary });
-    }
-    if (home.legend) legendItems.push(home.legend);
-    legendItems.push({ label: 'other districts', colour: OTHER_FILL });
-
+  /* The figures themselves, rasterised for the .docx: the area at a scale
+   * where its distances can be read, then where in the country it is.
+   * `detail` adds the aquifer and geological setting. `marks` are the points
+   * on the first map; null leaves it out, for the survey report, which opens
+   * on its own. */
+  async function areaFigures(detail, marks) {
+    var geo = mapLayers(), window_ = areaWindow();
+    if (!geo.adminBoundaries || !window_) return [];
     var out = [];
-    var locator = charts.siteMap({
-      context: (geo.adminBoundaries.features || []),
-      contextFill: home.fill,
-      highlight: home.highlight, highlightFill: HOME_FILL,
-      points: latlon ? [{
-        lon: latlon.lon, lat: latlon.lat, label: siteLabel(),
-        colour: charts.mapPalette().secondary, size: 6.5,
-      }] : [],
-      title: 'Location of ' + window_.label,
-      legendItems: legendItems,
-      credit: 'District boundaries: geoBoundaries (CC BY 4.0).',
-      width: 620, height: 560,
-    });
-    out.push({
-      image: await charts.toPng(locator),
-      caption: 'Location of ' + window_.label +
-        '. Boundaries from geoBoundaries (CC BY 4.0).',
-      widthCm: 14,
-    });
+    /* a site off the bundled ground has its location map alone, which says
+     * that the position is outside the country */
+    async function add(node, caption) {
+      if (node) out.push({ image: await charts.toPng(node), caption: caption, widthCm: 14 });
+    }
+    if (marks !== null) {
+      var study = charts.studyAreaMap({
+        window: window_, points: marks || [], site: window_.exact ? siteMark() : null });
+      await add(study, 'Study area at ' + window_.label +
+        (hasInset(study) ? ', with its location in Sierra Leone inset. ' : '. ') +
+        studyAreaSources(study));
+    }
+    await add(locatorNode(), 'Location of ' + window_.label + '. ' + C.phrase('maps.caption_sources'));
     if (!detail) return out;
 
-    var pane = { lat: window_.lat, lon: window_.lon, radiusKm: window_.radiusKm };
     if (geo.hydrogeology) {
-      out.push({
-        image: await charts.toPng(charts.thematicMap({
-          features: geo.hydrogeology.features || [],
-          context: geo.adminBoundaries.features || [],
-          key: 'unit', window: pane,
-          points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-          title: 'Aquifer productivity around ' + window_.label,
-          legendTitle: 'AQUIFER TYPE AND PRODUCTIVITY',
-          sourceColours: true,
-          credit: 'BGS Africa Groundwater Atlas, CC BY-SA 4.0.',
-          sourceScale: charts.bgsSourceScale,
-          publisherNote: charts.bgsPublisherNote,
-          outline: nationalOutline(geo),
-          width: 620, height: 700,
-        })),
-        caption: 'Aquifer type and productivity around ' + window_.label +
-          ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).',
-        widthCm: 14,
-      });
+      await add(unitMapNode('aquifer', window_), 'Aquifer type and productivity around ' + window_.label +
+        ', from the BGS Africa Groundwater Atlas country map (CC BY-SA 4.0).');
     }
     if (geo.geology) {
-      out.push({
-        image: await charts.toPng(charts.thematicMap({
-          features: geo.geology.features || [],
-          context: geo.adminBoundaries.features || [],
-          key: 'unit', window: pane,
-          points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-          title: 'Geology around ' + window_.label,
-          legendTitle: 'GEOLOGICAL UNIT',
-          credit: 'USGS Geologic Map of Africa. Lithology: Geology of ' +
-            'Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000).',
-          sourceScale: charts.usgsSourceScale,
-          outline: nationalOutline(geo),
-          nameLithology: true, district: store.get('site.district') || '',
-          width: 620, height: 700,
-        })),
-        caption: 'Geological setting around ' + window_.label +
-          ', from the USGS Geologic Map of Africa (1:5,000,000).',
-        widthCm: 14,
-      });
+      await add(unitMapNode('geology', window_), 'Geological setting around ' + window_.label +
+        ', from the USGS Geologic Map of Africa (1:5,000,000).');
     }
     return out;
   }
@@ -3527,11 +3772,9 @@
     var where = fmtLatLon(latlon.lat, latlon.lon);
     var found = latlon.chiefdom ? districtOf(latlon.chiefdom) : '';
     if (!found) {
-      /* The chiefdom polygons are the only lookup in both engines now: a
-       * point no chiefdom holds, and none is within the seam tolerance of,
-       * is a point neither engine can place. The Python used to fall back
-       * to the pre-2017 district polygons and answer with a district that
-       * no longer exists. */
+      /* The chiefdom polygons are the only lookup in both engines: a point
+       * no chiefdom holds, and none is within the drawing error of, is a
+       * point neither engine can place. */
       return 'The boundary polygons place the coordinates (' + where +
         ") in no district, so district '" + stated + "' could not be checked " +
         'against them; the point may be offshore, over the border, or in a ' +
@@ -3660,16 +3903,19 @@
       var interp = derived.interpretations[i];
       var soundingId = interp.sounding_id;
       var range = rangeFor(result);
-      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null });
+      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null,
+        sounding: derived.soundings.find(function (s) { return s.sounding_id === soundingId; }) });
       /* the depth every figure of this model is drawn to, the report's too */
       var model = charts.layeredModel(result.model, {
         maxDepth: C.modelDepthM(result.model, interp.investigation_depth_m),
-        investigationDepth: interp.investigation_depth_m,
+        investigationDepth: interp.investigation_depth_m, interpretation: interp,
         /* the fan and the drilling depth's band, as the report draws them */
         fan: range ? range.fan : null, drillBand: C.drillingDepthBand(range),
       });
-      nodes.push(card(soundingId + ' — ' +
-        C.describeCurveType(interp.curve_type).split(';')[0], [
+      /* two layers have no letter, and the sentence that says what they mean
+       * is too long for a heading: it stands in the text below */
+      nodes.push(card(soundingId + ' — ' + (interp.curve_type.indexOf('2-layer') === 0
+        ? 'two layers' : C.describeCurveType(interp.curve_type).split(';')[0]), [
         S.statRow([
           S.stat('Fit error', result.fit_error_percent.toFixed(1) + '%',
             result.model.n_layers + ' layers, ' + result.n_iterations + ' iterations'),
@@ -3780,9 +4026,8 @@
       return Object.assign({}, s, { odds: odds[s.index] ? C.oddsShort(odds[s.index]) : '' });
     });
     var best = suitability[0];
-    var located = suitability.filter(function (s) {
-      return s.easting && s.northing;
-    });
+    /* the map the report prints, framed on the survey's own points */
+    var target = suitabilityMapNode(derived.interpretations);
     if (best) nodes.push(card('Drill-target suitability', [
       el('p.muted', 'A transparent 0-100 score per point, combining the ' +
         'interpreted aquifer thickness, how central the water-zone resistivity ' +
@@ -3827,30 +4072,7 @@
           : [el('p.muted', [C.phrase('measurement.lead'),
             C.phrase('measurement.no_cost')].join(' '))];
       })()),
-      located.length ? charts.figure(charts.siteMap({
-        context: (mapLayers().chiefdomBoundaries || {}).features || [],
-        points: located.map(function (s) {
-          var ll = utmToLatLon(s.easting, s.northing,
-            store.get('site.utm_zone') || C.inferZoneForSierraLeone(s.easting));
-          if (!ll) return null;
-          return {
-            lon: ll.lon, lat: ll.lat, label: s.sounding_id,
-            size: 4 + s.suitability / 25,
-            colour: s.suitability >= 75 ? charts.mapPalette().good
-              : (s.suitability >= 55 ? charts.mapPalette().cat[2]
-                : (s.suitability >= 35 ? charts.mapPalette().warning
-                  : charts.mapPalette().critical)),
-          };
-        }).filter(Boolean),
-        title: 'Drill-target suitability',
-        legendItems: [
-          { label: 'Very good', colour: charts.mapPalette().good },
-          { label: 'Good', colour: charts.mapPalette().cat[2] },
-          { label: 'Moderate', colour: charts.mapPalette().warning },
-          { label: 'Poor', colour: charts.mapPalette().critical },
-        ],
-        width: 640, height: 520,
-      }), 'Candidate points scored for drilling', { filename: 'suitability_map' })
+      target ? charts.figure(target.svg, target.caption, { filename: 'suitability_map' })
         : el('p.muted', 'Add GPS coordinates to the VES points to draw the ' +
           'drill-target map.'),
     ]));
@@ -3879,18 +4101,22 @@
         'record instead of a design.'),
     ];
 
-    var suggestedDepth = (derived.log && derived.log.total_depth_m) ||
-      (interp && interp.max_drilling_depth_m) || null;
+    var logged = derived.log && derived.log.total_depth_m;
+    var suggestedDepth = logged || (interp && interp.max_drilling_depth_m) || null;
+    var typedDepth = custom.totalDepth !== null && custom.totalDepth !== undefined;
+    var limits = C.designDepthLimits(config().design);
 
     nodes.push(card('Design inputs', [
       el('div.field-row', [
         field('Total depth (m)', S.numberInput(
-          custom.totalDepth !== null && custom.totalDepth !== undefined
-            ? custom.totalDepth : suggestedDepth,
-          function (v) { store.set('design.totalDepth', v); rebuildDesign(); rebuildCosting(); render(); }),
-          derived.log && derived.log.total_depth_m
-            ? 'from the drilling log'
-            : (interp ? 'from the VES recommendation' : 'enter the drilled depth')),
+          typedDepth ? custom.totalDepth : suggestedDepth,
+          function (v) { setDesign({ totalDepth: v }); render(); },
+          { min: limits[0], max: limits[1] }),
+          typedDepth && suggestedDepth && custom.totalDepth !== suggestedDepth
+            ? 'typed, ' + (logged ? 'the drilling log says ' : 'the survey recommends ') +
+              C.formatG(suggestedDepth) + ' m'
+            : (logged ? 'from the drilling log'
+              : (interp ? 'from the VES recommendation' : 'enter the drilled depth'))),
         field('Static water level (m)', S.numberInput(
           derived.test ? derived.test.static_water_level_m : null,
           function () {}, { disabled: true }),
@@ -3898,19 +4124,94 @@
         field('Pump intake (m)', S.numberInput(
           custom.pumpIntake !== null && custom.pumpIntake !== undefined
             ? custom.pumpIntake : recommendedIntake()[0],
-          function (v) { store.set('design.pumpIntake', v); rebuildDesign(); render(); }),
-          'from the yield recommendation unless overridden'),
+          function (v) { setDesign({ pumpIntake: v }); render(); }),
+          S.isNum(custom.pumpIntake) && S.isNum(recommendedIntake()[0]) &&
+            custom.pumpIntake !== recommendedIntake()[0]
+            ? 'typed, the recommendation is ' + C.formatG(recommendedIntake()[0]) + ' m'
+            : 'from the yield recommendation unless overridden'),
       ]),
       uploadZone('drilling', 'Drilling log (.xlsx)',
         'Optional — screens follow the logged water strikes when present'),
     ]));
 
     if (!derived.design) {
-      nodes.push(S.empty('A total depth is needed before a design can be ' +
+      nodes.push(S.empty(derived.designNote || 'A total depth is needed before a design can be ' +
         'assembled — from a drilling log, a VES interpretation, or typed above.'));
+      /* the hole has been drilled all the same, and its record is reported */
+      if (derived.log) nodes.push(completionCard(null));
       return nodes;
     }
 
+    var design = derived.design;
+    /* What the design is drawn and described in follows the table of screens.
+     * The table itself stays: a new one would take the box away from under
+     * the hand that is typing in it. */
+    var drawn = el('div'), report = el('div');
+    function drawDesign() {
+      S.append(S.clear(drawn), constructionCards());
+      S.append(S.clear(report), completionCard(derived.design));
+    }
+    drawDesign();
+    nodes.push(drawn);
+
+    var placement = card('Screen placement', [
+      el('p.muted', 'Screens are placed automatically against the water strikes ' +
+        'in the drilling log, the aquifer intervals in the lithology, or the ' +
+        'low resistivity zones of the VES interpretation. Override them here ' +
+        'when the driller\'s judgement on site differs; an analyst-placed ' +
+        'screen is validated by exactly the same checks.'),
+      S.editableTable([
+        { key: 'top', label: 'Top (m)', type: 'number' },
+        { key: 'bottom', label: 'Bottom (m)', type: 'number' },
+      ], (custom.screens && design.placed_by === 'analyst'
+        /* the store holds [top, bottom] pairs, which is what the engine and
+         * the Depth Spine both write; the table reads named columns, and
+         * feeding it the raw pairs rendered every edited screen blank and
+         * then wiped it on the next keystroke */
+        ? custom.screens.map(function (pair) {
+          return { top: pair[0], bottom: pair[1] };
+        })
+        : design.screens.map(function (s) {
+          return { top: s.top_m, bottom: s.bottom_m };
+        })), function (rows) {
+        var screens = rows.filter(function (r) {
+          return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
+        }).map(function (r) { return [r.top, r.bottom]; });
+        setDesign({ screens: screens.length ? screens : null });
+        if (derived.design) keepInPlace(function () { return placement; }, drawDesign);
+        else render();
+      }, { addLabel: '+ Add screen interval' }),
+      button('Reset to automatic placement', function () {
+        setDesign({ screens: null }); render();
+      }, { variant: 'ghost' }),
+    ]);
+    nodes.push(placement);
+
+    nodes.push(report);
+    nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
+      'Pumping test', 'pumping'));
+    return nodes;
+  };
+
+  /* Draw the page again, or some of it, and leave the part the hand is on
+   * where it stands in the window: what is above it comes back longer or
+   * shorter, and a browser may lose its place on the way. `find` finds the
+   * part, before and after. */
+  function keepInPlace(find, redraw) {
+    var part = find(), stood = part && part.getBoundingClientRect().top;
+    redraw();
+    part = part && find();
+    if (!part) return;
+    var shift = part.getBoundingClientRect().top - stood;
+    /* the main pane is the scroll container on a wide screen and the page is
+     * on a narrow one: only one of them can move */
+    $('#main').scrollBy({ top: shift, behavior: 'instant' });
+    global.scrollBy({ top: shift, behavior: 'instant' });
+  }
+
+  /* The design as it is now: what it holds, drawn and in words. */
+  function constructionCards() {
+    var nodes = [];
     var design = derived.design;
     /* The drawing is an as-built record only when the log records the
      * screens the crew set (design.as_built); otherwise the rules generated
@@ -3939,24 +4240,21 @@
         S.stat('Annular fill', C.formatG(design.gravel_pack[0]) + '–' +
           C.formatG(design.gravel_pack[1]) + ' m', design.annular_fill_label),
         hasIntake ? S.stat('Pump intake', C.formatG(design.pump_intake_m) + ' m',
-          'below the top of the casing') : null,
+          'below the top of the casing' +
+          (design.pump_intake_by === 'analyst' ? ', set by the analyst' : '')) : null,
       ].filter(Boolean)),
       /* every flag the design raised, warnings and errors included: the thin
        * annulus and the moved pump intake used to reach no page */
       design.flags.length ? flagList(design.flags) : null,
+      designFigure(design, drawingTitle),
+      el('p.muted', design.construction_note),
       el('div.split', [
+        el('div', S.table([
+          { key: '0', label: 'Item' }, { key: '1', label: 'Detail' },
+        ], C.designSummaryRows(design).map(function (row) {
+          return { 0: row[0], 1: row[1] };
+        }))),
         el('div', [
-          charts.figure(charts.boreholeDesign(design, derived.log),
-            drawingTitle, { filename: design.as_built ? 'as_built_record'
-              : 'borehole_design' }),
-          el('p.muted', design.construction_note),
-        ]),
-        el('div', [
-          S.table([
-            { key: '0', label: 'Item' }, { key: '1', label: 'Detail' },
-          ], C.designSummaryRows(design).map(function (row) {
-            return { 0: row[0], 1: row[1] };
-          })),
           el('h4', 'Design basis'),
           el('ul', design.design_basis.map(function (b) { return el('li', b); })),
         ]),
@@ -3965,46 +4263,36 @@
 
     var risingMain = risingMainCard(design);
     if (risingMain) nodes.push(risingMain);
-
-    nodes.push(card('Screen placement', [
-      el('p.muted', 'Screens are placed automatically against the water strikes ' +
-        'in the drilling log, the aquifer intervals in the lithology, or the ' +
-        'low resistivity zones of the VES interpretation. Override them here ' +
-        'when the driller\'s judgement on site differs; an analyst-placed ' +
-        'screen is validated by exactly the same checks.'),
-      S.editableTable([
-        { key: 'top', label: 'Top (m)', type: 'number' },
-        { key: 'bottom', label: 'Bottom (m)', type: 'number' },
-      ], (custom.screens
-        /* the store holds [top, bottom] pairs, which is what the engine and
-         * the Depth Spine both write; the table reads named columns, and
-         * feeding it the raw pairs rendered every edited screen blank and
-         * then wiped it on the next keystroke */
-        ? custom.screens.map(function (pair) {
-          return { top: pair[0], bottom: pair[1] };
-        })
-        : design.screens.map(function (s) {
-          return { top: s.top_m, bottom: s.bottom_m };
-        })), function (rows) {
-        var screens = rows.filter(function (r) {
-          return S.isNum(r.top) && S.isNum(r.bottom) && r.bottom > r.top;
-        }).map(function (r) { return [r.top, r.bottom]; });
-        store.set('design.screens', screens.length ? screens : null);
-        rebuildDesign(); rebuildCosting();
-      }, { addLabel: '+ Add screen interval' }),
-      button('Reset to automatic placement', function () {
-        store.set('design.screens', null); rebuildDesign(); rebuildCosting(); render();
-      }, { variant: 'ghost' }),
-    ]));
-
-    nodes.push(reportCard('Borehole completion report', 'completion',
-      'Introduction, methodology, drilling record, the borehole log table and ' +
-      (design.as_built ? 'the as-built construction.'
-        : 'the borehole construction design generated from the drilling log.')));
-    nodes.push(nextStep('Next, analyse the pumping test to get a yield.',
-      'Pumping test', 'pumping'));
     return nodes;
-  };
+  }
+
+  function completionCard(design) {
+    return reportCard('Borehole completion report', 'completion',
+      'Introduction, methodology, drilling record, the borehole log table and ' +
+      (!design ? 'the recommendations. The construction is left out: no design is made of this hole.'
+        : design.as_built ? 'the as-built construction.' : 'the construction design.'));
+  }
+
+  /* The drawing, across the whole card: it is a sheet of a drilling report,
+   * and in half a card its words could not be read. A phone shows it at a
+   * size that can be read and lets it scroll sideways. */
+  function designFigure(design, title) {
+    var log = derived.log;
+    var place = (log && log.site && log.site.community) || '';
+    var figure = charts.figure(charts.boreholeDesign(design, log, {
+      title: title + (place ? ' - ' + place : ''),
+      header_pairs: log ? [['Borehole', log.borehole_ref], ['Method', log.drilling_method],
+        ['Status', log.status]] : [],
+      pump_type: store.get('handover.pumpType') || '',
+    }), title, { filename: design.as_built ? 'as_built_record' : 'borehole_design' });
+    var svg = figure.querySelector('svg');
+    svg.style.minWidth = '600px';
+    var scroller = el('div', { tabindex: '0', role: 'group', 'aria-label': title,
+      style: { overflowX: 'auto', maxWidth: '900px', margin: '0 auto' } });
+    svg.parentNode.insertBefore(scroller, svg);
+    scroller.appendChild(svg);
+    return figure;
+  }
 
   /* What the design specifies for the rising main, how often it is inspected,
    * and why: the water quality sample's corrosivity indices and pH (PLAN.md
@@ -4038,19 +4326,29 @@
   /* The sign-off layer, as a layer rather than a second application.
    *
    * Every stage produces one professional opinion. The toolkit recommends it,
-   * a named person accepts or overrides it, and an override carries a reason
-   * that travels into the report. The ledger lives in the project state, so it
-   * is saved with the project and survives a refresh - a signature that
-   * evaporated on reload would be worth nothing. */
+   * a named person accepts or overrides it, and the decision travels into the
+   * reports that carry the figure (C.signOffLines). The ledger lives in the
+   * project state, so it is saved with the project and survives a refresh - a
+   * signature that evaporated on reload would be worth nothing. */
   var SPINE_STAGES = [
     ['design', 'Design'], ['quality', 'Water quality'], ['costing', 'Costing & BoQ'],
   ];
 
   function spineLedger() { return store.get('spine.ledger') || {}; }
 
+  /* Who signs: whoever was typed last. The project's supervisor is offered
+   * until something is typed, and a box that was emptied signs nothing. */
   function spineSignatory() {
-    return store.get('spine.signatory') ||
-      store.get('site.supervisor') || 'unsigned';
+    var typed = store.get('spine.signatory');
+    if (typed === null || typed === undefined) typed = store.get('site.supervisor');
+    return String(typed || '').trim();
+  }
+
+  /* Whether a decision still belongs to the figures on the page. A new pumping
+   * test, log, sample or rate changes what is recommended, or the design or the
+   * bill behind it, and a signature made before it is of another one. */
+  function decisionStands(record, view) {
+    return !C.superseded(record, view.signOff[record.stage]);
   }
 
   function spineDecide(stage, record) {
@@ -4066,34 +4364,55 @@
 
   /* Accepting is one press. Overriding costs a value and a reason, because the
    * override is the thing that ends up in front of the client with a name on
-   * it. */
-  function signOffCard(spec) {
-    var record = spineLedger()[spec.stage] || null;
+   * it. Either way a person puts their name to it. */
+  function signOffCard(view, spec) {
+    var record = spineLedger()[spec.stage] || null, said = view.signOff[spec.stage];
     if (record) {
+      var accepted = record.status === 'accepted', changed = C.superseded(record, said);
       return card('Signed off', [
-        el('div.callout' + (record.status === 'accepted' ? '.callout-ok' : '.callout-warn'), [
-          el('p', el('strong',
-            (record.status === 'accepted' ? 'Accepted' : 'Overridden') +
-            ' — ' + record.value)),
-          el('p.muted', record.signatory + ' · ' + record.at +
+        el('div.callout' + (accepted && !changed ? '.callout-ok' : '.callout-warn'), [
+          el('p', el('strong', (accepted ? 'Accepted' : 'Overridden') + ': ' + record.value)),
+          el('p.muted', record.signatory + ' · ' + record.at + ' UTC' +
             (record.clean ? '' : ' · signed over an open flag')),
-          record.status === 'overridden' ? el('p', [
+          accepted ? null : el('p', [
             el('span.muted', 'The toolkit recommended ' + record.recommended + '. '),
             record.reason,
-          ]) : null,
+          ]),
+          changed ? el('p', 'The figures have changed since: the toolkit recommended ' +
+            changed[0] + ' then and ' + changed[1] + ' now. Reopen the decision ' +
+            'and sign again.') : null,
         ]),
         button('Reopen decision', function () { spineDecide(spec.stage, null); },
           { variant: 'ghost' }),
       ]);
     }
+    function sign(decision) {
+      var name = spineSignatory();
+      if (!name) {
+        S.toast('Enter who is signing first.', 'warn');
+        return;
+      }
+      /* the figures on the page are of the design before a screen that the
+       * keys have only just moved, and the signature would go with them */
+      if (leaveKeys()) {
+        S.toast('A screen was moved just now. The figures are those of the design with it: ' +
+          'look at them, then sign.', 'warn');
+        return;
+      }
+      store.set('spine.overriding', null);
+      spineDecide(spec.stage, Object.assign({
+        stage: spec.stage, recommended: said.recommended, signatory: name,
+        at: spineStamp(), clean: spec.clean,
+      }, said.detail ? { detail: said.detail } : {}, decision));
+    }
     var overrideValue = { value: spec.overrideStart, reason: '' };
     var open = store.get('spine.overriding') === spec.stage;
     return card('Sign off', [
-      el('p.muted', spec.writesTo +
-        (spec.clean ? '.' : ' · one check is still flagged.')),
+      el('p.muted', 'The decision is saved with the project and printed in ' + said.printedIn + '.' +
+        (spec.clean ? '' : ' A check is still flagged.')),
       field('Signatory', S.textInput(spineSignatory(), function (value) {
         store.set('spine.signatory', value);
-      }), 'Named on the decision, and in the report.'),
+      }), 'Name and role. A decision needs one, and the reports print it.'),
       open ? el('div.section', [
         spec.overrideChoices
           ? field(spec.overrideLabel, S.selectInput(spec.overrideStart,
@@ -4102,22 +4421,23 @@
             S.numberInput(spec.overrideStart, function (value) {
               overrideValue.value = value;
             }, { step: spec.overrideStep || 0.01 })),
-        field('Reason — required, and it goes in the report',
+        field('Reason (required, and printed in the reports)',
           S.textInput('', function (value) { overrideValue.reason = value; })),
         el('div.btn-row', [
           button('Record override', function () {
-            if (!String(overrideValue.reason).trim()) {
+            var reason = String(overrideValue.reason).trim();
+            if (!spec.overrideChoices && !(S.isNum(overrideValue.value) && overrideValue.value >= 0)) {
+              S.toast('Enter the value to sign.', 'warn');
+              return;
+            }
+            if (!reason) {
               S.toast('An override needs a reason.', 'warn');
               return;
             }
-            store.set('spine.overriding', null);
-            spineDecide(spec.stage, {
-              stage: spec.stage, status: 'overridden',
+            sign({
+              status: 'overridden', reason: reason,
               value: spec.formatOverride
                 ? spec.formatOverride(overrideValue.value) : String(overrideValue.value),
-              recommended: spec.recommended,
-              reason: String(overrideValue.reason).trim(),
-              signatory: spineSignatory(), at: spineStamp(), clean: spec.clean,
             });
           }),
           button('Cancel', function () {
@@ -4126,12 +4446,8 @@
         ]),
       ]) : null,
       el('div.btn-row', [
-        button('Accept ' + (spec.acceptLabel || spec.recommended), function () {
-          spineDecide(spec.stage, {
-            stage: spec.stage, status: 'accepted', value: spec.recommended,
-            recommended: spec.recommended, signatory: spineSignatory(),
-            at: spineStamp(), clean: spec.clean,
-          });
+        button('Accept ' + spec.what, function () {
+          sign({ status: 'accepted', value: said.recommended });
         }),
         open ? null : button('Override…', function () {
           store.set('spine.overriding', spec.stage); render();
@@ -4141,16 +4457,17 @@
   }
 
   /* Where a page prints the yield recommendation's pump intake and the
-   * borehole design has moved that depth out of a screen into plain casing,
-   * say so in the design's words: the design page, the drawing and the
+   * borehole design has another, moved out of a screen into plain casing or
+   * set by the analyst, say so: the design page, the drawing and the
    * completion and handover reports all print design.pump_intake_m. */
   function pumpIntakeMovedNote() {
     var design = derived.design;
     if (!design || !design.flags) return null;
     var moved = design.flags.filter(function (f) { return f.code === 'pump_intake_moved'; });
-    if (!moved.length) return null;
+    var typed = design.pump_intake_by === 'analyst';
+    if (!moved.length && !typed) return null;
     return el('div.callout', [
-      el('p', moved[0].message),
+      el('p', typed ? 'The analyst has set the pump intake on the Borehole design page.' : moved[0].message),
       el('p.muted', 'The borehole design and the completion and handover reports ' +
         'print the intake at ' + C.formatG(design.pump_intake_m) + ' m.'),
     ]);
@@ -4168,95 +4485,183 @@
     }));
   }
 
-  /* Moving a screen re-runs the design and everything downstream of it, and
-   * invalidates the design and costing signatures: a signature has to belong
-   * to the numbers that were in front of the person at the time. */
+  /* The screens where the analyst left them, or null for the generated ones. */
   function commitSpineScreens(screens) {
-    store.set('design.screens', screens && screens.length
-      ? screens.map(function (s) { return [s.top, s.base]; }) : null);
-    var ledger = Object.assign({}, spineLedger());
-    delete ledger.design; delete ledger.costing;
-    store.set('spine.ledger', ledger);
-    rebuildDesign(); rebuildCosting();
-    render();
+    var held = handleInUse();
+    /* a move that still waits for the keys to rest does not come after this one */
+    restKeys(null);
+    setDesign({ screens: screens && screens.length
+      ? screens.map(function (s) { return [s.top, s.base]; }) : null });
+    keepInPlace(function () {
+      var part = $('[data-edge]');
+      return part && part.ownerSVGElement;
+    }, render);
+    if (!held || !derived.design) return;
+    /* the designer joins two screens that touch, and the next one takes the
+     * number of the second: the keyboard goes with the depth it was at */
+    held.screen = derived.design.screens.findIndex(function (s) {
+      return tenth(s.top_m) <= held.depth && held.depth <= tenth(s.bottom_m);
+    });
+    useHandle(held);
   }
 
-  /* Direct manipulation of the screened intervals. Dragging moves the drawing
-   * locally, because a pointer has to feel attached to what it is dragging;
-   * releasing hands the intervals back to the engine, which re-runs
-   * designBorehole and everything downstream. No hydrogeological rule is
-   * applied here - the clamping is only enough to keep the drawing sane while
-   * the pointer is down; the real validation is the designer's. */
-  function attachScreenDrag(svg, view, redraw) {
-    var limits = view.section.screenLimits;
-    var base = (view.design.screens || []).map(function (s) {
-      return { top: s.top, base: s.base };
+  /* A handle is made anew with the drawing it is on. The one the keyboard was
+   * on takes the focus back, or every press of an arrow key would be the last. */
+  function handleInUse() {
+    var at = document.activeElement, edge = at && at.getAttribute('data-edge');
+    return edge ? { edge: edge, screen: Number(at.getAttribute('data-screen')),
+      depth: tenth(Number(at.getAttribute('aria-valuenow'))) } : null;
+  }
+  function useHandle(held) {
+    var handle = held && $('[data-screen="' + held.screen + '"][data-edge="' + held.edge + '"]');
+    if (handle) handle.focus({ preventScroll: true });
+  }
+
+  /* A screen is placed to the tenth of a metre. */
+  function tenth(depth) { return Math.round(depth * 10) / 10; }
+
+  function sameDepths(a, b) {
+    return a.length === b.length && a.every(function (s, i) {
+      return tenth(s.top) === tenth(b[i].top) && tenth(s.base) === tenth(b[i].base);
     });
+  }
 
-    function round(n) { return Math.round(n * 10) / 10; }
-    function clamp(list) {
-      return list.map(function (s) {
-        var top = Math.max(limits.top, Math.min(s.top, limits.base - limits.minLength));
-        var bottom = Math.max(top + limits.minLength, Math.min(s.base, limits.base));
-        return { top: round(top), base: round(bottom) };
-      });
+  /* One screen moved by so many metres, by one edge or whole. A screen pushed
+   * against the end of the hole keeps its length and stops there, and an edge
+   * stops short of the other one. They are the rules of the desktop app's
+   * section, in ui/depth-spine/src/components/useScreenDrag.ts: the same pull
+   * leaves the same screens in both. */
+  function moveScreen(screens, index, edge, by, limits) {
+    return screens.map(function (s, i) {
+      if (i !== index) return s;
+      if (edge === 'top') {
+        return { base: s.base,
+          top: tenth(Math.min(Math.max(s.top + by, limits.top), s.base - limits.minLength)) };
+      }
+      if (edge === 'base') {
+        return { top: s.top,
+          base: tenth(Math.max(Math.min(s.base + by, limits.base), s.top + limits.minLength)) };
+      }
+      var slide = Math.min(Math.max(by, limits.top - s.top), limits.base - s.base);
+      return { top: tenth(s.top + slide), base: tenth(s.base + slide) };
+    });
+  }
+
+  /* How long after the last key press the screens count as left where they
+   * are, and the move that waits for it. */
+  var KEYS_REST_MS = 500, keysResting = 0, keysMove = null;
+
+  function restKeys(move) {
+    clearTimeout(keysResting);
+    keysMove = move;
+    if (move) keysResting = setTimeout(leaveKeys, KEYS_REST_MS);
+  }
+
+  /* Leave the screens where the keys have them, without waiting any longer.
+   * True where the design is another one by it. */
+  function leaveKeys() {
+    var move = keysMove, design = derived.design;
+    restKeys(null);
+    if (move) move();
+    return derived.design !== design;
+  }
+
+  /* Direct manipulation of the screened intervals. Moving a screen moves the
+   * drawing alone, because a pointer has to feel attached to what it is
+   * dragging; leaving it hands the intervals back to the engine, which re-runs
+   * designBorehole and everything downstream. No hydrogeological rule is
+   * applied here: the limits of moveScreen only keep the drawing sane while a
+   * screen is in hand, and the real validation is the designer's.
+   *
+   * `holder` is the box the drawing stands in, and `draw` makes the drawing in
+   * it anew with the screens it is given. */
+  function attachScreenDrag(holder, view, draw) {
+    var limits = view.section.screenLimits, log = derived.log;
+    var placed = view.design.screens, drawn = placed;
+    var pointer = null;
+
+    /* the screen under an event, and whether it is held by an edge or whole */
+    function partOf(event) {
+      var edge = event.target.getAttribute('data-edge');
+      return edge ? { screen: Number(event.target.getAttribute('data-screen')), edge: edge } : null;
     }
-    function moved(origin, index, edge, dm) {
-      return clamp(origin.map(function (s, i) {
-        if (i !== index) return { top: s.top, base: s.base };
-        if (edge === 'top') return { top: round(s.top + dm), base: s.base };
-        if (edge === 'base') return { top: s.top, base: round(s.base + dm) };
-        return { top: round(s.top + dm), base: round(s.base + dm) };
-      }));
+    function show(screens) {
+      var held = handleInUse();
+      drawn = screens;
+      draw(screens);
+      useHandle(held);
+    }
+    /* What was signed goes with the screens it was signed on, so a click, a
+     * slip of the hand and a step that was taken back change nothing. Nor
+     * does a move left once another project is open: it was of another hole. */
+    function leave(screens) {
+      if (derived.log !== log) return;
+      if (sameDepths(screens, placed)) show(placed); else commitSpineScreens(screens);
     }
 
-    svg.addEventListener('pointerdown', function (event) {
-      var target = event.target;
-      var index = target.getAttribute && target.getAttribute('data-screen');
-      if (index === null || index === undefined) return;
-      event.preventDefault();
-      var edge = target.getAttribute('data-edge');
-      var startY = event.clientY;
-      var origin = base.map(function (s) { return { top: s.top, base: s.base }; });
-      var latest = origin;
-      var scale = svg.spineScale;
+    /* A finger that lands on a screen moves it, and one that lands beside it
+     * scrolls the page. A browser does not heed touch-action on the parts of
+     * a drawing and would take the drag for a scroll after a few pixels, so
+     * the touch is claimed as it starts, by a listener that may do so. Two
+     * fingers zoom, and are left to the browser. */
+    holder.addEventListener('touchstart', function (event) {
+      if (event.cancelable && event.touches.length === 1 && partOf(event)) event.preventDefault();
+    }, { passive: false });
+
+    holder.addEventListener('pointerdown', function (event) {
+      var part = partOf(event);
+      /* the main button and the first finger, and one screen at a time */
+      if (!part || pointer !== null || event.button !== 0 || !event.isPrimary) return;
       /* the SVG is scaled to its box, so client pixels become user units
        * through the rendered height before they become metres. A zero-height
        * box (hidden tab, mid-layout) would make that ratio infinite and send
        * the screen to the bottom of the hole on the first move. */
+      var svg = event.target.ownerSVGElement;
       var rendered = svg.getBoundingClientRect().height;
       if (!(rendered > 0)) return;
-      var factor = svg.viewBox.baseVal.height / rendered;
+      var metres = svg.spineScale.depthAt(svg.viewBox.baseVal.height / rendered);
+      var from = drawn, startY = event.clientY;
+      event.preventDefault();
+      /* the drawing is made anew at every move, and what was taken hold of
+       * with it: the pointer is held by the box, which stays */
+      holder.setPointerCapture(event.pointerId);
+      pointer = event.pointerId;
+      restKeys(null);
+      if (part.edge !== 'body') event.target.focus({ preventScroll: true });
 
       function move(e) {
-        var dm = round(scale.depthAt((e.clientY - startY) * factor));
-        latest = moved(origin, Number(index), edge, dm);
-        redraw(latest);
+        if (e.pointerId !== pointer) return;
+        show(moveScreen(from, part.screen, part.edge, (e.clientY - startY) * metres, limits));
       }
-      function end() {
+      /* a drag the browser breaks off was not left anywhere */
+      function end(e) {
+        if (e.pointerId !== pointer) return;
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);
-        commitSpineScreens(latest);
+        pointer = null;
+        leave(e.type === 'pointerup' ? drawn : from);
       }
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', end);
       window.addEventListener('pointercancel', end);
     });
 
-    svg.addEventListener('keydown', function (event) {
-      var target = event.target;
-      var index = target.getAttribute && target.getAttribute('data-screen');
-      if (index === null || index === undefined) return;
-      var edge = target.getAttribute('data-edge');
-      if (edge === 'body') return;
-      var step = event.shiftKey ? 1 : 0.1;
-      var dm = event.key === 'ArrowUp' ? -step : (event.key === 'ArrowDown' ? step : 0);
-      if (!dm) return;
+    /* A held key repeats, so the design is worked out once the keys rest and
+     * not at every press. */
+    holder.addEventListener('keydown', function (event) {
+      var part = partOf(event), step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!part || !step) return;
       event.preventDefault();
-      commitSpineScreens(moved(base, Number(index), edge, dm));
+      if (pointer !== null) return;
+      show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
+      restKeys(function () { leave(drawn); });
     });
   }
+
+  /* How far the section was slid sideways, where the page is narrower than
+   * the drawing: the page is drawn again after every move. */
+  var spineSlid = 0;
 
   PAGES.spine = function () {
     var head = pageHead('Depth Spine', 'The whole borehole on one depth axis: ' +
@@ -4274,22 +4679,30 @@
       ]))];
     }
 
-    var view;
+    if (!derived.design) {
+      return [head, S.empty('There is no design of this hole to draw. ' +
+        (derived.designNote || 'Its total depth is not known.'),
+      el('div.btn-row', [button('Borehole design', function () { goto('design'); })]))];
+    }
+
+    var view, costing = costingTyped();
     try {
       view = C.buildSpineView({
         name: store.get('site.community') || 'Borehole',
         log: derived.log, analysis: derived.analysis,
+        /* the project's design, the one every page and report draws */
+        design: derived.design,
         assessment: derived.assessment, config: config(),
-        mobilisationDistanceKm: store.get('costing.mobilisation_km') || 0,
+        mobilisationDistanceKm: costing.mobilisation_km,
         /* the same rates and percentages the Costing page uses: the spine's
          * price is the one a named person signs */
         costing: Object.assign({
           rates: costingRates(),
-          wqSamples: store.get('costing.wq_samples'),
-          handpumps: store.get('costing.handpumps'),
+          wqSamples: costing.wq_samples,
+          handpumps: costing.handpumps,
           overburdenM: overburdenFromData(),
         }, costingOptions()),
-      }, store.get('design.screens'));
+      });
     } catch (e) {
       return [head, el('div.callout.callout-bad', [
         el('p', el('strong', 'The spine could not be built.')),
@@ -4303,21 +4716,25 @@
     });
     if (!stages.some(function (s) { return s[0] === stage; })) stage = 'design';
     var ledger = spineLedger();
-    var signed = stages.filter(function (s) { return ledger[s[0]]; }).length;
+    var signed = stages.filter(function (s) {
+      return ledger[s[0]] && decisionStands(ledger[s[0]], view);
+    }).length;
 
     var nodes = [head, card('Stage', [
       el('div.chips', stages.map(function (s) {
         var record = ledger[s[0]];
+        var ok = record && record.status === 'accepted' && decisionStands(record, view);
         return el('button.chip' + (stage === s[0] ? '.active' : ''), {
           type: 'button',
           onclick: function () { store.set('spine.stage', s[0]); render(); },
         }, [s[1], record ? ' ' : null,
-          record ? S.badge(record.status === 'accepted' ? '✓' : '↺',
-            record.status === 'accepted' ? 'ok' : 'warn') : null]);
+          record ? S.badge(ok ? '✓' : '↺', ok ? 'ok' : 'warn') : null]);
       })),
       el('p.muted', signed + ' of ' + stages.length + ' stages signed. ' +
         (view.edited ? 'The design on this section is the analyst\'s, not the ' +
-          'automatic placement.' : 'Screens are the automatic placement.')),
+          'automatic placement.'
+          : derived.design.as_built ? 'The screens are those recorded as installed on the drilling log.'
+            : 'Screens are the automatic placement.')),
     ])];
 
     if (stage === 'design') nodes = nodes.concat(spineDesignStage(view));
@@ -4342,22 +4759,30 @@
     var clean = !errors.length &&
       design.flags.every(function (f) { return f.level === 'info'; });
 
-    /* one holder redrawn in place, so a drag does not re-render the page */
-    var holder = el('div');
+    /* one holder redrawn in place, so a drag does not re-render the page. It
+     * scrolls sideways where the page is narrower than the words need. */
+    var holder = el('div', { style: { overflowX: 'auto', maxWidth: '1080px', margin: '0 auto' },
+      onscroll: function () { spineSlid = holder.scrollLeft; } });
     function draw(screens) {
+      var svg = charts.depthSpine(view, { screens: screens });
+      svg.style.display = 'block';
+      svg.style.minWidth = '880px';
+      var figure = charts.figure(svg, 'The borehole on one depth axis.', { filename: 'depth_spine' });
       S.clear(holder);
-      var svg = charts.depthSpine(view, { screens: screens, width: 720, height: 640 });
-      attachScreenDrag(svg, view, draw);
-      holder.appendChild(svg);
+      holder.appendChild(figure);
     }
-    draw(null);
+    draw(design.screens);
+    attachScreenDrag(holder, view, draw);
+    /* it can be slid only once it is on the page, which is when this one has
+     * been put together */
+    Promise.resolve().then(function () { holder.scrollLeft = spineSlid; });
 
     return [
       card('The hole', [
         S.statRow([
           S.stat('Drilled', section.totalDepth.toFixed(1) + ' m'),
           S.stat('Water strikes', section.waterStrikes.length
-            ? section.waterStrikes.map(function (s) { return s.toFixed(0); }).join(', ') + ' m'
+            ? section.waterStrikes.map(function (s) { return C.formatG(s); }).join(', ') + ' m'
             : 'none'),
           S.stat('Screened', design.totalScreenM + ' m',
             design.screenShare + '% of the hole'),
@@ -4388,7 +4813,9 @@
             y.safetyFactor),
           S.stat('Transmissivity', y.transmissivity + ' m²/day', 'preferred method'),
           S.stat('Pump intake', intakeM + ' m', 'below the top of the casing' +
-            (intakeMoved ? ', moved to plain casing from the ' + y.pumpDepthM +
+            (intakeMoved ? ', ' + ({ analyst: 'set by the analyst and not at',
+              seasonal: 'set for the drought-year low, deeper than' }[derived.design.pump_intake_by] ||
+              'moved to plain casing from') + ' the ' + y.pumpDepthM +
               ' m the yield recommendation asked for' : '')),
           S.stat('Specific capacity', y.specificCapacity + ' m³/h per m'),
         ]),
@@ -4411,14 +4838,12 @@
         flagList(design.flags, 'No flags raised on the design or the test.'),
       ]),
 
-      signOffCard({
-        stage: 'design', clean: clean,
-        recommended: y.pending ? 'a pending yield' : (y.rangeText || 'the design'),
-        acceptLabel: 'the design',
-        writesTo: 'Accepting writes to the completion and pumping-test reports',
+      signOffCard(view, {
+        stage: 'design', what: 'the design', clean: clean,
         overrideLabel: 'Certified safe yield', overrideUnit: 'm³/h',
         overrideStart: y.safeYieldM3PerH || 0, overrideStep: 0.01,
-        formatOverride: function (n) { return n + ' m³/h'; },
+        /* as the recommendation it replaces writes the unit */
+        formatOverride: function (n) { return n + ' m3/h'; },
       }),
     ];
   }
@@ -4435,15 +4860,6 @@
     var ungraded = judged.filter(function (r) {
       return r.status === 'indeterminate' || r.status === 'not_measured';
     });
-    /* Driven by the verdict state, so an unevaluable panel can never be
-     * signed off as "Complies". */
-    var headline = {
-      health_fail: 'Not suitable for drinking',
-      national_fail: 'Fails the national standard',
-      indeterminate: 'Not proven safe — results incomplete',
-      aesthetic: 'Potable — acceptability exceeded',
-      pass: 'Complies',
-    }[q.verdictState] || 'Not proven safe — results incomplete';
     var clean = q.verdictState === 'pass';
     var cor = q.corrosivity;
     var spine = charts.guidelineSpine(q.rows);
@@ -4536,15 +4952,10 @@
         flagList(q.flags, 'No flags raised on the sample.'),
       ]),
 
-      signOffCard({
-        stage: 'quality', clean: clean, recommended: headline,
-        acceptLabel: 'the verdict',
-        writesTo: 'Accepting writes to the water-quality and handover reports',
-        overrideLabel: 'Certified verdict', overrideUnit: '',
-        overrideStart: headline,
-        overrideChoices: ['Complies', 'Potable — acceptability exceeded',
-          'Potable after treatment', 'Not proven safe — results incomplete',
-          'Fails the national standard', 'Not suitable for drinking'],
+      signOffCard(view, {
+        stage: 'quality', what: 'the verdict', clean: clean,
+        overrideLabel: 'Certified verdict',
+        overrideStart: view.signOff.quality.recommended, overrideChoices: q.verdictChoices,
       }),
     ].filter(Boolean);
   }
@@ -4644,12 +5055,9 @@
         flagList(c.flags, 'No flags raised on the estimate.'),
       ]),
 
-      signOffCard({
-        stage: 'costing',
+      signOffCard(view, {
+        stage: 'costing', what: 'the price',
         clean: c.flags.every(function (f) { return f.level === 'info'; }),
-        recommended: S.money(c.price, 0),
-        acceptLabel: 'the price',
-        writesTo: 'Accepting writes to the cost estimate and the bill of quantities',
         overrideLabel: 'Price to client', overrideUnit: 'US$',
         overrideStart: Math.round(c.price), overrideStep: 50,
         formatOverride: function (n) { return S.money(n, 0); },
@@ -4707,8 +5115,8 @@
         ' and ' + (test.recovery_time_min ? 'a' : 'no') + ' recovery record.'),
       el('p.muted', 'Discharge is often left off the field sheet. Enter the ' +
         'bucket-and-stopwatch figures here and every pending result is computed ' +
-        'immediately — the value belongs to the project, not to the file, so it ' +
-        'survives a re-upload.'),
+        'immediately — the value is kept in the project for this test, not in the ' +
+        'file, so it survives a re-upload.'),
       S.table([
         { key: 'label', label: 'Step' },
         { key: 'n', label: 'Readings', align: 'right' },
@@ -4719,7 +5127,7 @@
           label: step.label, n: step.time_min.length,
           tmax: C.fmtNum(Math.max.apply(null, step.time_min)),
           q: S.numberInput(step.discharge_m3_per_h, function (value) {
-            store.set('pumping.manualDischarges.' + step.step_number, value);
+            typeDischarge(test, step.step_number, value);
             recompute().then(refresh);
           }, { step: 'any', class: 'input cell cell-narrow',
             'aria-label': 'Discharge (m³/h), ' + step.label }),
@@ -4766,14 +5174,20 @@
     var rec = charts.recovery(analysis);
     if (rec) methodFigures.push(charts.figure(rec, 'Theis recovery analysis',
       { filename: 'recovery' }));
+    var stepCurves = charts.stepDrawdown(test);
+    if (stepCurves) methodFigures.push(charts.figure(stepCurves,
+      'Step drawdown curves' + (C.hasDischarge(test) ? '' : ' (discharge pending)'),
+      { filename: 'step_drawdown' }));
     var stepFig = charts.stepTest(analysis);
     if (stepFig) methodFigures.push(charts.figure(stepFig,
       'Step drawdown analysis', { filename: 'step_test' }));
 
     if (methodFigures.length) {
       nodes.push(card('Analysis', [
-        el('div.split', methodFigures),
-        S.table([
+        el(methodFigures.length > 1 ? 'div.split' : 'div', methodFigures),
+        /* a test whose discharge is pending has curves and no method yet */
+        !analysis.recovery && !analysis.cooper_jacob && !analysis.theis &&
+            !analysis.papadopulos_cooper ? null : S.table([
           { key: 'method', label: 'Method' },
           { key: 'T', label: 'Transmissivity (m²/day)', align: 'right' },
           { key: 'note', label: 'Note' },
@@ -4920,8 +5334,9 @@
             months, function (v) {
               store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
                 { month: Number(v) || null, touched: true }));
-              /* the intake the design draws follows the projection */
-              rebuildDesign();
+              /* the intake the design draws, and the rising main priced to
+               * it, follow the projection */
+              rebuildDesign(); rebuildCosting();
               render();
             }), 'Read from the field sheet where it can be'),
         field('Annual water-table swing (m)',
@@ -4930,7 +5345,7 @@
           function (v) {
             store.set('seasonal', Object.assign({}, store.get('seasonal') || {},
               { rangeM: (v === null || v === undefined) ? null : Number(v) }));
-            rebuildDesign();
+            rebuildDesign(); rebuildCosting();
             render();
           }, { min: 0, max: 30, step: 0.5 }),
         'Wet-season high to dry-season low. A single test cannot measure it'),
@@ -4990,7 +5405,7 @@
    * ---------------------------------------------------------------------- */
 
   function procurementState() {
-    return Object.assign({ contract: null, measured: {}, variations: [],
+    return Object.assign({ contract: null, decision: null, site: null, measured: {}, variations: [],
       number: 1, date: '', previous: 0, due: '' }, store.get('procurement') || {});
   }
 
@@ -5046,6 +5461,11 @@
                       retention_percent: store.get('procurement.retention', 10),
                       advance_percent: store.get('procurement.advance', 0),
                     }),
+                  /* the price signed for it, which the certificates print */
+                  decision: spineLedger().costing || null,
+                  /* and where its works are: the site details follow the log
+                   * of the hole in hand, which may be the next one's by then */
+                  site: Object.assign({}, site),
                   measured: {}, variations: [], number: 1, previous: 0,
                 });
                 S.toast('Contract frozen.', 'ok');
@@ -5073,7 +5493,7 @@
     var due = String(state.due || '');
     nodes.push(card('Contract', [
       S.statRow([
-        S.stat('Reference', contract.ref),
+        S.stat('Reference', contract.ref, (state.site || {}).community ? 'works at ' + state.site.community : ''),
         S.stat('Contract sum', C.money0(certificate.contract_sum_usd)),
         S.stat('Revised sum', C.money0(certificate.revised_sum_usd),
           'contract plus variations'),
@@ -5091,7 +5511,7 @@
         ? el('div.callout.callout-warn', el('p', C.phrase('scorecards.page_due_unread'))) : null,
       el('div.btn-row', [
         button('Start again from the estimate', function () {
-          saveProcurement({ contract: null, measured: {}, variations: [] });
+          saveProcurement({ contract: null, decision: null, site: null, measured: {}, variations: [] });
         }, { variant: 'ghost' }),
       ]),
     ].filter(Boolean)));
@@ -5101,22 +5521,24 @@
         'everything done so far on each line. The certificate works out what ' +
         'is new.'),
       S.table([
-        { key: 'code', label: 'Code' },
-        { key: 'item', label: 'Item' },
-        { key: 'unit', label: 'Unit' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 9, bare: true } },
+        { key: 'unit', label: 'Unit', format: S.units },
         { key: 'contract_quantity', label: 'Contract', align: 'right' },
         { key: 'authorised_quantity', label: 'Authorised', align: 'right' },
         { key: 'measured_quantity', label: 'Measured to date', align: 'right',
+          phone: { span: 8 },
           format: function (value, row) {
             return S.numberInput(state.measured[row.code] || 0, function (v) {
               var next = Object.assign({}, procurementState().measured);
               next[row.code] = v === null ? 0 : Number(v);
               saveProcurement({ measured: next });
-            }, { min: 0, step: 1 });
+            }, { min: 0, step: 1,
+              'aria-label': 'Measured to date, ' + row.code + ' ' + row.item });
           } },
         { key: 'payable_amount_usd', label: 'Payable', align: 'right',
           format: function (v) { return C.money0(v); } },
-      ], certificate.lines),
+      ], certificate.lines, { stack: true }),
     ]));
 
     nodes.push(variationCard(state, certificate));
@@ -5145,7 +5567,7 @@
           v.rate_usd === null || v.rate_usd === undefined ? '—'
             : C.money0(v.rate_usd),
           v.reason || '', v.authorised_by || ''];
-      })));
+      }), { stack: true, phone: [null, null, null, null, null, { span: 12 }, { span: 12 }] }));
     }
     nodes.push(el('div.field-row', [
       field('Reference', S.textInput('', function (v) {
@@ -5221,14 +5643,24 @@
         charts.usePrintPalette(true);
         try {
           await S.withBusy(host, 'Building the certificate…', async function () {
-            var builder = await GWT.docx.paymentCertificate({
-              style: config().style, contract: contract,
-              certificate: certificate, signOff: signOffFor('costing'),
-              /* a certificate makes no claim about the water, so it is not
-               * held back by the costing gate's design requirements */
-              readiness: reportReadiness('procurement'),
-              areaNote: areaNote(), areaMaps: await areaFigures(false),
-              issue: issueFor('procurement'),
+            /* the price signed for this contract, not the one on today's
+             * estimate, which goes on moving after the award. One signed since
+             * is with its hole, whose log may be out of hand by now. */
+            var holes = store.get('holes') || {};
+            var signed = Object.keys(holes).map(function (hole) { return holes[hole].ledger; })
+              .reduce(function (found, ledger) {
+                return C.contractDecision(found, (ledger || {}).costing, contract);
+              }, C.contractDecision(state.decision, spineLedger().costing, contract));
+            var builder = await withSite(state.site || {}, async function () {
+              return GWT.docx.paymentCertificate({
+                style: config().style, contract: contract, certificate: certificate,
+                signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
+                /* a certificate makes no claim about the water, so it is not
+                 * held back by the costing gate's design requirements */
+                readiness: reportReadiness('procurement'),
+                areaNote: areaNote(), areaMaps: await areaFigures(false),
+                issue: issueFor('procurement'),
+              });
             });
             var name = 'IPC_' + certificate.number + '.docx';
             var bytes = await builder.build();
@@ -5254,7 +5686,7 @@
    * analysis, because there is then no facies to name. */
   function faciesSentence(sample) {
     var facies = sample ? C.faciesOf(sample) : null;
-    return facies ? el('p', facies.sentence) : null;
+    return facies ? el('p', S.units(facies.sentence)) : null;
   }
 
   PAGES.quality = function () {
@@ -5286,7 +5718,7 @@
 
     nodes.push(card('Verdict', [
       el('div.callout.callout-' + C.VERDICT_TONE[a.verdict_state], [
-        el('p', el('strong', C.VERDICT_LONG[a.verdict_state])),
+        el('p', el('strong', C.verdictLong(a.verdict_state))),
         el('p', a.verdict),
       ]),
       S.statRow([
@@ -5307,15 +5739,16 @@
 
     nodes.push(card('Results against guideline values', [
       S.table([
-        { key: 'parameter', label: 'Parameter' },
-        { key: 'value', label: 'Result', align: 'right',
+        { key: 'parameter', label: 'Parameter', phone: { span: 6, bare: true },
+          format: S.units },
+        { key: 'value', label: 'Result', align: 'right', phone: { span: 3, order: 1 },
           format: function (v, row) {
             return v === null ? (row.below_detection ? '< DL' : '—') : C.fmtNum(v, 4);
           } },
-        { key: 'unit', label: 'Unit' },
-        { key: 'who_health', label: 'WHO health' },
-        { key: 'sl_standard', label: 'National' },
-        { key: 'status', label: 'Status',
+        { key: 'unit', label: 'Unit', phone: { span: 3, order: 1 }, format: S.units },
+        { key: 'who_health', label: 'WHO health', phone: { span: 3, order: 1 } },
+        { key: 'sl_standard', label: 'National', phone: { span: 3, order: 1 } },
+        { key: 'status', label: 'Status', phone: { span: 6, bare: true },
           format: function (v) {
             var tone = (v === 'exceeds_health' || v === 'exceeds_national') ? 'bad'
               : (v === 'within_limits' ? 'ok'
@@ -5323,8 +5756,9 @@
                   : (v === 'indeterminate' ? 'info' : null)));
             return S.badge(docx.statusLabel(v), tone);
           } },
-        { key: 'remark', label: 'Remark' },
-      ], a.rows, { rowClass: function (row) { return toneFor[row.status] || ''; } }),
+        { key: 'remark', label: 'Remark', phone: { span: 12, bare: true, order: 2 } },
+      ], a.rows, { stack: true,
+        rowClass: function (row) { return toneFor[row.status] || ''; } }),
       provisionalStandardsNote(),
     ].filter(Boolean)));
 
@@ -5384,7 +5818,7 @@
   /* --- costing -------------------------------------------------------------- */
 
   PAGES.costing = function () {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     function bindCost(key, rebuild) {
       return function (value) {
         store.set('costing.' + key, value);
@@ -5400,8 +5834,13 @@
         el('div.field-row', [
           field('Total depth (m)', S.numberInput(
             derived.design ? derived.design.total_depth_m : costing.total_depth_m,
-            bindCost('total_depth_m')),
+            bindCost('total_depth_m'), { min: COST_DEPTH_M[0], max: COST_DEPTH_M[1],
+              disabled: !!derived.design }),
             derived.design ? 'from the borehole design' : 'no design yet'),
+          field('Overburden (m)',
+            S.numberInput(costing.overburden_m, bindCost('overburden_m')),
+            derived.design ? 'blank takes it from the drilling log, else from the sounding ranked first'
+              : 'blank takes half the depth, at most 30 m'),
           field('Mobilisation, one way (km)',
             S.numberInput(costing.mobilisation_km, bindCost('mobilisation_km'))),
           field('Water quality samples',
@@ -5421,7 +5860,7 @@
     ];
 
     if (!derived.estimate) {
-      nodes.push(S.empty('Enter a total depth (or produce a borehole design) to ' +
+      nodes.push(S.empty(derived.costNote || 'Enter a total depth (or produce a borehole design) to ' +
         'build the bill of quantities.'));
       return nodes;
     }
@@ -5466,17 +5905,23 @@
         measurementNodes(surveyMeasurements(spreads.single))));
     }
 
+    /* where the drilling is split between the drag bit and the hammer: two
+     * rates apart, and the reader could not see which metres had which */
+    var split = derived.design && !(costing.overburden_m > 0) ? overburdenFromBasis() : null;
     nodes.push(card('Bill of quantities', [
+      split ? el('p.muted', split.text) : null,
       S.table([
-        { key: 'Code', label: 'Code' }, { key: 'Stage', label: 'Stage' },
-        { key: 'Item', label: 'Item' }, { key: 'Unit', label: 'Unit' },
-        { key: 'Quantity', label: 'Qty', align: 'right',
+        { key: 'Code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'Stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'Item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'Unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'Quantity', label: 'Qty', align: 'right', phone: { span: 2 },
           format: function (v) { return S.thousands(v, 2); } },
-        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right',
+        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right', phone: { span: 3 },
           format: function (v) { return S.thousands(v, 2); } },
         { key: 'Amount (USD)', label: 'Amount (US$)', align: 'right',
           format: function (v) { return S.thousands(v, 2); } },
-      ], estimate.boq_rows()),
+      ], estimate.boq_rows(), { stack: true }),
       el('div.btn-row', [
         button('Download BoQ (.xlsx)', async function () {
           var rows = estimate.boq_rows();
@@ -5509,26 +5954,26 @@
         'maximum are what the cost distribution draws the rate between, and move ' +
         'in proportion with an edited rate.'),
       S.table([
-        { key: 'code', label: 'Code' }, { key: 'stage', label: 'Stage' },
-        { key: 'item', label: 'Item' }, { key: 'unit', label: 'Unit' },
-        { key: 'rate', label: 'Rate (US$)', align: 'right' },
-        { key: 'min', label: 'Min (US$)', align: 'right' },
-        { key: 'max', label: 'Max (US$)', align: 'right' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'rate', label: 'Rate (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'min', label: 'Min (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'max', label: 'Max (US$)', align: 'right', phone: { span: 3 } },
       ], C.loadRates().map(function (rate, i) {
         var working = C.rateTriangle(workingRates[i]);
         return {
           code: rate.code, stage: rate.stage, item: rate.item, unit: rate.unit,
           min: S.thousands(working[0], 2), max: S.thousands(working[2], 2),
-          rate: S.numberInput(
-            (costing.rateOverrides || {})[rate.code] !== undefined
-              ? costing.rateOverrides[rate.code] : rate.unit_cost_usd,
+          rate: S.numberInput(workingRates[i].unit_cost_usd,
             function (value) {
               store.set('costing.rateOverrides.' + rate.code, value);
               rebuildCosting(); render();
             }, { step: 'any', class: 'input cell cell-narrow',
               'aria-label': 'Rate (US$), ' + rate.code + ' ' + rate.item }),
         };
-      })),
+      }), { stack: true }),
     ]));
 
     /* The survey's odds at its first-ranked point are offered beside the
@@ -5658,13 +6103,14 @@
     evaluation.stages.forEach(function (stage) {
       var stageItems = items.filter(function (i) { return i.checklist === stage.stage; });
       nodes.push(card(stage.title + ' — ' + stage.answered + '/' + stage.total, [
+        /* on a phone at the rig the answer is what the page is for */
         S.table([
-          { key: 'section', label: 'Section' },
-          { key: 'text', label: 'Requirement' },
-          { key: 'critical', label: 'Critical',
+          { key: 'section', label: 'Section', phone: { span: 7, bare: true } },
+          { key: 'text', label: 'Requirement', phone: { span: 12, bare: true, order: 1 } },
+          { key: 'critical', label: 'Critical', phone: { span: 5, bare: true },
             format: function (v) { return v ? S.badge('critical', 'warn') : ''; } },
-          { key: 'answer', label: 'Answer' },
-          { key: 'remark', label: 'Remark' },
+          { key: 'answer', label: 'Answer', phone: { span: 4, order: 2 } },
+          { key: 'remark', label: 'Remark', phone: { span: 8, order: 3 } },
         ], stageItems.map(function (item) {
           var response = responses[item.item_id] || {};
           /* Read the other half of the response back out of the store rather
@@ -5698,6 +6144,7 @@
             }, { class: 'input cell', 'aria-label': 'Remark: ' + item.text }),
           };
         }), {
+          stack: true,
           /* a failed item is the reason the page exists, so it is marked */
           rowClass: function (row) {
             return row.status === 'no' ? 'row-bad' : '';
@@ -5746,15 +6193,18 @@
         ]),
       ]),
       fieldChecks.length ? S.table([
-        { key: 'name', label: 'Check' },
-        { key: 'measured', label: 'Measured' },
-        { key: 'limit', label: 'Acceptance limit' },
-        { key: 'status', label: 'Result',
+        { key: 'name', label: 'Check', phone: { span: 9, bare: true } },
+        { key: 'measured', label: 'Measured', phone: { span: 6, order: 1 }, format: S.units },
+        { key: 'limit', label: 'Acceptance limit', phone: { span: 6, order: 1 },
+          format: S.units },
+        { key: 'status', label: 'Result', phone: { span: 3, bare: true },
           format: function (v) {
             return S.badge(v, v === 'pass' ? 'ok' : (v === 'fail' ? 'bad' : null));
           } },
-        { key: 'message', label: 'Note' },
+        { key: 'message', label: 'Note', phone: { span: 12, order: 2, bare: true },
+          format: S.units },
       ], fieldChecks, {
+        stack: true,
         rowClass: function (row) {
           return row.status === 'fail' ? 'row-bad' : (row.status === 'pass' ? 'row-ok' : '');
         },
@@ -6200,7 +6650,8 @@
       ], ready.map(function (r) {
         return {
           item: r[0], state: r[1],
-          action: r[1] ? '' : button('Go', function () { goto(r[2]); }, { variant: 'ghost' }),
+          /* nothing to do is a blank, where the table's own dash reads as a value */
+          action: r[1] ? el('span') : button('Go', function () { goto(r[2]); }, { variant: 'ghost' }),
         };
       })),
       el('p.muted', 'A missing input does not block the report; the section ' +
@@ -6790,10 +7241,10 @@
     return el('div', [
       points.length ? el('p.muted', [
         S.thousands(points.length) + ' water points loaded' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]) : el('p.muted', [
         'No usable water point came back from this inventory' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]),
       skipped.length ? el('p.muted', skipped.map(function (flag) {
         return flag.message;
@@ -6938,29 +7389,24 @@
           el('p', decision.rationale),
         ]),
         charts.figure(charts.siteMap({
-          context: (mapLayers().chiefdomBoundaries || {}).features || [],
+          title: 'Water points near the site', fit: 'points',
+          site: { lon: latlon.lon, lat: latlon.lat, label: siteLabel() },
           points: decision.nearby.slice(0, 200).map(function (p) {
-            return {
-              lon: p.lon, lat: p.lat,
+            return { lon: p.lon, lat: p.lat, shape: 'o', size: 6,
+              label: [p.technology || p.source, p.status_text].filter(Boolean).join(', '),
               colour: p.functional === true ? charts.mapPalette().good
                 : (p.functional === false ? charts.mapPalette().critical
-                  : charts.mapPalette().muted),
-              size: 3.5,
-            };
-          }).concat([{
-            lon: latlon.lon, lat: latlon.lat, kind: 'diamond',
-            colour: charts.mapPalette().accent, size: 7, label: 'Proposed site',
-          }]),
-          title: 'Water points near the site',
-          legendItems: [
-            { label: 'Functional', colour: charts.mapPalette().good },
-            { label: 'Non-functional', colour: charts.mapPalette().critical },
-            { label: 'Unknown', colour: charts.mapPalette().muted },
-            { label: 'Proposed site', colour: charts.mapPalette().accent, kind: 'diamond' },
+                  : charts.mapPalette().muted) };
+          }),
+          key: [
+            { label: 'Functional', kind: 'point', colour: charts.mapPalette().good },
+            { label: 'Non-functional', kind: 'point', colour: charts.mapPalette().critical },
+            { label: 'Unknown', kind: 'point', colour: charts.mapPalette().muted },
           ],
-          width: 640, height: 520,
+          credits: [C.phrase('maps.credit_water_points')],
         }), 'Mapped water points around the proposed site',
-          { filename: 'water_points' }),
+          { filename: 'water_points' }) ||
+          el('div.callout.callout-bad', el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))),
       ]));
 
       if (decision.rehab_candidates.length) {
@@ -7089,13 +7535,13 @@
         coverageYear + ')';
     } else {
       var pop = C.chiefdomPopulation();
-      var counts = C.countPointsByChiefdom(points, polys);
+      var counts = C.countPointsByChiefdom(points, polys, pop.population);
       censusPopulation = pop.population;
       var chiefdomProjection = C.projectPopulation(
         censusPopulation, coverageYear, { rate: coverageRate });
       areaPopulation = chiefdomProjection.projected;
       projection = chiefdomProjection.projection;
-      grouped = C.groupPointsByChiefdom(points, polys).grouped;
+      grouped = C.groupPointsByChiefdom(points, polys, pop.population).grouped;
       rows = C.chiefdomCoverageRows(areaPopulation, counts.counts, chiefdomDistrict);
       unplaced = counts.unassigned;
       var byChiefdom = {};
@@ -7113,6 +7559,7 @@
     }
 
     var stats = C.coverageStats(rows);
+    var sources = [C.phrase('maps.credit_water_points'), C.phrase('maps.credit_population')];
     nodes.push(card('Headline', [
       S.statRow([
         S.stat('Areas', String(stats.n_areas)),
@@ -7127,13 +7574,15 @@
       ]),
       charts.figure(charts.choropleth({
         features: features, value: valueFor, name: nameFor,
-        title: title, legendTitle: 'people per functional water point',
+        title: title, legendTitle: 'People per functional water point',
         classes: C.loadServiceClasses(),
-        outline: nationalOutline(mapLayers()),
-        width: 640, height: 600,
+        /* the chiefdoms of one district are one colour in the district view,
+         * and a border between them would say that something changes there */
+        borders: level === 'district' ? ['district'] : ['chiefdom', 'district'],
+        credits: sources,
       }), title, { filename: 'coverage_' + level }),
       el('p.muted', projection.note),
-      el('p.muted', C.POPULATION_CREDIT + ' ' + C.WPDX_CREDIT),
+      el('p.muted', sources.join('. ') + '.'),
     ]));
 
     /* the census figures, not the projected ones: planningCard projects them
@@ -7154,6 +7603,7 @@
         } },
     ].filter(Boolean);
 
+    var leftOut = { points: S.thousands((unplaced || []).length), n: (unplaced || []).length };
     nodes.push(card('Ranked need', [
       S.table(rankedColumns, rows.slice(0, TABLE_ROWS_SHOWN), {
         rowClass: function (row) {
@@ -7162,20 +7612,17 @@
         },
       }),
       tableTail(rows, rankedColumns, 'coverage_' + level + '.csv'),
-      /* A point that lands inside no chiefdom is left out of every area's
-       * ratio, so the ranking above is computed as though it were not there,
-       * and the areas it belonged to rank worse than the data supports.
-       * Border and offshore points have always done this and the boundary
-       * review now holds geometry back on purpose, which makes more of them.
-       * The Streamlit app has always said how many went; this page ranked the
+      /* A point that lands in no area is left out of every area's ratio, so
+       * the ranking above is computed as though it were not there, and the
+       * areas it belonged to rank worse than the data supports. The
+       * Streamlit app has always said how many went; this page ranked the
        * country without them and said nothing, so the same inventory read as
        * more complete here than it was. */
-      unplaced && unplaced.length ? el('p.muted',
-        S.thousands(unplaced.length) + ' water ' +
-        S.plural(unplaced.length, 'point') + ' fell outside every chiefdom ' +
-        'polygon (border, offshore, or geometry held back by the boundary ' +
-        'review) and ' + (unplaced.length === 1 ? 'was' : 'were') +
-        ' not counted in any area above.') : null,
+      unplaced && unplaced.length ? el('p.muted', level === 'district'
+        ? C.phrase('coverage.unplaced_district', leftOut)
+        : C.phrase('coverage.unplaced_chiefdom', leftOut)) : null,
+      el('p.muted', C.phrase('coverage.boundaries') + (level === 'district' ? ''
+        : ' ' + C.phrase('coverage.chiefdoms_counted'))),
     ].filter(Boolean)));
     nodes.push(allocationCard(rows, level));
     return nodes;
@@ -7277,7 +7724,7 @@
 
   /* A long table is cut short on screen so the page stays readable, which is
    * fine until nobody says so. This is the ranking that decides where to drill
-   * next: 166 chiefdoms shown as 60 looks like the whole country, and the
+   * next: 207 chiefdoms shown as 60 looks like the whole country, and the
    * areas that fall off the end are by definition the ones already doing
    * worst. Say how many are not shown, and hand over the whole set as a file
    * so the cut is a display choice rather than a limit on the answer. */
@@ -8544,32 +8991,32 @@
     var points = C.portfolioPoints(summaries);
     nodes.push(card('Where they are', [
       points.length ? charts.figure(charts.siteMap({
-        context: (mapLayers().adminBoundaries || {}).features || [],
+        title: 'Borehole portfolio', named: true,
         points: points.map(function (p) {
-          return {
-            lon: p.lon, lat: p.lat, label: p.label, size: 5.5,
-            colour: C.STATUS_COLORS[p.status],
-          };
+          return { lon: p.lon, lat: p.lat, label: p.label, shape: 'o', size: 7.5,
+            colour: C.STATUS_COLORS[p.status] };
         }),
-        title: 'Borehole portfolio',
-        legendItems: Object.keys(C.STATUS_LABELS).map(function (key) {
-          return { label: C.STATUS_LABELS[key], colour: C.STATUS_COLORS[key] };
+        key: Object.keys(C.STATUS_LABELS).filter(function (key) {
+          return points.some(function (p) { return p.status === key; });
+        }).map(function (key) {
+          return { label: C.STATUS_LABELS[key], kind: 'point', size: 7, colour: C.STATUS_COLORS[key] };
         }),
-        width: 640, height: 560,
       }), 'Project status by location', { filename: 'portfolio_map' })
         : S.empty('Add GPS coordinates to the projects to place them on the map.'),
     ]));
 
     nodes.push(card('Comparison', [
       S.table([
-        { key: 'Community', label: 'Community' },
-        { key: 'District', label: 'District' },
-        { key: 'Status', label: 'Status' },
-        { key: 'Depth (m)', label: 'Depth (m)', align: 'right' },
-        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right' },
-        { key: 'Water', label: 'Water' },
-        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right' },
+        { key: 'Community', label: 'Community', phone: { span: 12, bare: true } },
+        { key: 'District', label: 'District', phone: { span: 6 } },
+        { key: 'Status', label: 'Status', phone: { span: 6 } },
+        { key: 'Depth (m)', label: 'Depth (m)', align: 'right', phone: { order: 1 } },
+        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right',
+          phone: { order: 1 } },
+        { key: 'Water', label: 'Water', phone: { span: 12, order: 2 } },
+        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right', phone: { order: 1 } },
       ], C.portfolioRows(summaries), {
+        stack: true,
         rowClass: function (row, i) {
           return C.classifyStatus(summaries[i]) === 'dry' ? 'row-bad' : '';
         },
@@ -8884,7 +9331,10 @@
       if (section.key !== 'cards' && section.key !== 'checks') return;
       section.tables.forEach(function (table) {
         body.push(el('p.muted', table.caption));
-        body.push(S.table(table.header, table.rows));
+        body.push(S.table(table.header, table.rows, { stack: true,
+          phone: table.header.map(function (_, i) {
+            return i ? { span: 6 } : { span: 12, bare: true };
+          }) }));
       });
     });
     body.push(el('div.btn-row', [
@@ -9205,7 +9655,9 @@
             'a Guide for Water Well Drilling Enterprises".'),
           el('li', 'RWSN/UNICEF "Supervising Water Well Drilling" and ' +
             '"Professional Water Well Drilling".'),
-          el('li', 'geoBoundaries administrative boundaries (CC BY 4.0).'),
+          el('li', C.phrase('maps.credit_boundaries') + '.'),
+          el('li', C.phrase('maps.credit_basemap') + '.'),
+          el('li', C.phrase('maps.credit_relief') + '. ' + C.phrase('terrain.relief_picture')),
           el('li', 'BGS Africa Groundwater Atlas hydrogeology of Sierra Leone (CC BY-SA 4.0).'),
           el('li', 'USGS Geologic Map of Africa.'),
           el('li', '2015 Population and Housing Census, Statistics Sierra Leone.'),
@@ -9234,11 +9686,10 @@
           'including the Depth Spine, the Portfolio and the scanned-sheet ' +
           'reader — and its engine is held to the Python package\'s own ' +
           'numbers by a parity check that runs on the real sample workbooks.']),
-        el('p', ['Two things read differently rather than less. The PDF ' +
+        el('p', ['One thing reads differently rather than less. The PDF ' +
           'text-layer reader here works from the layout of the words on the ' +
           'page; the server version uses pdfplumber, which finds a table from ' +
-          'the rules drawn around it. And the sign-off ledger on the Depth ' +
-          'Spine is kept in the project file rather than in a session.']),
+          'the rules drawn around it.']),
         /* and what of the terrain is not here, which "every page" would hide */
         el('p', C.phrase('terrain.python_only')),
         el('p', C.phrase('terrain.not_in_reports')),
@@ -9626,28 +10077,11 @@
     ], { note: 'Photos stay on this machine and travel inside the project file.' });
   }
 
-  /* Which Depth Spine decisions belong in which report.
-   *
-   * The sign-off card tells the analyst what accepting writes to; this is the
-   * other half of that promise. A design decision certifies the yield and the
-   * construction, so it belongs in the completion and pumping-test reports; a
-   * quality decision certifies the verdict the handover carries; a costing
-   * decision certifies the price. */
-  var SIGN_OFF_REPORTS = {
-    completion: [['design', 'Design and safe yield']],
-    pumping: [['design', 'Design and safe yield']],
-    quality: [['quality', 'Water quality verdict']],
-    handover: [['design', 'Design and safe yield'],
-      ['quality', 'Water quality verdict']],
-    costing: [['costing', 'Price to client']],
-  };
-
+  /* The decisions signed on the Depth Spine that a report prints, beside the
+   * figures it prints them with. */
   function signOffFor(kind) {
-    var ledger = spineLedger();
-    return (SIGN_OFF_REPORTS[kind] || []).map(function (pair) {
-      var record = ledger[pair[0]];
-      return record ? Object.assign({ label: pair[1] }, record) : null;
-    }).filter(Boolean);
+    return C.signOffLines(kind, spineLedger(), { design: derived.design, analysis: derived.analysis,
+      assessment: derived.assessment, estimate: derived.estimate });
   }
 
   /* Build and download a report, rasterising the on-screen figures so the
@@ -9779,6 +10213,44 @@
       store.set('asset', asset);
     }
     return record;
+  }
+
+  /* The asset record, the documents issued and the identifier typed for the
+   * handover sheet are one borehole's. They stayed when another hole's log was
+   * loaded, whose handover sheet and record then had the last one's
+   * identifier. They are put away under their hole, as its design is
+   * (takeHole), and come back with its log. A log that puts the borehole where
+   * a record says it is, is of that borehole, corrected. The desktop app's
+   * take_records does the same. */
+  function takeRecords() {
+    var log = derived.log, hole = C.holeKey(log);
+    if (!log || hole === C.holeKey({ site: {} })) return;
+    var held = store.get('records') || {}, others = Object.assign({}, held.others);
+    var asset = store.get('asset') || null, handover = store.get('handover') || {}, id = '';
+    var placed = log.site && S.isNum(log.site.easting) && S.isNum(log.site.northing);
+    try { id = C.mintAssetId(placed ? log.site : store.get('site')); } catch (e) { /* no position: no identifier */ }
+    if (held.hole && held.hole !== hole && !(id && asset && asset.asset_id === id)) {
+      others[held.hole] = { asset: asset, issued: store.get('issued') || [], assetId: handover.assetId || '' };
+      var key = [hole].concat(Object.keys(others)).filter(function (k) {
+        var kept = Object.prototype.hasOwnProperty.call(others, k) ? others[k] : null;
+        return kept && (k === hole || (id && kept.asset && kept.asset.asset_id === id));
+      })[0];
+      var own = key === undefined ? {} : others[key];
+      delete others[key];
+      store.set('asset', own.asset || null);
+      store.set('issued', C.cleanIssueRecords(own.issued || []));
+      store.set('handover', Object.assign({}, handover, { assetId: own.assetId || '' }));
+    }
+    store.set('records', { hole: hole, others: others });
+  }
+
+  /* The issue records of every borehole of this project, for a document that
+   * is checked against them: those in hand, and those put away. */
+  function heldIssueRecords() {
+    var others = (store.get('records') || {}).others || {};
+    return Object.keys(others).reduce(function (all, hole) {
+      return all.concat(C.issueRecordsOf(others[hole]));
+    }, C.issueRecordsOf({ issued: store.get('issued') || [], asset: store.get('asset') }));
   }
 
   function reportReadiness(kind) {
@@ -9918,6 +10390,23 @@
     return widest / 1000.0;
   }
 
+  /* The borehole sheet as both drilling reports carry it: named for what it
+   * is and for the borehole, with who had it drilled, who drilled it and how,
+   * and the pump on record (design/drawing.py sheet_heading). It went out with
+   * none of them, and with a handpump whatever pump was recorded. */
+  function designSheetFigure(site) {
+    var design = derived.design, log = derived.log;
+    var place = site || {};
+    var reference = (log && log.borehole_ref) || '';
+    return charts.boreholeDesign(design, log, {
+      title: (design.as_built ? 'As-built borehole record' : 'Borehole design') +
+        (place.community ? ' - ' + place.community : '') + (reference ? ' (' + reference + ')' : ''),
+      header_pairs: [['Client', place.client], ['Contractor', place.contractor],
+        ['Method', log && log.drilling_method], ['Status', log && log.status]],
+      pump_type: store.get('handover.pumpType') || '',
+    });
+  }
+
   /* The study-area map that opens the Python geophysical report, with the
    * caption reporting/geophysical.py gives it. The browser drew this map for
    * the Site page but no report carried it, so the browser's geophysical
@@ -9931,34 +10420,24 @@
     /* worded from what the map actually carries: the soundings with a
      * position, the star only where the ranking gives one and the point has
      * a position to draw it at */
+    var beyond = JSON.parse(node.getAttribute('data-beyond') || '[]');
     var marked = (interpretations || []).filter(function (interp) {
-      return !!soundingLatLon(interp);
+      return !!soundingLatLon(interp) && beyond.indexOf(interp.sounding_id) < 0;
     }).map(function (interp) { return interp.sounding_id; });
     var ves = config().ves;
     var leaders = C.assessSiting(interpretations || [], ves).slice(0, 2)
       .map(function (r) { return r.sounding_id; });
     var caption = C.studyAreaCaption(site.community || 'the project area', marked,
-      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations));
+      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node), beyond);
     var spread = surveySpreadKm(interpretations);
     if (spread > 5.0) {
       caption += ' The survey points are up to ' + C.pyFixed(spread, 1) +
         ' km apart, which is unusually far for one site; the positions should ' +
         'be checked against the field notes.';
     }
-    caption += ' Boundaries from geoBoundaries (CC BY 4.0).';
+    caption += ' ' + studyAreaSources(node);
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
-
-  /* The captions of the four subsurface maps and the pseudo-section are the
-   * engine's, written from what each figure shows (C.subsurfaceCaption,
-   * C.pseudosectionCaption), as reporting/geophysical.py writes them. This
-   * one is fixed in both engines. */
-  var GEOELECTRIC_SECTION_CAPTION = 'Interpreted geoelectric section along the ' +
-    'traverse, with the soundings at their surveyed spacing rather than evenly ' +
-    'spaced and drawn to the depth of investigation. Colour is layer ' +
-    'resistivity; the dashed lines correlate boundaries between neighbouring ' +
-    'soundings within reach of each other and are an interpretation, not a ' +
-    'measured contact.';
 
   /* A figure the chart layer returned nothing for, with no reason from the
    * engine, is a defect in the drawing rather than a refusal the survey
@@ -9977,10 +10456,13 @@
    * map. What could not be drawn is carried back with it: the reason is
    * usually a GPS position nobody recorded, which a reviewer can ask for,
    * and a figure missing without a word reads as "the survey did not attempt
-   * this". Returns null where the Python writes no section at all: with
-   * fewer than two positioned soundings there is nothing to say about the
-   * ground between them. `profileRefusal` is why the ground profile of
-   * section 3 was not drawn, listed first as the Python lists it.
+   * this". The captions of the maps and the pseudo-section are the engine's,
+   * written from what each figure shows (C.subsurfaceCaption,
+   * C.pseudosectionCaption), and the section's is shared text. Returns null
+   * where the Python writes no section at all: with fewer than two positioned
+   * soundings there is nothing to say about the ground between them.
+   * `profileRefusal` is why the ground profile of section 3 was not drawn,
+   * listed first as the Python lists it.
    *
    * Every interpretation goes to the maps and the section, positioned or
    * not: the engine places them in one zone, and a refusal can then say
@@ -10010,7 +10492,7 @@
     svg = section.reason ? null : charts.geoelectricSection(section);
     if (svg) {
       made.push({ image: await charts.toPng(svg),
-        caption: GEOELECTRIC_SECTION_CAPTION });
+        caption: C.phrase('ves.section_caption') });
     } else {
       notDrawn.push('geoelectric section: ' + figureRefusal(section.reason));
     }
@@ -10056,6 +10538,12 @@
    * no wording for that here which would not read as a refusal the survey
    * earned. */
   async function suitabilityMapFigure(interpretations) {
+    var map = suitabilityMapNode(interpretations);
+    return map && { image: await charts.toPng(map.svg), caption: map.caption };
+  }
+
+  /* The map itself, {svg, caption}, which the soundings page shows too. */
+  function suitabilityMapNode(interpretations) {
     var site = store.get('site') || {};
     var data = C.suitabilityMapData(interpretations, {
       ves: config().ves,
@@ -10069,14 +10557,16 @@
     var svg = charts.suitabilityMap(data);
     if (!svg) return null;
     /* the caption travels with the figure because it is a claim about this
-     * figure: whether a star marks the target, and whether the colour between
-     * the pegs is interpolated ground or no ground at all */
-    return { image: await charts.toPng(svg), caption: data.caption };
+     * figure: whether a star marks the target, whether the colour between the
+     * pegs is interpolated ground or no ground at all, and whether the pegs
+     * have more than their names beside them */
+    return { svg: svg, caption: !svg.querySelector('[data-labels="names"]') ? data.caption
+      : C.suitabilityMapCaption(Object.assign({ names_only: true }, data.state)) };
   }
 
   /* The ground surface along the traverse, from the level the crew recorded
    * at each sounding: reporting/geophysical.py _ground_profile_figure, drawn
-   * with mapping/terrain.py plot_ground_profile.
+   * with mapping/subsurface.py ground_profile_along_traverse.
    *
    * Returns {figure, refusal}. Omitted in silence where the Python omits it -
    * fewer than two soundings carrying a position and an elevation, so there
@@ -10109,8 +10599,25 @@
     ]);
   }
 
+  /* What a report is made of. A result worked out again is a new object, and
+   * what is typed is compared by what it says. */
+  function reportMadeOf() {
+    return [derived.log, derived.test, derived.analysis, derived.sample, derived.assessment,
+      derived.design, derived.estimate, derived.programme, derived.interpretations].concat(
+      ['site', 'config', 'spine.ledger', 'handover', 'supervision', 'seasonal', 'ves', 'overrides']
+        .map(function (key) { return JSON.stringify(store.get(key)); }));
+  }
+
+  /* A report takes some seconds, and the rest of the app is live meanwhile: a
+   * screen moved on another page was drawn in it above the signature of the
+   * design before. Such a report goes to nobody. It is made again of what
+   * there is now, or not at all where another project was opened. */
   async function buildReport(kind, extra, node) {
     var host = node ? node.closest('.card') : $('#page-host');
+    var project, madeOf, overtaken = false;
+    function changed() {
+      return reportMadeOf().some(function (part, i) { return part !== madeOf[i]; });
+    }
     /* the document writer, and the maps every report opens on; the page has
      * usually loaded the rest already, but a report can be asked for from
      * anywhere */
@@ -10126,6 +10633,8 @@
     charts.usePrintPalette(true);
     try {
       await S.withBusy(host, 'Building the report…', async function () {
+        project = store.state;
+        madeOf = reportMadeOf();
         var cfg = config();
         var context = {
           style: cfg.style, site: store.get('site'),
@@ -10135,9 +10644,18 @@
         };
         /* every report opens on where it is; the three reports that argue
          * from the ground carry the aquifer and geology setting too */
-        context.areaNote = areaNote();
-        context.areaMaps = await areaFigures(
-          kind === 'geophysical' || kind === 'completion' || kind === 'handover');
+        var setting = async function () {
+          context.site = store.get('site');
+          context.areaNote = areaNote();
+          context.areaMaps = await areaFigures(
+            kind === 'geophysical' || kind === 'completion' || kind === 'handover',
+            kind === 'geophysical' ? null : []);
+        };
+        /* the report on a test or a sample is about the place its sheet names,
+         * which may be another hole's than the log in hand */
+        var elsewhere = kind === 'pumping' ? placeOfAnother(derived.test)
+          : kind === 'quality' ? placeOfAnother(derived.sample) : null;
+        await (elsewhere ? withSite(elsewhere, setting) : setting());
         if (kind === 'pumping' && derived.analysis) {
           context.seasonal = currentSeasonal(derived.analysis);
         }
@@ -10154,6 +10672,8 @@
            * beside its own figures showing the Bullom Group and an
            * intergranular aquifer. */
           context.geologyNote = C.geologyParagraph(context.site, siteLatLon());
+          context.prospectsNote = C.groundProspects(siteLatLon());
+          context.onSediment = C.onSediment(siteLatLon());
           for (var i = 0; i < derived.inversions.length; i++) {
             var result = derived.inversions[i];
             /* off the interpretation, which was pushed with this inversion; a
@@ -10165,7 +10685,8 @@
             figures.push({
               soundingId: id,
               image: await charts.toPng(charts.vesCurve(result, { hover: false,
-                fan: sampled ? sampled.fan_curves : null })),
+                fan: sampled ? sampled.fan_curves : null,
+                sounding: derived.soundings.find(function (s) { return s.sounding_id === id; }) })),
               caption: 'Sounding curve and fitted model for ' + id +
                 (sampled ? '. ' + C.modelRangeCaption(sampled) : ''),
             });
@@ -10183,7 +10704,7 @@
               soundingId: id,
               image: await charts.toPng(charts.layeredModel(result.model, {
                 maxDepth: C.modelDepthM(result.model, doi),
-                investigationDepth: doi,
+                investigationDepth: doi, interpretation: derived.interpretations[i],
                 fan: sampled ? sampled.fan : null, drillBand: drillBand,
               })),
               caption: 'Layered earth model for ' + id + ', drawn ' +
@@ -10272,17 +10793,19 @@
           builder = await docx.geophysicalReport(context);
 
         } else if (kind === 'completion') {
-          if (!derived.design) throw new Error('There is no borehole design yet.');
-          /* tagged design: true so the writer finds it whatever its caption;
-           * a drawing the rules generated is not captioned as-built */
-          figures.push({
-            image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log)),
-            caption: derived.design.as_built
-              ? 'As-built borehole record with lithology and construction columns.'
-              : 'Borehole construction design generated from the drilling log, ' +
-                'with lithology and construction columns.',
-            widthCm: 12, design: true,
-          });
+          if (!derived.design && !derived.log) {
+            throw new Error('There is no drilling log and no borehole design yet.');
+          }
+          /* tagged design: true, so that the writer finds it and captions it
+           * by who placed the screens. The width is the one it is laid out
+           * at, which is what its lettering is sized for: at 12 cm the
+           * driller's words printed at 5 point */
+          if (derived.design) {
+            figures.push({
+              image: await charts.toPng(designSheetFigure(context.site)),
+              widthCm: 16, design: true,
+            });
+          }
           GWT.imageSlot.collect(store.get('photos.completion'), 'completion')
             .forEach(function (photo) {
               figures.push({ image: photo, caption: photo.caption, widthCm: 12 });
@@ -10317,6 +10840,10 @@
           var recFig = charts.recovery(derived.analysis, { hover: false });
           if (recFig) figures.push({ image: await charts.toPng(recFig),
             caption: 'Theis recovery analysis' });
+          var stepCurves = charts.stepDrawdown(derived.test, { hover: false });
+          if (stepCurves) figures.push({ image: await charts.toPng(stepCurves),
+            caption: 'Step drawdown curves' +
+              (C.hasDischarge(derived.test) ? '' : ' (discharge pending)') });
           var stFig = charts.stepTest(derived.analysis);
           if (stFig) figures.push({ image: await charts.toPng(stFig),
             caption: 'Step drawdown analysis' });
@@ -10418,15 +10945,10 @@
 
         } else if (kind === 'handover') {
           if (derived.design) {
-            /* an as-built diagram only when the log records the screens
-             * installed; otherwise the design the rules generated */
+            /* captioned by the writer, as in the completion report */
             figures.push({
-              image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log)),
-              caption: derived.design.as_built
-                ? 'As-built borehole diagram.'
-                : 'Borehole construction design generated from the drilling log; ' +
-                  'the log records no casing string, so this is not an as-built record.',
-              widthCm: 11, design: true,
+              image: await charts.toPng(designSheetFigure(context.site)),
+              widthCm: 16, design: true,
             });
           }
           GWT.imageSlot.collect(store.get('photos.handover'), 'handover')
@@ -10456,20 +10978,31 @@
           builder = await docx.handoverReport(context);
         }
 
+        var reportBytes = await builder.build();
+        if (store.state !== project || changed()) throw new Error('the project changed meanwhile.');
+
         var filename = S.slug(siteLabel()) + '_' + kind + '_report.docx';
-        /* saved first: the builder has no record until it has built the document */
-        var reportBytes = await builder.save(filename);
+        S.download(filename, reportBytes,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         recordIssue(builder.record, filename, reportBytes);
         /* what the report predicts goes into the ledger as it is issued */
         if (kind === 'geophysical') recordSurveyPredictions();
         S.toast(savedWords(filename, builder.record), 'ok');
       });
     } catch (e) {
-      S.toast('Could not build the report: ' + e.message, 'error');
-      console.error(e);
+      /* a design that is gone halfway fails in its own words */
+      if (madeOf && store.state !== project) {
+        S.toast('Could not build the report: another project was opened meanwhile.', 'error');
+      } else if (madeOf && changed()) {
+        overtaken = true;
+      } else {
+        S.toast('Could not build the report: ' + e.message, 'error');
+        console.error(e);
+      }
     } finally {
       charts.usePrintPalette(false);
     }
+    if (overtaken) await buildReport(kind, extra, node);
   }
 
   /* --- the desk study (PLAN.md step 4.4) ------------------------------------
@@ -10543,7 +11076,8 @@
             config: config(),
           });
         var context = { style: config().style, content: content, areaNote: areaNote(),
-          areaMaps: await areaFigures(true), figures: await deskStudyFigures(session),
+          areaMaps: await areaFigures(true, waterPointMarks(siteLatLon())),
+          figures: await deskStudyFigures(session),
           issue: issueFor('desk_study') };
         var builder = GWT.docx.deskStudyReport(context);
         /* saved first: the builder has no record until it has built the document */
@@ -10570,7 +11104,7 @@
     bundle: /** @type {Uint8Array|null} */ (null) };
 
   function verifyRecords() {
-    var held = C.issueRecordsOf({ issued: store.get('issued') || [], asset: store.get('asset') });
+    var held = heldIssueRecords();
     verifySession.files.forEach(function (file) { held = held.concat(file.records); });
     var records = C.cleanIssueRecords(held);
     /* none held and no file added: nothing was given to check against */
@@ -10829,7 +11363,12 @@
     navigator.serviceWorker.register('sw.js').then(function (reg) {
       /* Once it controls the page the app is on disk; say so where the user
        * is deciding whether to trust it in the field. */
-      navigator.serviceWorker.ready.then(refreshInstallCard);
+      navigator.serviceWorker.addEventListener('controllerchange', refreshInstallCard);
+      navigator.serviceWorker.ready.then(function (ready) {
+        /* A page that was on its way while the worker took over is not among
+         * those it claimed, and has to ask (sw.js). */
+        if (!offlineReady() && ready.active) ready.active.postMessage('claim');
+      });
       reg.addEventListener('updatefound', function () {
         var incoming = reg.installing;
         if (!incoming) return;
@@ -10912,7 +11451,7 @@
     var strandedKey = '';
     if (from) {
       /* a mirrored session may predate a field being added */
-      var merged = Object.assign(blankState(), store.state);
+      var merged = Object.assign(blankState(), { hole: null }, store.state);
       /* An earlier build wrote the key into localStorage with the rest of the
        * session. Without this sweep it would be re-hydrated forever. */
       if (merged.extraction && merged.extraction.apiKey) {

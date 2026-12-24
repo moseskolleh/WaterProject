@@ -16,6 +16,7 @@ import streamlit as st
 import yaml
 
 from groundwater.bundle import verify_evidence_bundle
+from groundwater.depth_spine.kept import KEPT, clean_kept
 from groundwater.registry import trim_field
 from groundwater.text import phrase, phrase_table
 from groundwater.verification import (
@@ -35,6 +36,7 @@ def _records(files) -> tuple[list | None, int]:
     read."""
     held = issue_records_of({"issued": st.session_state.get("issued_documents") or [],
                              "asset": st.session_state.get("asset_record")})
+    held += _put_away(st.session_state.get(KEPT))
     unread = 0
     for upload in files or []:
         try:
@@ -45,9 +47,15 @@ def _records(files) -> tuple[list | None, int]:
         if not isinstance(payload, dict):
             unread += 1
             continue
-        held += issue_records_of(payload)
+        held += issue_records_of(payload) + _put_away(payload.get("depth_spine"))
     records = clean_issue_records(held)
     return (records if records or files else None), unread
+
+
+def _put_away(kept) -> list[dict]:
+    """The records of the documents issued about a borehole that is not the
+    one in hand (:func:`groundwater.depth_spine.kept.take_records`)."""
+    return [record for entry in clean_kept(kept).values() for record in issue_records_of(entry)]
 
 
 def _result(report: dict, name: str) -> None:

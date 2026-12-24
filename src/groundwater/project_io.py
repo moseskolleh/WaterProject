@@ -24,8 +24,13 @@ Procurement page, its lines, what was measured against them and the
 variation orders, as the Streamlit app's tables hold them; and ``works``:
 what the project records of its contractor's work, for the Portfolio
 page's contractor scorecards (:func:`groundwater.scorecards.works_record`),
-which both apps write alike. Like the cache, each is a key a toolkit that
-predates it ignores.
+which both apps write alike; and ``depth_spine``: where the analyst moved
+the screens on the Depth Spine and the decisions signed there, by borehole,
+with what was typed for a borehole that is no longer the one in hand
+(:mod:`groundwater.depth_spine.kept`); and ``sheets_away`` and
+``pump_discharges``: the pumping tests and the water samples that went with
+such a borehole, and the discharges typed for its test. Like the cache, each
+is a key a toolkit that predates it ignores.
 """
 
 from __future__ import annotations
@@ -39,29 +44,45 @@ from .ledger import clean_ledger
 from .verification import clean_issue_records
 
 # session-state key prefixes that hold saveable manual inputs. "q_" holds
-# pumping-test step discharges and "design_" the borehole-design static water
-# level, both needed to recompute the analyses from the saved data files.
+# pumping-test step discharges, "design_" the borehole-design static water
+# level and "seasonal_" the month of the test and the swing of the water table,
+# all needed to recompute the analyses and the design from the saved data files.
 PERSIST_PREFIXES = (
-    "org_", "meta_", "chk_", "rmk_", "cost_", "fx_", "ho_", "wiz_", "q_", "design_", "proc_",
+    "org_", "meta_", "chk_", "rmk_", "cost_", "fx_", "ho_", "wiz_", "q_", "design_", "seasonal_",
+    "proc_",
 )
 
 # Loading a project replaces the working state, so everything belonging to the
 # outgoing project has to go first - not just the values the file restores.
 # Missing one is silent and expensive: a file left in a file_uploader outlives
 # the src_* entry it produced and is read again on the next render, putting the
-# previous borehole's readings into the loaded project's reports.
+# previous borehole's readings into the loaded project's reports. A value the
+# file leaves out is left out of the project too: a village saved without a
+# position took the last village's, with its maps and its district. The one
+# prefix of PERSIST_PREFIXES not here is "org_", which is the user's own.
 RESET_ON_LOAD_PREFIXES = (
     "src_",      # stored data sources, replaced by the file's own
+    "meta_",     # the site details in the sidebar
+    "latlon_",   # ...and the degrees waiting there to be converted
     "q_",        # pumping-test step discharges
+    "seasonal_",  # the test's month and annual swing
+    "design_",   # the static water level the hole is designed for
+    "cost_",     # the costing and programme inputs, and the estimate made from them
+    "fx_",       # supervision field acceptance checks
     "chk_",      # supervision answers
     "rmk_",      # supervision remarks
     "chkw_",     # ...and the radios that display them
     "rmkw_",
+    "ho_",       # the handover's committee, texts and sheet
+    "wiz_",      # the guided start
+    "ovr_",      # the form that issues a report on override...
+    "_override_",  # ...and who issued which, on what grounds
     "upload_",   # file_uploader widgets, which outlive their src_ entry
     "sample_",   # bundled-sample pickers, likewise
     "dem_",      # the elevation model's uploader and the files it keeps
     "terrain_",  # its declared source, the terrain settings and figures
     "proc_",     # the outgoing project's contract, measurements and variations
+    "spine_",    # its screens and signatures on the Depth Spine, and the boxes that edit them
 )
 # asset_record belongs to the outgoing borehole. Left behind, the incoming
 # project would inherit somebody else's identifier and maintenance history.
@@ -77,15 +98,16 @@ RESET_ON_LOAD_PREFIXES = (
 # An elevation model is not saved in a project, so left behind it would draw
 # the incoming site's topographic map from tiles of somewhere else, credited
 # as though they were its own. The ledger of predictions and outcomes is the
-# outgoing survey's record; the incoming file brings its own.
+# outgoing survey's record; the incoming file brings its own. The hole in hand
+# is the outgoing log's: what the file has typed is of its own log, and would
+# be put away as the outgoing hole's. So would its asset record.
 RESET_ON_LOAD_KEYS = (
-    "design_swl", "asset_record", "inversion_cache", "sup_evidence", "prediction_ledger",
+    "asset_record", "inversion_cache", "sup_evidence", "prediction_ledger",
     "issued_documents",
     "ledger_drilled_pick",
-    # the community handover sheet's hours and plate identifier: another
-    # project's would print the wrong borehole's number on this one's sheet;
-    # and its language, which is that community's
-    "ho_sheet_hours", "ho_sheet_asset", "ho_sheet_language",
+    "hole_in_hand", "site_hole", "asset_hole", "asset_draft",
+    "pump_test_in_hand", "pump_discharges", "sheets_away",
+    "rates_overrides", "programme_estimate",
     "topo_path", "topo_source", "topo_report", "topo_inputs", "terrain_result", "profile_path",
     "map_paths", "subsurface_paths", "section_path", "pseudosection_path",
     "traverse", "geolibre_path", "geolibre_area", "geolibre_layers",
@@ -152,6 +174,21 @@ def _decode_source(stored: dict) -> dict | None:
     if stored.get("sample"):
         return {"sample": str(stored["sample"])}
     return None
+
+
+def _discharges(held) -> dict[str, dict[str, float]]:
+    """The discharges typed for the pumping tests that are not the one in
+    hand, by test; the one in hand has its own under ``q_*``."""
+    out: dict[str, dict[str, float]] = {}
+    for test, boxes in held.items() if isinstance(held, dict) else ():
+        typed = {
+            str(box): float(q) for box, q in (boxes.items() if isinstance(boxes, dict) else ())
+            if str(box).startswith("q_") and isinstance(q, (int, float)) and not isinstance(q, bool)
+            and math.isfinite(q) and q > 0
+        }
+        if typed:
+            out[str(test)] = typed
+    return out
 
 
 def committee_records(data) -> list[dict]:
@@ -307,7 +344,7 @@ def serialize_project(session: dict, version: str) -> bytes:
         # ignores rather than a new schema
         payload["evidence"] = evidence
     procurement = _procurement(session.get("proc_contract_lines"), session.get("proc_measured"),
-                               session.get("proc_variations"))
+                               session.get("proc_variations"), session.get("proc_contract_decision"))
     if procurement:
         payload["procurement"] = procurement
     from .scorecards import clean_works
@@ -315,7 +352,33 @@ def serialize_project(session: dict, version: str) -> bytes:
     works = clean_works(session.get("works_record"))
     if works is not None:
         payload["works"] = works
+    discharges = _discharges(session.get("pump_discharges"))
+    if discharges:
+        payload["pump_discharges"] = discharges
+    from .depth_spine.kept import KEPT, clean_kept
+
+    kept = clean_kept(session.get(KEPT))
+    if kept:
+        payload["depth_spine"] = kept
+    # the pumping tests and the water samples that went with the hole they
+    # name, which are in no box while another hole's log is in hand
+    away = [{"hole": list(hole), "sources": {key: _encode_source(source) for key, source in files.items()}}
+            for hole, files in (session.get("sheets_away") or {}).items() if files]
+    if away:
+        payload["sheets_away"] = away
     return yaml.safe_dump(payload, sort_keys=True).encode("utf-8")
+
+
+def _sheets_away(value) -> dict:
+    """The sheets a file holds for holes that were not in hand when it was
+    saved, by the names of the hole; an entry that is not one is left out."""
+    away = {}
+    for entry in value if isinstance(value, list) else []:
+        hole, files = (entry.get("hole"), entry.get("sources")) if isinstance(entry, dict) else (None, None)
+        if isinstance(hole, list) and len(hole) == 2 and isinstance(files, dict):
+            read = {str(key): _decode_source(stored) for key, stored in files.items()}
+            away[str(hole[0]), str(hole[1])] = {key: source for key, source in read.items() if source}
+    return {hole: files for hole, files in away.items() if files}
 
 
 def _rows(value) -> list[dict]:
@@ -342,16 +405,21 @@ def _rows(value) -> list[dict]:
     return out
 
 
-def _procurement(lines, measured, variations) -> dict:
+def _procurement(lines, measured, variations, decision) -> dict:
     """The contract awarded on the Procurement page as the Streamlit app
-    keeps it (``proc_contract_lines``, ``proc_measured`` and
-    ``proc_variations``): its lines, what was measured and the variation
-    orders, or {} where none was awarded. A file's block is cleaned the same
-    way on the way in as a session's on the way out."""
+    keeps it (``proc_contract_lines``, ``proc_measured``,
+    ``proc_variations`` and ``proc_contract_decision``): its lines, what was
+    measured, the variation orders and the price signed for it, if one was,
+    or {} where none was awarded. A file's block is cleaned the same way on
+    the way in as a session's on the way out."""
+    from .depth_spine.kept import clean_record
+
     clean = _rows(lines)
     if not clean:
         return {}
-    return {"lines": clean, "measured": _rows(measured), "variations": _rows(variations)}
+    signed = clean_record("costing", decision)
+    return {"lines": clean, "measured": _rows(measured), "variations": _rows(variations),
+            **({"decision": signed} if signed else {})}
 
 
 def _evidence(value) -> dict:
@@ -400,7 +468,8 @@ def deserialize_project(raw: bytes) -> dict:
 
     Raises ValueError if the bytes are not a valid project file. The returned
     dict may include ``rates_overrides`` (dict) and ``committee`` (list of
-    dict rows) alongside the scalar input keys.
+    dict rows) alongside the scalar input keys, and has ``unread`` where the
+    file holds inputs and none of them is this app's.
     """
     try:
         payload = yaml.safe_load(raw.decode("utf-8"))
@@ -434,11 +503,24 @@ def _updates_from_payload(payload: dict) -> dict:
             value, (str, int, float, bool)
         ):
             updates[str(key)] = value
+    # a hand-edited file can carry a month or a swing the page has no place for
+    month, swing = updates.pop("seasonal_month", None), updates.pop("seasonal_range", None)
+    if month in range(13):
+        updates["seasonal_month"] = int(month)
+    if isinstance(swing, (int, float)) and 0 <= swing <= 30:
+        updates["seasonal_range"] = float(swing)
+    # The browser app keeps the inputs and the data files in a form of its
+    # own, under the same key. Its file is read for the tables that pool
+    # projects; as the project in hand it would be an empty one.
+    unread = bool(payload["state"]) and not updates and not payload.get("sources")
+
     # supervision answers saved before the checklist CSV carried stable ids
     # are keyed by position; carry them onto the questions they answered
     from .supervision.checklists import migrate_response_keys
 
     updates = migrate_response_keys(updates)
+    if unread:
+        updates["unread"] = True
     if warnings:
         updates["warnings"] = warnings
 
@@ -484,8 +566,8 @@ def _updates_from_payload(payload: dict) -> dict:
         updates["evidence"] = evidence
 
     held = payload.get("procurement")
-    procurement = _procurement(held.get("lines"), held.get("measured"), held.get("variations")) \
-        if isinstance(held, dict) else {}
+    procurement = _procurement(held.get("lines"), held.get("measured"), held.get("variations"),
+                               held.get("decision")) if isinstance(held, dict) else {}
     if procurement:
         updates["procurement"] = procurement
 
@@ -494,6 +576,20 @@ def _updates_from_payload(payload: dict) -> dict:
     works = clean_works(payload.get("works"))
     if works is not None:
         updates["works"] = works
+
+    discharges = _discharges(payload.get("pump_discharges"))
+    if discharges:
+        updates["pump_discharges"] = discharges
+
+    from .depth_spine.kept import KEPT, clean_kept
+
+    kept = clean_kept(payload.get("depth_spine"))
+    if kept:
+        updates[KEPT] = kept
+
+    away = _sheets_away(payload.get("sheets_away"))
+    if away:
+        updates["sheets_away"] = away
 
     # always, so a loaded project never keeps the outgoing one's ledger; a
     # hand-edited entry is dropped or blanked, not raised

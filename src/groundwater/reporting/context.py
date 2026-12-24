@@ -9,18 +9,25 @@ from __future__ import annotations
 
 import math
 import re
+from collections import OrderedDict
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
+from threading import Lock
+from typing import Any
 
 from ..config import HouseStyle
-from ..ingestion.checks import district_label
+from ..ingestion.checks import district_label, outside_country_note
 from ..mapping import (
     area_window,
+    on_known_ground,
     plot_admin_map,
     plot_geological_map,
     plot_hydrogeology_map,
     plot_study_area_map,
 )
 from ..models import SiteMetadata
+from ..text import phrase
 from ..utils import sum_in_order
 
 
@@ -92,6 +99,46 @@ def study_area_radius_km(site: SiteMetadata | None, points: list[dict] | None,
     return float(min(max(STUDY_AREA_RADIUS_KM, needed), ceiling_km))
 
 
+def study_area_sources(drawn: dict[str, Any]) -> str:
+    """Whose data is on the study area map, for its caption."""
+    if drawn.get("boundaries", True):
+        return phrase("maps.caption_sources")
+    return phrase("maps.caption_sources_no_boundary")
+
+
+#: The maps drawn last, by all that they were drawn from, and how many are kept.
+_DRAWN: OrderedDict[tuple, tuple[bytes, dict[str, Any]]] = OrderedDict()
+_MAPS_KEPT = 12
+_KEEPING = Lock()
+
+
+def _map_file(path: Path, plot: Callable, site: SiteMetadata,
+              drawn: dict[str, Any] | None = None, **how) -> Path:
+    """One map, in its file.
+
+    The reports of a project carry the same maps, and each takes a second or
+    more to draw. One that was just drawn, by the same function of the same
+    site in the same way, is written again. ``drawn``, where the function
+    takes one, is told what it was told then.
+    """
+    key = (plot, repr(site), repr(sorted(how.items())))
+    with _KEEPING:
+        held = _DRAWN.pop(key, None)
+    if held is None:
+        told: dict[str, Any] = {}
+        plot(site, path=path, **how, **({} if drawn is None else {"drawn": told}))
+        held = (path.read_bytes(), told)
+    else:
+        path.write_bytes(held[0])
+    with _KEEPING:
+        _DRAWN[key] = held
+        while len(_DRAWN) > _MAPS_KEPT:
+            _DRAWN.popitem(last=False)
+    if drawn is not None:
+        drawn.update(held[1])
+    return path
+
+
 def context_map_figures(
     site: SiteMetadata | None,
     figures_dir: str | Path,
@@ -99,6 +146,8 @@ def context_map_figures(
     local_radius_km: float = 40.0,
     points: list[dict] | None = None,
     mark_site: bool = True,
+    drawn: dict[str, Any] | None = None,
+    detail: bool = True,
 ) -> dict[str, Path]:
     """Generate the context maps for a site.
 
@@ -107,14 +156,15 @@ def context_map_figures(
     say so in their titles - the area is still worth mapping, and a
     report about a place that shows no map of it is worse than one whose
     map is a district rather than a point. Only a project that records
-    neither a position nor an area gets nothing.
+    neither a position nor an area gets nothing. A position off the bundled
+    ground, which is a zone typed wrongly, gets the location map alone.
 
     Returns paths keyed ``study_area``, ``admin``, ``geology`` and
-    ``hydrogeology``. :func:`groundwater.mapping.area_window` gives the
-    window they cover. The maps are redrawn on every build. They are
-    cheap, and a map that was left on disk by an earlier run is a map of
-    what the project used to say: reusing it is the one way this function
-    can be wrong.
+    ``hydrogeology``, the last two only with ``detail``.
+    :func:`groundwater.mapping.area_window` gives the window they cover. A
+    map that was left on disk by an earlier run is a map of what the
+    project used to say, and is never used: reusing it is the one way this
+    function can be wrong.
 
     ``study_area`` is the one a reader needs first and the one these
     reports had no equivalent of: the national location map answers
@@ -125,7 +175,9 @@ def context_map_figures(
 
     ``points`` are overlays for the study area map, as dicts
     ``{lat, lon, label, kind}``: the survey points, and any water points
-    already found nearby.
+    already found nearby. ``drawn`` is told, for the caption, whether that map
+    has its ``inset`` and any of the ``boundaries``, and which points are
+    ``beyond`` its edge.
     """
     if site is None:
         return {}
@@ -136,31 +188,26 @@ def context_map_figures(
     figures.mkdir(parents=True, exist_ok=True)
     token = _map_key(window)
     out: dict[str, Path] = {}
+    if not on_known_ground(window.lon, window.lat):
+        out["admin"] = plot_admin_map(site, path=figures / f"admin_map_{token}.png", style=style)
+        return out
     study = figures / f"study_area_map_{token}.png"
-    try:
+    # area_window found a centre, so this should not fail; if the boundary
+    # layers cannot frame it the rest of the maps are still worth having, and
+    # a missing figure is better than a failed report
+    with suppress(ValueError):
         # a site with a fix is mapped at the scale its points need; an
         # area without one is mapped at the area's own size by area_window
-        plot_study_area_map(site, path=study, style=style,
-                            radius_km=study_area_radius_km(
-                                site, points, ceiling_km=min(local_radius_km, 40.0)),
-                            points=points or [], mark_site=mark_site)
-        out["study_area"] = study
-    except ValueError:
-        # area_window found a centre, so this should not happen; if the
-        # boundary layers cannot frame it the rest of the maps are still
-        # worth having, and a missing figure is better than a failed report
-        pass
-    admin = figures / f"admin_map_{token}.png"
-    plot_admin_map(site, path=admin, style=style)
-    out["admin"] = admin
-    geology = figures / f"geology_local_map_{token}.png"
-    plot_geological_map(site, path=geology, style=style,
-                        radius_km=local_radius_km)
-    out["geology"] = geology
-    hydro = figures / f"hydro_local_map_{token}.png"
-    plot_hydrogeology_map(site, path=hydro, style=style,
-                          radius_km=local_radius_km)
-    out["hydrogeology"] = hydro
+        out["study_area"] = _map_file(
+            study, plot_study_area_map, site, {} if drawn is None else drawn, style=style,
+            radius_km=study_area_radius_km(site, points, ceiling_km=min(local_radius_km, 40.0)),
+            points=points or [], mark_site=mark_site)
+    out["admin"] = _map_file(figures / f"admin_map_{token}.png", plot_admin_map, site, style=style)
+    if detail:
+        out["geology"] = _map_file(figures / f"geology_local_map_{token}.png", plot_geological_map,
+                                   site, style=style, radius_km=local_radius_km)
+        out["hydrogeology"] = _map_file(figures / f"hydro_local_map_{token}.png", plot_hydrogeology_map,
+                                        site, style=style, radius_km=local_radius_km)
     return out
 
 
@@ -197,9 +244,11 @@ def area_map_note(site: SiteMetadata | None) -> str:
     lat, lon = site.latlon
     ns = "N" if lat >= 0 else "S"
     ew = "E" if lon >= 0 else "W"
+    outside = outside_country_note(lat, lon)
     return (
         (f"The site is at {where}, " if where else "The site is at ")
         + f"{abs(lat):.5f} {ns}, {abs(lon):.5f} {ew}."
+        + (f" {outside}" if outside else "")
     )
 
 
@@ -219,8 +268,8 @@ def add_area_section(
 
     Every report carries one, because every report is about a place and
     the reader has to be able to find it. ``detail`` adds the aquifer and
-    geological setting maps as well as the locator; the geophysical and
-    handover reports want those, a payment certificate does not.
+    geological setting maps as well as the locator; a desk study wants
+    those, a payment certificate does not.
 
     Returns the figure paths, so a caller that wants to say more about
     them can. Without coordinates nothing is drawn and the paragraph
@@ -229,27 +278,28 @@ def add_area_section(
     if heading:
         rb.heading(heading, level)
     rb.paragraph(area_map_note(site), align="justify")
+    drawn: dict[str, Any] = {}
     maps = context_map_figures(site, figures_dir, style,
                                local_radius_km=local_radius_km,
-                               points=points)
+                               points=points, drawn=drawn, detail=detail)
     if not maps:
         return {}
     window = area_window(site, local_radius_km)
     where = (window.label if window is not None
              else ((site.community if site is not None else "") or "the site"))
     if "study_area" in maps:
+        inset = ", with its location in Sierra Leone inset" if drawn.get("inset") else ""
         rb.figure(
             maps["study_area"],
-            f"Study area at {where}, with its location in Sierra Leone "
-            "inset. Boundaries from geoBoundaries (CC BY 4.0).",
+            f"Study area at {where}{inset}. {study_area_sources(drawn)}",
             width_cm=14.0,
         )
     rb.figure(
         maps["admin"],
-        f"Location of {where}. Boundaries from geoBoundaries (CC BY 4.0).",
+        f"Location of {where}. {phrase('maps.caption_sources')}",
         width_cm=14.0,
     )
-    if detail:
+    if detail and "hydrogeology" in maps:
         rb.figure(
             maps["hydrogeology"],
             "Aquifer type and productivity around the site, from the BGS "

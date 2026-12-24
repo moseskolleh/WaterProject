@@ -1,13 +1,15 @@
 
   /* --- topography and terrain (PLAN.md step 4.1) ---------------------------
    *
-   * No elevation model is bundled with the app and none is downloaded, so
-   * the terrain is worked out from tiles the operator drops on the card. They
-   * are not kept with the sources a sheet is: a File costs nothing until it
-   * is read, and it is read only in the parts asked for - its directories
-   * when it is added, and the blocks the window meets when the terrain is
-   * analysed. Nothing of it is saved with the project, and another project,
-   * opened or started, or the workspace reset, drops it all (forgetTerrain).
+   * No elevation model is bundled with the app and none is downloaded (the
+   * relief behind the other maps is a coloured picture of about 1 km a cell,
+   * and nothing is calculated from it), so the terrain is worked out from
+   * tiles the operator drops on the card. They are not kept with the sources
+   * a sheet is: a File costs nothing until it is read, and it is read only in
+   * the parts asked for - its directories when it is added, and the blocks
+   * the window meets when the terrain is analysed. Nothing of it is saved
+   * with the project, and another project, opened or started, or the
+   * workspace reset, drops it all (forgetTerrain).
    */
   function blankTerrainSession() {
     return {
@@ -595,7 +597,8 @@
     });
     return itemNode('terrain', card('Topography and terrain', [
       el('p.muted', 'No elevation model is bundled with this app and none is ' +
-        'downloaded, so the terrain is worked out from tiles you supply: ' +
+        'downloaded. ' + C.phrase('terrain.relief_picture') + ' The terrain ' +
+        'is worked out from tiles you supply: ' +
         'GeoTIFF tiles (.tif) in longitude and latitude, as Copernicus GLO-30 ' +
         'and USGS EarthExplorer SRTM tiles are published and as QGIS saves a ' +
         'clip, and SRTM-format tiles (.hgt), several tiles joined into one ' +

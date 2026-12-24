@@ -80,45 +80,26 @@
     }
 
     var districts = (GWT.data.districts || []).map(function (d) { return d.district; });
+    /* Two chiefdoms are called Koya, and two Gbanti, so the table writes the
+     * district after them in brackets. With the district chosen above, the
+     * name alone is enough, and it is what a sheet and a report say. */
     var chiefdoms = (GWT.data.chiefdomDistrict || [])
       .filter(function (row) { return !site.district || row.district === site.district; })
-      .map(function (row) { return row.chiefdom; });
+      .map(function (row) { return site.district ? C.chiefdomLabel(row.chiefdom) : row.chiefdom; });
+    /* A project opened from an older file, or read off an older sheet, may
+     * carry a name that is not in today's list ("Makari Gbanti" was split in
+     * 2017). It is kept and shown as it is written: a list without it would
+     * show an empty box, as if no chiefdom had been recorded. */
+    if (site.chiefdom && chiefdoms.indexOf(site.chiefdom) < 0) chiefdoms.unshift(site.chiefdom);
 
     var latlon = siteLatLon();
     /* degrees typed into the two boxes: no position until converted */
     var degreeBoxes = C.degreesInUtmBoxes(site.easting, site.northing);
     var districtWarning = districtNote(site, latlon);
-    var mapNode = null;
-    if (mapLayers() && mapLayers().adminBoundaries) {
-      var boundaries = mapLayers().adminBoundaries.features || [];
-      var home = locatorHome(site, latlon);
-      var legendItems = [];
-      if (latlon) {
-        legendItems.push({ label: 'Project site', kind: 'diamond',
-          colour: charts.mapPalette().secondary });
-      }
-      if (home.legend) legendItems.push(home.legend);
-      legendItems.push({ label: 'other districts', colour: OTHER_FILL });
-      mapNode = charts.siteMap({
-        context: boundaries,
-        /* the bundled layer is geoBoundaries; the credit named a dataset this
-         * repository does not carry, and the map had no sea or neighbours to
-         * tell the Atlantic from unmapped ground */
-        outline: nationalOutline(mapLayers()),
-        labelContext: true,
-        contextFill: home.fill,
-        highlight: home.highlight, highlightFill: HOME_FILL,
-        highlightLabel: home.highlight.length ? home.name : '',
-        points: latlon ? [{
-          lon: latlon.lon, lat: latlon.lat, label: siteLabel(),
-          colour: charts.mapPalette().secondary, size: 6.5,
-        }] : [],
-        title: 'Site location',
-        legendItems: legendItems,
-        credit: 'District boundaries: geoBoundaries (CC BY 4.0).',
-        width: 620, height: 560,
-      });
-    }
+    var mapNode = mapLayers().adminBoundaries ? locatorNode() : null;
+    var areaNode = studyAreaNode();
+    var local = latlon ? areaWindow(mapRadius) : null;
+    var aquiferNode = unitMapNode('aquifer', local), geologyNode = unitMapNode('geology', local);
 
     return [
       pageHead('Site & maps', 'The header block every report carries, and where ' +
@@ -183,11 +164,12 @@
           ])),
         latlon ? el('p.muted', 'Interpreted position: ' + degreesText(latlon) +
           ' (converted from UTM zone ' + latlon.zone + ')' +
-          (latlon.chiefdom ? ' — inside ' + latlon.chiefdom + ' chiefdom' +
+          (latlon.chiefdom ? ' — inside ' + C.chiefdomLabel(latlon.chiefdom) + ' chiefdom' +
             (districtOf(latlon.chiefdom) ? ', ' + districtOf(latlon.chiefdom) +
               ' district' : '') : '')) : null,
-        /* a position outside the country is on no map below: it is said
-         * where the position is shown, in the words the engine uses */
+        /* a position outside the country is said where it is shown, in the
+         * words the engine uses. Where the bundled ground does not reach it
+         * either, there is no map of the area round it below. */
         latlon && latlon.outside
           ? el('div.callout.callout-bad', el('p', latlon.outside)) : null,
         /* the commonest copy-over error on a field sheet is a district that
@@ -199,18 +181,21 @@
       mapNode ? card('Where the site sits', [
         charts.figure(mapNode, 'Project location within Sierra Leone',
           { filename: 'site_location' }),
-        el('p.muted', C.POPULATION_CREDIT),
       ]) : null,
 
-      studyAreaNode() ? card('Study area', [
+      areaNode ? card('Study area', [
         el('p.muted', 'The study area at a scale where the distances can be ' +
-          'read off the scale bar: the chiefdom boundaries around the site, ' +
-          'the survey points and any water points already found, with a ' +
-          'thumbnail of the country showing where in it this is. It is the ' +
-          'map the geophysical survey and handover reports open on.'),
-        charts.figure(studyAreaNode(), 'Study area with its location in ' +
-          'Sierra Leone inset. Boundaries from geoBoundaries (CC BY 4.0).',
-          { filename: 'study_area_map' }),
+          'read off the scale bar: the chiefdom borders, the rivers, the roads ' +
+          'and the villages around the site, the survey points and any water ' +
+          'points already found' + ((derived.waterPoints || []).length > WATER_POINTS_MARKED
+            ? ' (the ' + WATER_POINTS_MARKED + ' nearest of the ' +
+              S.thousands(derived.waterPoints.length) + ' loaded)' : '') +
+          ', with a thumbnail of the country showing where in it this is. The ' +
+          'thumbnail is left out where points lie in every corner of the map. It ' +
+          'is the map the reports open on.'),
+        charts.figure(areaNode, 'Study area' + (hasInset(areaNode)
+          ? ' with its location in Sierra Leone inset. ' : '. ') +
+          studyAreaSources(areaNode), { filename: 'study_area_map' }),
       ]) : null,
 
       card('Geology and aquifers', [
@@ -225,41 +210,13 @@
           }, { min: 5, max: 400, step: 5 })) : el('p.muted',
           'Without site coordinates the national maps are drawn unmarked; ' +
           'enter a position above for the local window.'),
-        el('div.grid.grid-2', [
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().hydrogeology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Aquifer productivity around the site'
-              : 'Aquifer productivity, Sierra Leone',
-            credit: 'BGS Africa Groundwater Atlas, CC BY-SA 4.0.',
-            sourceScale: charts.bgsSourceScale,
-            publisherNote: charts.bgsPublisherNote,
-            legendTitle: 'AQUIFER TYPE AND PRODUCTIVITY',
-            // the BGS colours ARE the classification, so they stay
-            sourceColours: true,
-            outline: nationalOutline(mapLayers()),
-            width: 560, height: 680,
-          }), 'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
+        latlon && !geologyNode ? el('div.callout.callout-bad',
+          el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))) : null,
+        charts.figure(aquiferNode,
+          'Aquifer type and productivity (BGS Africa Groundwater Atlas, CC BY-SA 4.0)',
           { filename: 'aquifer_map' }),
-          charts.figure(charts.thematicMap({
-            features: (mapLayers().geology || {}).features || [],
-            context: (mapLayers().adminBoundaries || {}).features || [],
-            key: 'unit',
-            window: latlon ? { lat: latlon.lat, lon: latlon.lon, radiusKm: mapRadius } : null,
-            points: latlon ? [{ lon: latlon.lon, lat: latlon.lat, label: siteLabel() }] : [],
-            title: latlon ? 'Geology around the site' : 'Geology, Sierra Leone',
-            credit: 'USGS Geologic Map of Africa. Lithology: Geology of ' +
-              'Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000).',
-            legendTitle: 'GEOLOGICAL UNIT',
-            sourceScale: charts.usgsSourceScale,
-            outline: nationalOutline(mapLayers()),
-            nameLithology: true, district: store.get('site.district') || '',
-            width: 560, height: 680,
-          }), 'Geology (USGS Geologic Map of Africa)', { filename: 'geology_map' }),
-        ]),
+        charts.figure(geologyNode, 'Geology (USGS Geologic Map of Africa)',
+          { filename: 'geology_map' }),
       ]),
 
       terrainCard(),

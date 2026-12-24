@@ -1,0 +1,103 @@
+{
+  "about": "How both engines draw the ground under a map: groundwater/mapping/basemap.py and web/src/gwt-charts/125-maps-basemap.js read this one table. Widths and type sizes are in points on a printed page; the browser draws the same numbers in its own units.",
+  "colours": {
+    "water": "#B5D2E5",
+    "river": "#6D9FC4",
+    "river_name": "#39719B",
+    "sea_name": "#6C93AE",
+    "coast": "#517A96",
+    "border": "#4B4356",
+    "border_band": "#8C7F9C",
+    "district": "#75697F",
+    "chiefdom": "#9B919F",
+    "district_name": "#5A4E66",
+    "chiefdom_name": "#74697C",
+    "country_name": "#8A8076",
+    "road_case": "#FFFFFF",
+    "trunk": "#B4602F",
+    "primary": "#C98B4E",
+    "secondary": "#B09C80",
+    "tertiary": "#C7BBA8",
+    "town": "#2B2B2B",
+    "village": "#6A6A6A",
+    "peak": "#6B4A2B",
+    "home": "#E9B872",
+    "road_plain": "#5C616C"
+  },
+  "heights": ["#8DB184", "#B4C98F", "#DDDCA4", "#DCC48C", "#C09E6B", "#97764F", "#7C6048"],
+  "detail": [
+    {
+      "name": "national",
+      "from_km": 200,
+      "shortest_river_km": 60,
+      "unnamed_rivers": false,
+      "smallest_water_km": 1.6,
+      "roads": {"trunk": 0.9, "primary": 0.55},
+      "river_width": 0.5,
+      "place_rank": 1,
+      "places": 24,
+      "river_names": 7
+    },
+    {
+      "name": "district",
+      "from_km": 70,
+      "shortest_river_km": 25,
+      "unnamed_rivers": false,
+      "smallest_water_km": 0.6,
+      "roads": {"trunk": 1.2, "primary": 0.9, "secondary": 0.6},
+      "river_width": 0.7,
+      "place_rank": 2,
+      "places": 22,
+      "river_names": 6
+    },
+    {
+      "name": "local",
+      "from_km": 0,
+      "shortest_river_km": 0,
+      "unnamed_rivers": true,
+      "smallest_water_km": 0,
+      "roads": {"trunk": 1.7, "primary": 1.3, "secondary": 1.0, "tertiary": 0.7},
+      "river_width": 0.95,
+      "place_rank": 3,
+      "places": 26,
+      "river_names": 5
+    }
+  ],
+  "lines": {
+    "coast": 0.7,
+    "border": 1.0,
+    "border_band": 3.2,
+    "district": 0.8,
+    "chiefdom": 0.55
+  },
+  "dashes": {
+    "border": [7, 2, 1.5, 2],
+    "district": [4.5, 1.8],
+    "chiefdom": [2.2, 1.7]
+  },
+  "type": {
+    "district": 6.8,
+    "chiefdom": 6.4,
+    "capital": 7.4,
+    "city": 6.9,
+    "town": 6.4,
+    "village": 5.9,
+    "river": 5.9,
+    "country": 7.6,
+    "sea": 7.6
+  },
+  "relief": {
+    "reference": 0.62,
+    "thematic": 0.42,
+    "contrast": 1.45,
+    "fades_km": [3, 45]
+  },
+  "markers": {
+    "VES point": ["^", "#1F5C8B", 8],
+    "recommended point": ["*", "#B00020", 15],
+    "borehole": ["o", "#0F7B3F", 8],
+    "water point": ["s", "#7B5AA6", 7.5],
+    "settlement": [".", "#555555", 9],
+    "other": ["D", "#3F6F8F", 7]
+  }
+}

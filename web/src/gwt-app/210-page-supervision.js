@@ -66,13 +66,14 @@
     evaluation.stages.forEach(function (stage) {
       var stageItems = items.filter(function (i) { return i.checklist === stage.stage; });
       nodes.push(card(stage.title + ' — ' + stage.answered + '/' + stage.total, [
+        /* on a phone at the rig the answer is what the page is for */
         S.table([
-          { key: 'section', label: 'Section' },
-          { key: 'text', label: 'Requirement' },
-          { key: 'critical', label: 'Critical',
+          { key: 'section', label: 'Section', phone: { span: 7, bare: true } },
+          { key: 'text', label: 'Requirement', phone: { span: 12, bare: true, order: 1 } },
+          { key: 'critical', label: 'Critical', phone: { span: 5, bare: true },
             format: function (v) { return v ? S.badge('critical', 'warn') : ''; } },
-          { key: 'answer', label: 'Answer' },
-          { key: 'remark', label: 'Remark' },
+          { key: 'answer', label: 'Answer', phone: { span: 4, order: 2 } },
+          { key: 'remark', label: 'Remark', phone: { span: 8, order: 3 } },
         ], stageItems.map(function (item) {
           var response = responses[item.item_id] || {};
           /* Read the other half of the response back out of the store rather
@@ -106,6 +107,7 @@
             }, { class: 'input cell', 'aria-label': 'Remark: ' + item.text }),
           };
         }), {
+          stack: true,
           /* a failed item is the reason the page exists, so it is marked */
           rowClass: function (row) {
             return row.status === 'no' ? 'row-bad' : '';
@@ -154,15 +156,18 @@
         ]),
       ]),
       fieldChecks.length ? S.table([
-        { key: 'name', label: 'Check' },
-        { key: 'measured', label: 'Measured' },
-        { key: 'limit', label: 'Acceptance limit' },
-        { key: 'status', label: 'Result',
+        { key: 'name', label: 'Check', phone: { span: 9, bare: true } },
+        { key: 'measured', label: 'Measured', phone: { span: 6, order: 1 }, format: S.units },
+        { key: 'limit', label: 'Acceptance limit', phone: { span: 6, order: 1 },
+          format: S.units },
+        { key: 'status', label: 'Result', phone: { span: 3, bare: true },
           format: function (v) {
             return S.badge(v, v === 'pass' ? 'ok' : (v === 'fail' ? 'bad' : null));
           } },
-        { key: 'message', label: 'Note' },
+        { key: 'message', label: 'Note', phone: { span: 12, order: 2, bare: true },
+          format: S.units },
       ], fieldChecks, {
+        stack: true,
         rowClass: function (row) {
           return row.status === 'fail' ? 'row-bad' : (row.status === 'pass' ? 'row-ok' : '');
         },

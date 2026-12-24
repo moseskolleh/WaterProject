@@ -138,12 +138,12 @@ def test_hydrogeology_layer_is_bgs_data():
     assert any("productivity" in label for label in labels)
 
 
-def test_admin_layer_is_geoboundaries_data():
+def test_admin_layer_is_the_sixteen_districts_of_today():
     outline, districts = load_admin()
     assert outline.level == "ADM0" and outline.rings
     names = {d.name for d in districts}
-    assert {"Bombali", "Bo", "Kambia", "Kenema"} <= names
-    assert len(districts) == 14  # geoBoundaries release predates Karene/Falaba
+    assert {"Bombali", "Bo", "Kambia", "Kenema", "Karene", "Falaba"} <= names
+    assert len(districts) == 16
     # district label points fall inside the country's bounding box
     for district in districts:
         lon, lat = district.label_point
@@ -217,7 +217,7 @@ def test_area_maps_reach_every_report_kind(tmp_path):
     site = SiteMetadata(community="Kuntoloh", district="Port Loko")
     rb = ReportBuilder(None, title="T")
     maps = add_area_section(rb, site, tmp_path)
-    assert set(maps) == {"study_area", "admin", "geology", "hydrogeology"}
+    assert set(maps) == {"study_area", "admin"}
     out = tmp_path / "area.docx"
     rb.save(out)
     doc = Document(out)
@@ -229,10 +229,37 @@ def test_area_maps_reach_every_report_kind(tmp_path):
     assert "No GPS position" in text
 
     detailed = ReportBuilder(None, title="T")
-    add_area_section(detailed, site, tmp_path, detail=True)
+    maps = add_area_section(detailed, site, tmp_path, detail=True)
+    assert set(maps) == {"study_area", "admin", "geology", "hydrogeology"}
     detailed_out = tmp_path / "area_detail.docx"
     detailed.save(detailed_out)
     assert len(Document(detailed_out).inline_shapes) == 4
+
+
+def test_the_study_area_caption_names_the_inset_only_where_there_is_one(tmp_path, monkeypatch):
+    """The inset is left out where points lie in every corner of the map, and
+    the caption went on saying that the country was shown in it."""
+    from docx import Document
+    from PIL import Image
+
+    from groundwater.reporting import context
+    from groundwater.reporting.docx_utils import ReportBuilder
+
+    picture, captions = tmp_path / "map.png", []
+    Image.new("RGB", (40, 30), "white").save(picture)
+    for inset in (True, False):
+        def maps(*_args, drawn, inset=inset, **_kwargs):
+            drawn["inset"] = inset
+            return {"study_area": picture, "admin": picture}
+
+        monkeypatch.setattr(context, "context_map_figures", maps)
+        rb = ReportBuilder(None, title="T")
+        context.add_area_section(rb, SiteMetadata(community="Kuntoloh", district="Port Loko"), tmp_path)
+        rb.save(tmp_path / "area.docx")
+        captions.append(next(p.text for p in Document(tmp_path / "area.docx").paragraphs
+                             if "Study area at" in p.text))
+    assert "Port Loko district, with its location in Sierra Leone inset. " in captions[0]
+    assert "inset" not in captions[1] and "Study area at Port Loko district. " in captions[1]
 
 
 def test_handover_report_embeds_location_map(tmp_path):
@@ -262,6 +289,59 @@ def test_context_maps_not_reused_across_sites(tmp_path):
     maps_b = context_map_figures(site_b, tmp_path)
     assert maps_a["admin"] != maps_b["admin"]
     assert maps_a["admin"].exists() and maps_b["admin"].exists()
+
+
+def test_the_reports_of_a_project_share_its_maps(tmp_path, monkeypatch):
+    """Every report drew the same maps again, at a second or more each. They
+    are drawn once, and again when anything that they are drawn from changes."""
+    from dataclasses import replace
+
+    from groundwater.config import HouseStyle
+    from groundwater.reporting import context
+
+    drawn_now = []
+
+    def counted(kind):
+        def plot(site, *, path, drawn=None, **how):
+            drawn_now.append(kind)
+            path.write_text(f"{kind} {site.district} {how}")
+            if drawn is not None:
+                drawn["inset"] = bool(how["points"])
+        return plot
+
+    for kind in ("study_area", "admin", "geological", "hydrogeology"):
+        monkeypatch.setattr(context, f"plot_{kind}_map", counted(kind))
+    site = SiteMetadata(community="Kuntoloh", district="Port Loko")
+    first = {"site": site, "style": HouseStyle(), "points": [{"lat": 8.7, "lon": -12.8, "kind": "VES point"}]}
+
+    def draw(folder, detail=False, **changed):
+        """What had to be drawn, and what is in the files."""
+        drawn_now.clear()
+        told: dict[str, bool] = {}
+        maps = context_map_figures(**{**first, **changed}, figures_dir=tmp_path / folder,
+                                   drawn=told, detail=detail)
+        assert told == {"inset": bool({**first, **changed}["points"])}
+        return list(drawn_now), {kind: path.read_text() for kind, path in maps.items()}
+
+    # by a caller that does not ask what is on them, for one that does
+    context_map_figures(**first, figures_dir=tmp_path / "one", detail=False)
+    assert drawn_now == ["study_area", "admin"]
+    drew, maps = draw("one")
+    assert drew == []
+    # a report with the geology as well has two more, and the first two as they were
+    drew, more = draw("two", detail=True)
+    assert drew == ["geological", "hydrogeology"] and maps.items() < more.items()
+    assert draw("two") == ([], maps)
+    # a file that is there already is not what is used
+    for path in (tmp_path / "one").iterdir():
+        path.write_text("an earlier run's")
+    assert draw("one") == ([], maps)
+    # another point, site or style is another map
+    assert draw("one", points=[])[0] == ["study_area"]
+    assert draw("one", site=replace(site, district="Kambia"))[0] == ["study_area", "admin"]
+    assert draw("one", style=HouseStyle(figure_dpi=99))[0] == ["study_area", "admin"]
+    # and no more are kept than a project or two has
+    assert len(context._DRAWN) <= context._MAPS_KEPT
 
 
 # ---------------------------------------------------------------------------
@@ -345,11 +425,10 @@ def test_a_report_never_writes_figures_outside_the_directory_it_was_given(tmp_pa
 def test_every_district_the_app_offers_can_be_placed():
     """A district in the sidebar that resolves to nothing is a dead end.
 
-    The bundled boundary layer is geoBoundaries as released, which predates
-    the 2017 creation of Karene and Falaba. Both are offered by the app, so
-    a site in either used to resolve to no area at all - no context map on
-    the report, and an export that told the user to enter a district they
-    had already entered.
+    Karene and Falaba were created in 2017 and the boundaries the toolkit
+    used to carry were older, so a site in either once resolved to no area at
+    all - no context map on the report, and an export that told the user to
+    enter a district they had already entered.
     """
     import csv
     import io
@@ -378,22 +457,8 @@ def test_every_district_the_app_offers_can_be_placed():
     assert not unplaceable, f"districts with nowhere to put them: {unplaceable}"
 
 
-def test_the_two_districts_created_in_2017_come_from_their_chiefdoms():
-    """Karene and Falaba have no polygon of their own in the release."""
-    from groundwater.mapping.regional import _district_from_chiefdoms, load_admin
-
-    _, districts = load_admin()
-    names = {area.name for area in districts}
-    assert "Karene" not in names and "Falaba" not in names, (
-        "the boundary layer has gained these districts; the fallback can go"
-    )
-    for district in ("Karene", "Falaba"):
-        assembled = _district_from_chiefdoms(district)
-        assert assembled is not None, district
-
-
 def test_a_district_nobody_recognises_is_still_nothing():
-    """The fallback must not invent an area for a typo."""
+    """The lookup must not invent an area for a typo."""
     from groundwater.mapping import area_window
 
     assert area_window(SiteMetadata(community="X", district="Atlantis")) is None

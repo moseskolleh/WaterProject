@@ -35,13 +35,13 @@ from .config import Config
 from .geo import geodesic_distance_m, geographic_to_utm
 from .mapping.lineaments import ROSE_BANDS, LineamentAnalysis, lineament_lonlat
 from .mapping.lithology import describe, lithology_for
-from .mapping.regional import _unit_district, aquifer_unit_at, geology_unit_at
+from .mapping.regional import NEAREST_UNIT_KM, _unit_district, aquifer_near, rock_near
 from .mapping.survey import SurveyPlan, line_station, survey_sounding_text
 from .portfolio import _latlon, _num, classify_status, site_label, summary_holds_degrees, verdict_state
 from .reporting.citations import references_for
 from .site_status import status_label
 from .quality.assess import VERDICT_SHORT
-from .siting.odds import odds_basis_text, odds_headline, odds_prior_text, prior_odds
+from .siting.odds import ground_at, odds_basis_text, odds_headline, odds_prior_text, prior_odds
 from .text import phrase
 from .utils import and_join, fmt_num, sum_in_order
 from .waterpoints import DEFAULT_SEARCH_RADIUS_M, SERVICE_RADIUS_M, points_within
@@ -66,33 +66,63 @@ _TERRAIN_SITE_TOLERANCE_M = 1.0
 
 
 def site_ground(latlon, district: str = "") -> dict:
-    """The ground under a position on the bundled maps.
+    """The ground at a position on the bundled maps.
 
     The USGS geology unit (``glg``, ``unit``), the formation the crosswalk
     names it (``formation``) and the sentence it gives it (``lithology``:
     the formation, the rock and what it means for a borehole), both scoped
     by where the polygon lies, as the map key is, and the
     BGS aquifer class (``bgs_code``, ``aquifer``, and ``aquifer_geology``, the
-    rock the atlas names). Each is "" where the maps have nothing, or where
-    there is no position.
+    rock the atlas names). Where a map has nothing under the position it is
+    the nearest it has, and ``unit_km`` and ``aquifer_km`` say how far off, 0
+    on the unit. Each is "" where a map has nothing near, or where there is
+    no position.
     """
-    out = {"glg": "", "unit": "", "formation": "", "lithology": "", "bgs_code": "", "aquifer": "",
-           "aquifer_geology": ""}
+    out: dict = {"glg": "", "unit": "", "unit_km": "", "formation": "", "lithology": "", "bgs_code": "",
+                 "aquifer": "", "aquifer_geology": "", "aquifer_km": ""}
     if latlon is None:
         return out
     lat, lon = latlon
-    unit = geology_unit_at(lat, lon)
-    if unit is not None:
+    rock = rock_near(lat, lon)
+    if rock is not None:
+        unit, out["unit_km"] = rock
         out["glg"], out["unit"] = unit.glg, unit.unit
         scope = _unit_district(unit) or district
         row = lithology_for(unit.glg, scope)
         out["formation"] = row.formation_name if row is not None else ""
         out["lithology"] = describe(unit.glg, scope)
-    aquifer = aquifer_unit_at(lat, lon)
-    if aquifer is not None:
+    found = aquifer_near(lat, lon)
+    if found is not None:
+        aquifer, out["aquifer_km"] = found
         out["bgs_code"], out["aquifer"] = aquifer.glg, aquifer.unit
         out["aquifer_geology"] = aquifer.era
     return out
+
+
+def _named_unit(name: str, code: str, km) -> str:
+    """A unit in the table of the ground, with its distance where the site is
+    not on it."""
+    if not code:
+        return phrase("desk_study.ground_none", km=NEAREST_UNIT_KM)
+    if km:
+        return phrase("desk_study.ground_unit_near", unit=name, code=code, km=max(km, 0.1))
+    return phrase("desk_study.ground_unit", unit=name, code=code)
+
+
+def _ground_summary(ground: dict) -> list[str]:
+    """What the summary says of the ground: one sentence where the site is on
+    a unit of both maps, else one for each map."""
+    rock, aquifer = ground["formation"] or ground["unit"], ground["aquifer"]
+    if ground["unit_km"] == 0 and ground["aquifer_km"] == 0:
+        return [phrase("desk_study.summary_ground", unit=rock, aquifer=aquifer)]
+    out = []
+    if ground["glg"]:
+        out.append(phrase("desk_study.summary_ground_near", unit=rock, km=max(ground["unit_km"], 0.1))
+                   if ground["unit_km"] else phrase("desk_study.summary_ground_partial", unit=rock))
+    if ground["bgs_code"]:
+        out.append(phrase("desk_study.summary_aquifer_near", aquifer=aquifer, km=max(ground["aquifer_km"], 0.1))
+                   if ground["aquifer_km"] else phrase("desk_study.summary_aquifer", aquifer=aquifer))
+    return out or [phrase("desk_study.summary_no_ground", km=NEAREST_UNIT_KM)]
 
 
 def _position(lat: float, lon: float) -> str:
@@ -285,18 +315,18 @@ def _ground_section(latlon, ground: dict, odds) -> dict:
     if latlon is None:
         section["paragraphs"].append(phrase("desk_study.ground_no_position"))
         return section
-    section["paragraphs"].append(phrase("desk_study.ground_lead"))
-    none = phrase("desk_study.ground_none")
-    geology = ([phrase("desk_study.ground_unit", unit=ground["unit"], code=ground["glg"]), ground["lithology"]]
-               if ground["glg"] else [none, ""])
+    on_both = ground["unit_km"] == 0 and ground["aquifer_km"] == 0
+    section["paragraphs"].append(phrase("desk_study.ground_lead" if on_both else "desk_study.ground_lead_near"))
+    geology = [_named_unit(ground["unit"], ground["glg"], ground["unit_km"]), ground["lithology"]]
     if not ground["bgs_code"]:
-        aquifer = [none, ""]
+        meaning = ""
+    elif ground["aquifer_km"]:
+        meaning = phrase("desk_study.ground_near_yield")
     elif odds.matched != "fallback" and odds.yield_q1_l_per_s is not None:
-        aquifer = [phrase("desk_study.ground_unit", unit=ground["aquifer"], code=ground["bgs_code"]),
-                   phrase("desk_study.ground_yield", q1=odds.yield_q1_l_per_s, q3=odds.yield_q3_l_per_s)]
+        meaning = phrase("desk_study.ground_yield", q1=odds.yield_q1_l_per_s, q3=odds.yield_q3_l_per_s)
     else:
-        aquifer = [phrase("desk_study.ground_unit", unit=ground["aquifer"], code=ground["bgs_code"]),
-                   phrase("desk_study.ground_no_yield")]
+        meaning = phrase("desk_study.ground_no_yield")
+    aquifer = [_named_unit(ground["aquifer"], ground["bgs_code"], ground["aquifer_km"]), meaning]
     section["tables"].append({
         "caption": phrase("desk_study.ground_caption"),
         "header": [phrase("desk_study.ground_col_map"), phrase("desk_study.ground_col_unit"),
@@ -398,7 +428,9 @@ def desk_study_content(site, where: str, latlon, *, water_points: Iterable | Non
     where = str(where or "").strip() or phrase("desk_study.where_unnamed")
     district = str(getattr(site, "district", "") or "")
     ground = site_ground(latlon, district)
-    odds = prior_odds(ground["bgs_code"] or None, ground["glg"] or None, config)
+    # by what is mapped under the site itself: a class some way off is
+    # named, and no yield is taken from it
+    odds = prior_odds(*ground_at(latlon), config)
     usable = _terrain_usable(terrain, latlon)
     # the terrain the desk study speaks of: None where none was kept or it is elsewhere
     kept = terrain if usable else None
@@ -445,13 +477,7 @@ def desk_study_content(site, where: str, latlon, *, water_points: Iterable | Non
 
     summary = []
     if latlon is not None:
-        rock = ground["formation"] or ground["unit"]
-        if ground["glg"] and ground["bgs_code"]:
-            summary.append(phrase("desk_study.summary_ground", unit=rock, aquifer=ground["aquifer"]))
-        elif ground["glg"]:
-            summary.append(phrase("desk_study.summary_ground_partial", unit=rock))
-        else:
-            summary.append(phrase("desk_study.summary_no_ground"))
+        summary += _ground_summary(ground)
     summary.append(odds_headline(odds))
     if kept is not None and kept["site"] is not None:
         if kept["basis"] == "candidates":

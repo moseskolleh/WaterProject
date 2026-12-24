@@ -28,7 +28,9 @@
  * does. The page's text is taken one piece at a time for that, each cell of
  * a table by itself, or numbers standing side by side would run together
  * and read as one; the ticks along a figure's axes are left out, because
- * how many there are follows from a fitted range. The record keeps the
+ * how many there are follows from a fitted range. So are the names of places
+ * on a map: one is written where there is room for it, and CI's browser, which
+ * sets it a hair narrower, had room for one more. The record keeps the
  * numbers as they were seen, so that it reads as the page did.
  *
  * A number that moved, like a change only to how a page looks, is what
@@ -73,6 +75,10 @@ const DEVICES = {
  *   route   the page, as the address after #/
  *   at      the heading of a card on the page: the window is scrolled to it.
  *           Without it the picture is of the top of the page.
+ *   show    what to scroll to inside that card, as a selector, where the
+ *           card opens with something else
+ *   height  how tall the window is, for a drawing or a map that has to be
+ *           seen whole
  *   before  what to do on the page before the picture is taken
  *
  * Each picture is of the window, not of the whole page: a page here runs to
@@ -84,11 +90,12 @@ const SHOTS = [
     before: async (page) => { await page.click('#nav-toggle'); } },
   { name: 'templates', device: 'laptop', sample: null, route: 'templates' },
   { name: 'ves', device: 'laptop', sample: 'rokel', route: 'ves' },
-  { name: 'ves-sounding', device: 'laptop', sample: 'rokel', route: 'ves', at: 'A (1)' },
+  { name: 'ves-sounding', device: 'laptop', sample: 'rokel', route: 'ves', at: 'A (1)', height: 1000 },
   { name: 'ves-copilot', device: 'phone', sample: null, route: 'vescopilot' },
-  { name: 'design', device: 'laptop', sample: 'dr_timbo', route: 'design', at: 'Construction' },
+  { name: 'design', device: 'laptop', sample: 'dr_timbo', route: 'design', at: 'Construction',
+    show: '.figure', height: 1290 },
   { name: 'pumping', device: 'laptop', sample: 'kuntolo', route: 'pumping' },
-  { name: 'pumping-analysis', device: 'laptop', sample: 'dr_timbo', route: 'pumping', at: 'Analysis' },
+  { name: 'pumping-analysis', device: 'laptop', sample: 'dr_timbo', route: 'pumping', at: 'Analysis', height: 1240 },
   { name: 'pumping-copilot', device: 'phone', sample: null, route: 'pumpcopilot' },
   { name: 'drilling-copilot', device: 'phone', sample: null, route: 'drillcopilot' },
   { name: 'quality', device: 'laptop', sample: 'dr_timbo', route: 'quality' },
@@ -100,7 +107,8 @@ const SHOTS = [
   { name: 'community-sheet', device: 'laptop', sample: 'dr_timbo', route: 'handover',
     at: 'Community handover sheet' },
   { name: 'site', device: 'laptop', sample: 'rokel', route: 'site' },
-  { name: 'site-map', device: 'laptop', sample: 'rokel', route: 'site', at: 'Where the site sits' },
+  { name: 'site-map', device: 'laptop', sample: 'rokel', route: 'site', at: 'Where the site sits',
+    height: 1110 },
 ];
 
 function sha256(bytes) {
@@ -249,6 +257,8 @@ async function visit(browser, base, device, shots, take) {
       await page.evaluate((key) => window.GWT.app.loadSample(key), shot.sample);
       loaded = shot.sample;
     }
+    const window_ = DEVICES[device].viewport;
+    await page.setViewportSize({ width: window_.width, height: shot.height || window_.height });
     await page.evaluate((route) => window.GWT.app.goto(route), shot.route);
     await settle(page);
     /* the toasts a sample raises as it loads are not part of any page */
@@ -258,11 +268,12 @@ async function visit(browser, base, device, shots, take) {
       await page.waitForTimeout(250);
     }
     if (shot.at) {
-      const found = await page.evaluate((heading) => {
-        const card = Array.from(document.querySelectorAll('#page-host .card')).find((c) => {
+      const found = await page.evaluate(([heading, show]) => {
+        const holder = Array.from(document.querySelectorAll('#page-host .card')).find((c) => {
           const head = c.querySelector('h2, h3, .card-head');
           return head && head.textContent.trim().startsWith(heading);
         });
+        const card = holder && show ? holder.querySelector(show) : holder;
         if (!card) return false;
         /* whichever of the card's ancestors scrolls: the page's own column
          * on a laptop, the document on a phone */
@@ -278,7 +289,7 @@ async function visit(browser, base, device, shots, take) {
           : scroller.getBoundingClientRect().top;
         (whole ? window : scroller).scrollBy(0, card.getBoundingClientRect().top - top - 16);
         return true;
-      }, shot.at);
+      }, [shot.at, shot.show || '']);
       if (!found) throw new Error(`${shot.name}: no card headed "${shot.at}" on #/${shot.route}`);
       await page.waitForTimeout(250);
     }
@@ -293,13 +304,17 @@ async function visit(browser, base, device, shots, take) {
        * of a figure's axes are left out: how many there are follows from
        * the range of what is plotted, which is a fitted number like any
        * other and may sit either side of a round value on another machine.
-       * A figure's words (its title, its axes' names, its key) stay in. */
+       * The names of places on a map are left out too, since how many of them
+       * there are follows from how wide a machine sets them, and those on a
+       * Piper diagram, which are broken in two where they need to be. A
+       * figure's words (its title, its axes' names, its key) stay in. */
       const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
       const pieces = [];
       while (walker.nextNode()) {
         const node = walker.currentNode, text = node.nodeValue.trim();
         const tick = /^[-−+]?[\d.,]+%?$/.test(text) && node.parentElement.closest('svg');
-        if (text && !tick) pieces.push(text);
+        const place = node.parentElement.closest('svg [data-name], svg [data-field]');
+        if (text && !tick && !place) pieces.push(text);
       }
       return pieces.join(' ');
     });

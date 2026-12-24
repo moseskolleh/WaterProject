@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,8 +38,10 @@ import numpy as np
 from matplotlib.colors import BoundaryNorm, ListedColormap, LogNorm
 
 from ..config import HouseStyle
+from ..design.sheet import COLOURS
 from ..geo import infer_zone_for_sierra_leone
-from ..plotting import figure_context, save_figure
+from ..plotting import SMALLEST, figure_context, key_below, plain_number, save_figure, scale_ticks
+from .basemap import height_ramp
 from .maps import MapPoint, _interpolated_map, to_zone
 
 #: The crystalline-basement protective-capacity classes, as
@@ -376,7 +379,7 @@ def bedrock_elevation_map(
     return _interpolated_map(
         points, zone, title=title,
         cbar_label="Bedrock surface elevation (m)",
-        path=path, style=style, log_scale=False, cmap="terrain",
+        path=path, style=style, log_scale=False, cmap=height_ramp(),
     )
 
 
@@ -436,14 +439,14 @@ def protective_capacity_map(
     from matplotlib.patches import Patch
 
     from .maps import (
+        _SURFACE,
         _clip_to_surveyed_ground,
         _extent,
         _figsize,
-        _format_grid,
+        _lay_out,
         _no_surface_note,
-        _north_arrow,
         _pad_limits,
-        _scale_bar,
+        _peg_label,
         _surface,
     )
 
@@ -461,44 +464,25 @@ def protective_capacity_map(
             if grid is not None:
                 grid, _clipped = _clip_to_surveyed_ground(ax, grid, e, n, gx, gy)
                 ax.contourf(gx, gy, grid, levels=bounds, cmap=cmap, norm=norm,
-                            alpha=0.8)
+                            alpha=0.8, zorder=_SURFACE)
             else:
                 _no_surface_note(ax, len(points))
         for p in points:
-            colour = _protective_colour(p.value)
-            ax.plot(p.easting, p.northing, "o", ms=11, mfc=colour,
-                    mec="#222222", mew=1.3, zorder=6)
-            ax.annotate(
-                f"{p.label}\n{p.value:.2f} S", xy=(p.easting, p.northing),
-                xytext=(9, 6), textcoords="offset points", fontsize=8,
-                fontweight="bold", color="#222222", zorder=7,
-            )
-        _format_grid(ax, zone)
-        _scale_bar(ax, style)
-        _north_arrow(ax)
-        ax.legend(
-            handles=[
-                Patch(facecolor=colour, edgecolor="#222222",
-                      label=f"{name} ({lo:g}"
-                            + (f"-{hi:g} S)" if math.isfinite(hi) else "+ S)"))
-                for lo, hi, name, colour in PROTECTIVE_CLASSES
-            ],
-            # beside the map rather than on it: in the lower right corner it
-            # covered Rokel's B (2), marker and label both, and this map has
-            # no colour bar to share the space with
-            loc="upper left", bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0,
-            fontsize=7, framealpha=0.95,
-            title="Longitudinal conductance\nof the cover",
-            title_fontsize=7.5,
-        )
-        ax.set_title(title)
-        fig.tight_layout()
-        if path is not None:
-            # No GeoTIFF beside this one, unlike the continuous surfaces: a
-            # raster would hand a GIS the conductance to the hundredth of a
-            # siemens that the classes are drawn to keep anyone from reading.
-            return save_figure(fig, path, style)
-        return fig
+            ax.plot(p.easting, p.northing, "o", ms=11, mfc=_protective_colour(p.value),
+                    mec="#222222", mew=1.3, zorder=7.4)
+        labels = [_peg_label(ax, p, f"{p.label}\n{p.value:.2f} S") for p in points]
+        # every class in the key, in their order: which ones a survey found
+        # none of is part of what the map says
+        key = {
+            f"{name} ({lo:g}" + (f"-{hi:g} S)" if math.isfinite(hi) else "+ S)"):
+                Patch(facecolor=colour, edgecolor="#222222", linewidth=0.6)
+            for lo, hi, name, colour in PROTECTIVE_CLASSES
+        }
+        # No GeoTIFF beside this one, unlike the continuous surfaces: a
+        # raster would hand a GIS the conductance to the hundredth of a
+        # siemens that the classes are drawn to keep anyone from reading.
+        return _lay_out(fig, ax, points, zone, style, title, key, labels,
+                        key_title="Longitudinal conductance of the cover").save(path)
 
 
 def _protective_colour(conductance: float | None) -> str:
@@ -682,6 +666,90 @@ def traverse_profile(interpretations: list) -> TraverseProfile:
     )
 
 
+def geoelectric_section_state(
+    interpretations: list, title: str | None = None, depth_max: float | None = None,
+) -> dict:
+    """What the interpreted section along the traverse shows, apart from how it
+    is drawn. ``geoelectricSectionGeometry`` in the browser gives the same.
+
+    The soundings are projected onto the best-fit line through their recorded
+    positions, so ``positions_m`` is ground distance. ``correlate`` says across
+    which gaps a boundary may be joined and ``note`` which it may not and why;
+    :func:`groundwater.ves.section.section_ground` gives the ground itself, each
+    column to the depth its own sounding resolves. Where there is no section to
+    draw, a ValueError says why.
+    """
+    from ..ves.plots import column_half_width, section_depth_m
+    from ..ves.section import section_ground
+
+    listed = list(interpretations)
+    profile = traverse_profile(listed)
+    # by position in the list, not by identifier: two soundings both called
+    # "VES 1" drew the second one's model at both stations
+    ordered = [listed[k] for k in profile.indices]
+    models = [interp.model for interp in ordered]
+    if title is None:
+        title = (
+            f"Interpreted geoelectric section, {profile.length_m:.0f} m along "
+            f"bearing {bearing_text(profile.bearing_deg)} degrees"
+        )
+        if not profile.is_collinear:
+            title += (
+                f" (soundings up to {profile.max_offset_m:.0f} m off the line)"
+            )
+    # A column stands for the ground the sounding sampled, which is about
+    # its largest electrode half-spacing either side of the peg - not for
+    # an equal share of the profile. Two Rokel soundings 20 km apart came
+    # out as two columns 8 km wide, which claims each sounding measured
+    # 8 km of ground.
+    reaches = [_reach_m(i) for i in ordered]
+    reach = max(reaches)
+    if depth_max is None and reach > 0:
+        # the section is drawn to the depth the soundings resolve, the same
+        # rule as every other figure, and never so shallow that a fitted
+        # interface falls off the bottom of it
+        deepest_interface = max(
+            (float(m.depths_top[-1]) for m in models if m.n_layers > 1), default=0.0)
+        depth_max = max(reach, deepest_interface * 1.2 + 2.0)
+    # A boundary is correlated between two stations only when they are
+    # within the correlation rule of each other. Two Rokel soundings 20.7 km
+    # apart used to come out as a 60 m section with a dashed horizon joining
+    # them: a line between two points in different chiefdoms, called a
+    # section. Where no pair of neighbours is within reach there is no
+    # section to draw and the caller is told why; where some are, the
+    # boundaries are correlated across those gaps only. Each gap is judged by
+    # its own two soundings: a long one at the end of the line used to join
+    # two short ones 900 m apart, which see 20 m each.
+    gaps = np.diff(np.asarray(profile.chainage_m, float))
+    wide = _wide_gaps(profile, reaches)
+    if wide and all(wide):
+        k = int(np.argmax(gaps))
+        widest, own, longer = float(gaps[k]), max(reaches[k:k + 2]), _longer(profile.labels, reaches, k)
+        raise ValueError(
+            f"the soundings are {widest:,.0f} m apart, about {widest / own:.0f} "
+            f"times the {own:,.0f} m {f'{longer} resolves' if longer else 'they resolve'}; "
+            "a section between them would "
+            "join two measurements with no measurement between, so none is drawn. "
+            "A section needs stations within a few times the depth of "
+            "investigation of each other."
+        )
+    positions = [float(x) for x in profile.chainage_m]
+    correlate = [not w for w in wide] or [True] * (len(models) - 1)
+    depth = float(depth_max) if depth_max is not None else section_depth_m(models)
+    return {
+        "title": title,
+        "interpretations": ordered,
+        "labels": [interp.sounding_id or "VES" for interp in ordered],
+        "positions_m": positions,
+        "reach_m": reach,
+        "depth_max_m": depth,
+        "half_width_m": column_half_width(positions, reach or None),
+        "correlate": correlate,
+        "note": _correlation_note(profile, reaches, wide),
+        "ground": section_ground(models, depth, ordered, correlate),
+    }
+
+
 def geoelectric_section_along_traverse(
     interpretations: list,
     path: str | Path | None = None,
@@ -701,77 +769,51 @@ def geoelectric_section_along_traverse(
 
     This projects the soundings onto the best-fit line through their
     recorded positions and hands the real chainages over, so the
-    horizontal axis is ground distance. Where the soundings are too
-    scattered for a line to mean anything the title says so, rather than
-    the figure implying a section nobody could walk.
+    horizontal axis is ground distance (:func:`geoelectric_section_state`).
+    Where the soundings are too scattered for a line to mean anything the
+    title says so, rather than the figure implying a section nobody could
+    walk. Each column is filled with the ground its layers are interpreted as.
     """
     from ..ves.plots import plot_geoelectric_section
 
-    listed = list(interpretations)
-    profile = traverse_profile(listed)
-    # by position in the list, not by identifier: two soundings both called
-    # "VES 1" drew the second one's model at both stations
-    ordered = [listed[k] for k in profile.indices]
-    if title is None:
-        title = (
-            f"Interpreted geoelectric section, {profile.length_m:.0f} m along "
-            f"bearing {bearing_text(profile.bearing_deg)} degrees"
-        )
-        if not profile.is_collinear:
-            title += (
-                f" (soundings up to {profile.max_offset_m:.0f} m off the line)"
-            )
-    # A column stands for the ground the sounding sampled, which is about
-    # its largest electrode half-spacing either side of the peg - not for
-    # an equal share of the profile. Two Rokel soundings 20 km apart came
-    # out as two columns 8 km wide, which claims each sounding measured
-    # 8 km of ground.
-    reach = max(
-        (float(getattr(i, "investigation_depth_m", 0.0)) for i in ordered),
-        default=0.0,
-    )
-    if depth_max is None and reach > 0:
-        # the section is drawn to the depth the soundings resolve, the same
-        # rule as every other figure, and never so shallow that a fitted
-        # interface falls off the bottom of it
-        deepest_interface = max(
-            (float(i.model.depths_top[-1]) for i in ordered if i.model.n_layers > 1),
-            default=0.0,
-        )
-        depth_max = max(reach, deepest_interface * 1.2 + 2.0)
-    # A boundary is correlated between two stations only when they are
-    # within the correlation rule of each other. Two Rokel soundings 20.7 km
-    # apart used to come out as a 60 m section with a dashed horizon joining
-    # them: a line between two points in different chiefdoms, called a
-    # section. Where no pair of neighbours is within reach there is no
-    # section to draw and the caller is told why; where some are, the
-    # boundaries are correlated across those gaps only.
-    gaps = np.diff(np.asarray(profile.chainage_m, float))
-    wide = _wide_gaps(profile, reach)
-    if wide and all(wide):
-        widest = float(gaps.max())
-        raise ValueError(
-            f"the soundings are {widest:,.0f} m apart, about {widest / reach:.0f} "
-            f"times the {reach:,.0f} m they resolve; a section between them would "
-            "join two measurements with no measurement between, so none is drawn. "
-            "A section needs stations within a few times the depth of "
-            "investigation of each other."
-        )
+    state = geoelectric_section_state(interpretations, title=title, depth_max=depth_max)
     return plot_geoelectric_section(
-        [interp.model for interp in ordered],
-        positions=[float(x) for x in profile.chainage_m],
-        labels=[interp.sounding_id or "VES" for interp in ordered],
-        path=path, style=style, depth_max=depth_max, title=title,
-        half_width_m=reach or None,
-        correlate=[not w for w in wide] or None,
-        note=_correlation_note(profile, reach, wide),
+        [interp.model for interp in state["interpretations"]],
+        positions=state["positions_m"], labels=state["labels"], path=path, style=style,
+        depth_max=state["depth_max_m"], title=state["title"], half_width_m=state["reach_m"] or None,
+        correlate=state["correlate"], note=state["note"], interpretations=state["interpretations"],
     )
 
 
 #: Stations further apart than this many times the depth of investigation
 #: have nothing measured between them: no boundary is correlated across
-#: such a gap, and a survey with no closer pair gets no section at all.
+#: such a gap, and a survey with no closer pair gets no section at all. The
+#: depth is that of the longer of the gap's own two soundings, so a sounding
+#: set out elsewhere on the line changes nothing between them.
 CORRELATION_REACH_MULTIPLE = 10.0
+
+
+def _reach_m(interpretation) -> float:
+    """The depth of investigation of one sounding, 0 where it is not known."""
+    return float(getattr(interpretation, "investigation_depth_m", None) or 0.0)
+
+
+def _too_wide(gap_m: float, one: float, two: float) -> bool:
+    """Whether two soundings stand further apart than their depths of
+    investigation and :data:`CORRELATION_REACH_MULTIPLE` allow.
+
+    A gap of exactly the limit does not, whatever the last digit its chainage
+    came out with. No depth of investigation gives no limit.
+    """
+    reach = max(one, two)
+    return reach > 0 and gap_m > reach * CORRELATION_REACH_MULTIPLE * (1.0 + 1e-9)
+
+
+def _longer(labels: Sequence[str], reaches: Sequence[float], k: int) -> str:
+    """Which of the two soundings of the k-th gap its limit comes from, where
+    they do not resolve the same depth; else nothing."""
+    one, two = reaches[k], reaches[k + 1]
+    return "" if one == two else labels[k] if one > two else labels[k + 1]
 
 
 def ground_profile_state(interpretations: list) -> dict:
@@ -782,15 +824,17 @@ def ground_profile_state(interpretations: list) -> dict:
     vanished and the figure's "N of M stations recorded no elevation"
     could never be printed. The line is not drawn across a gap between
     levels wider than :data:`CORRELATION_REACH_MULTIPLE` times the depth
-    the soundings resolve, and where every gap is that wide there is no
-    profile at all: Rokel's two levels, 20.7 km apart, were joined by a
-    straight 71 to 68 m slope that the section beside it refuses to draw.
+    the longer of its two soundings resolves, and where every gap is that
+    wide there is no profile at all: Rokel's two levels, 20.7 km apart, were
+    joined by a straight 71 to 68 m slope that the section beside it refuses
+    to draw.
 
     Returns the stations in order along the line (``labels``,
     ``chainage_m``, ``elevation_m`` with NaN for a missing level), the
-    widest gap the line crosses (``max_gap_m``), the gaps left open, the
-    number of stations with no level, and ``reason`` when there is no
-    profile to draw; a traverse that cannot be placed raises instead.
+    ``runs`` of them the line may join, the gaps left open, the number of
+    stations with no level, the ``note`` that says both on the figure, and
+    ``reason`` when there is no profile to draw; a traverse that cannot be
+    placed raises instead.
     """
     listed = list(interpretations)
     profile = traverse_profile(listed)
@@ -800,16 +844,14 @@ def ground_profile_state(interpretations: list) -> dict:
         if getattr(i, "site_elevation_m", None) is not None else math.nan
         for i in stations
     ]
-    reach = max(
-        (float(getattr(i, "investigation_depth_m", 0.0) or 0.0) for i in stations),
-        default=0.0,
-    )
-    max_gap = reach * CORRELATION_REACH_MULTIPLE if reach > 0 else None
-    levelled = [(label, float(x)) for label, x, z in zip(
-        profile.labels, profile.chainage_m, elevation, strict=True) if math.isfinite(z)]
+    known = [k for k, z in enumerate(elevation) if math.isfinite(z)]
+    levelled = [(profile.labels[k], float(profile.chainage_m[k])) for k in known]
     gaps = [(a[0], b[0], b[1] - a[1])
             for a, b in zip(levelled, levelled[1:], strict=False)]
-    open_gaps = [g for g in gaps if max_gap is not None and g[2] > max_gap]
+    # each gap has the limit of its own two soundings
+    reaches = [_reach_m(stations[k]) for k in known]
+    wide = [_too_wide(gap[2], *pair) for gap, pair in zip(gaps, zip(reaches, reaches[1:], strict=False), strict=True)]
+    open_gaps = [gap for gap, over in zip(gaps, wide, strict=True) if over]
     reason = ""
     if len(levelled) < 2:
         reason = (
@@ -818,21 +860,42 @@ def ground_profile_state(interpretations: list) -> dict:
             "the field sheet."
         )
     elif len(open_gaps) == len(gaps):
-        widest = max(g[2] for g in gaps)
+        k = max(range(len(gaps)), key=lambda k: gaps[k][2])
+        widest, own = gaps[k][2], max(reaches[k:k + 2])
+        longer = _longer([label for label, _x in levelled], reaches, k)
         reason = (
             f"the levelled stations are {widest:,.0f} m apart, about "
-            f"{widest / reach:.0f} times the {reach:,.0f} m the soundings resolve; "
+            f"{widest / own:.0f} times the {own:,.0f} m "
+            f"{f'{longer} resolves' if longer else 'the soundings resolve'}; "
             "a ground line between them would be a straight slope across ground "
             "nobody levelled, so none is drawn"
+        )
+    # a gap wider than the soundings resolve starts a new run, and neither
+    # the line nor the ground under it crosses it
+    runs: list[list[int]] = [known[:1]]
+    for k, over in zip(known[1:], wide, strict=True):
+        if over:
+            runs.append([])
+        runs[-1].append(k)
+    missing = len(stations) - len(known)
+    notes = []
+    if missing:
+        notes.append(f"{missing} of {len(stations)} stations recorded no elevation and are not drawn.")
+    if open_gaps:
+        notes.append(
+            "The line is not drawn across "
+            + "; ".join(f"{a or 'station'} to {b or 'station'} ({gap:,.0f} m)" for a, b, gap in open_gaps)
+            + ": nothing was levelled between those stations."
         )
     return {
         "labels": list(profile.labels),
         "chainage_m": [float(x) for x in profile.chainage_m],
         "elevation_m": elevation,
-        "max_gap_m": max_gap,
         "open_gaps": open_gaps,
-        "missing": sum(1 for z in elevation if not math.isfinite(z)),
+        "runs": runs,
+        "missing": missing,
         "levelled": len(levelled),
+        "note": " ".join(notes),
         "reason": reason,
     }
 
@@ -844,27 +907,112 @@ def ground_profile_along_traverse(
 ):
     """The ground surface along the traverse, as :func:`ground_profile_state`
     finds it: every station, gaps left open, or a ValueError saying why
-    there is no profile to draw."""
-    from .terrain import plot_ground_profile
+    there is no profile to draw.
+
+    A ground line with grass on it and earth under it, at the elevations the
+    crew recorded, and a peg at each station they were recorded at. Between
+    two pegs the line is straight, because nothing was levelled there.
+    """
+    from ..ves.plots import (
+        NAME_SIZE,
+        Paper,
+        PegKey,
+        draw_earth,
+        draw_grass,
+        mark_stations,
+        place_names,
+        settle,
+        title_over,
+    )
 
     state = ground_profile_state(interpretations)
     if state["reason"]:
         raise ValueError(state["reason"])
-    return plot_ground_profile(
-        state["chainage_m"], state["elevation_m"], labels=state["labels"],
-        path=path, style=style, max_gap_m=state["max_gap_m"],
-    )
+    style = style or HouseStyle()
+    chainage, elevation = state["chainage_m"], state["elevation_m"]
+    known = [k for run in state["runs"] for k in run]
+    names = [state["labels"][k] for k in known]
+    low, high = min(elevation[k] for k in known), max(elevation[k] for k in known)
+    first, last = min(chainage[k] for k in known), max(chainage[k] for k in known)
+    # a metre of relief is not drawn as a hillside
+    level, relief = (low + high) / 2, max(high - low, 2.0)
+    with figure_context(style):
+        fig, ax = plt.subplots(figsize=(style.figure_width_in, 2.7), layout="constrained")
+        ax.set_autoscale_on(False)
+        ax.set_xlabel("Distance along traverse (m)")
+        ax.set_ylabel("Elevation (m)")
+        title = "Ground surface along the survey traverse"
+        ax.set_title(title)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(False)
+        ax.grid(True, axis="y", color="#E3E3E3", linewidth=0.5)
+        ax.set_axisbelow(True)
+        key_below(fig, [PegKey()], ["Levelled at the station"], notes=[state["note"]] if state["note"] else [])
+        fig.draw_without_rendering()
+
+        widths = [Paper(ax).text_width(name, NAME_SIZE, bold=True) for name in names]
+
+        def lay(sky: float) -> tuple:
+            """The profile with ``sky`` points over its highest peg, and where
+            that puts the ground, the pegs and their names."""
+            paper = Paper(ax)
+            across = (last - first) / (paper.width - 32.0)
+            up = relief / (paper.height - sky - 28.0)
+            ax.set_xlim(first - 16.0 * across, last + 16.0 * across)
+            ax.set_ylim(level - relief / 2 - 28.0 * up, level + relief / 2 + sky * up)
+            paper = Paper(ax)
+            grounds = []
+            for run in state["runs"]:
+                points = [paper.at(chainage[k], elevation[k]) for k in run]
+                # the peg stands on a little of its own ground at either end
+                grounds.append([(points[0][0] - 7.0, points[0][1]), *points, (points[-1][0] + 7.0, points[-1][1])])
+            pegs = [paper.at(chainage[k], elevation[k]) for k in known]
+            # a name clears the highest ground under the whole of it, where it
+            # is written: at an end of the line that is not over its own peg
+            left, right, tops = 3.0, paper.width + 6.0, []
+            for (x, y), wide in zip(pegs, widths, strict=True):
+                x, under = min(max(x, left + wide / 2), right - wide / 2), [y]
+                for ground in grounds:
+                    xs, ys = [u for u, _v in ground], [v for _u, v in ground]
+                    under += [v for u, v in ground if abs(u - x) < wide / 2 + 3.0]
+                    under += [float(np.interp(u, xs, ys)) for u in (x - wide / 2 - 3.0, x + wide / 2 + 3.0)
+                              if xs[0] <= u <= xs[-1]]
+                tops.append((x, min(under)))
+            return paper, grounds, pegs, place_names(tops, widths, left, right)
+
+        # once for the elevations beside the axis, which take some of its width
+        lay(30.0)
+        fig.draw_without_rendering()
+        paper, _grounds, _pegs, places = lay(30.0)
+        settle(paper, title, places)
+        paper, grounds, pegs, places = lay(30.0)
+        title_over(paper, title, places)
+        for run, ground in zip(state["runs"], grounds, strict=True):
+            draw_earth(paper, ground)
+            ax.plot([chainage[k] for k in run], [elevation[k] for k in run], "-", color=COLOURS["soil"], lw=1.8,
+                    zorder=4.1)
+            paper.strokes([ground[:2], ground[-2:]], COLOURS["soil"], 1.8, 4.1)
+            draw_grass(paper, ground, [(x - 4.5, x + 4.5) for x, _y in pegs])
+        mark_stations(paper, pegs, names, places, style.accent_color)
+        if path is not None:
+            return save_figure(fig, path, style)
+        return fig
 
 
-def _wide_gaps(profile: TraverseProfile, reach_m: float) -> list[bool]:
-    """Which gaps between neighbouring stations are too wide to correlate."""
-    if reach_m <= 0 or len(profile.chainage_m) < 2:
+def _wide_gaps(profile: TraverseProfile, reaches: Sequence[float]) -> list[bool]:
+    """Which gaps between neighbouring stations are too wide to correlate.
+
+    ``reaches`` is the depth of investigation of each station, in its order.
+    Empty where none has one, which leaves nothing to judge by.
+    """
+    if len(reaches) < 2 or max(reaches) <= 0:
         return []
     gaps = np.diff(np.asarray(profile.chainage_m, float))
-    return [bool(gap > reach_m * CORRELATION_REACH_MULTIPLE) for gap in gaps]
+    return [_too_wide(float(gap), *pair)
+            for gap, pair in zip(gaps, zip(reaches, reaches[1:], strict=False), strict=True)]
 
 
-def _correlation_note(profile: TraverseProfile, reach_m: float,
+def _correlation_note(profile: TraverseProfile, reaches: Sequence[float],
                       wide: list[bool] | None = None) -> str:
     """What is not correlated on the section, and why.
 
@@ -877,15 +1025,18 @@ def _correlation_note(profile: TraverseProfile, reach_m: float,
     and the section leaves such a gap uncorrelated and says so.
     """
     if wide is None:
-        wide = _wide_gaps(profile, reach_m)
-    if reach_m <= 0 or len(profile.chainage_m) < 2 or not any(wide):
+        wide = _wide_gaps(profile, reaches)
+    if not any(wide):
         return ""
     gaps = np.diff(np.asarray(profile.chainage_m, float))
-    parts = [
-        f"{profile.labels[k]} to {profile.labels[k + 1]} ({gaps[k]:,.0f} m, about "
-        f"{gaps[k] / reach_m:.0f} times the {reach_m:,.0f} m the soundings reached)"
-        for k, is_wide in enumerate(wide) if is_wide
-    ]
+    parts = []
+    for k, is_wide in enumerate(wide):
+        if is_wide:
+            own = max(reaches[k:k + 2])
+            parts.append(
+                f"{profile.labels[k]} to {profile.labels[k + 1]} ({gaps[k]:,.0f} m, about "
+                f"{gaps[k] / own:.0f} times the {own:,.0f} m "
+                f"{_longer(profile.labels, reaches, k) or 'the soundings'} reached)")
     return (
         "No boundary is correlated across the gap "
         + "; ".join(parts)
@@ -971,13 +1122,16 @@ def apparent_resistivity_pseudosection(
     xs: list[float] = []
     ys: list[float] = []
     vs: list[float] = []
-    for station, sounding in zip(stations, ordered, strict=True):
+    #: the station each reading was taken at, by its place along the line
+    taken_at: list[int] = []
+    for k, (station, sounding) in enumerate(zip(stations, ordered, strict=True)):
         for ab2, rho in zip(sounding.ab2, sounding.rho_app, strict=True):
             if not (math.isfinite(ab2) and math.isfinite(rho)) or rho <= 0:
                 continue
             xs.append(station)
             ys.append(float(ab2))
             vs.append(float(rho))
+            taken_at.append(k)
     if len(vs) < 4:
         raise ValueError(
             f"{len(vs)} usable readings across {len(ordered)} soundings; a "
@@ -990,16 +1144,26 @@ def apparent_resistivity_pseudosection(
     # Colour is interpolated between two stations only when they are within
     # the correlation rule of each other; between a pair further apart
     # there is no measurement, and a continuous banded fill across 20 km
-    # read as a 20 km resistivity cross-section.
-    max_gap = float(np.max(y)) * 0.5 * CORRELATION_REACH_MULTIPLE
-    uncorrelated: list[tuple[str, str, float]] = []
-    for k in range(len(stations) - 1):
-        gap = stations[k + 1] - stations[k]
-        if gap > max_gap:
-            uncorrelated.append((ordered[k].sounding_id or "VES",
-                                 ordered[k + 1].sounding_id or "VES", gap))
+    # read as a 20 km resistivity cross-section. Half the longest spread of
+    # a station is taken as the depth it resolves.
+    reaches = [0.0] * len(stations)
+    for k, spacing_m in zip(taken_at, ys, strict=True):
+        reaches[k] = max(reaches[k], spacing_m * 0.5)
+
+    def apart(a: int, b: int) -> bool:
+        """Whether nothing may be interpolated from one station to another:
+        they, or two neighbours between them, are too far apart."""
+        return any(_too_wide(stations[q] - stations[p], reaches[p], reaches[q])
+                   for p, q in [(a, b), *zip(range(a, b), range(a + 1, b + 1), strict=True)])
+
+    uncorrelated = [
+        (ordered[k].sounding_id or "VES", ordered[k + 1].sounding_id or "VES", stations[k + 1] - stations[k])
+        for k in range(len(stations) - 1) if apart(k, k + 1)]
+    from ..ves.plots import NAME_SIZE, Paper, place_names, plain_colour_bar, settle, title_over
+
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, 3.4))
+        fig, ax = plt.subplots(figsize=(style.figure_width_in, 3.2), layout="constrained")
+        ax.set_autoscale_on(False)
         vmin = max(float(v.min()), 1.0)
         vmax = max(float(v.max()), vmin * 1.05)
         norm = LogNorm(vmin=vmin, vmax=vmax)
@@ -1016,8 +1180,9 @@ def apparent_resistivity_pseudosection(
             from matplotlib.tri import Triangulation
 
             tri = Triangulation(x, np.log10(y))
-            span = x[tri.triangles].max(axis=1) - x[tri.triangles].min(axis=1)
-            tri.set_mask(span > max_gap)
+            corners = np.asarray(taken_at)[tri.triangles]
+            tri.set_mask([apart(int(first), int(last))
+                          for first, last in zip(corners.min(axis=1), corners.max(axis=1), strict=True)])
             if not tri.mask.all():
                 ax.tricontourf(tri, v, levels=levels, cmap="viridis",
                                norm=norm, alpha=0.85, extend="both")
@@ -1025,34 +1190,14 @@ def apparent_resistivity_pseudosection(
                         s=22, edgecolors="white", linewidths=0.6, zorder=5)
         cbar = fig.colorbar(sc, ax=ax, pad=0.02)
         cbar.set_label("Apparent resistivity (ohm-m)")
-        # decade ticks, but only the ones the readings reach: an 80 m spread
-        # does not get a 100 m tick
-        ticks = [t for t in np.unique(np.round(np.log10(y)))
-                 if y.min() / 1.5 <= 10 ** t <= y.max() * 1.5]
-        ax.set_yticks(ticks)
-        ax.set_yticklabels([f"{10 ** t:g}" for t in ticks])
-        ax.invert_yaxis()
+        plain_colour_bar(cbar)
+        # the spacings the readings reach, and no others: an 80 m spread does
+        # not get a 100 m tick
+        ticks = scale_ticks(float(y.min()), float(y.max()), most=9)
+        ax.set_yticks([math.log10(t) for t in ticks], labels=[plain_number(t) for t in ticks])
         spacing = spacing_name(ordered)
         ax.set_ylabel(f"{spacing} (m)")
         ax.set_xlabel(x_label)
-        # station names on the top edge of the frame, clear of the
-        # shallowest readings, with the title lifted above them: anchored
-        # to the shallowest reading they sat inside the title on an ordinary
-        # three-station traverse. The end stations lean inwards so they stay
-        # on the page.
-        for k, (station, sounding) in enumerate(zip(stations, ordered, strict=True)):
-            ha = "center"
-            if len(stations) > 1 and k == 0:
-                ha = "left"
-            elif len(stations) > 1 and k == len(stations) - 1:
-                ha = "right"
-            ax.annotate(
-                sounding.sounding_id or "VES", xy=(station, 1.0),
-                xycoords=("data", "axes fraction"),
-                xytext=(0, 3), textcoords="offset points", ha=ha,
-                va="bottom", fontsize=7.5, fontweight="bold",
-                color=style.accent_color, annotation_clip=False,
-            )
         notes = [spacing_note(spacing)]
         if uncorrelated:
             notes.append(
@@ -1073,13 +1218,36 @@ def apparent_resistivity_pseudosection(
                 f"{profile.length_m:.0f} m length), so this section cuts "
                 "across the survey rather than along it."
             )
-        ax.text(
-            0.5, -0.30, "  ".join(notes), transform=ax.transAxes, ha="center",
-            va="top", fontsize=6.8, color="#555555", wrap=True,
-        )
-        ax.set_title(title, pad=16)
+        ax.set_title(title)
         ax.grid(True, color="#DDDDDD", lw=0.4)
-        fig.tight_layout()
+        said = key_below(fig, [], [], notes=[" ".join(notes)], fontsize=SMALLEST)
+        said.get_title().set_color("#555555")
+        fig.draw_without_rendering()
+
+        # Ground and spacings a little beyond the readings: the frame ran
+        # through the end stations, and cut every dot on it in half.
+        top, foot = math.log10(float(y.min())), math.log10(float(y.max()))
+        paper = Paper(ax)
+        across = (max(stations) - min(stations)) / (paper.width - 20.0)
+        down = max(foot - top, 0.1) / (paper.height - 20.0)
+        ax.set_xlim(min(stations) - 10.0 * across, max(stations) + 10.0 * across)
+        ax.set_ylim(foot + 10.0 * down, top - 10.0 * down)
+
+        def named(paper: Paper) -> list[tuple[float, float]]:
+            """The names stand on the frame, clear of the readings and of
+            each other, with the title over them."""
+            return place_names([(paper.at(at, 0.0)[0], 0.0) for at in stations],
+                               [paper.text_width(name, NAME_SIZE, bold=True) for name in station_names],
+                               -30.0, paper.width + 20.0, over=3.0)
+
+        station_names = [sounding.sounding_id or "VES" for sounding in ordered]
+        paper = settle(paper, title, named(paper))
+        title_over(paper, title, named(paper))
+        for at, name, (x_name, y_name) in zip(stations, station_names, named(paper), strict=True):
+            if y_name < -NAME_SIZE * 1.2:
+                peg = paper.at(at, 0.0)[0]
+                paper.strokes([[(peg, 0.0), (peg, y_name + NAME_SIZE * 0.5)]], COLOURS["leader"], 0.5, clip=False)
+            paper.write(x_name, y_name, name, NAME_SIZE, colour=style.accent_color, bold=True)
         if path is not None:
             return save_figure(fig, path, style)
         return fig

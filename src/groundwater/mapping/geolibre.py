@@ -35,8 +35,8 @@ that is at version 0.1.0 and will move; simplestyle is older than this
 format and will outlive this version of it.
 
 **Attribution travels with the layer.** The bundled datasets are not all
-alike - geoBoundaries is CC BY 4.0, the BGS aquifer layer is CC BY-SA
-4.0, WPDx is CC BY 4.0 - so every layer carries its own credit in its
+alike - the boundaries are CC BY 3.0 IGO, the BGS aquifer layer is CC
+BY-SA 4.0, WPDx is CC BY 4.0 - so every layer carries its own credit in its
 metadata and the project carries the full list. A layer whose licence
 requires attribution must not be able to leave here without it.
 

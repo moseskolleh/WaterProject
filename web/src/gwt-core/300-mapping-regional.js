@@ -91,7 +91,7 @@
   }
 
   /* The chiefdom polygons, built once: every point placed here goes through
-   * them, and 166 polygons would otherwise be rebuilt for each. */
+   * them, and 209 polygons would otherwise be rebuilt for each. */
   var regionalPolysCache = null;
 
   function regionalPolys() {
@@ -100,29 +100,24 @@
     return regionalPolysCache || [];
   }
 
-  /** The district a point is in today: district_of in the Python engine.
+  /** The district a point is in: district_of in the Python engine.
    *
-   * Through the chiefdom first and the crosswalk after it: the bundled
-   * district polygons are geoBoundaries as released, which predates the 2017
-   * creation of Karene and Falaba, so a point in one of those two has no
-   * district polygon to fall in. A point in the seam beside a chiefdom is
-   * placed on it, within CHIEFDOM_EDGE_TOLERANCE_M; further out it is off
-   * the layer, and "" is the answer (ROADMAP data-ingestion-7).
+   * It is the chiefdom's own district, so one lookup answers for the maps,
+   * the coverage tables and the consistency check. A point just off the drawn
+   * shore is placed on the chiefdom beside it, within
+   * CHIEFDOM_EDGE_TOLERANCE_M; further out it is off the layer, and "" is the
+   * answer (ROADMAP data-ingestion-7).
    * @param {number} lat
    * @param {number} lon
    * @returns {string}
    */
   function districtOfPoint(lat, lon) {
-    var crosswalk = loadChiefdomDistrict() || {};
     var polys = regionalPolys();
     for (var i = 0; i < polys.length; i++) {
-      if (polyContains(polys[i], lon, lat)) {
-        return crosswalk[polys[i].name] || polys[i].district || '';
-      }
+      if (polyContains(polys[i], lon, lat)) return polys[i].district;
     }
     var near = nearestChiefdomIndex(lon, lat, outerRingSets(polys));
-    if (near === null) return '';
-    return crosswalk[polys[near].name] || polys[near].district || '';
+    return near === null ? '' : polys[near].district;
   }
 
   /* The outer ring of each part of a Polygon or MultiPolygon, as the Python
@@ -216,44 +211,58 @@
     return [(lonMin + lonMax) / 2, (latMin + latMax) / 2, ringSpanKm(rings)];
   }
 
-  /* Layer name -> full name, for the chiefdoms the layer truncated to
-   * fifteen characters ("Bureh Kasseh Ma"). */
-  function chiefdomFullNames() {
-    var out = {};
-    ((GWT.data || {}).chiefdomNames || []).forEach(function (row) {
-      out[String(row.layer_name || '').trim()] = String(row.full_name || '').trim();
+  /** A chiefdom's name without the district two of a name are told apart by:
+   * chiefdom_label. There is a Koya in Kenema and another in Port Loko, so the
+   * layer calls them "Koya (Kenema)" and "Koya (Port Loko)". A map shows the
+   * district already.
+   * @param {string} name
+   * @returns {string}
+   */
+  function chiefdomLabel(name) {
+    return String(name || '').split(' (')[0];
+  }
+
+  /* A name by its letters and digits alone, which is how two are compared:
+   * _plain_name. A sheet has "Dembelia-Sinkunia" and the census "Loko Masama". */
+  function plainName(written) {
+    return String(written === null || written === undefined ? '' : written)
+      .toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  /** The chiefdoms of today a written name covers, in the layer's order:
+   * chiefdoms_named.
+   *
+   * Usually one. "Makari Gbanti" was split in 2017 and is two, and a chiefdom
+   * split then is all of its parts, whatever district each is in today. "Koya"
+   * is three chiefdoms in three districts, and `district`, as the sheet gives
+   * it, says which. Empty when nothing answers to the name, or nothing in the
+   * district stated: the map is then the district's. The names table holds
+   * the other ways a chiefdom is written: the census spells some its own way,
+   * an older boundary file cut some short, and the chiefdoms split in 2017
+   * still stand on older sheets under the name of the whole.
+   * @param {*} written
+   * @param {*} [district]
+   * @returns {string[]}
+   */
+  function chiefdomsNamed(written, district) {
+    var wanted = plainName(written);
+    if (!wanted) return [];
+    var polys = regionalPolys();
+    var rows = ((GWT.data || {}).chiefdomNames || []).filter(function (row) {
+      return plainName(row.written) === wanted;
     });
-    return out;
-  }
-
-  /** The name a chiefdom is printed under: AdminArea.label.
-   * @param {string} layerName
-   * @returns {string}
-   */
-  function chiefdomLabel(layerName) {
-    var full = chiefdomFullNames();
-    return (own(full, layerName) && full[layerName]) || layerName;
-  }
-
-  /** The layer's key for a chiefdom written either way: canonical_chiefdom.
-   * An operator typing "Bureh Kasseh Maconteh", the chiefdom's name, got the
-   * district window instead of the chiefdom, because the layer only knows
-   * "Bureh Kasseh Ma".
-   * @param {*} name
-   * @returns {string}
-   */
-  function canonicalChiefdom(name) {
-    var written = String(name === null || name === undefined ? '' : name).trim();
-    var wanted = written.toLowerCase();
-    if (!wanted) return '';
-    var full = chiefdomFullNames();
-    var keys = Object.keys(full);
-    for (var i = 0; i < keys.length; i++) {
-      if (wanted === keys[i].toLowerCase() || wanted === full[keys[i]].toLowerCase()) {
-        return keys[i];
-      }
+    var listed = rows.map(function (row) { return String(row.chiefdom || '').trim(); });
+    var found = polys.filter(function (poly) {
+      return rows.length ? listed.indexOf(poly.name) >= 0 : plainName(poly.name) === wanted;
+    });
+    /* a district the layer does not know says nothing of where the site is */
+    var there = districtNamed(district).names.filter(function (name) {
+      return polys.some(function (poly) { return poly.district === name; });
+    });
+    if (there.length && rows.length && !rows.some(function (row) { return row.basis === 'before 2017'; })) {
+      found = found.filter(function (poly) { return there.indexOf(poly.district) >= 0; });
     }
-    return written;
+    return found.map(function (poly) { return poly.name; });
   }
 
   /* The district polygons of the bundled boundary layer, each with its outer
@@ -267,21 +276,6 @@
     });
   }
 
-  /* The rings of every chiefdom the crosswalk puts in a district today:
-   * _chiefdom_rings_of. */
-  function chiefdomRingsOf(district) {
-    var wanted = String(district || '').trim().toLowerCase();
-    var crosswalk = loadChiefdomDistrict();
-    var rings = [];
-    regionalPolys().forEach(function (poly) {
-      var current = own(crosswalk, poly.name) ? crosswalk[poly.name] : '';
-      if (String(current).trim().toLowerCase() === wanted) {
-        poly.rings.forEach(function (ring) { rings.push(ring); });
-      }
-    });
-    return rings;
-  }
-
   /* What a district written on a sheet covers, and what a map calls it:
    * _district_named. Read as the consistency check reads it, so "Port Loko
    * District" is Port Loko and "Western Area" is the region's two districts;
@@ -293,6 +287,17 @@
     if (!written) return { label: '', names: [] };
     var resolved = matchDistrict(written)[0];
     return { label: districtLabel(written), names: resolved.length ? resolved : [written] };
+  }
+
+  /* The outer rings of several areas, one after another. */
+  function allRings(areas) {
+    return areas.reduce(function (rings, area) { return rings.concat(area.rings); }, []);
+  }
+
+  /* "A", "A and B", "A, B and C": _joined_names. */
+  function joinedNames(names) {
+    if (names.length === 1) return names[0];
+    return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   }
 
   /** The window a local map of this site should cover, if there is one:
@@ -313,94 +318,72 @@
       return { lon: latlon.lon, lat: latlon.lat, radiusKm: radiusKm || 40.0,
         label: site.community || 'the site', exact: true };
     }
-    var chiefdom = canonicalChiefdom(site.chiefdom).toLowerCase();
-    if (chiefdom) {
-      var polys = regionalPolys();
-      for (var i = 0; i < polys.length; i++) {
-        if (polys[i].name.trim().toLowerCase() === chiefdom) {
-          var centre = labelPoint(polys[i].rings);
-          return { lon: centre[0], lat: centre[1],
-            radiusKm: Math.max(ringSpanKm(polys[i].rings) * 1.35, 12.0),
-            label: chiefdomLabel(polys[i].name) + ' chiefdom', exact: false };
-        }
+    var covered = chiefdomsNamed(site.chiefdom, site.district);
+    var areas = regionalPolys().filter(function (poly) {
+      return covered.indexOf(poly.name) >= 0;
+    });
+    var extent;
+    if (areas.length === 1) {
+      var centre = labelPoint(areas[0].rings);
+      return { lon: centre[0], lat: centre[1],
+        radiusKm: Math.max(ringSpanKm(areas[0].rings) * 1.35, 12.0),
+        label: chiefdomLabel(areas[0].name) + ' chiefdom', exact: false };
+    }
+    if (areas.length) {
+      /* a chiefdom split since the sheet was printed, all of its parts; or a
+       * name two chiefdoms share on a sheet that gives no district */
+      extent = extentWindow(allRings(areas));
+      var labels = areas.map(function (poly) { return chiefdomLabel(poly.name); });
+      if (labels.some(function (label, i) { return labels.indexOf(label) < i; })) {
+        labels = areas.map(function (poly) { return poly.name; });
       }
+      return { lon: extent[0], lat: extent[1], radiusKm: Math.max(extent[2] * 1.35, 12.0),
+        label: joinedNames(labels) + ' chiefdoms', exact: false };
     }
     var named = districtNamed(site.district);
-    if (!named.names.length) return null;
     var byName = {};
     adminDistricts().forEach(function (area) {
       byName[area.name.trim().toLowerCase()] = area;
     });
-    if (named.names.length === 1 && own(byName, named.names[0].toLowerCase())) {
-      var area = byName[named.names[0].toLowerCase()];
-      var point = labelPoint(area.rings);
+    var homes = named.names.filter(function (name) { return own(byName, name.toLowerCase()); })
+      .map(function (name) { return byName[name.toLowerCase()]; });
+    if (!homes.length) return null;
+    if (homes.length === 1) {
+      var point = labelPoint(homes[0].rings);
       return { lon: point[0], lat: point[1],
-        radiusKm: Math.max(ringSpanKm(area.rings) * 1.2, 20.0),
+        radiusKm: Math.max(ringSpanKm(homes[0].rings) * 1.2, 20.0),
         label: named.label, exact: false };
     }
-    /* Karene and Falaba postdate the boundary release, so they are assembled
-     * from their chiefdoms rather than looked up; a region is its districts
-     * together, framed on the middle of the whole as an assembled district
-     * is, because no one part of it is the centre. */
-    var rings = [];
-    named.names.forEach(function (name) {
-      var key = name.toLowerCase();
-      (own(byName, key) ? byName[key].rings : chiefdomRingsOf(name))
-        .forEach(function (ring) { rings.push(ring); });
-    });
-    if (!rings.length) return null;
-    var extent = extentWindow(rings);
+    /* a region is its districts together, framed on the middle of the whole,
+     * because no one part of it is the centre */
+    extent = extentWindow(allRings(homes));
     return { lon: extent[0], lat: extent[1],
       radiusKm: Math.max(extent[2] * 1.2, 20.0), label: named.label, exact: false };
   }
 
   /** Which district a location map lights, and under what name:
-   * _home_district in the Python engine. { name, districts, chiefdoms }:
-   * the name for the legend, the district polygons to light (lower case, as
-   * the layer's names compare), and the chiefdoms to light in their place.
+   * _home_district in the Python engine. { name, districts }: the name for the
+   * title, and the districts to light, in lower case.
    *
-   * The position decides when there is one: "Western Area" written on a
-   * sheet resolves to Western Area Rural from the coordinates. Without a
-   * position the written name is read as the area window reads it: "Port
-   * Loko District" is Port Loko, "Western Area" lights both halves of the
-   * peninsula, and Karene or Falaba, which the boundary layer predates, light
-   * the chiefdoms the crosswalk assigns to them. The locator used to light a
-   * polygon only when its name was typed exactly, so the legend named a
-   * district in a colour that appeared nowhere on the map.
+   * The position decides when there is one: "Western Area" written on a sheet
+   * resolves to Western Area Rural from the coordinates. Without a position
+   * the written name is used, read as the area window reads it: "Port Loko
+   * District" is Port Loko, and "Western Area" lights both halves of the
+   * peninsula. The locator used to light a polygon only when its name was
+   * typed exactly, so the legend named a district in a colour that appeared
+   * nowhere on the map.
    * @param {Rec|null} site
    * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {{name: string, districts: string[]}}
    */
   function homeDistrict(site, latlon) {
-    var none = { name: '', districts: [], chiefdoms: [] };
-    if (!site) return none;
-    var name = String(site.district || '').trim();
-    if (latlon) {
-      var found = districtOfPoint(latlon.lat, latlon.lon);
-      if (found) name = found;
-    }
-    if (!name) return none;
-    var names = districtNamed(name).names;
-    var known = {};
-    adminDistricts().forEach(function (area) {
-      known[area.name.trim().toLowerCase()] = true;
-    });
-    var lit = [], missing = [];
-    names.forEach(function (n) {
-      var key = n.toLowerCase();
-      if (own(known, key)) { if (lit.indexOf(key) < 0) lit.push(key); }
-      else if (missing.indexOf(key) < 0) missing.push(key);
-    });
-    var chiefdoms = [];
-    if (missing.length) {
-      var crosswalk = loadChiefdomDistrict();
-      regionalPolys().forEach(function (poly) {
-        var current = own(crosswalk, poly.name) ? crosswalk[poly.name] : '';
-        if (missing.indexOf(String(current).trim().toLowerCase()) >= 0) {
-          chiefdoms.push(poly.name);
-        }
-      });
-    }
-    return { name: districtDisplayName(name), districts: lit, chiefdoms: chiefdoms };
+    if (!site) return { name: '', districts: [] };
+    var name = (latlon && districtOfPoint(latlon.lat, latlon.lon)) ||
+      String(site.district || '').trim();
+    if (!name) return { name: '', districts: [] };
+    var lit = districtNamed(name).names.map(function (n) { return n.toLowerCase(); });
+    return { name: districtDisplayName(name),
+      districts: lit.filter(function (n, i) { return lit.indexOf(n) === i; }) };
   }
 
   /** One sentence placing the site, for the paragraph above the map:
@@ -432,9 +415,11 @@
         'a borehole that cannot be found again on the ground cannot be revisited ' +
         'or maintained.';
     }
+    var outside = outsideCountryNote(latlon.lat, latlon.lon);
     return (where ? 'The site is at ' + where + ', ' : 'The site is at ') +
       pyFixed(Math.abs(latlon.lat), 5) + ' ' + (latlon.lat >= 0 ? 'N' : 'S') + ', ' +
-      pyFixed(Math.abs(latlon.lon), 5) + ' ' + (latlon.lon >= 0 ? 'E' : 'W') + '.';
+      pyFixed(Math.abs(latlon.lon), 5) + ' ' + (latlon.lon >= 0 ? 'E' : 'W') + '.' +
+      (outside ? ' ' + outside : '');
   }
 
   /** Inside the polygon, and not in a hole that cuts it: _point_in_unit. A
@@ -486,6 +471,73 @@
     return unitAt((geoLayers() || {}).hydrogeology, lat, lon);
   }
 
+  /* The codes the two layers give a river, a lake or an estuary. */
+  var WATER_CODES = ['H2O', 'n/a'];
+
+  /* How far from a site its nearest unit is still named, in km. The coastal
+   * units stop as much as 5.4 km short of a village on the coast; the next
+   * ones, on the Banana and the Turtle Islands, are 9 km and more from any
+   * rock mapped. NEAREST_UNIT_KM in mapping/regional.py. */
+  var NEAREST_UNIT_KM = 6;
+
+  /** Whether a polygon of either layer is one it calls water. Both carry such
+   * areas, up to 5 km wide along the rivers and most of it dry land: a town on
+   * one was said to stand on "Surface water".
+   * @param {Rec|null} properties
+   * @returns {boolean}
+   */
+  function isWaterUnit(properties) {
+    var props = properties || {};
+    return WATER_CODES.indexOf(String(props.glg || props.code || '')) >= 0;
+  }
+
+  /** The rock or aquifer under a point, or the nearest within NEAREST_UNIT_KM,
+   * and how far off it is in km, 0 where the point is on it: _nearest_unit.
+   * @param {Rec|null|undefined} layer
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {{unit: Rec, km: number}|null}
+   */
+  function nearestUnit(layer, lat, lon) {
+    var best = null;
+    var features = ((layer || {}).features || []).filter(function (feature) {
+      return !isWaterUnit(feature.properties);
+    });
+    for (var i = 0; i < features.length; i++) {
+      var geometry = features[i].geometry;
+      if (pointInUnit(lon, lat, geometry)) return { unit: features[i], km: 0 };
+      var parts = geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates];
+      parts.forEach(function (part) {
+        part.forEach(function (ring) {
+          var km = ringDistanceM(lon, lat, ring) / 1000;
+          if (km <= NEAREST_UNIT_KM && (!best || km < best.km)) best = { unit: features[i], km: km };
+        });
+      });
+    }
+    return best;
+  }
+
+  /** The USGS geology unit at a site or near it, and its distance: rock_near.
+   * At 1:5,000,000 the layer stops short of the shore, and it has water where
+   * a wide valley is; the site is then named by the nearest rock, with its
+   * distance. Null where there is no rock within NEAREST_UNIT_KM.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {{unit: Rec, km: number}|null}
+   */
+  function rockNear(lat, lon) {
+    return nearestUnit((geoLayers() || {}).geology, lat, lon);
+  }
+
+  /** The same of the BGS aquifer classes: aquifer_near.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {{unit: Rec, km: number}|null}
+   */
+  function aquiferNear(lat, lon) {
+    return nearestUnit((geoLayers() || {}).hydrogeology, lat, lon);
+  }
+
   /** The district a polygon lies in, for the crosswalk that names it:
    * _unit_district. The crosswalk used to be scoped by the site's district, so
    * the same Freetown Complex polygon was "Freetown Layered Complex" on a
@@ -530,6 +582,36 @@
     'Groundwater quality and quantity can be high if the borehole is properly ' +
     'located through appropriate hydrogeological and geophysical investigations.';
 
+  /** Whether the BGS map puts a position on sand and gravel, which hold water
+   * between their grains, rather than on rock; by the nearest aquifer, where
+   * it has none under the position: _on_sediment in reporting/geophysical.py.
+   * Null where it has none near it either, and false without a position.
+   * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {boolean|null}
+   */
+  function onSediment(latlon) {
+    if (!latlon) return false;
+    var found = aquiferNear(latlon.lat, latlon.lon);
+    return found ? /intergranular/i.test(String((found.unit.properties || {}).unit || '')) : null;
+  }
+
+  /* The one of three catalogue sentences that fits the ground of a position:
+   * _of_the_ground. */
+  function ofTheGround(latlon, sediment, rock, unknown) {
+    var sand = onSediment(latlon);
+    return phrase(sand === null ? unknown : (sand ? sediment : rock));
+  }
+
+  /** What the soundings look for in the ground under a position, as the
+   * field-work section of the geophysical report says it.
+   * @param {{lat: number, lon: number}|null} [latlon]
+   * @returns {string}
+   */
+  function groundProspects(latlon) {
+    return ofTheGround(latlon, 'ground.prospects_sediment', 'ground.prospects_rock',
+      'ground.prospects_unknown');
+  }
+
   /** The geology paragraph of the geophysical report, from the map under the
    * site: _geology_for in reporting/geophysical.py.
    *
@@ -538,8 +620,9 @@
    * where the polygon is, as the key is, so the text and the figures cannot
    * disagree. The browser report said "crystalline basement complex" of every
    * site, the Bullom sands included, beside its own figures showing the
-   * Bullom Group and an intergranular aquifer. Without a position the
-   * district's region decides.
+   * Bullom Group and an intergranular aquifer. Where a map has nothing under
+   * the site it names the nearest it has, with its distance, or says that
+   * there is none. Without a position the district's region decides.
    * @param {Rec|null} site
    * @param {{lat: number, lon: number}|null} [latlon]
    * @param {string|null} [override] the analyst's own paragraph
@@ -549,29 +632,33 @@
     if (override) return override;
     var district = (site && site.district) || '';
     if (latlon) {
-      var unit = geologyUnitAt(latlon.lat, latlon.lon);
-      var aquifer = aquiferUnitAt(latlon.lat, latlon.lon);
+      var rock = rockNear(latlon.lat, latlon.lon), aquifer = aquiferNear(latlon.lat, latlon.lon);
       var parts = [];
-      if (unit) {
-        var props = unit.properties || {};
+      if (rock) {
+        var props = rock.unit.properties || {};
         var glg = String(props.glg || '');
-        var told = describeLithology(glg, unitDistrict(unit.geometry) || district);
-        parts.push('The site lies on the unit the USGS Geologic Map of Africa ' +
-          'maps as ' + String(props.unit || props.glg || 'unit') + ' (' + glg + '). ' +
-          told);
+        var rockName = String(props.unit || props.glg || 'unit') + ' (' + glg + ')';
+        parts.push(rock.km
+          ? phrase('ground.rock_near', { km: Math.max(rock.km, 0.1), unit: rockName })
+          : 'The site lies on the unit the USGS Geologic Map of Africa maps as ' + rockName + '.');
+        parts.push(describeLithology(glg, unitDistrict(rock.unit.geometry) || district));
+      } else {
+        parts.push(phrase('ground.rock_none', { km: NEAREST_UNIT_KM }));
       }
       if (aquifer) {
-        var aq = aquifer.properties || {};
-        parts.push('The BGS Africa Groundwater Atlas classes the aquifer here as ' +
-          String(aq.unit || 'unit') +
-          (aq.geology ? ' (' + String(aq.geology).toLowerCase() + ')' : '') + '.');
+        var aq = aquifer.unit.properties || {};
+        var aquiferName = String(aq.unit || 'unit') +
+          (aq.geology ? ' (' + String(aq.geology).toLowerCase() + ')' : '');
+        parts.push(aquifer.km
+          ? phrase('ground.aquifer_near', { km: Math.max(aquifer.km, 0.1), unit: aquiferName })
+          : 'The BGS Africa Groundwater Atlas classes the aquifer here as ' + aquiferName + '.');
+      } else {
+        parts.push(phrase('ground.aquifer_none', { km: NEAREST_UNIT_KM }));
       }
-      if (parts.length) {
-        return parts.map(function (p) { return p.trim(); }).join(' ') +
-          ' Groundwater potential depends on the thickness of the weathered zone ' +
-          'and the degree of fracturing beneath it, which the soundings below ' +
-          'resolve.';
-      }
+      if ((rock && rock.km) || (aquifer && aquifer.km)) parts.push(phrase('ground.near_check'));
+      parts.push(ofTheGround(latlon, 'ground.potential_sediment', 'ground.potential_rock',
+        'ground.potential_unknown'));
+      return parts.map(function (p) { return p.trim(); }).filter(Boolean).join(' ');
     }
     if (lithologyRegionOf(district) === 'Western Area') return FREETOWN_GEOLOGY;
     return DEFAULT_GEOLOGY;
@@ -625,6 +712,15 @@
   function outsideCountryNote(lat, lon) {
     if (lon >= SL_BOUNDS[0] && lon <= SL_BOUNDS[1] &&
         lat >= SL_BOUNDS[2] && lat <= SL_BOUNDS[3]) return '';
+    return outsideCountrySentence(lat, lon);
+  }
+
+  /** The same sentence, for a position already found to be outside.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {string}
+   */
+  function outsideCountrySentence(lat, lon) {
     return 'Coordinates convert to ' + pyFixed(Math.abs(lat), 4) + ' ' +
       (lat >= 0 ? 'N' : 'S') + ', ' + pyFixed(Math.abs(lon), 4) + ' ' +
       (lon >= 0 ? 'E' : 'W') + ' which is outside Sierra Leone; check ' +
@@ -713,13 +809,15 @@
   Object.assign(C, {
     lithologyRegionOf: lithologyRegionOf, lithologyFor: lithologyFor,
     describeLithology: describeLithology, districtOfPoint: districtOfPoint,
-    canonicalChiefdom: canonicalChiefdom, chiefdomLabel: chiefdomLabel,
+    chiefdomsNamed: chiefdomsNamed, chiefdomLabel: chiefdomLabel,
     ringSpanKm: ringSpanKm, labelPoint: labelPoint,
     areaWindow: areaWindow, homeDistrict: homeDistrict, areaMapNote: areaMapNote,
     pointInUnit: pointInUnit, geologyUnitAt: geologyUnitAt,
     aquiferUnitAt: aquiferUnitAt, unitDistrict: unitDistrict,
-    geologyParagraph: geologyParagraph,
+    isWaterUnit: isWaterUnit, rockNear: rockNear, aquiferNear: aquiferNear,
+    geologyParagraph: geologyParagraph, groundProspects: groundProspects, onSediment: onSediment,
     HONEST_WINDOW_KM: HONEST_WINDOW_KM, scaleCaveat: scaleCaveat,
-    outsideCountryNote: outsideCountryNote, sitePosition: sitePosition,
+    outsideCountryNote: outsideCountryNote, outsideCountrySentence: outsideCountrySentence,
+    sitePosition: sitePosition,
     utmBoxesHoldDegrees: utmBoxesHoldDegrees, degreesInUtmBoxes: degreesInUtmBoxes,
   });

@@ -268,7 +268,7 @@
     add('Safe yield', safe ? pyFixed(safe, 2) + ' m3/h' : null);
     var verdictRead = summaryVerdictState(summary);
     add('Water quality', verdictRead[0]
-      ? VERDICT_LONG[verdictRead[0]] +
+      ? verdictLong(verdictRead[0]) +
         (verdictRead[1] ? ' (read from an older project file)' : '')
       : null);
     add('Cost per metre', cost ? '$' + pyFixed(cost, 0) : null);

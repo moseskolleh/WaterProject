@@ -6,8 +6,8 @@ report states "Port Loko" for a sounding whose coordinates fall in the
 Western Area). These checks flag such conflicts before they reach a
 report.
 
-The district a point is in is read from the bundled geoBoundaries
-polygons, through the mapping package's own lookups - the same answer
+The district a point is in is read from the bundled OCHA COD-AB
+boundaries, through the mapping package's own lookups - the same answer
 the maps, the coverage ranking and the browser build give. The package
 also bundles a table of district bounding boxes
 (``data/sl_districts.csv``) and this check used to be judged against
@@ -15,15 +15,13 @@ it; boxes drawn around districts overlap over half the country, so one
 point came back as "Western Area Rural, Moyamba", and they miss ground
 the districts actually cover. The table is still bundled for the
 name-and-province list the apps offer, but nothing here consults it.
-The polygons are simplified, so a point within their drawing error of
-the stated district's edge (:data:`DISTRICT_EDGE_TOLERANCE_M`) is not
+The borders are thinned, so a point within their drawing error of the
+stated district's edge (:data:`DISTRICT_EDGE_TOLERANCE_M`) is not
 reported against it: that is a border, not a copy-over error.
 
-The polygon layer is geoBoundaries as released, which predates the 2017
-creation of Karene and Falaba; the point is placed through the chiefdom
-layer and the bundled crosswalk, which supply those two, and where that
-cannot place a point the check says so rather than choosing a district
-for it.
+The boundaries are the 16 districts and 209 chiefdoms in force since
+2017. Where they cannot place a point (in the sea, or outside the
+country) the check says so rather than choosing a district for it.
 """
 
 from __future__ import annotations
@@ -45,21 +43,22 @@ _SL_BOUNDS = (-13.6, -10.0, 6.7, 10.2)  # lon_min, lon_max, lat_min, lat_max
 #: How far outside a stated district's drawn boundary a point may fall and
 #: still not be reported as a conflict with it, in metres.
 #:
-#: ``web/build_geodata.py`` simplifies the chiefdom rings with Douglas-Peucker
-#: at 0.0008 degrees, so every boundary this check judges by is drawn to
-#: within about 89 m of the geoBoundaries line it came from. A site 40 m over
-#: the drawn line can be on either side of the real one, and a sheet naming
-#: the neighbouring district there has not been shown to be wrong; flagging
-#: it makes the check wrong more often than the sheet. The tolerance is that
-#: drawing error and no more. A handheld fix is good to ten metres or so and
-#: does not come into it, and the 5.5 km of slack the bounding boxes allowed
-#: is what let one wrong-district statement in fourteen through them.
-#: Measured over one verified interior point per chiefdom, stated as each of
-#: the fifteen districts it is not in, 90 m lets none of the 2,490 through.
+#: ``web/build_basemap.py`` thins the released chiefdom borders. It measures
+#: the file it writes and refuses one with more than 0.5% of the length of its
+#: borders further than this from the release; ``data_provenance.yaml`` says
+#: how far the bundled ones are. A site 40 m over the drawn line can be on
+#: either side of the real one, and a sheet naming the neighbouring district
+#: there has not been shown to be wrong; flagging it makes the check wrong
+#: more often than the sheet. The tolerance is that drawing error and no more.
+#: A handheld fix is good to ten metres or so and does not come into it, and
+#: the 5.5 km of slack the bounding boxes allowed is what let one
+#: wrong-district statement in fourteen through them. Measured over one
+#: interior point per chiefdom, stated as each of the fifteen districts it is
+#: not in, 50 m lets none of the 3,135 through.
 #:
-#: It follows the simplification: rebuild the rings at another tolerance and
-#: this moves with them. The browser engine carries the same number.
-DISTRICT_EDGE_TOLERANCE_M = 90.0
+#: It follows the thinning: rebuild the borders at another tolerance and this
+#: moves with them. The browser engine carries the same number.
+DISTRICT_EDGE_TOLERANCE_M = 50.0
 
 # "Western Area" is a region, not one of the sixteen districts: it is the
 # peninsula's two districts together. Field sheets write it constantly, so
@@ -81,6 +80,20 @@ def _fmt_latlon(lat: float, lon: float) -> str:
     ns = "N" if lat >= 0 else "S"
     ew = "E" if lon >= 0 else "W"
     return f"{abs(lat):.4f} {ns}, {abs(lon):.4f} {ew}"
+
+
+def outside_country_sentence(lat: float, lon: float) -> str:
+    """What is said of a position already found to be outside the country."""
+    return (f"Coordinates convert to {_fmt_latlon(lat, lon)} which is outside "
+            "Sierra Leone; check easting/northing and the UTM zone.")
+
+
+def outside_country_note(lat: float, lon: float) -> str:
+    """The same, or "" for a position the country's extent holds."""
+    lon_min, lon_max, lat_min, lat_max = _SL_BOUNDS
+    if lon_min <= lon <= lon_max and lat_min <= lat <= lat_max:
+        return ""
+    return outside_country_sentence(lat, lon)
 
 
 @functools.lru_cache(maxsize=1)
@@ -204,12 +217,10 @@ def district_label(name: str) -> str:
 def district_at(lat: float, lon: float) -> tuple[str, str]:
     """Where the bundled boundaries put a point: ``(chiefdom, district)``.
 
-    The district is the one the point is in today, from the chiefdom layer
-    and the crosswalk; both are empty when no chiefdom holds the point or
-    lies within the seam tolerance of it. There is no second answer from
-    the pre-2017 district polygons any more: ``district_of`` resolves
-    through the same chiefdoms, so a point this cannot place is a point
-    nothing bundled can place, and the check says so.
+    Both are empty when no chiefdom holds the point or has its edge within
+    the tolerance of it. ``district_of`` resolves through the same
+    chiefdoms, so a point this cannot place is a point nothing bundled can
+    place, and the check says so.
 
     The mapping package owns the point-in-polygon lookups and is imported
     here rather than at module scope because it pulls in matplotlib, and
@@ -272,17 +283,9 @@ def check_site_consistency(site: SiteMetadata, context: str = "") -> list[DataFl
         )
     lat, lon = utm_to_geographic(site.easting, site.northing, zone)
 
-    lon_min, lon_max, lat_min, lat_max = _SL_BOUNDS
-    if not (lon_min <= lon <= lon_max and lat_min <= lat <= lat_max):
-        flags.append(
-            DataFlag(
-                "error",
-                "coordinates_outside_country",
-                f"Coordinates convert to {_fmt_latlon(lat, lon)} which is outside "
-                "Sierra Leone; check easting/northing and the UTM zone.",
-                ctx,
-            )
-        )
+    outside = outside_country_note(lat, lon)
+    if outside:
+        flags.append(DataFlag("error", "coordinates_outside_country", outside, ctx))
         return flags
 
     resolved, candidates = match_district(site.district)

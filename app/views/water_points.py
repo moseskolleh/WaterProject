@@ -15,8 +15,9 @@ from groundwater.waterpoints import (
 )
 
 from shared import (
+    as_typed,
+    borehole_site,
     show_flags,
-    site_from_state,
 )
 
 def render() -> None:
@@ -29,7 +30,7 @@ def render() -> None:
         "Water Point Data Exchange (WPdx+, CC BY 4.0), so this page needs "
         "internet access; coverage is not exhaustive, so always field-verify."
     )
-    site = site_from_state()
+    site = borehole_site()
     if site.latlon is None:
         st.info(
             "Enter the GPS coordinates (UTM East, North and zone) in the "
@@ -38,7 +39,7 @@ def render() -> None:
     else:
         lat, lon = site.latlon
         st.caption(f"Site at {lat:.5f} N, {abs(lon):.5f} W "
-                   f"({site.community or 'unnamed site'}).")
+                   f"({as_typed(site.community or 'unnamed site')}).")
         radius = st.slider(
             "Search radius (m around the site)", 250, 5000,
             int(DEFAULT_SEARCH_RADIUS_M), 250, key="wp_radius",

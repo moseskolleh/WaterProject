@@ -22,7 +22,9 @@ from groundwater.costing import (
     CostingInputs,
     depth_spread,
     estimate_borehole_cost,
+    inputs_from_design,
     load_rates,
+    overburden_basis,
     plot_cost_breakdown,
     plot_cost_distribution,
     sample_cost,
@@ -46,6 +48,23 @@ from groundwater.ingestion import (
 from groundwater.waterpoints import parse_wpdx_csv, parse_wpdx_records
 from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
+from groundwater.depth_spine.kept import (
+    DRAFTED,
+    KEPT,
+    SITE_OF,
+    TEST_IN_HAND,
+    hole_key,
+    hole_names,
+    key_among,
+    place_screens,
+    placed_screens,
+    signed_decisions,
+    take_answers,
+    take_hole,
+    take_records,
+    take_site,
+    take_test,
+)
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
 from groundwater.portfolio import classify_status, STATUS_LABELS, VERDICT_SCHEMA
@@ -56,8 +75,10 @@ from groundwater.project_io import (
     stale_on_load,
 )
 from groundwater.readiness import assess_readiness
-from groundwater.registry import asset_from_dict
+from groundwater.recompute import recompute_results, source_file
+from groundwater.registry import asset_from_dict, asset_from_project, asset_with_rising_main
 from groundwater.seasonal import month_of, seasonal_yield
+from groundwater.signoff import contract_decision
 from groundwater.supervision import load_checklists, load_separation_distances
 from groundwater.text import phrase, phrase_table
 from groundwater.bundle import PROGRAMME_KINDS, build_evidence_bundle, document_figures
@@ -78,9 +99,9 @@ from style import CATEGORICAL, THEME_SYNC
 
 # The Depth Spine workspace renders two ways. The custom component is
 # interactive but needs a server to serve its frontend, so the in-browser
-# (WebAssembly) demo gets the static build through st.components.v1.html
-# instead - same workspace, screens edited with ordinary inputs. Import
-# defensively so a deployment with neither still runs every other page.
+# (WebAssembly) demo gets the static build in an iframe instead - same
+# workspace, screens edited with ordinary inputs. Import defensively so a
+# deployment with neither still runs every other page.
 try:
     from groundwater.depth_spine import (
         build_view as build_spine_view,
@@ -145,6 +166,7 @@ def cached_rates():
 #: values, so the price signed on the spine is the one the Costing page
 #: shows, whether or not that page has been opened yet.
 COSTING_DEFAULTS = {
+    "cost_depth": 60.0,
     "cost_overburden": 0.0,
     "cost_distance": 100.0,
     "cost_overheads": 15.0,
@@ -172,6 +194,25 @@ def working_rates():
             for r in cached_rates()]
 
 
+def project_overburden_basis(total_depth_m: float | None = None):
+    """The overburden this project's log, or its first-ranked sounding, gives
+    in a hole of that depth and the sentence saying which, or None:
+    costing.model.overburden_basis, which the browser app asks the same way."""
+    held = st.session_state.get("ves_results")
+    ranked = sorted(held[2], key=lambda i: i.rank or 99) if held else []
+    return overburden_basis(st.session_state.get("drilling_log"), ranked[0] if ranked else None, total_depth_m)
+
+
+def costing_overburden_m() -> float | None:
+    """The thickness typed on the Costing page, else what the project's data
+    gives; None leaves it to the rule of thumb."""
+    typed = float(costing_setting("cost_overburden"))
+    if typed:
+        return typed
+    basis = project_overburden_basis()
+    return basis[0] if basis else None
+
+
 def spine_costing():
     """The Costing page's settings, as the Depth Spine prices its design with
     them: ``(SpineCosting, mobilisation distance in km)``.
@@ -188,8 +229,7 @@ def spine_costing():
         contingency_percent=float(costing_setting("cost_contingency")),
         vat_percent=float(costing_setting("cost_vat")),
         exchange_rate_sle_per_usd=float(costing_setting("cost_fx")),
-        # 0 applies the rule of thumb on the Costing page, as None does here
-        overburden_m=float(costing_setting("cost_overburden")) or None,
+        overburden_m=costing_overburden_m(),
         wq_samples=int(costing_setting("cost_samples")),
         handpumps=int(costing_setting("cost_handpumps")),
         development_hours=float(costing_setting("cost_dev_hours")),
@@ -231,6 +271,25 @@ def plain(text: str) -> str:
     return text.replace("$", "\\$")
 
 
+def as_typed(text) -> str:
+    """What somebody typed, a name or a reason or the name of a file, for the
+    same places, with none of its characters read as Markdown. A name with
+    stars around it was set in slanted letters without them, and one with
+    brackets in it could become a link."""
+    # an underscore inside a word, as file names have them, is one anyway
+    return _re.sub(r"[\\`*\[\]<>#|~$]|(?<!\w)_|_(?!\w)", lambda found: "\\" + found[0], str(text))
+
+
+def table_height(rows) -> int:
+    """The height of a table with every row on the page.
+
+    Streamlit's own stops at ten rows and scrolls inside itself, which put
+    the amount due on a payment certificate, the last lines of the bill of
+    quantities and most of a water sample's results out of sight. A row and
+    the heading are 35 pixels each."""
+    return 35 * (len(rows) + 1) + 2
+
+
 def content_token(data: bytes) -> str:
     """A name for what a file holds, whatever it is called or wherever it came from."""
     return hashlib.sha256(bytes(data)).hexdigest()
@@ -264,7 +323,8 @@ def _cov_join(token: str, resolution: str, _points):
     no business touching.
     """
     if resolution == "chiefdom":
-        return group_points_by_chiefdom(_points, cov_polys())
+        population, _ = cov_chiefdom_population()
+        return group_points_by_chiefdom(_points, cov_polys(), population)
     return group_points_by_district(_points, cov_polys(), cov_crosswalk())
 
 
@@ -452,7 +512,7 @@ def kept_upload(label: str, key: str, *, on_disk: bool = False, **kwargs):
     session[store] = {**kept, "restored": True}
     note, remove = st.columns([5, 1])
     note.caption(
-        f"Using {', '.join(f.name for f in restored)}, uploaded earlier in this "
+        f"Using {as_typed(', '.join(f.name for f in restored))}, uploaded earlier in this "
         "session. Upload another file to replace it."
     )
     if remove.button("Remove", key=f"{key}_forget"):
@@ -467,31 +527,142 @@ def _forget_upload(key: str, on_disk: bool) -> None:
         shutil.rmtree(_kept_folder(key), ignore_errors=True)
 
 
+#: What is read from a page's data file, or worked out from it, by the key of
+#: its uploader: it goes with the file.
+_READ_FROM = {
+    "ves": ("ves_results", "ves_ranges"),
+    "wiz_ves": ("ves_results", "ves_ranges"),
+    "pump": ("pump_analysis",),
+    "wq": ("wq_assessment",),
+    "log": ("drilling_log", "borehole_design"),
+}
+
+
 def choose_input(label: str, key: str, types: list[str], samples: list[str]) -> Path | None:
     """File uploader with an optional bundled-sample fallback.
 
-    Returns the path of the uploaded file, the chosen sample, or None.
+    Returns the path of the file the page reads: the uploaded one, the one
+    in use already, the chosen sample, or None. A file that cannot be read
+    says so and takes no other's place: every page and the project file went
+    on with the last one's results, and the project was saved with a file
+    that gives none of them. A file that is removed leaves the project.
     """
+    session = st.session_state
+    last = session.get(f"upload_{key}_kept")
     upload = kept_upload(label, f"upload_{key}", type=types)
     if upload is not None:
-        # remember the raw upload so it can be saved with the project and the
-        # analysis recomputed on load without re-uploading
-        st.session_state[f"src_{key}"] = {
-            "name": upload.name, "bytes": bytes(upload.getvalue())
-        }
-        return save_upload(upload)
+        path = save_upload(upload)
+        if _readable(key, path):
+            _forget_project_file(key)
+            # remember the raw upload so it can be saved with the project and the
+            # analysis recomputed on load without re-uploading
+            session[f"src_{key}"] = {
+                "name": upload.name, "bytes": bytes(upload.getvalue())
+            }
+            return path
+        _forget_upload(f"upload_{key}", False)
+    elif last:
+        # taken out of its box, or let go beside it
+        _remove_file(key)
+        st.rerun()
+    in_use = _file_in_use(key)
+    if in_use is not None:
+        return in_use
     root = sample_data_dir()
     if root is not None:
         available = [s for s in samples if (root / s).exists()]
         if available:
-            none_option = "(or pick a bundled sample to try)"
             pick = st.selectbox(
-                "No file uploaded yet", [none_option] + available, key=f"sample_{key}"
+                "Bundled sample", [_NO_SAMPLE] + available, key=f"sample_{key}",
+                on_change=_sample_picked, args=(key,),
             )
-            if pick != none_option:
-                st.session_state[f"src_{key}"] = {"sample": pick}
+            if pick != _NO_SAMPLE:
+                session[f"src_{key}"] = {"sample": pick}
                 return root / pick
     return None
+
+
+_NO_SAMPLE = "(or pick a bundled sample to try)"
+
+
+def _sample_picked(key: str) -> None:
+    """A picker set back to no sample lets the sample go."""
+    if st.session_state.get(f"sample_{key}") == _NO_SAMPLE:
+        _remove_file(key)
+
+
+def _readable(key: str, path: Path) -> bool:
+    """Whether an uploaded file gives its page anything to read. Where it
+    does not, the page says why."""
+    reading, set_aside = parse_source("ves" if key == "wiz_ves" else key, path)
+    if reading == []:
+        show_flags(set_aside)
+        st.error("No soundings found in the workbook.")
+    return bool(reading)
+
+
+def _remove_file(key: str) -> None:
+    """Take a page's data file out of the project, with what was read from it.
+
+    What was typed, placed and signed for a borehole is kept under that
+    borehole, and is there again when its log is (:func:`take_hole`).
+    """
+    session = st.session_state
+    _forget_project_file(key)
+    for name in (f"src_{key}", *_READ_FROM[key]):
+        session.pop(name, None)
+    told = session.get("recompute_diagnostics")
+    if told:
+        # nor does a file that is gone have anything left to be told of it
+        session["recompute_diagnostics"] = {
+            **told, "issues": [i for i in told.get("issues", []) if i.get("source") != key]}
+
+
+def _forget_project_file(key: str) -> None:
+    """The page's file is no longer the one the loaded project carries."""
+    held = st.session_state.get("_project_files") or []
+    if key in held:
+        st.session_state["_project_files"] = [k for k in held if k != key]
+
+
+def _file_in_use(key: str) -> Path | None:
+    """The page's data file when its uploader holds none, or None.
+
+    A project file brings back the data files its results were worked out
+    from. The Overview listed those results, but the pages that show them and
+    build their reports read a file from their uploader only, and opened
+    empty, asking for a workbook the project already held. The file uploaded
+    before one that could not be read is in use still. As with a file
+    uploaded earlier (:func:`kept_upload`), a caption says which file it is,
+    and a Remove button beside it lets it go.
+    """
+    source = st.session_state.get(f"src_{key}")
+    loaded = key in (st.session_state.get("_project_files") or [])
+    if not isinstance(source, dict) or not (loaded or source.get("bytes") is not None):
+        # a sample picked on the page is named by its picker
+        return None
+    path, _ = source_file(source, sample_data_dir(), workdir())
+    if path is None:
+        # the file could not be read, which the load itself has reported
+        return None
+    note, remove = st.columns([5, 1])
+    came = "from the project loaded" if loaded else "uploaded earlier in this session"
+    note.caption(f"Using {as_typed(path.name)}, {came}. Upload another file to replace it.")
+    if remove.button("Remove", key=f"project_file_{key}_forget"):
+        _remove_file(key)
+        st.rerun()
+    return path
+
+
+def flag_text(flag) -> str:
+    """A data check as the page says it: what it is about, then the message.
+
+    ``str(flag)`` leads with the level and the machine-readable code
+    ("[WARNING] thin_annulus: "), which is what the reports print. On the
+    page the level is the colour of the box, and the code means nothing to
+    the person reading it."""
+    about = (flag.context or "").strip()
+    return plain(f"{about[:1].upper()}{about[1:]}: {flag.message}" if about else str(flag.message))
 
 
 def show_flags(flags, collapse_after: int = 4) -> None:
@@ -502,7 +673,7 @@ def show_flags(flags, collapse_after: int = 4) -> None:
 
     def _render(items) -> None:
         for flag in items:
-            text = str(flag)
+            text = flag_text(flag)
             if flag.level == "error":
                 st.error(text)
             elif flag.level == "warning":
@@ -668,15 +839,16 @@ def parse_source(kind: str, path: Path):
         return _parsed(kind, path.name, path.read_bytes(), str(path))
     except Exception as exc:  # noqa: BLE001 - a bad workbook is an error, not a crash
         st.error(
-            f"Could not read {path.name}: {exc}. Check that the file "
+            f"Could not read {as_typed(path.name)}: {as_typed(exc)}. Check that the file "
             "follows the standard template (Templates page)."
         )
         return None, []
 
 
 @st.cache_data(show_spinner=False, max_entries=128)
-def _drawn(draw_id: str, args: tuple, kwargs: dict, _draw) -> dict[str, bytes]:
-    """The files a drawing function writes, by suffix, cached on its inputs.
+def _drawn(draw_id: str, args: tuple, kwargs: dict, tells: bool, _draw) -> tuple[dict[str, bytes], dict]:
+    """The files a drawing function writes, by suffix, cached on its inputs,
+    and with ``tells`` what it says of the picture.
 
     The inputs are hashed by content (Streamlit hashes arrays and objects by
     what they hold), so a figure is drawn once for each distinct set of
@@ -684,13 +856,13 @@ def _drawn(draw_id: str, args: tuple, kwargs: dict, _draw) -> dict[str, bytes]:
     passed separately because the function itself is not hashed.
     """
     with tempfile.TemporaryDirectory(prefix="gw_fig_") as tmp:
-        target = Path(tmp) / "figure.png"
-        _draw(*args, path=target, **kwargs)
+        target, said = Path(tmp) / "figure.png", {}
+        _draw(*args, path=target, **kwargs, **({"drawn": said} if tells else {}))
         return {p.suffix: p.read_bytes() for p in Path(tmp).iterdir()
-                if p.stem == "figure"}
+                if p.stem == "figure"}, said
 
 
-def figure(draw, *args, file_name: str, **kwargs) -> Path:
+def figure(draw, *args, file_name: str, drawn: dict | None = None, **kwargs) -> Path:
     """Draw a figure through the cache and put it in the working folder.
 
     ``draw`` is one of the toolkit's plotting functions, called as
@@ -698,9 +870,12 @@ def figure(draw, *args, file_name: str, **kwargs) -> Path:
     session's working folder, where a download button or a report can find
     it, with any file the function keeps beside it (a map's GeoTIFF). A
     sibling the drawing did not make this time is removed, as the mapping
-    functions remove a stale one themselves.
+    functions remove a stale one themselves. ``drawn`` takes what the function
+    says of its picture, for the caption.
     """
-    files = _drawn(f"{draw.__module__}.{draw.__qualname__}", args, kwargs, draw)
+    files, said = _drawn(f"{draw.__module__}.{draw.__qualname__}", args, kwargs, drawn is not None, draw)
+    if drawn is not None:
+        drawn.update(said)
     picture = workdir() / file_name
     for suffix in {".png", ".tif"} | set(files):
         out = picture.with_suffix(suffix)
@@ -720,6 +895,7 @@ def site_from_state() -> SiteMetadata:
         value = get(key, 0.0)
         return float(value) if value else None
 
+    easting, northing = num("meta_easting"), num("meta_northing")
     return SiteMetadata(
         community=get("meta_community", "") or "",
         chiefdom=get("meta_chiefdom", "") or "",
@@ -729,20 +905,32 @@ def site_from_state() -> SiteMetadata:
         contractor=get("meta_contractor", "") or "",
         supervisor=get("meta_supervisor", "") or "",
         date=get("meta_date", "") or "",
-        easting=num("meta_easting"),
-        northing=num("meta_northing"),
+        easting=easting,
+        northing=northing,
         # "Zone 28" copied into the zone cell is the zone 28, and a cell this
         # cannot read leaves the zone unrecorded - SiteMetadata.utm then
         # infers it from the easting and the checks say so - rather than
         # defaulting to 29N. A zone relabelled instead of read keeps the
-        # easting and moves the site 660 km into the next zone.
-        utm_zone=parse_utm_zone(get("meta_zone", "29N")),
+        # easting and moves the site 660 km into the next zone. The box always
+        # shows a zone, and it is of a position typed: the log's, merged under
+        # this one, had the zone nobody chose.
+        utm_zone=parse_utm_zone(get("meta_zone", "29N")) if easting or northing else None,
     )
+
+
+def borehole_site() -> SiteMetadata:
+    """The site details as every page and document about the borehole gives
+    them: those typed in the sidebar, and its log's where nothing is typed.
+    The handover report of a borehole whose log names its village had no
+    village, the Overview called it a new project, and the Site maps page
+    asked for the coordinates its log gives."""
+    log = st.session_state.get("drilling_log")
+    return site_from_state() if log is None else site_from_state().merged_with(log.site)
 
 
 def _project_summary() -> dict:
     """Headline summary of the current project, saved for the portfolio view."""
-    site = site_from_state()
+    site = borehole_site()
     summary = {
         "community": site.community, "district": site.district,
         "chiefdom": site.chiefdom, "easting": site.easting,
@@ -767,7 +955,7 @@ def _project_summary() -> dict:
         # old one and translate the old vocabulary safely.
         summary["water_verdict"] = wq.verdict_state
         summary["verdict_schema"] = VERDICT_SCHEMA
-    cost = st.session_state.get("cost_estimate")
+    cost = current_cost_estimate()
     if cost is not None:
         summary["cost_per_meter_usd"] = cost.cost_per_meter_usd
     if "ves_results" in st.session_state and "status" not in summary:
@@ -954,7 +1142,7 @@ def evidence_bundle(added=()) -> dict:
     for name, data in [*session_documents(), *added]:
         files.append({"folder": "reports", "name": name, "data": data})
         files += document_figures(name, data)
-    site = site_from_state()
+    site = borehole_site()
     stored = st.session_state.get("asset_record")
     asset = asset_from_dict(stored) if stored else None
     return build_evidence_bundle(
@@ -1011,10 +1199,10 @@ def report_gate(report: str, scope: str = "", decided: dict | None = None):
             for req in readiness.unmet:
                 st.markdown(f"**{req.title}** — {req.detail}")
             for req in readiness.overridden:
-                who = f" ({req.override_by})" if req.override_by else ""
+                who = f" ({as_typed(req.override_by)})" if req.override_by else ""
                 st.markdown(
                     f"**{req.title}** — {req.detail}  \n"
-                    f"_Overridden{who}: {req.override_reason or 'no reason recorded'}_"
+                    f"_Overridden{who}: {as_typed(req.override_reason or 'no reason recorded')}_"
                 )
             if readiness.unmet:
                 st.caption(
@@ -1226,7 +1414,7 @@ def current_works() -> dict | None:
                        "variations": procurement_variations(st.session_state.get("proc_variations")),
                        "due": st.session_state.get("proc_due") or ""}
     metres = {"logged_m": st.session_state.get("fx_logs_m"), "claimed_m": st.session_state.get("fx_invoiced_m")}
-    return works_record(site_from_state(), st.session_state.get("drilling_log"),
+    return works_record(borehole_site(), st.session_state.get("drilling_log"),
                         st.session_state.get("pump_analysis"), current_ledger(), supervision_answers(),
                         metres, procurement, config, cached_checklists())
 
@@ -1284,6 +1472,15 @@ def record_survey_predictions(soundings, interps, ranges, odds) -> list[str]:
     return kept
 
 
+#: The site boxes of the sidebar, empty (the UTM zone has a starting value of
+#: its own there).
+BLANK_SITE = {
+    **dict.fromkeys(("meta_community", "meta_province", "meta_district", "meta_chiefdom", "meta_client",
+                     "meta_project", "meta_contractor", "meta_supervisor", "meta_date", "latlon_paste"), ""),
+    **dict.fromkeys(("meta_easting", "meta_northing", "latlon_lat", "latlon_lon"), 0.0),
+}
+
+
 def _load_project() -> None:
     """Apply an uploaded project file (button callback, runs pre-render)."""
     upload = st.session_state.get("project_upload")
@@ -1291,6 +1488,8 @@ def _load_project() -> None:
         return
     try:
         updates = deserialize_project(upload.getvalue())
+        if updates.get("unread"):
+            raise ValueError("a project of the browser app")
     except ValueError:
         st.session_state.project_load_error = True
         return
@@ -1314,7 +1513,7 @@ def _load_project() -> None:
     for result_key in (
         "ves_results", "ves_ranges", "pump_analysis", "wq_assessment", "borehole_design",
         "drilling_log", "cost_estimate", "cost_artifacts", "cost_spread", "allocation_cost",
-        "wp_result", "handover_built", "_design_follows_page",
+        "wp_result", "handover_built",
         # cleared too, so a project with no sources at all cannot inherit the
         # previous project's rebuild banner
         "recompute_diagnostics",
@@ -1327,6 +1526,13 @@ def _load_project() -> None:
         "geolibre_layers",
     ):
         st.session_state.pop(result_key, None)
+    # A box on screen shows what was typed in it until it is given another
+    # value, and sends that back with the next thing typed: forgetting it
+    # here is not enough. The sidebar's are emptied, and the page's go with
+    # the page, its file box and the outgoing borehole's log with them. So a
+    # project opens at its Overview.
+    st.session_state.update(BLANK_SITE)
+    _goto(DEFAULT_PAGE)
     overrides = updates.pop("rates_overrides", None)
     # a file saved in a newer project format says so instead of half-loading
     st.session_state["project_load_warnings"] = updates.pop("warnings", []) or []
@@ -1344,6 +1550,7 @@ def _load_project() -> None:
         st.session_state["proc_contract_lines"] = procurement["lines"]
         st.session_state["proc_measured"] = procurement.get("measured") or None
         st.session_state["proc_variations"] = procurement.get("variations") or None
+        st.session_state["proc_contract_decision"] = procurement.get("decision")
     if isinstance(evidence, dict) and evidence:
         st.session_state["sup_evidence"] = evidence
     for key, value in updates.items():
@@ -1355,10 +1562,16 @@ def _load_project() -> None:
         st.session_state["asset_record"] = asset
     # restore the saved data files and flag a recompute so the analyses and
     # reports are rebuilt without re-uploading
+    st.session_state["_project_files"] = []
     if isinstance(sources, dict) and sources:
         for skey, src in sources.items():
             st.session_state[f"src_{skey}"] = src
         st.session_state["_recompute_pending"] = True
+        # the pages that read these files open with them, and the discharges
+        # restored beside a pumping test are its own, not an earlier sheet's
+        st.session_state["_project_files"] = sorted(sources)
+        if "pump" in sources:
+            st.session_state[TEST_IN_HAND] = None
     # restore the WASH committee: set the data_editor base and clear its
     # stale edit delta so the saved rows show cleanly after loading
     if isinstance(committee, list) and committee:
@@ -1421,12 +1634,12 @@ def steps_done() -> dict[str, bool]:
     """
     session = st.session_state
     done = {
-        "Site maps": bool(site_from_state().community),
+        "Site maps": bool(borehole_site().community),
         "Geophysics (VES)": session.get("ves_results") is not None,
         "Borehole design": session.get("borehole_design") is not None,
         "Pumping test": session.get("pump_analysis") is not None,
         "Water quality": session.get("wq_assessment") is not None,
-        "Costing & BoQ": session.get("cost_estimate") is not None,
+        "Costing & BoQ": current_cost_estimate() is not None,
         "Supervision": any(
             str(value) in ("Yes", "No", "N/A")
             for key, value in session.items() if str(key).startswith("chk_")
@@ -1486,41 +1699,16 @@ def theme_sync() -> None:
             components.html(THEME_SYNC, height=0)
 
 
-def _spine_iframe(html: str, height: int) -> None:
-    """Put the static workspace in an iframe, whichever API this runtime has.
-
-    ``st.components.v1.html`` is deprecated in favour of ``st.iframe``, but the
-    in-browser demo pins an older Streamlit that has only the former, and the
-    project supports streamlit>=1.57. Use whichever exists.
-    """
-    if hasattr(st, "iframe"):
-        st.iframe(html, height=height)
-    else:  # pragma: no cover - older runtimes, including the browser demo
-        components.html(html, height=height, scrolling=True)
-
-
-def _spine_frame_height(view: dict) -> int:
-    """Tall enough for the workspace without a scrollbar in the common case.
-
-    The section is a fixed-height track; what varies is how far the rail runs,
-    and the water-quality stage is the longest of the three. Erring tall costs
-    whitespace, erring short costs a nested scrollbar, so err tall.
-    """
-    base = 780
-    if view.get("quality"):
-        base = 1180
-    return base
-
-
-def _spine_screen_editor(view: dict, state_key: str, placed) -> None:
+def _spine_screen_editor(view: dict, hole: str, placed) -> None:
     """Edit the screened intervals without the drag handles.
 
     The static workspace cannot hand anything back, so the same edit is offered
     as numbers. It goes through design_borehole exactly as a dragged interval
     does - this is a different gesture, not a different calculation.
     """
-    screens = view["design"]["screens"]
+    screens = [(float(s["top"]), float(s["base"])) for s in view["design"]["screens"]]
     limits = view["section"]["screenLimits"]
+    depths = {"min_value": float(limits["top"]), "max_value": float(limits["base"]), "step": 0.5}
     with st.expander("Edit the screened intervals", expanded=False):
         st.caption(
             "Dragging needs the full application; here the same intervals are "
@@ -1528,34 +1716,26 @@ def _spine_screen_editor(view: dict, state_key: str, placed) -> None:
             "anything that does not fit is clipped or dropped with a flag."
         )
         edited: list[tuple[float, float]] = []
-        for index, screen in enumerate(screens):
+        for index, (top, base) in enumerate(screens):
+            # named by the depth it starts from, so a new design has new boxes
+            # rather than the last one's numbers
             col_top, col_base = st.columns(2)
-            top = col_top.number_input(
-                f"Screen {index + 1} top (m)",
-                min_value=float(limits["top"]),
-                max_value=float(limits["base"]),
-                value=float(screen["top"]),
-                step=0.5,
-                key=f"{state_key}_top_{index}",
-            )
-            base = col_base.number_input(
-                f"Screen {index + 1} base (m)",
-                min_value=float(limits["top"]),
-                max_value=float(limits["base"]),
-                value=float(screen["base"]),
-                step=0.5,
-                key=f"{state_key}_base_{index}",
-            )
-            edited.append((float(top), float(base)))
+            edited.append((
+                col_top.number_input(f"Screen {index + 1} top (m)", value=top, **depths,
+                                     key=f"spine_edit_{hole}_{index}_top_{top:g}"),
+                col_base.number_input(f"Screen {index + 1} base (m)", value=base, **depths,
+                                      key=f"spine_edit_{hole}_{index}_base_{base:g}"),
+            ))
 
         apply_col, reset_col = st.columns([1, 1])
-        if apply_col.button("Apply to the design", key=f"{state_key}_apply") and edited != placed:
-            st.session_state[state_key] = edited
-            st.rerun()
-        if placed and reset_col.button(
-            "Back to the generated design", key=f"{state_key}_reset_editor"
-        ):
-            del st.session_state[state_key]
+        if apply_col.button("Apply to the design", key=f"spine_edit_{hole}_apply") and edited != screens:
+            if any(base - top < limits["minLength"] for top, base in edited):
+                st.error(f"Each screen's base is at least {limits['minLength']:g} m below its top.")
+            else:
+                place_screens(st.session_state, hole, edited)
+                st.rerun()
+        if placed and reset_col.button("Back to the generated design", key=f"spine_edit_{hole}_reset"):
+            place_screens(st.session_state, hole, None)
             st.rerun()
 
 
@@ -1676,14 +1856,6 @@ DEFAULT_COMMITTEE = [
 ]
 
 
-def spine_screens_key(log) -> str:
-    """Where the screens placed on the Depth Spine are kept, per borehole.
-
-    Keyed by the borehole so one hole's screens never land on another's.
-    """
-    return f"spine_screens_{log.borehole_ref or 'bh'}"
-
-
 def _intake_floor(analysis):
     if analysis and analysis.yield_recommendation:
         return pump_intake_floor(analysis.yield_recommendation,
@@ -1691,38 +1863,58 @@ def _intake_floor(analysis):
     return None
 
 
-def page_design(log, analysis, swl_input):
-    """The design the Borehole design page draws from a drilling log.
+def project_design(log, analysis):
+    """The project's one design of the logged hole.
 
-    Designed against the pumping test when the Pumping test page has run
-    one: its static water level unless the analyst typed another
-    (``swl_input``), and the intake the pumping report prints.
+    The Borehole design page, the Depth Spine, the bill of quantities and the
+    reports are all drawn from it. It is designed against the pumping test
+    when the Pumping test page has run one: its static water level unless the
+    analyst typed another on the design page, and the intake the pumping
+    report prints. Its screens are where the analyst placed them on the Depth
+    Spine, where they placed any.
     """
-    test_swl = analysis.test.static_water_level_m if analysis else None
+    session = st.session_state
+    intake = reported_pump_intake(analysis)
     return design_borehole(
         log=log,
-        static_water_level_m=swl_input or test_swl,
-        pump_intake_m=reported_pump_intake(analysis),
+        static_water_level_m=session.get("design_swl") or (analysis.test.static_water_level_m if analysis else None),
+        pump_intake_m=intake,
         pump_intake_floor_m=_intake_floor(analysis),
+        # deeper than the test day's depth is for the drought year
+        pump_intake_by="" if intake is None
+        or intake == analysis.yield_recommendation.pump_installation_depth_m else "seasonal",
         rules=CONFIG.design,
+        screens_m=placed_screens(session, hole_key(log)),
         # the rising main follows the Water quality page's sample
-        quality=st.session_state.get("wq_assessment"),
+        quality=session.get("wq_assessment"),
     )
 
 
-def spine_design(log, analysis, placed):
-    """The design with the screens the analyst placed on the Depth Spine."""
-    return design_borehole(
-        log=log,
-        static_water_level_m=(
-            analysis.test.static_water_level_m if analysis else None
-        ),
-        pump_intake_m=reported_pump_intake(analysis),
-        pump_intake_floor_m=_intake_floor(analysis),
-        rules=CONFIG.design,
-        screens_m=placed,
-        quality=st.session_state.get("wq_assessment"),
-    )
+def design_changed() -> None:
+    """The analyst typed something the design is made with: the signatures on
+    the design and on its price go, as they do when a screen is moved."""
+    log = st.session_state.get("drilling_log")
+    if log is not None:
+        hole = hole_key(log)
+        place_screens(st.session_state, hole, placed_screens(st.session_state, hole))
+
+
+def spine_decisions() -> dict:
+    """The decisions signed on the Depth Spine for the hole in hand, which
+    the reports print beside the figures they were signed on."""
+    log = st.session_state.get("drilling_log")
+    return signed_decisions(st.session_state, hole_key(log)) if log is not None else {}
+
+
+def price_signed_for(contract) -> dict | None:
+    """The price signed for a contract, which its certificates print: the one
+    it was awarded on, or one signed since, on the Depth Spine of the hole in
+    hand or of the hole the contract is for, whose log is out of hand by now."""
+    kept = st.session_state.get(KEPT) or {}
+    found = st.session_state.get("proc_contract_decision")
+    for decisions in (spine_decisions(), *((held.get("decisions") or {}) for held in kept.values())):
+        found = contract_decision(found, decisions.get("costing"), contract)
+    return found
 
 
 def cost_design_sig(design, use_design: bool) -> str:
@@ -1756,13 +1948,137 @@ def fill_defaults() -> None:
             session.get("ho_committee_rows", DEFAULT_COMMITTEE))
 
 
+def take_log(log) -> None:
+    """Make ``log`` the project's drilling log, whichever way it came: the
+    file box of the Borehole design page, or a project file. What was typed
+    for another hole does not stay (:func:`take_hole`), and the static level
+    box shows the pumping test's again. Called before that box is drawn."""
+    session = st.session_state
+    take_hole(session, log)
+    if log is not None:
+        session["drilling_log"] = log
+    # The box shows the level the design uses: the test's, unless the
+    # analyst typed another. A box still at 0.0, or at the level last
+    # prefilled, has not been typed over and follows the test.
+    analysis = session.get("pump_analysis")
+    test_swl = analysis.test.static_water_level_m if analysis else None
+    prefill = None if test_swl is None else round(float(test_swl), 2)
+    before = session.pop("design_swl_prefilled", None)
+    if prefill is not None:
+        session["design_swl_prefilled"] = prefill
+    if (prefill, before) != (None, None) and session.get("design_swl") in (None, 0.0, before):
+        # and is empty again without a test, or with one that gives no level
+        session["design_swl"] = prefill or 0.0
+
+
+#: The sheets that name the hole they were recorded at, by the key of their
+#: file: the result in hand, what of it was read from the sheet, and its name.
+_SHEETS_OF_A_HOLE = {"pump": ("pump_analysis", "test", "the pumping test"),
+                     "wq": ("wq_assessment", "sample", "the water sample")}
+
+
+def _take_sheets(last: tuple[str, str], log) -> None:
+    """Let the pumping test and the water sample go with the hole they name.
+
+    Under another hole's log its completion and handover reports gave the
+    last one's safe yield, water level and pump depth, and the verdict on its
+    water, as its own. A sheet that names the hole left behind, by community
+    and reference, is put away with it, and is back with its log, in a box
+    that is empty. One that names no hole, or another, stays. The browser
+    app's takeSheets does the same.
+    """
+    session = st.session_state
+    away = {hole: dict(files) for hole, files in (session.get("sheets_away") or {}).items()}
+    left = {}
+    for key, (result, part, _) in _SHEETS_OF_A_HOLE.items():
+        sheet = getattr(session.get(result), part, None)
+        if sheet is None or not session.get(f"src_{key}") or not all(last) or hole_names(sheet) != last:
+            continue
+        away.setdefault(last, {})[key] = session[f"src_{key}"]
+        left[key] = sheet
+        _remove_file(key)
+        _forget_upload(f"upload_{key}", False)
+        session.pop(f"sample_{key}", None)
+    own = away.pop(hole_names(log), {})
+    back = {key: source for key, source in own.items() if not session.get(f"src_{key}")}
+    if len(back) < len(own):
+        away[hole_names(log)] = {key: source for key, source in own.items() if key not in back}
+    session["sheets_away"] = away
+    for key, source in back.items():
+        session[f"src_{key}"] = source
+        if source.get("sample"):
+            # the page names a bundled sample by its picker
+            session[f"sample_{key}"] = source["sample"]
+    _read_again(back)
+    if left:
+        sheet = next(iter(left.values()))
+        words = " and ".join(_SHEETS_OF_A_HOLE[key][2] for key in left)
+        words = f"{words[0].upper()}{words[1:]} {'are' if len(left) > 1 else 'is'}"
+        st.info(f"{words} of {as_typed(sheet.borehole_ref)} at {as_typed(sheet.site.community)}, "
+                "and will be back with its drilling log.")
+
+
+def _read_again(sources: dict) -> None:
+    """Work out again what is read from ``sources``, with the discharges typed
+    for the pumping test among them."""
+    session = st.session_state
+
+    def read(files: dict, discharges: dict) -> None:
+        found = recompute_results(files, discharges=discharges, config=app_config(),
+                                  sample_root=sample_data_dir(), tmp_dir=workdir())
+        if not found["recompute_diagnostics"]["issues"]:
+            del found["recompute_diagnostics"]
+        session.update(found)
+
+    if sources:
+        read(sources, {})
+    if "pump" in sources and session.get("pump_analysis") is not None:
+        take_test(session, session["pump_analysis"].test)
+        typed = {str(key)[len("q_"):]: value for key, value in session.items()
+                 if str(key).startswith("q_") and value}
+        if typed:
+            read({"pump": sources["pump"]}, typed)
+
+
+def _take_borehole(log) -> None:
+    """Let what is a borehole's besides its log go with the log in hand: the
+    site details typed, its pumping test and its water sample
+    (:func:`_take_sheets`), its supervision answers and the texts of its
+    handover, the names of those who had its reports issued with something
+    outstanding, its asset record and the documents issued about it. Called
+    before the sidebar is drawn, whose boxes hold the details."""
+    session = st.session_state
+    last, *names = session.get(SITE_OF) or ("", "", "")
+    if take_site(session, log, BLANK_SITE):
+        _take_sheets(tuple(names), log)
+        if take_answers(session, (last, names[0]), log):
+            st.info(f"What was typed and photographed for the last borehole ({as_typed(last.replace('; ', ', '))}) "
+                    "is put away, and will be back with its drilling log.")
+        kept = dict(session.get("_override_kept") or {})
+        # the survey is of no one hole
+        names = [f"_override_{kind}" for kind in BOREHOLE_KINDS if kind != "geophysical"]
+        # and the identifier typed for the handover sheet is on one plate
+        names += ["ho_sheet_asset", "ho_sheet_asset_prefilled"]
+        kept[last] = {name: session.pop(name) for name in names if name in session}
+        session.update(kept.pop(key_among(kept, log), {}))
+        session["_override_kept"] = kept
+        # nor is what stands in the form that records one, not yet recorded,
+        # said of this hole
+        for name in [str(key) for key in session if str(key).startswith("ovr_")]:
+            if "_geophysical" not in name:
+                session[name] = [] if name.startswith("ovr_keys_") else ""
+        # the handover report built was the last hole's
+        session.pop("handover_built", None)
+    draft = asset_from_project(_project_state())
+    take_records(session, hole_key(log), draft.asset_id if draft is not None else "")
+
+
 def refresh_derived(page: str | None = None) -> None:
     """Bring up to date the results that follow from other results.
 
     Every page used to run on every rerun, so the Borehole design page
     re-derived the design from the pumping test whichever page was on
-    screen, the Depth Spine laid its screens over it, and the Costing page
-    reset its depth when the design's changed. Only the page on screen runs
+    screen, and the Costing page reset its depth when the design's changed. Only the page on screen runs
     now, so those steps run here, in the same order: before the page, so it
     reads current results, and after it, so the project file saved from this
     run carries them. ``page`` is the page that has just run; its widgets
@@ -1770,32 +2086,27 @@ def refresh_derived(page: str | None = None) -> None:
     the step that page does itself is left to it.
     """
     session = st.session_state
-    analysis = session.get("pump_analysis")
-    # The box shows the level the design uses: the test's, unless the
-    # analyst typed another. A box still at 0.0, or at the level last
-    # prefilled, has not been typed over and follows the test.
-    test_swl = analysis.test.static_water_level_m if analysis else None
-    if test_swl is not None and page != "Borehole design":
-        prefill = round(float(test_swl), 2)
-        if session.get("design_swl") in (
-            None, 0.0, session.get("design_swl_prefilled"),
-        ):
-            session["design_swl"] = prefill
-        session["design_swl_prefilled"] = prefill
-
     log = session.get("drilling_log")
+    analysis = session.get("pump_analysis")
+    if page is None and analysis is not None and session.get(TEST_IN_HAND, "") is None:
+        # the discharges a project file brought are of the test it brought,
+        # whether the Pumping test page is opened or not
+        take_test(session, analysis.test)
+    if page is None and log is not None:
+        _take_borehole(log)
+    if page != "Borehole design":
+        take_log(log)
+
+    # The design rebuilt on loading a project is of the log alone. It used to
+    # stay so until the design page was opened, with no pump intake, and the
+    # bill of quantities priced a stainless rising main the depth of the hole.
     if log is not None:
-        # the design page's design, while that page has a log selected, as
-        # it recomputed it on every run...
-        if session.get("_design_follows_page"):
-            session["borehole_design"] = page_design(
-                log, analysis, session.get("design_swl"))
-        # ...and an analyst-placed design is the project's design: the
-        # drawing, the bill of quantities and the completion report all
-        # follow from the same object
-        placed = session.get(spine_screens_key(log))
-        if placed and build_spine_view is not None:
-            session["borehole_design"] = spine_design(log, analysis, placed)
+        try:
+            session["borehole_design"] = project_design(log, session.get("pump_analysis"))
+        except ValueError:
+            # a log that gives no depth is a hole with no design; the
+            # Borehole design page says why, and every other page works
+            session.pop("borehole_design", None)
     # The rising main follows the sample on the Water quality page, which can
     # change while no page that redesigns is on screen: a design restored
     # from a project, or kept from an earlier run, takes the current one.
@@ -1811,6 +2122,44 @@ def refresh_derived(page: str | None = None) -> None:
             session["cost_design_sig"] = sig
             if not session.get("project_just_loaded"):
                 session.pop("cost_depth", None)
+    if current_cost_estimate() is None:
+        _forget_cost_files()
+    _keep_asset_record()
+
+
+def _keep_asset_record() -> None:
+    """The borehole's asset record, as the project file carries it.
+
+    A borehole with a position has one without anybody opening the Asset
+    registry page. Until something is recorded on it, it is a draft and says
+    what the project says: drafted once and kept, it had the identifier of a
+    position typed wrong and put right since, and no yield where the test was
+    loaded after the log. From then on it is the borehole's own, and follows
+    only the rising main the design now specifies, as the registry page shows
+    it: the routine inspection is due by its interval (PLAN.md step 7.3).
+    """
+    session = st.session_state
+    held = asset_from_dict(session.get("asset_record") or {})
+    drafted = held is not None and session["asset_record"] == session.get(DRAFTED)
+    draft = asset_from_project(_project_state())
+    if draft is not None and (held is None or drafted or _nothing_recorded(held, draft)):
+        draft.documents = clean_issue_records([*draft.documents, *(held.documents if held else [])])
+        session["asset_record"] = session[DRAFTED] = draft.as_dict()
+    elif drafted:
+        # the position it was drafted from has been taken out again
+        session["asset_record"] = None
+    elif held is not None:
+        rising = getattr(session.get("borehole_design"), "rising_main", None)
+        if rising is not None:
+            session["asset_record"] = asset_with_rising_main(held, rising).as_dict()
+
+
+def _nothing_recorded(asset, draft) -> bool:
+    """Whether a record, a project file's perhaps, holds nothing but what a
+    draft does. A document that prints the identifier has settled it."""
+    return not (asset.events or asset.pump_type or asset.area_mechanic
+                or any(r["kind"] in ("placard", "asset", "community_sheet") for r in asset.documents)
+                ) and asset.installed_by in ("", draft.installed_by)
 
 
 def run_ves_inversion(soundings) -> None:
@@ -1968,11 +2317,115 @@ def cost_spread_inputs() -> dict:
     }
 
 
+def manual_costing_inputs() -> CostingInputs:
+    """The borehole as typed on the Costing page, with no design: what the
+    page prices when it does not use one, and what a programme repeats."""
+    return CostingInputs(
+        total_depth_m=float(costing_setting("cost_depth")),
+        overburden_m=float(costing_setting("cost_overburden")) or None,
+        mobilisation_distance_km=float(costing_setting("cost_distance")),
+        **_costing_counts(), **_manual_costing_rules(),
+    )
+
+
+def _costing_counts() -> dict:
+    return {
+        "handpumps": int(costing_setting("cost_handpumps")),
+        "wq_samples": int(costing_setting("cost_samples")),
+        "development_hours": float(costing_setting("cost_dev_hours")),
+        "test_pumping_hours": float(costing_setting("cost_test_hours")),
+    }
+
+
+def costing_basis() -> tuple[CostingInputs, list, dict]:
+    """What the Costing page prices as it stands: the quantities, of the
+    design in hand unless the page is told not to use it, the rates and the
+    percentages, as :func:`compute_cost_estimate` takes them."""
+    design = st.session_state.get("borehole_design")
+    if design is not None and st.session_state.get("cost_use_design", True):
+        inputs = inputs_from_design(
+            design, mobilisation_distance_km=float(costing_setting("cost_distance")),
+            overburden_m=costing_overburden_m())
+        for name, value in _costing_counts().items():
+            setattr(inputs, name, value)
+    else:
+        inputs = manual_costing_inputs()
+    return inputs, working_rates(), {
+        "overheads_percent": float(costing_setting("cost_overheads")),
+        "margin_percent": float(costing_setting("cost_margin")),
+        "contingency_percent": float(costing_setting("cost_contingency")),
+        "vat_percent": float(costing_setting("cost_vat")),
+        "exchange_rate_sle_per_usd": float(costing_setting("cost_fx")),
+    }
+
+
+#: What an estimate is made from, in the Costing page's words, by the fields
+#: of the estimate and of its inputs that hold it.
+_COSTED_FROM = {
+    "total depth": ("total_depth_m",),
+    "overburden thickness": ("overburden_m",),
+    "screens": ("screen_m",),
+    "plain casing": ("casing_m",),
+    "borehole and casing diameters": ("borehole_diameter_in", "casing_diameter_in"),
+    "gravel pack": ("gravel_interval_m",),
+    "cement": ("cement_bags",),
+    "rising main": ("rising_main_material", "rising_main_m"),
+    "mobilisation distance": ("mobilisation_distance_km",),
+    "handpumps": ("handpumps",),
+    "water quality samples": ("wq_samples",),
+    "development hours": ("development_hours",),
+    "test pumping hours": ("test_pumping_hours",),
+    "overheads": ("overheads_percent",),
+    "margin": ("margin_percent",),
+    "contingency": ("contingency_percent",),
+    "VAT": ("vat_percent",),
+    "exchange rate": ("exchange_rate_sle_per_usd",),
+}
+
+
+def cost_differs(estimate, basis: tuple | None = None) -> list[str]:
+    """What an estimate was made from and the Costing page now has another
+    figure for, in that page's words: the design was changed or another
+    hole's taken, an input was typed over, a rate was edited. Empty while
+    the page, estimated again, would give the same estimate. ``basis`` is
+    what another page prices, as :func:`costing_basis` gives this one's.
+
+    An estimate is made when its button is pressed. After a screen was moved
+    on the Depth Spine the page went on showing the bill of the design
+    before, and handed it out as the workbook, the report and the contract.
+    """
+    inputs, rates, percentages = basis or costing_basis()
+    now = estimate_borehole_cost(inputs, rates, **percentages)
+    if now == estimate:
+        return []
+    was, is_ = ({**vars(e), **vars(e.inputs)} for e in (estimate, now))
+    differs = [name for name, fields in _COSTED_FROM.items()
+               if any(was[f] != is_[f] for f in fields)]
+    was, is_ = ({item.code: item.unit_cost_usd for item in e.items} for e in (estimate, now))
+    if any(was[code] != is_[code] for code in was.keys() & is_.keys()):
+        differs.append("unit rates")
+    return differs or ["assumptions"]
+
+
+def current_cost_estimate():
+    """The cost estimate in hand while it is of the design and the inputs the
+    Costing page has now; None once they differ, and before there is one."""
+    estimate = st.session_state.get("cost_estimate")
+    return None if estimate is None or cost_differs(estimate) else estimate
+
+
+def _forget_cost_files() -> None:
+    """Take the bill's workbook and the cost report off the Deliverables
+    list: the estimate they are of is replaced, or no longer holds."""
+    forget_artifacts([workdir() / "Bill_of_Quantities.xlsx", workdir() / "Cost_Estimate_Report.docx"])
+
+
 def compute_cost_estimate(inputs: CostingInputs, rates, **kwargs) -> None:
     """Estimate and build the shared artifacts (chart and BoQ workbook), and
     sample the planning figure beside it (PLAN.md step 3.4), kept with the
     estimate it belongs to."""
     estimate = estimate_borehole_cost(inputs, rates, **kwargs)
+    _forget_cost_files()
     st.session_state.cost_estimate = estimate
     chart_path = workdir() / "cost_breakdown.png"
     plot_cost_breakdown(estimate, chart_path, app_config().style)
@@ -2000,11 +2453,12 @@ def allocation_cost():
     at the estimate's and no dry hole drawn, since the range of models and
     the odds at the survey's first-ranked point belong to one site and the
     allocation gives every area its own odds. None before an estimate is
-    made (or where one was made without its distribution). Kept with the
-    estimate it belongs to and the sampling settings, so the page does not
-    sample it again on every rerun."""
+    made (or where one was made without its distribution), and once it is no
+    longer of the design and the inputs in hand, as the bill is held back
+    then. Kept with the estimate it belongs to and the sampling settings, so
+    the page does not sample it again on every rerun."""
     kept = st.session_state.get("cost_spread")
-    estimate = st.session_state.get("cost_estimate")
+    estimate = current_cost_estimate()
     if kept is None or estimate is None or kept[0] is not estimate:
         return None
     _estimate, _spread, _path, inputs, rates, pct, _survey = kept
@@ -2038,34 +2492,17 @@ def cost_spread_for(estimate):
 # Overview - the project dashboard
 # ---------------------------------------------------------------------------
 
-# Upper bound of the guided start's depth fields. Streamlit raises on a
-# prefilled value outside a number_input's range, so anything derived from a
-# survey result has to be clamped into it before it is passed in.
-WIZ_MAX_DEPTH_M = 300.0
-
-
 def _clamp(value: float, low: float, high: float) -> float:
     return min(max(float(value), low), high)
 
 
-def _source_signature(source) -> tuple:
-    """A cheap identity for an uploaded file or bundled sample.
-
-    Used to notice that a page is now looking at a different borehole's
-    sheet, so inputs typed for the previous one are not carried over.
-    """
-    if not isinstance(source, dict):
-        return ()
-    if source.get("sample"):
-        return ("sample", str(source["sample"]))
-    blob = source.get("bytes") or b""
-    return ("upload", str(source.get("name") or ""), len(blob))
-
-
 def _rows_html(rows: list[tuple[str, str]]) -> str:
+    def value(v) -> str:
+        # a number keeps its unit: "at least 40 m" broke before the m
+        return _html.escape(_re.sub(r"(?<=\d) (?=[A-Za-z])", "\u00a0", str(v)))
+
     return "".join(
-        f"<div class='gw-row'><span>{_html.escape(str(k))}</span>"
-        f"<b>{_html.escape(str(v))}</b></div>"
+        f"<div class='gw-row'><span>{_html.escape(str(k))}</span><b>{value(v)}</b></div>"
         for k, v in rows
     )
 

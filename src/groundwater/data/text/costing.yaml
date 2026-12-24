@@ -1,0 +1,35 @@
+# Where the bill of quantities splits the drilling between the overburden and
+# the hard rock, and what that depth rests on. Written by costing/model.py
+# (overburden_basis) and its twin in gwt-core.js (overburdenBasis), and shown
+# beside the bill in both apps. The template rules are in
+# src/groundwater/text.py; CONTRIBUTING.md says how to add an entry.
+
+split_log: >-
+  Drilling is priced as {over:num} m of overburden and the rest as hard rock:
+  the drilling log reaches rock at {over:num} m.
+split_log_no_rock: >-
+  Drilling is priced as {over:num} m of overburden: the drilling log reaches
+  no rock.
+# The same where the hole is deeper than the log, and where it is not as deep
+# as the rock.
+split_log_short: >-
+  Drilling is priced as {over:num} m of overburden and the rest as hard rock:
+  the drilling log ends in loose ground at {over:num} m, and what is below it
+  is not known.
+split_log_deep: >-
+  Drilling is priced as {depth:num} m of overburden: the hole is {depth:num} m
+  deep and the drilling log reaches rock at {over:num} m.
+split_sounding: >-
+  Drilling is priced as {over:num} m of overburden and the rest as hard rock:
+  the sounding ranked first puts the basement at {over:num} m. The drilling
+  log takes over once the hole is drilled.
+split_sounding_deep: >-
+  Drilling is priced as {depth:num} m of overburden: the hole is {depth:num} m
+  deep and the sounding ranked first puts the basement at {over:num} m. The
+  drilling log takes over once the hole is drilled.
+
+# A total depth, typed or read from a project file, that no borehole has. Said
+# on the Costing page of both apps, which make no estimate of it.
+depth_outside: >-
+  A hole {depth:num} m deep is outside the {low:g} to {high:g} m a borehole is
+  priced for here. Check the total depth.

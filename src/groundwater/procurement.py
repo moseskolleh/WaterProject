@@ -35,6 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from collections.abc import Iterable
 
+from .signoff import to_sign
 from .utils import sum_in_order
 
 __all__ = [
@@ -138,6 +139,10 @@ class Contract:
     #: The factor the estimate's cost rates were multiplied by to give the
     #: rates above; 1.0 when they were carried across unchanged.
     rate_uplift: float = 1.0
+    #: The bill it was awarded on, in the words that a signature on the price
+    #: keeps (:func:`groundwater.signoff.to_sign`): another bill can come to
+    #: the same sum. Empty in a contract from an older file.
+    bill: str = ""
 
     @property
     def sum_usd(self) -> float:
@@ -161,6 +166,7 @@ class Contract:
                 "advance_percent": self.advance_percent,
                 "rate_basis": self.rate_basis,
                 "rate_uplift": self.rate_uplift,
+                "bill": self.bill,
                 "sum_usd": self.sum_usd,
                 "lines": [line.as_dict() for line in self.lines]}
 
@@ -201,7 +207,7 @@ def contract_from_estimate(estimate, ref: str, basis: str = "price",
         for item in estimate.items
     ]
     return Contract(ref=ref, lines=lines, rate_basis=basis, rate_uplift=uplift,
-                    **terms)
+                    bill=to_sign("costing", estimate=estimate)["detail"] or "", **terms)
 
 
 # ---------------------------------------------------------------------------

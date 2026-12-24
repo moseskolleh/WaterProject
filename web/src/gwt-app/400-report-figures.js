@@ -44,6 +44,23 @@
     return widest / 1000.0;
   }
 
+  /* The borehole sheet as both drilling reports carry it: named for what it
+   * is and for the borehole, with who had it drilled, who drilled it and how,
+   * and the pump on record (design/drawing.py sheet_heading). It went out with
+   * none of them, and with a handpump whatever pump was recorded. */
+  function designSheetFigure(site) {
+    var design = derived.design, log = derived.log;
+    var place = site || {};
+    var reference = (log && log.borehole_ref) || '';
+    return charts.boreholeDesign(design, log, {
+      title: (design.as_built ? 'As-built borehole record' : 'Borehole design') +
+        (place.community ? ' - ' + place.community : '') + (reference ? ' (' + reference + ')' : ''),
+      header_pairs: [['Client', place.client], ['Contractor', place.contractor],
+        ['Method', log && log.drilling_method], ['Status', log && log.status]],
+      pump_type: store.get('handover.pumpType') || '',
+    });
+  }
+
   /* The study-area map that opens the Python geophysical report, with the
    * caption reporting/geophysical.py gives it. The browser drew this map for
    * the Site page but no report carried it, so the browser's geophysical
@@ -57,34 +74,24 @@
     /* worded from what the map actually carries: the soundings with a
      * position, the star only where the ranking gives one and the point has
      * a position to draw it at */
+    var beyond = JSON.parse(node.getAttribute('data-beyond') || '[]');
     var marked = (interpretations || []).filter(function (interp) {
-      return !!soundingLatLon(interp);
+      return !!soundingLatLon(interp) && beyond.indexOf(interp.sounding_id) < 0;
     }).map(function (interp) { return interp.sounding_id; });
     var ves = config().ves;
     var leaders = C.assessSiting(interpretations || [], ves).slice(0, 2)
       .map(function (r) { return r.sounding_id; });
     var caption = C.studyAreaCaption(site.community || 'the project area', marked,
-      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations));
+      preferred ? preferred.sounding_id : '', leaders, surveyTie(interpretations), hasInset(node), beyond);
     var spread = surveySpreadKm(interpretations);
     if (spread > 5.0) {
       caption += ' The survey points are up to ' + C.pyFixed(spread, 1) +
         ' km apart, which is unusually far for one site; the positions should ' +
         'be checked against the field notes.';
     }
-    caption += ' Boundaries from geoBoundaries (CC BY 4.0).';
+    caption += ' ' + studyAreaSources(node);
     return { image: await charts.toPng(node), caption: caption, widthCm: 14 };
   }
-
-  /* The captions of the four subsurface maps and the pseudo-section are the
-   * engine's, written from what each figure shows (C.subsurfaceCaption,
-   * C.pseudosectionCaption), as reporting/geophysical.py writes them. This
-   * one is fixed in both engines. */
-  var GEOELECTRIC_SECTION_CAPTION = 'Interpreted geoelectric section along the ' +
-    'traverse, with the soundings at their surveyed spacing rather than evenly ' +
-    'spaced and drawn to the depth of investigation. Colour is layer ' +
-    'resistivity; the dashed lines correlate boundaries between neighbouring ' +
-    'soundings within reach of each other and are an interpretation, not a ' +
-    'measured contact.';
 
   /* A figure the chart layer returned nothing for, with no reason from the
    * engine, is a defect in the drawing rather than a refusal the survey
@@ -103,10 +110,13 @@
    * map. What could not be drawn is carried back with it: the reason is
    * usually a GPS position nobody recorded, which a reviewer can ask for,
    * and a figure missing without a word reads as "the survey did not attempt
-   * this". Returns null where the Python writes no section at all: with
-   * fewer than two positioned soundings there is nothing to say about the
-   * ground between them. `profileRefusal` is why the ground profile of
-   * section 3 was not drawn, listed first as the Python lists it.
+   * this". The captions of the maps and the pseudo-section are the engine's,
+   * written from what each figure shows (C.subsurfaceCaption,
+   * C.pseudosectionCaption), and the section's is shared text. Returns null
+   * where the Python writes no section at all: with fewer than two positioned
+   * soundings there is nothing to say about the ground between them.
+   * `profileRefusal` is why the ground profile of section 3 was not drawn,
+   * listed first as the Python lists it.
    *
    * Every interpretation goes to the maps and the section, positioned or
    * not: the engine places them in one zone, and a refusal can then say
@@ -136,7 +146,7 @@
     svg = section.reason ? null : charts.geoelectricSection(section);
     if (svg) {
       made.push({ image: await charts.toPng(svg),
-        caption: GEOELECTRIC_SECTION_CAPTION });
+        caption: C.phrase('ves.section_caption') });
     } else {
       notDrawn.push('geoelectric section: ' + figureRefusal(section.reason));
     }
@@ -182,6 +192,12 @@
    * no wording for that here which would not read as a refusal the survey
    * earned. */
   async function suitabilityMapFigure(interpretations) {
+    var map = suitabilityMapNode(interpretations);
+    return map && { image: await charts.toPng(map.svg), caption: map.caption };
+  }
+
+  /* The map itself, {svg, caption}, which the soundings page shows too. */
+  function suitabilityMapNode(interpretations) {
     var site = store.get('site') || {};
     var data = C.suitabilityMapData(interpretations, {
       ves: config().ves,
@@ -195,14 +211,16 @@
     var svg = charts.suitabilityMap(data);
     if (!svg) return null;
     /* the caption travels with the figure because it is a claim about this
-     * figure: whether a star marks the target, and whether the colour between
-     * the pegs is interpolated ground or no ground at all */
-    return { image: await charts.toPng(svg), caption: data.caption };
+     * figure: whether a star marks the target, whether the colour between the
+     * pegs is interpolated ground or no ground at all, and whether the pegs
+     * have more than their names beside them */
+    return { svg: svg, caption: !svg.querySelector('[data-labels="names"]') ? data.caption
+      : C.suitabilityMapCaption(Object.assign({ names_only: true }, data.state)) };
   }
 
   /* The ground surface along the traverse, from the level the crew recorded
    * at each sounding: reporting/geophysical.py _ground_profile_figure, drawn
-   * with mapping/terrain.py plot_ground_profile.
+   * with mapping/subsurface.py ground_profile_along_traverse.
    *
    * Returns {figure, refusal}. Omitted in silence where the Python omits it -
    * fewer than two soundings carrying a position and an elevation, so there
@@ -235,8 +253,25 @@
     ]);
   }
 
+  /* What a report is made of. A result worked out again is a new object, and
+   * what is typed is compared by what it says. */
+  function reportMadeOf() {
+    return [derived.log, derived.test, derived.analysis, derived.sample, derived.assessment,
+      derived.design, derived.estimate, derived.programme, derived.interpretations].concat(
+      ['site', 'config', 'spine.ledger', 'handover', 'supervision', 'seasonal', 'ves', 'overrides']
+        .map(function (key) { return JSON.stringify(store.get(key)); }));
+  }
+
+  /* A report takes some seconds, and the rest of the app is live meanwhile: a
+   * screen moved on another page was drawn in it above the signature of the
+   * design before. Such a report goes to nobody. It is made again of what
+   * there is now, or not at all where another project was opened. */
   async function buildReport(kind, extra, node) {
     var host = node ? node.closest('.card') : $('#page-host');
+    var project, madeOf, overtaken = false;
+    function changed() {
+      return reportMadeOf().some(function (part, i) { return part !== madeOf[i]; });
+    }
     /* the document writer, and the maps every report opens on; the page has
      * usually loaded the rest already, but a report can be asked for from
      * anywhere */
@@ -252,6 +287,8 @@
     charts.usePrintPalette(true);
     try {
       await S.withBusy(host, 'Building the report…', async function () {
+        project = store.state;
+        madeOf = reportMadeOf();
         var cfg = config();
         var context = {
           style: cfg.style, site: store.get('site'),
@@ -261,9 +298,18 @@
         };
         /* every report opens on where it is; the three reports that argue
          * from the ground carry the aquifer and geology setting too */
-        context.areaNote = areaNote();
-        context.areaMaps = await areaFigures(
-          kind === 'geophysical' || kind === 'completion' || kind === 'handover');
+        var setting = async function () {
+          context.site = store.get('site');
+          context.areaNote = areaNote();
+          context.areaMaps = await areaFigures(
+            kind === 'geophysical' || kind === 'completion' || kind === 'handover',
+            kind === 'geophysical' ? null : []);
+        };
+        /* the report on a test or a sample is about the place its sheet names,
+         * which may be another hole's than the log in hand */
+        var elsewhere = kind === 'pumping' ? placeOfAnother(derived.test)
+          : kind === 'quality' ? placeOfAnother(derived.sample) : null;
+        await (elsewhere ? withSite(elsewhere, setting) : setting());
         if (kind === 'pumping' && derived.analysis) {
           context.seasonal = currentSeasonal(derived.analysis);
         }
@@ -280,6 +326,8 @@
            * beside its own figures showing the Bullom Group and an
            * intergranular aquifer. */
           context.geologyNote = C.geologyParagraph(context.site, siteLatLon());
+          context.prospectsNote = C.groundProspects(siteLatLon());
+          context.onSediment = C.onSediment(siteLatLon());
           for (var i = 0; i < derived.inversions.length; i++) {
             var result = derived.inversions[i];
             /* off the interpretation, which was pushed with this inversion; a
@@ -291,7 +339,8 @@
             figures.push({
               soundingId: id,
               image: await charts.toPng(charts.vesCurve(result, { hover: false,
-                fan: sampled ? sampled.fan_curves : null })),
+                fan: sampled ? sampled.fan_curves : null,
+                sounding: derived.soundings.find(function (s) { return s.sounding_id === id; }) })),
               caption: 'Sounding curve and fitted model for ' + id +
                 (sampled ? '. ' + C.modelRangeCaption(sampled) : ''),
             });
@@ -309,7 +358,7 @@
               soundingId: id,
               image: await charts.toPng(charts.layeredModel(result.model, {
                 maxDepth: C.modelDepthM(result.model, doi),
-                investigationDepth: doi,
+                investigationDepth: doi, interpretation: derived.interpretations[i],
                 fan: sampled ? sampled.fan : null, drillBand: drillBand,
               })),
               caption: 'Layered earth model for ' + id + ', drawn ' +
@@ -398,17 +447,19 @@
           builder = await docx.geophysicalReport(context);
 
         } else if (kind === 'completion') {
-          if (!derived.design) throw new Error('There is no borehole design yet.');
-          /* tagged design: true so the writer finds it whatever its caption;
-           * a drawing the rules generated is not captioned as-built */
-          figures.push({
-            image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log)),
-            caption: derived.design.as_built
-              ? 'As-built borehole record with lithology and construction columns.'
-              : 'Borehole construction design generated from the drilling log, ' +
-                'with lithology and construction columns.',
-            widthCm: 12, design: true,
-          });
+          if (!derived.design && !derived.log) {
+            throw new Error('There is no drilling log and no borehole design yet.');
+          }
+          /* tagged design: true, so that the writer finds it and captions it
+           * by who placed the screens. The width is the one it is laid out
+           * at, which is what its lettering is sized for: at 12 cm the
+           * driller's words printed at 5 point */
+          if (derived.design) {
+            figures.push({
+              image: await charts.toPng(designSheetFigure(context.site)),
+              widthCm: 16, design: true,
+            });
+          }
           GWT.imageSlot.collect(store.get('photos.completion'), 'completion')
             .forEach(function (photo) {
               figures.push({ image: photo, caption: photo.caption, widthCm: 12 });
@@ -443,6 +494,10 @@
           var recFig = charts.recovery(derived.analysis, { hover: false });
           if (recFig) figures.push({ image: await charts.toPng(recFig),
             caption: 'Theis recovery analysis' });
+          var stepCurves = charts.stepDrawdown(derived.test, { hover: false });
+          if (stepCurves) figures.push({ image: await charts.toPng(stepCurves),
+            caption: 'Step drawdown curves' +
+              (C.hasDischarge(derived.test) ? '' : ' (discharge pending)') });
           var stFig = charts.stepTest(derived.analysis);
           if (stFig) figures.push({ image: await charts.toPng(stFig),
             caption: 'Step drawdown analysis' });
@@ -544,15 +599,10 @@
 
         } else if (kind === 'handover') {
           if (derived.design) {
-            /* an as-built diagram only when the log records the screens
-             * installed; otherwise the design the rules generated */
+            /* captioned by the writer, as in the completion report */
             figures.push({
-              image: await charts.toPng(charts.boreholeDesign(derived.design, derived.log)),
-              caption: derived.design.as_built
-                ? 'As-built borehole diagram.'
-                : 'Borehole construction design generated from the drilling log; ' +
-                  'the log records no casing string, so this is not an as-built record.',
-              widthCm: 11, design: true,
+              image: await charts.toPng(designSheetFigure(context.site)),
+              widthCm: 16, design: true,
             });
           }
           GWT.imageSlot.collect(store.get('photos.handover'), 'handover')
@@ -582,18 +632,29 @@
           builder = await docx.handoverReport(context);
         }
 
+        var reportBytes = await builder.build();
+        if (store.state !== project || changed()) throw new Error('the project changed meanwhile.');
+
         var filename = S.slug(siteLabel()) + '_' + kind + '_report.docx';
-        /* saved first: the builder has no record until it has built the document */
-        var reportBytes = await builder.save(filename);
+        S.download(filename, reportBytes,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         recordIssue(builder.record, filename, reportBytes);
         /* what the report predicts goes into the ledger as it is issued */
         if (kind === 'geophysical') recordSurveyPredictions();
         S.toast(savedWords(filename, builder.record), 'ok');
       });
     } catch (e) {
-      S.toast('Could not build the report: ' + e.message, 'error');
-      console.error(e);
+      /* a design that is gone halfway fails in its own words */
+      if (madeOf && store.state !== project) {
+        S.toast('Could not build the report: another project was opened meanwhile.', 'error');
+      } else if (madeOf && changed()) {
+        overtaken = true;
+      } else {
+        S.toast('Could not build the report: ' + e.message, 'error');
+        console.error(e);
+      }
     } finally {
       charts.usePrintPalette(false);
     }
+    if (overtaken) await buildReport(kind, extra, node);
   }

@@ -101,9 +101,15 @@ citations:
   langelier: >-
     Langelier, W.F. (1936). The analytical control of anti-corrosion water
     treatment. Journal of the American Water Works Association, 28, 1500-1521.
-  geoboundaries: >-
-    Runfola, D. et al. (2020). geoBoundaries: A global database of political
-    administrative boundaries. PLoS ONE, 15(4). Licensed CC BY 4.0.
+  cod_ab: >-
+    United Nations Office for the Coordination of Humanitarian Affairs (2023).
+    Sierra Leone - Subnational Administrative Boundaries, Common Operational
+    Dataset (COD-AB). From Statistics Sierra Leone, revised by the World Food
+    Programme. Licensed CC BY 3.0 IGO.
+  openstreetmap: >-
+    OpenStreetMap contributors (2026). Shore, rivers, roads and places of
+    Sierra Leone, December 2026. https://www.openstreetmap.org/copyright.
+    Licensed under the Open Database License 1.0.
   # The wording the CC BY-SA licence prescribes (see THIRD_PARTY_NOTICES.md
   # and the licence file shipped with the shapefile); the user guide is the
   # report the country map is documented in.

@@ -1,253 +1,254 @@
 
   /* ---------------------------------------------------------- thematic map */
 
+  /* The two layers of units, and what is said of each: _plot_units_map and
+   * its two callers in the Python engine, with their credits. Both layers are
+   * published at 1:5,000,000. */
+  var UNIT_MAPS = {
+    geology: {
+      layer: 'geology', word: 'Geological', keyTitle: 'Geological units (USGS)',
+      credit: 'Geology: USGS Geologic Map of Africa (1:5M), public domain',
+      sourceScale: 5000000, nameLithology: true,
+    },
+    aquifer: {
+      layer: 'hydrogeology', word: 'Hydrogeological', keyTitle: 'Aquifer type and productivity (BGS)',
+      credit: 'Hydrogeology: BGS Africa Groundwater Atlas (OR/21/063), CC BY-SA 4.0',
+      sourceScale: 5000000,
+      /* the BGS colours are the classification, so they stay */
+      sourceColours: true,
+      /* the publisher's own limit on its own data (OR/21/063, section 2.2),
+       * quoted and not paraphrased: it is more use to a reader deciding what
+       * to trust than any sentence this toolkit could write */
+      publisherNote: 'Its publisher states these maps are "not suitable for providing ' +
+        'detailed information on geology and hydrogeology at a sub-national (e.g. catchment) scale".',
+    },
+  };
+  var LITHOLOGY_CREDIT = 'Lithology: Geology of Sierra Leone (Fileccia et al. 2017, MoWR/SALWACO, 1:600,000)';
+
   /* The districts whose ground the Rokel River Group belt runs under, as
    * the crosswalk's regions name them. The Python engine tests
    * region_of(district) against the same two. */
   var ROKEL_BELT_REGIONS = ['coastal plain', 'north and centre'];
 
-  /* The extent a whole-country map covers: the national outline's own bounds
-   * with the margin the Python engine puts round them, 0.15 degrees east and
-   * west and 0.12 north and south. Null when no outline was supplied. */
-  function countryBox(outline) {
-    if (!outline || !outline.length) return null;
-    var b = featureBounds(outline);
-    if (!isFinite(b.lonMin)) return null;
-    return [b.lonMin - 0.15, b.latMin - 0.12, b.lonMax + 0.15, b.latMax + 0.12];
-  }
-
-  /* Is there ground in the window that the source layer draws no polygon
-   * for?
+  /* The geology or the aquifers, of the country or of the ground around a
+   * site. `spec`: `kind`, 'geology' or 'aquifer'; `window`, an area window of
+   * the engine ({lon, lat, radiusKm, label, exact}) or null for the country;
+   * `site`, {lon, lat, label}, where the position is known; `district`, the
+   * site's, for a polygon that lies in none; `title` in place of the usual.
+   * Null for a window off the bundled ground.
    *
-   * The bundled layers stop short of the coast in places - the Bullom shore
-   * and the Sherbro estuaries most of all - and that ground is painted the
-   * not-mapped tint. Only when it is actually on screen, though: a window
-   * over the interior has no gaps in it, and a key entry for something not
-   * on the map is its own small lie. The same 56 by 56 grid as
-   * _unmapped_land_in_view in the Python engine, so the two engines agree
-   * on whether the entry has been earned. */
-  function unmappedLandInWindow(outline, units, box, samples) {
-    if (!outline || !outline.length) return false;
-    var n = samples || 56;
-    for (var i = 0; i < n; i++) {
-      var lon = box[0] + (box[2] - box[0]) * i / (n - 1);
-      for (var j = 0; j < n; j++) {
-        var lat = box[1] + (box[3] - box[1]) * j / (n - 1);
-        if (!onLand(lon, lat, outline)) continue;
-        var covered = units.some(function (unit) {
-          return pointInFeature(lon, lat, unit.geometry);
-        });
-        if (!covered) return true;
-      }
-    }
-    return false;
-  }
-
-  /* A categorical polygon layer - geology or aquifer productivity - clipped
-   * to a window around the site when there is one.
-   *
-   * The layers carry their own published colours, so the map reads the same
-   * way the source sheet does rather than being recoloured here.
-   *
-   * The legend names the units that cover ground inside the window that was
-   * drawn, by the same three tests the Python engine uses in _ring_in_box.
-   * Selecting by bounding box, which is the cheap first pass, would put a
-   * unit in the legend whose only claim on the window is that its box
-   * reaches across a country its polygon does not. */
+   * The key names the units that cover ground inside the window and inside the
+   * country. Taken from the whole layer, a 10 km window over the Freetown
+   * peninsula listed formations 200 km away, and Ordovician and Silurian rocks
+   * that lie wholly in Guinea. What the layers call water is no unit: left
+   * out, it shows as land they do not map, with the real river on it. */
   function thematicMap(spec) {
-    var key = spec.key || 'unit';
-    var window_ = spec.window || null;
-    var outline = spec.outline || [];
-    /* Units wholly outside Sierra Leone are dropped before anything else:
-     * they are masked away when the map is drawn, so a key entry for one
-     * is a colour the reader cannot find. */
-    var all = (spec.features || []).filter(function (feature) {
-      return meetsOutline(feature.geometry, outline);
-    });
-    if (!all.length) all = spec.features || [];
-
-    var features = all, clip = null;
-    if (window_) {
-      var dLat = window_.radiusKm / 111.320;
-      var dLon = window_.radiusKm /
-        (111.320 * Math.max(Math.cos(window_.lat * Math.PI / 180), 1e-6));
-      clip = [window_.lon - dLon, window_.lat - dLat,
-        window_.lon + dLon, window_.lat + dLat];
-      features = all.filter(function (feature) {
-        var b = featureBounds([feature]);
-        return isFinite(b.lonMin) && b.lonMin <= clip[2] && b.lonMax >= clip[0] &&
-          b.latMin <= clip[3] && b.latMax >= clip[1];
-      });
-      if (!features.length) features = all;
-    }
-
-    /* The window itself sets the extent, so a 40 km map is a 40 km map even
-     * when the polygon covering it runs the length of the country. With no
-     * window, the country sets it: _plot_units_map frames on the outline's
-     * own bounds with a fixed margin (regional.py:735-737), where taking the
-     * extent from the unit polygons framed the national maps on ground that
-     * runs into Guinea and Liberia and drew them at a wider scale than the
-     * Python ones, down to ruling the graticule a step coarser. */
-    var nationalBox = clip ? null : countryBox(outline);
-    var boxExtent = function (bx) {
-      return [{ geometry: { type: 'Polygon', coordinates: [[
-        [bx[0], bx[1]], [bx[2], bx[1]], [bx[2], bx[3]], [bx[0], bx[3]],
-      ]] } }];
-    };
-    var extent = clip ? boxExtent(clip)
-      : (nationalBox ? boxExtent(nationalBox) : features);
-
-    /* Which units are really in the window, and where each of them is.
-     *
-     * The key is scoped to the window that was drawn - the box the title and
-     * the scale caveat describe - and not to the whole frame: the projection
-     * letterboxes the window, so the frame shows a few kilometres of ground
-     * beyond it either side, and a unit that reaches no further than that
-     * margin is a colour the reader is sent hunting the map for. The Python
-     * engine keys on the same box, its axes being the window exactly.
-     *
-     * Each polygon carries the district it is in rather than the site's,
+    var kind = UNIT_MAPS[spec.kind], window_ = spec.window || null;
+    if (window_ && !onKnownGround(window_.lon, window_.lat)) return null;
+    var units = ((C.geoLayers() || {})[kind.layer] || {}).features || [];
+    var box = window_ ? windowBox(window_.lon, window_.lat, window_.radiusKm) : countryBox();
+    var site = spec.site && isOn(box)(spec.site) ? spec.site : null;
+    /* Each polygon carries the district it is in rather than the site's,
      * because the crosswalk that names the rock is a regional table: scoped
      * by the site, the same Freetown Complex polygon came out as the
      * Freetown Layered Complex on one map and as "Paleozoic Igneous", the
      * age the crosswalk itself calls wrong, on another 100 km away. */
-    var inWindow = (clip ? features.filter(function (feature) {
-      return ringInBox(feature.geometry, clip);
-    }) : features).map(function (feature) {
-      return {
-        feature: feature,
-        district: unitDistrict(feature.geometry) || spec.district,
-      };
+    var inView = units.filter(function (unit) {
+      return !C.isWaterUnit(unit.properties) && unitShows(unit.geometry, clearOfTheFrame(box));
+    }).map(function (unit) {
+      return { props: unit.properties || {}, geometry: unit.geometry,
+        district: unitDistrict(unit.geometry) || spec.district };
     });
 
-    /* Is any of the ground in the key's box unmapped? Settled here rather
-     * than inside legendFor because the entry has a note to go with it, and
-     * the note has to be written before mapCanvas measures the credit
-     * block. Without a window the box is the national extent the Python
-     * engine's axes carry - the country's own bounds with its margin round
-     * them - because the frame is not laid out yet. */
-    var keyBox = clip || countryBox(outline);
-    var gapInView = !!keyBox && unmappedLandInWindow(
-      outline, inWindow.map(function (placed) { return placed.feature; }),
-      keyBox);
-
-    function legendFor() {
-      var seen = [];
-      inWindow.forEach(function (placed) {
-        var props = placed.feature.properties || {};
-        var label = spec.nameLithology
-          ? unitLabel(props, spec, placed.district)
-          : String(props[key] || 'unclassified');
-        if (!seen.some(function (s) { return s.label === label; })) {
-          seen.push({ label: label, colour: unitColour(props, spec),
-            era: eraRank(props), code: unitCode(props) });
-        }
-      });
-      /* Era first and the source's own code after it, which is how the
-       * Python engine orders a key: youngest at the top, the basement under
-       * it, the non-geological classes last. The code is compared as Python
-       * compares strings, by code point, rather than by the locale's
-       * collation. */
-      seen.sort(function (a, b) {
-        if (a.era !== b.era) return a.era - b.era;
-        return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
-      });
-      var items = seen.slice();
-      /* ground the source draws nothing for, named in the key rather than
-       * left as an unexplained tint: beige with nothing beside it leaves a
-       * reader guessing whether it is sea, a gap, or a unit whose colour
-       * they have misread */
-      if (gapInView) {
-        items.push({ label: 'Not mapped at this scale',
-          colour: MAP_NOT_MAPPED });
+    var rows = [], notes = [];
+    inView.forEach(function (unit) {
+      var label = unitLabel(unit.props, kind, unit.district);
+      if (!rows.some(function (row) { return row.key.label === label; })) {
+        rows.push({ era: eraRank(unit.props), code: unitCode(unit.props),
+          key: { label: label, kind: 'area', colour: unitColour(unit.props, kind) } });
       }
-      (spec.points || []).forEach(function (point) {
-        if (!point.label) return;
-        items.push({
-          label: point.legend || point.label, kind: point.kind || 'diamond',
-          colour: point.colour || paperPalette().secondary,
-        });
-      });
-      return items;
-    }
-
-    /* An age the source has wrong is said out loud rather than silently
-     * corrected, so it has to be in the credit block before mapCanvas
-     * measures it. Driven by the polygons the key will name, so a window
-     * that does not reach the Freetown peninsula carries no note about it. */
-    var notes = [];
-    inWindow.forEach(function (placed) {
-      var n = lithologyNote(placed.feature.properties || {}, spec, placed.district);
-      if (n && notes.indexOf(n) < 0) notes.push(n);
+      var note = lithologyNote(unit.props, kind, unit.district);
+      if (note && notes.indexOf(note) < 0) notes.push(note);
     });
-    /* the gap entry says what the tint is; this says why there is one, so a
-     * reader is not left deciding for themselves whether the beige is sea,
-     * a hole in the data, or a colour they have misread */
-    if (gapInView) {
-      notes.push('The not-mapped tint is land inside Sierra Leone that the ' +
-        'source layer draws no polygon for; at this scale its coastal units ' +
-        'stop short of the shore.');
+    /* Ground the source draws nothing for is named in the key rather than
+     * left as an unexplained tint, and the note says why there is one. */
+    if (unmappedLandIn(box, inView)) {
+      rows.push({ era: 100, code: '~',
+        key: { label: C.phrase('maps.key_not_mapped'), kind: 'area', colour: MAP_NOT_MAPPED } });
+      notes.push(C.phrase('maps.note_not_mapped'));
     }
     /* The Rokel River Group belt sits inside the USGS Precambrian polygon,
      * which the 1:5,000,000 map does not separate from the granite around
      * it. The aquifer map beside this one shows the belt as fracture flow in
      * indurated sediments, and a reader comparing the two figures was given
      * nothing to reconcile them with. */
-    if (spec.nameLithology &&
-        ROKEL_BELT_REGIONS.indexOf(regionOf(spec.district)) >= 0 &&
-        inWindow.some(function (placed) {
-          return (placed.feature.properties || {}).glg === 'pCm';
-        })) {
+    if (kind.nameLithology && ROKEL_BELT_REGIONS.indexOf(regionOf(spec.district)) >= 0 &&
+        inView.some(function (unit) { return unit.props.glg === 'pCm'; })) {
       notes.push('The Precambrian polygon here spans both the Leonean ' +
         'granite-gneiss and the Rokel River Group belt (Port Loko, Kambia, ' +
         'Moyamba, Tonkolili), which the 1:5,000,000 map does not separate; ' +
         'the aquifer map shows the belt as fracture flow in indurated ' +
         'sediments.');
     }
-    /* the window that was drawn, not the one that was asked for: without a
-     * position there is no window and the national map is the scale the
-     * data was published at, which needs no apology */
-    var caveat = scaleCaveat(window_ ? window_.radiusKm : null,
-      spec.sourceScale, spec.publisherNote);
-    if (caveat) notes.push(caveat);
-    var credited = Object.assign({}, spec);
-    if (notes.length) {
-      credited.credit = [spec.credit, notes.join('  ')].filter(Boolean).join('  ');
+    /* of the window that was drawn: without a position there is none, and the
+     * national map is the scale the data was published at. A window with none
+     * of the country in it has no unit on it, and says why. */
+    notes.push(rows.length ? C.scaleCaveat(window_ ? window_.radiusKm : null, kind.sourceScale, kind.publisherNote)
+      : window_ ? C.outsideCountrySentence(window_.lat, window_.lon) : '');
+    var credits = rows.length ? [kind.credit] : [];
+    if (kind.nameLithology && inView.some(function (unit) { return lithologyFor(unit.props.glg, unit.district); })) {
+      credits.push(LITHOLOGY_CREDIT);
     }
-
-    var canvas = mapCanvas(credited, legendFor, extent);
-    var p = canvas.palette;
-
-    clipToFrame(canvas);
-
-    /* Sea first, then the country, then the units on top of it. What is
-     * left showing in the land tint is ground the source layer draws
-     * nothing for, and the key names it. */
-    seaAndNeighbours(canvas, outline, MAP_NOT_MAPPED);
-
-    features.forEach(function (feature) {
-      var props = feature.properties || {};
-      canvas.layer.appendChild(svgEl('path', {
-        d: geometryPath(feature.geometry, canvas.project),
-        /* A hole is ground the unit does not cover - a dyke cutting the
-         * country rock, a window of something else. evenodd leaves it open
-         * whichever way the interior ring winds. */
-        'fill-rule': 'evenodd',
-        fill: unitColour(props, spec), 'fill-opacity': 0.85,
-        stroke: p.surface, 'stroke-width': 0.5,
-      }, [svgEl('title', { text: String(props[key] || 'unclassified') })]));
+    /* Era first and the source's own code after it: youngest at the top, the
+     * basement under it, the non-geological classes last. The code is compared
+     * as Python compares strings and not by the locale's collation. */
+    rows.sort(function (a, b) {
+      if (a.era !== b.era) return a.era - b.era;
+      return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
     });
-    /* and the units stop at the border: what runs on past it is sea, or
-     * Guinea and Liberia in the paper tone */
-    maskOutsideCountry(canvas, outline, clip || canvas.project.visibleBox());
-    (spec.context || []).forEach(function (feature) {
-      canvas.layer.appendChild(svgEl('path', {
-        d: geometryPath(feature.geometry, canvas.project), fill: 'none',
-        stroke: p.axis, 'stroke-width': 0.8,
-      }));
+
+    var sheet = mapSheet({
+      box: box, width: spec.width, title: spec.title || unitMapTitle(kind, window_, spec.site),
+      keyTitle: rows.length ? kind.keyTitle : '', notes: notes,
+      key: rows.map(function (row) { return row.key; }).concat(keyForGround(box, ['district'], { thematic: true })),
+      credits: credits.concat(creditsForGround(box, ['district'], { named: true, thematic: true })),
     });
-    drawMapPoints(canvas, (spec.points || []).map(function (pt) {
-      return Object.assign({ kind: 'diamond', size: 6.5 }, pt);
-    }));
-    return canvas.finish();
+    var map = sheet.frame, spots = site ? [spotOf(site)] : [];
+    /* what is left showing in this tint is ground the source draws nothing for */
+    map.drawGround({ land: MAP_NOT_MAPPED });
+    inView.forEach(function (unit) {
+      map.area(unit.geometry, { fill: unitColour(unit.props, kind), stroke: '#8A8A8A', 'stroke-width': 0.35 },
+        unitLabel(unit.props, kind, unit.district));
+    });
+    map.reference({ thematic: true, borders: ['district'] });
+    markSite(map, site);
+    if (window_) map.inset(spots);
+    map.scaleAndNorth(spots);
+    map.keepHeadquarters();
+    nameSite(map, site);
+    map.districtNames();
+    map.places({ most: Math.max(6, Math.floor(map.detail.places / 2)) });
+    map.riverNames();
+    map.countryNames();
+    return sheet.finish();
+  }
+
+  function unitMapTitle(kind, window_, site) {
+    if (window_) {
+      return 'Local ' + kind.word.toLowerCase() + ' setting - ' + window_.label +
+        (window_.exact ? '' : ' (no site position recorded)');
+    }
+    return kind.word + (site && site.label ? ' map - ' + site.label : ' map of Sierra Leone');
+  }
+
+  /* The site: one red star, on every map that has a position for it, and its
+   * name beside it whether there is room or not. */
+  function markSite(map, site) {
+    if (site) map.marker(site.lon, site.lat, '*', 14, MAP_SITE, { title: site.label, kind: 'site' });
+  }
+
+  function nameSite(map, site) {
+    if (!site) return;
+    map.markerName(site.lon, site.lat, site.label || 'Site', nameSize(map.page, 8.6), MAP_SITE,
+      { weight: 'bold', gap: 8 * map.page.names, must: true, kind: 'site' });
+  }
+
+  /* Does an outline reach into the window?
+   *
+   * The same three tests as _ring_in_box in the Python engine, and for the
+   * same reason: two boxes can overlap while the shapes inside them do not
+   * touch, and a key built on the boxes alone named a consolidated
+   * sedimentary aquifer on a map of the Freetown peninsula because that
+   * unit's box reaches across a country the polygon does not. So: a point of
+   * the outline inside the window, a corner of the window inside the outline,
+   * or an edge of one crossing an edge of the other. */
+  function lineReachesBox(line, box) {
+    if (!boxesMeet(line.box, box)) return false;
+    var at = line.at, i;
+    for (i = 0; i < at.length; i += 2) {
+      if (at[i] >= box[0] && at[i] <= box[2] && at[i + 1] >= box[1] && at[i + 1] <= box[3]) return true;
+    }
+    if (insideLine(box[0], box[1], line) || insideLine(box[2], box[1], line) ||
+        insideLine(box[2], box[3], line) || insideLine(box[0], box[3], line)) return true;
+    var corners = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]];
+    function side(ax, ay, bx, by, cx, cy) { return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); }
+    for (i = 2; i < at.length; i += 2) {
+      for (var k = 0; k < 4; k++) {
+        var a = corners[k], b = corners[(k + 1) % 4];
+        if (side(a[0], a[1], b[0], b[1], at[i - 2], at[i - 1]) * side(a[0], a[1], b[0], b[1], at[i], at[i + 1]) < 0 &&
+            side(at[i - 2], at[i - 1], at[i], at[i + 1], a[0], a[1]) *
+            side(at[i - 2], at[i - 1], at[i], at[i + 1], b[0], b[1]) < 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /* The points a side at which a map is asked for ground that is not mapped:
+   * about a millimetre apart on the printed page. */
+  var ASKED = 160;
+
+  /* A window without the half millimetre at its edge that the line of the
+   * frame is drawn over: what lies there alone is not on the map. */
+  function clearOfTheFrame(box) {
+    var across = (box[2] - box[0]) / ASKED / 2, up = (box[3] - box[1]) / ASKED / 2;
+    return [box[0] + across, box[1] + up, box[2] - across, box[3] - up];
+  }
+
+  /* Does a unit cover any ground of Sierra Leone inside the window? The layers
+   * are clipped to a rectangle and not to the border, and a unit in Guinea or
+   * out at sea is painted out when the map is drawn: in the key it would send a
+   * reader hunting for a colour that is not there. A point of the unit in the
+   * country, a point of the border in the unit and in none of its holes, or a
+   * corner of the window in both: _ring_meets_country in the Python engine. */
+  function unitShows(geometry, box) {
+    if (!outerLines(geometry).some(function (line) { return lineReachesBox(line, box); })) return false;
+    var ground = theGround(), rings = ringLines(geometry);
+    if (!ground) return true;
+    function inCountry(lon, lat) { return insideAny(lon, lat, ground.country); }
+    /* inside an odd number of its rings: in the unit, and in no hole */
+    function inUnit(lon, lat) {
+      return rings.filter(function (ring) { return insideLine(lon, lat, ring); }).length % 2 === 1;
+    }
+    return outlineMeets(rings, box, inCountry) || outlineMeets(ground.country, box, inUnit) ||
+      [box[0], box[2]].some(function (lon) {
+        return [box[1], box[3]].some(function (lat) { return inCountry(lon, lat) && inUnit(lon, lat); });
+      });
+  }
+
+  /* Whether `test` holds at a point of these outlines inside the window, or
+   * where one of them leaves it. */
+  function outlineMeets(lines, box, test) {
+    return lines.some(function (line) {
+      if (!boxesMeet(line.box, box)) return false;
+      var at = line.at;
+      for (var i = 0; i < at.length; i += 2) {
+        if (inBox(box, at[i], at[i + 1]) && test(at[i], at[i + 1])) return true;
+        for (var side = 0; i && side < 4; side++) {
+          var axis = side % 2, limit = box[side], from = at[i - 2 + axis], to = at[i + axis];
+          if ((from < limit) === (to < limit)) continue;
+          var share = (limit - from) / (to - from), other = 1 - axis;
+          var across = at[i - 2 + other] + share * (at[i + other] - at[i - 2 + other]);
+          if (across > box[other] && across < box[other + 2] &&
+              (axis ? test(across, limit) : test(limit, across))) return true;
+        }
+      }
+      return false;
+    });
+  }
+
+  /* Is there ground in the window that the source draws no polygon for? The
+   * layers stop short of the coast in places, the Bullom shore and the Sherbro
+   * estuaries most of all, and leave strips open between two rocks. The same
+   * grid of points as _unmapped_land_in_view in the Python engine, so that the
+   * two agree on whether the entry is earned. */
+  function unmappedLandIn(box, units) {
+    var ground = theGround();
+    if (!ground) return false;
+    var seen = clearOfTheFrame(box);
+    var xs = spread(seen[0], seen[2], ASKED), ys = spread(seen[1], seen[3], ASKED);
+    var bare = gridOn(ground.country, xs, ys);
+    units.forEach(function (unit) {
+      gridOn(ringLines(unit.geometry), xs, ys).forEach(function (on, i) { if (on) bare[i] = 0; });
+    });
+    return bare.indexOf(1) >= 0;
   }

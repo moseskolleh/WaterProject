@@ -467,9 +467,11 @@ def test_the_plan_on_an_analysed_window_keeps_clear_of_its_drainage_lines(tmp_pa
                            plan=plan)
     svg = png.with_suffix(".svg").read_text(encoding="utf-8")
     assert png.stat().st_size > 20_000
-    for text in ("Survey plan - Kakua", "Profiling line", "Proposed sounding", "Separation ring", "Service radius",
-                 "every peg is a proposal"):
+    for text in ("Survey plan - Kakua", "Drainage line", "Straight valley", "Straight ridge", "Profiling line",
+                 "Proposed sounding", "Spread of a sounding", "Service radius", "every peg is a proposal"):
         assert text in " ".join(svg.split()), text
+    # no water point was given, so there is none to key, and no ring round it
+    assert "Separation ring" not in svg and "Mapped water point" not in svg
     # the lines' names and the soundings' numbers, drawn with a halo, are
     # paths in the SVG, so they are read off the figure
     import matplotlib.pyplot as plt

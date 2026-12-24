@@ -73,7 +73,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 groundwater = [
-    "data/*.csv", "data/*.yaml", "data/*.geojson", "data/*.json",
+    "data/*.csv", "data/*.yaml", "data/*.geojson", "data/*.topojson",
+    "data/*.json", "data/*.jpg",
     "data/text/*.yaml",
     # a translation is a folder beside the English, named for its language
     "data/text/*/*.yaml",
@@ -202,7 +203,6 @@ exclude = [
     "src/groundwater/coverage.py",
     "src/groundwater/depth_spine/view.py",
     "src/groundwater/design/designer.py",
-    "src/groundwater/design/drawing.py",
     "src/groundwater/extraction/claude.py",
     "src/groundwater/extraction/pdf_text.py",
     "src/groundwater/extraction/review.py",

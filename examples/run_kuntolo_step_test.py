@@ -24,6 +24,7 @@ from groundwater.hydraulics import analyse_pumping_test
 from groundwater.ingestion import read_pumping_workbook
 from groundwater.models import SiteMetadata
 from groundwater.readiness import assess_readiness
+from groundwater.reporting.context import context_map_figures
 from groundwater.reporting.pumping import PumpingReportInputs, build_pumping_report
 from groundwater.text import phrase_table
 from groundwater.verification import Issue, evidence_entry
@@ -79,6 +80,9 @@ def main(out_root: Path | None = None) -> None:
                                              TEST_FILE.name, TEST_FILE.read_bytes()),)),
     )
     print(f"\nreport written to {report}")
+
+    # it does not print the geology and the aquifers around the site
+    context_map_figures(test.site, project.figures, project.config.style)
 
 
 if __name__ == "__main__":

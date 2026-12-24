@@ -96,12 +96,27 @@
 
   /* A project saved before the checklists carried stable ids keys its
    * answers by position. Carry them onto the questions they answered so a
-   * row inserted in the CSV never moves anybody's ticks. */
+   * row inserted in the CSV never moves anybody's ticks.
+   *
+   * The decisions signed on the Depth Spine are held to what a decision
+   * needs, the one kept with a contract too. An empty name in an older file
+   * is one that was never typed. */
   function migrateLoadedState(state) {
     var sup = state && state.supervision;
     if (sup && sup.responses && typeof sup.responses === 'object') {
       sup.responses = C.migrateChecklistResponses(sup.responses);
     }
+    var spine = state && state.spine;
+    if (spine) {
+      var ledger = {};
+      SPINE_STAGES.forEach(function (stage) {
+        var record = C.cleanDecision(stage[0], (spine.ledger || {})[stage[0]]);
+        if (record) ledger[stage[0]] = record;
+      });
+      state.spine = Object.assign({}, spine, { ledger: ledger, signatory: spine.signatory || null });
+    }
+    var awarded = state && state.procurement;
+    if (awarded && awarded.decision) awarded.decision = C.cleanDecision('costing', awarded.decision);
     return state;
   }
 
@@ -147,8 +162,13 @@
    * did. Resolves once any inversion it needed is in. */
   async function loadProject(text) {
     var payload = JSON.parse(text);
-    var state = payload.state || payload;
-    if (!state || typeof state !== 'object') throw new Error('not a project file');
+    var state = payload && (payload.state || payload);
+    /* Every project has its site details. Any other JSON file, a map's or a
+     * list of reports, opened as an empty project in the place of the one in
+     * hand. */
+    if (!state || !state.site || typeof state.site !== 'object') {
+      throw new Error('there are no site details in it. The project in hand is as it was.');
+    }
     var schema = payload.state ? C.payloadSchema(payload) : 1;
     /* a file of a later schema says so instead of half-loading in silence */
     var newer = schema > C.PROJECT_SCHEMA;
@@ -162,7 +182,8 @@
     if (state.extraction) delete state.extraction.apiKey;
     stopInversionsForNewProject();
     forgetTerrain();
-    store.replace(keepBrowserState(migrateLoadedState(Object.assign(blankState(), state))));
+    store.replace(keepBrowserState(migrateLoadedState(
+      Object.assign(blankState(), { hole: null }, state))));
     applyTheme();
     inversionsStopped = false;
     /* any inversion still needed is started in here, before the page is

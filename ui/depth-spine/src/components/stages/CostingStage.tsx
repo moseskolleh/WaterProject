@@ -1,239 +1,182 @@
-import type { DecisionRecord } from '../../domain/decision';
+import { download, printed, usd } from '../../domain/text';
 import type { CostingBlock, SpineView } from '../../domain/view';
-import { FlagsList } from '../FlagsList';
-import { SignOff } from '../SignOff';
+import { Card, Flags, Metric, Metrics, Rows } from '../parts';
+import { SignOff, type SignOffProps } from '../SignOff';
 
-interface Props {
-  view: SpineView;
-  decision: DecisionRecord | null;
-  readOnly?: boolean;
-  onDecide: (record: DecisionRecord | null) => void;
-}
+const quantity = (n: number, unit: string) =>
+  /^m[3³]$/.test(unit) ? n.toFixed(2) : Number.isInteger(n) ? String(n) : n.toFixed(1);
 
-const usd = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
-
-const qty = (n: number, unit: string) =>
-  unit === 'm3' || unit === 'm³' ? n.toFixed(2) : Number.isInteger(n) ? String(n) : n.toFixed(1);
+/** A unit cost to the cent where it is not whole dollars: a km costs 2.50. */
+const rate = (n: number) => (Number.isInteger(n) ? usd(n) : n.toFixed(2));
 
 /** Quantities the design drives, so the analyst can see what moved with it. */
 const DESIGN_DRIVEN = /casing|screen|gravel|grout|seal|drill/i;
 
 const STAGE_COLOURS = [
   'oklch(0.72 0.13 190)',
-  'oklch(0.66 0.12 210)',
-  'oklch(0.7 0.13 145)',
-  'oklch(0.78 0.13 110)',
-  'oklch(0.8 0.14 75)',
-  'oklch(0.72 0.11 40)',
-  'oklch(0.68 0.13 20)',
-  'oklch(0.7 0.1 300)',
+  'oklch(0.68 0.13 245)',
+  'oklch(0.72 0.13 145)',
+  'oklch(0.82 0.13 105)',
+  'oklch(0.78 0.14 70)',
+  'oklch(0.68 0.14 40)',
+  'oklch(0.66 0.15 15)',
+  'oklch(0.7 0.12 305)',
 ];
 
-export function CostingStage({ view, decision, readOnly = false, onDecide }: Props) {
-  const c: CostingBlock = view.costing;
+/** The bill of quantities as a spreadsheet opens it. */
+function bill(c: CostingBlock): string {
+  const cell = (value: string | number) => {
+    const text = String(value);
+    return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  };
+  const rows: (string | number)[][] = [
+    ['Stage', 'Code', 'Item', 'Unit', 'Quantity', 'Unit cost (US$)', 'Amount (US$)', 'Note'],
+    ...c.items.map((i) => [
+      i.stage, i.code, i.item, printed(i.unit), i.quantity, i.unitCost, i.amount.toFixed(2), i.note,
+    ]),
+    ...([
+      ['Direct works cost', c.directCost],
+      [`Overheads, ${c.overheadsPercent}%`, c.overheads],
+      ['Cost to build', c.totalCost],
+      [`Margin, ${c.marginPercent}%`, c.margin],
+      ['Price to client', c.price],
+    ] as const).map(([label, amount]) => ['', '', label, '', '', '', amount.toFixed(2), '']),
+  ];
+  /* the mark at the start tells Excel the file is UTF-8, for the m³ */
+  return `\uFEFF${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
+}
+
+export function CostingStage({ view, signOff }: { view: SpineView; signOff: SignOffProps }) {
+  const { costing: c, site } = view;
   const stages = [...new Set(c.items.map((i) => i.stage))];
-  const colourFor = (stage: string) =>
-    STAGE_COLOURS[stages.indexOf(stage) % STAGE_COLOURS.length];
+  const colour = (stage: string) => STAGE_COLOURS[stages.indexOf(stage) % STAGE_COLOURS.length];
+  const swatch = (stage: string) => <i className="swatch" style={{ background: colour(stage) }} />;
+  const basis = c.quantityBasis;
+  const length = (m: number | null) => (m === null ? '—' : `${m} m`);
 
   return (
-    <div className="ws-body">
-      <div className="spine">
-        <div className="metrics">
-          <div className="metric-row">
-            <div>
-              <div className="metric-label">Direct cost</div>
-              <div className="metric-value">US$ {usd(c.directCost)}</div>
-            </div>
-            <div>
-              <div className="metric-label">Cost to build</div>
-              <div className="metric-value">US$ {usd(c.totalCost)}</div>
-            </div>
-            <div>
-              <div className="metric-label">Price to client</div>
-              <div className="metric-value is-aquifer">US$ {usd(c.price)}</div>
-            </div>
-            <div>
-              <div className="metric-label">Per metre</div>
-              <div className="metric-value">US$ {usd(c.costPerMetre)}</div>
-            </div>
-          </div>
-          <div className="legend">
-            <span>
-              RWSN Cost-Effective Boreholes · quantities from the design · cost ≠ price
-            </span>
-          </div>
-        </div>
+    <div className="stage">
+      <Metrics>
+        <Metric label="Direct cost">US$ {usd(c.directCost)}</Metric>
+        <Metric label="Cost to build" note={`with ${c.overheadsPercent}% overheads`}>US$ {usd(c.totalCost)}</Metric>
+        <Metric label="Price to client" note={`with ${c.marginPercent}% margin`}>US$ {usd(c.price)}</Metric>
+        <Metric label="Per metre" note="at cost">US$ {usd(c.costPerMetre)}</Metric>
+      </Metrics>
 
-        <div className="boq">
-          <div className="boq-row is-head">
-            <span className="boq-desc">Item</span>
-            <span className="boq-unit">Unit</span>
-            <span className="boq-qty">Quantity</span>
-            <span className="boq-rate">Unit cost US$</span>
-            <span className="boq-cost">Amount US$</span>
-          </div>
-
+      <div className="sheet">
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Unit</th>
+              <th className="number">Quantity</th>
+              <th className="number">Unit cost, US$</th>
+              <th className="number">Amount, US$</th>
+            </tr>
+          </thead>
           {stages.map((stage) => {
             const lines = c.items.filter((i) => i.stage === stage);
-            const subtotal = lines.reduce((s, l) => s + l.amount, 0);
             return (
-              <div key={stage}>
-                <div className="boq-row is-stage">
-                  <span className="boq-desc">
-                    <span className="boq-swatch" style={{ background: colourFor(stage) }} />
-                    {stage}
-                  </span>
-                  <span className="boq-unit" />
-                  <span className="boq-qty" />
-                  <span className="boq-rate" />
-                  <span className="boq-cost">{usd(subtotal)}</span>
-                </div>
+              <tbody key={stage}>
+                <tr className="is-stage">
+                  <th colSpan={4} scope="rowgroup">{swatch(stage)}{stage}</th>
+                  <td className="number">{usd(lines.reduce((sum, l) => sum + l.amount, 0))}</td>
+                </tr>
                 {lines.map((l) => (
-                  <div className="boq-row" key={l.code}>
-                    <span className="boq-desc">
-                      {l.item}
-                      {l.note && <em>{l.note}</em>}
-                    </span>
-                    <span className="boq-unit">{l.unit}</span>
-                    <span
-                      className={`boq-qty${DESIGN_DRIVEN.test(l.item) ? ' is-derived' : ''}`}
-                    >
-                      {qty(l.quantity, l.unit)}
-                    </span>
-                    <span className="boq-rate is-static">{usd(l.unitCost)}</span>
-                    <span className="boq-cost">{usd(l.amount)}</span>
-                  </div>
+                  <tr key={l.code}>
+                    <td>
+                      {printed(l.item)}
+                      {l.note && <small>{printed(l.note)}</small>}
+                    </td>
+                    <td>{printed(l.unit)}</td>
+                    <td className={`number${DESIGN_DRIVEN.test(l.item) ? ' is-derived' : ''}`}>
+                      {quantity(l.quantity, l.unit)}
+                    </td>
+                    <td className="number">{rate(l.unitCost)}</td>
+                    <td className="number">{usd(l.amount)}</td>
+                  </tr>
                 ))}
-              </div>
+              </tbody>
             );
           })}
-
-          <div className="boq-row is-total">
-            <span className="boq-desc">Direct works cost</span>
-            <span className="boq-unit" />
-            <span className="boq-qty" />
-            <span className="boq-rate" />
-            <span className="boq-cost">{usd(c.directCost)}</span>
-          </div>
+          <tfoot>
+            <tr>
+              <th colSpan={4} scope="row">Direct works cost</th>
+              <td className="number">{usd(c.directCost)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <div className="under">
+        <p>
+          The quantities in <span className="is-derived">blue-green</span> come from the design and move with the
+          screens on the section. The unit costs are the contractor's cost from the toolkit's rate table, not the
+          price: overheads and margin are added once, below.
+        </p>
+        <div className="actions">
+          <button type="button" onClick={() => download(bill(c), 'text/csv', 'csv', site.community,
+            site.boreholeRef, 'bill-of-quantities')}>
+            Save the bill (CSV)
+          </button>
         </div>
-
-        <div className="boq-note">
-          Quantities in teal come from the borehole design — move a screen on the
-          Design stage and the casing, screen and gravel pack lines follow, because
-          both come from the same <code>BoreholeDesign</code>. Unit costs are the
-          contractor's cost from the toolkit's rate table, not the price; overheads
-          and margin are applied once, on the right.
-        </div>
-
-        {c.assumptions.length > 0 && (
-          <div className="boq-note is-assumptions">
-            <strong>Assumptions filled in where the design is silent:</strong>
-            <ul>
-              {c.assumptions.map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
 
-      <aside className="rail">
-        <div className="rail-head">Derived decisions</div>
-
-        <div className="yield-card">
-          <div className="eyebrow">Price to client</div>
-          <div className="yield-value">
-            <span className="unit">US$</span> {usd(c.price)}
-          </div>
-          <div className="yield-method">
-            Direct {usd(c.directCost)} + overheads {c.overheadsPercent}% ({usd(c.overheads)})
-            = cost {usd(c.totalCost)}; + margin {c.marginPercent}% ({usd(c.margin)}).
+      <div className="cards">
+        <Card title="Price to client" tone="accent">
+          <p className="figure"><small>US$</small> {usd(c.price)}</p>
+          <p>
+            Direct cost {usd(c.directCost)} and overheads {usd(c.overheads)} make a cost
+            of {usd(c.totalCost)}. The margin adds {usd(c.margin)}.
             {c.contingencyPercent > 0 &&
-              ` A ${c.contingencyPercent}% client-side contingency is shown separately, so the contract price stays honest.`}
+              ` The client's own ${c.contingencyPercent}% contingency is shown on the Costing page, outside the price.`}
+          </p>
+          <p>SLE {usd(c.price * c.exchangeRate)} at {c.exchangeRate} to the dollar.</p>
+        </Card>
+        <Card title="By stage">
+          <div className="split" aria-hidden="true">
+            {c.byStage.map((s) => <i key={s.label} style={{ width: `${s.share}%`, background: colour(s.label) }} />)}
           </div>
-          <div className="chip-row">
-            <span className="chip">US$ {usd(c.costPerMetre)} / m</span>
-            <span className="chip">
-              SLE {usd(c.price * c.exchangeRate)}
-            </span>
-          </div>
-        </div>
+          <dl className="rows">
+            {c.byStage.map((s) => (
+              <div key={s.label}>
+                <dt>{swatch(s.label)}{s.label}</dt>
+                <dd>{usd(s.amount)} · {s.share}%</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+        <Card title="By category">
+          <Rows rows={c.byCategory.map((r) => [r.label, `${usd(r.amount)} · ${r.share}%`])} />
+        </Card>
+        <Card title="Quantities from the design">
+          <Rows rows={[
+            ['Total depth', length(basis.totalDepthM)],
+            ['Plain casing', length(basis.casingM)],
+            ['Screen', length(basis.screenM)],
+            ['Gravel pack interval', length(basis.gravelIntervalM)],
+            ['Overburden', length(basis.overburdenM)],
+          ]} />
+        </Card>
+        {c.assumptions.length > 0 && (
+          <Card title="Assumed where the design is silent">
+            <ul>{c.assumptions.map((a) => <li key={a}>{printed(a)}</li>)}</ul>
+          </Card>
+        )}
+        <Card title="Flags on this estimate">
+          <Flags flags={c.flags} empty="No flags raised on the estimate." />
+        </Card>
+      </div>
 
-        <div className="rail-head">By stage</div>
-        <div className="split-bar">
-          {c.byStage.map((s) => (
-            <span
-              key={s.label}
-              style={{ width: `${s.share}%`, background: colourFor(s.label) }}
-              title={s.label}
-            />
-          ))}
-        </div>
-        <div className="split-legend">
-          {c.byStage.map((s) => (
-            <span key={s.label}>
-              <span className="boq-swatch" style={{ background: colourFor(s.label) }} />
-              {s.label}
-              <em>{s.share}%</em>
-            </span>
-          ))}
-        </div>
-
-        <div className="rail-head">By category</div>
-        <div className="checks">
-          {c.byCategory.map((r) => (
-            <div className="check" key={r.label}>
-              <span className="check-label">{r.label}</span>
-              <span className="check-value">
-                {usd(r.amount)} · {r.share}%
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div className="rail-head">Quantities from the design</div>
-        <div className="checks">
-          {[
-            ['Total depth', c.quantityBasis.totalDepthM, 'm'],
-            ['Plain casing', c.quantityBasis.casingM, 'm'],
-            ['Screen', c.quantityBasis.screenM, 'm'],
-            ['Gravel pack interval', c.quantityBasis.gravelIntervalM, 'm'],
-            ['Overburden', c.quantityBasis.overburdenM, 'm'],
-          ].map(([label, value, unit]) => (
-            <div className="check" key={label as string}>
-              <span className="check-label">{label as string}</span>
-              <span className="check-value">
-                {value ?? '—'} {unit as string}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div className="rail-head">Flags on this estimate</div>
-        <FlagsList flags={c.flags} empty="No flags raised on the estimate." />
-
-        <div className="spacer" />
-
-        <SignOff
-          stage="costing"
-          readOnly={readOnly}
-          recommended={`US$ ${usd(c.price)}`}
-          writesTo="accepting writes to the cost estimate and the bill of quantities"
-          decision={decision}
-          clean={c.flags.every((f) => f.level === 'info')}
-          onDecide={onDecide}
-          override={{
-            kind: 'number',
-            label: 'Price to client',
-            unit: 'US$',
-            start: Math.round(c.price),
-            step: 50,
-            min: 0,
-            max: 500000,
-            format: (n) => `US$ ${usd(n)}`,
-          }}
-        />
-      </aside>
+      <SignOff key="costing" {...signOff} stage="costing" what="the price"
+        clean={c.flags.every((f) => f.level === 'info')}
+        override={{
+          kind: 'number',
+          label: 'Price to client',
+          unit: 'US$',
+          start: Math.round(c.price),
+          step: 50,
+          format: (n) => `US$ ${usd(n)}`,
+        }} />
     </div>
   );
 }

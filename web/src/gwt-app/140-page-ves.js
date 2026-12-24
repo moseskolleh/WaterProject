@@ -85,16 +85,19 @@
       var interp = derived.interpretations[i];
       var soundingId = interp.sounding_id;
       var range = rangeFor(result);
-      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null });
+      var curve = charts.vesCurve(result, { fan: range ? range.fan_curves : null,
+        sounding: derived.soundings.find(function (s) { return s.sounding_id === soundingId; }) });
       /* the depth every figure of this model is drawn to, the report's too */
       var model = charts.layeredModel(result.model, {
         maxDepth: C.modelDepthM(result.model, interp.investigation_depth_m),
-        investigationDepth: interp.investigation_depth_m,
+        investigationDepth: interp.investigation_depth_m, interpretation: interp,
         /* the fan and the drilling depth's band, as the report draws them */
         fan: range ? range.fan : null, drillBand: C.drillingDepthBand(range),
       });
-      nodes.push(card(soundingId + ' — ' +
-        C.describeCurveType(interp.curve_type).split(';')[0], [
+      /* two layers have no letter, and the sentence that says what they mean
+       * is too long for a heading: it stands in the text below */
+      nodes.push(card(soundingId + ' — ' + (interp.curve_type.indexOf('2-layer') === 0
+        ? 'two layers' : C.describeCurveType(interp.curve_type).split(';')[0]), [
         S.statRow([
           S.stat('Fit error', result.fit_error_percent.toFixed(1) + '%',
             result.model.n_layers + ' layers, ' + result.n_iterations + ' iterations'),
@@ -205,9 +208,8 @@
       return Object.assign({}, s, { odds: odds[s.index] ? C.oddsShort(odds[s.index]) : '' });
     });
     var best = suitability[0];
-    var located = suitability.filter(function (s) {
-      return s.easting && s.northing;
-    });
+    /* the map the report prints, framed on the survey's own points */
+    var target = suitabilityMapNode(derived.interpretations);
     if (best) nodes.push(card('Drill-target suitability', [
       el('p.muted', 'A transparent 0-100 score per point, combining the ' +
         'interpreted aquifer thickness, how central the water-zone resistivity ' +
@@ -252,30 +254,7 @@
           : [el('p.muted', [C.phrase('measurement.lead'),
             C.phrase('measurement.no_cost')].join(' '))];
       })()),
-      located.length ? charts.figure(charts.siteMap({
-        context: (mapLayers().chiefdomBoundaries || {}).features || [],
-        points: located.map(function (s) {
-          var ll = utmToLatLon(s.easting, s.northing,
-            store.get('site.utm_zone') || C.inferZoneForSierraLeone(s.easting));
-          if (!ll) return null;
-          return {
-            lon: ll.lon, lat: ll.lat, label: s.sounding_id,
-            size: 4 + s.suitability / 25,
-            colour: s.suitability >= 75 ? charts.mapPalette().good
-              : (s.suitability >= 55 ? charts.mapPalette().cat[2]
-                : (s.suitability >= 35 ? charts.mapPalette().warning
-                  : charts.mapPalette().critical)),
-          };
-        }).filter(Boolean),
-        title: 'Drill-target suitability',
-        legendItems: [
-          { label: 'Very good', colour: charts.mapPalette().good },
-          { label: 'Good', colour: charts.mapPalette().cat[2] },
-          { label: 'Moderate', colour: charts.mapPalette().warning },
-          { label: 'Poor', colour: charts.mapPalette().critical },
-        ],
-        width: 640, height: 520,
-      }), 'Candidate points scored for drilling', { filename: 'suitability_map' })
+      target ? charts.figure(target.svg, target.caption, { filename: 'suitability_map' })
         : el('p.muted', 'Add GPS coordinates to the VES points to draw the ' +
           'drill-target map.'),
     ]));

@@ -456,6 +456,36 @@ def test_topographic_map_renders_with_contours_and_spot_heights(tmp_path):
     assert path.stat().st_size > 30_000
 
 
+def test_the_contours_numbers_stand_whole_inside_the_frame():
+    """matplotlib numbers a contour wherever it runs straight, and the frame
+    cut the numbers it put at the edge in half. Each is the height of the
+    ground it stands on."""
+    import matplotlib.pyplot as plt
+    from matplotlib.contour import ContourSet
+
+    grid = _grid()
+    fig = plot_topographic_map(grid, _site())
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    frame = ax.get_window_extent()
+    numbers = [t for t in ax.texts if t.get_text().isdigit()]
+    assert numbers
+    for text in numbers:
+        box = text.get_window_extent()
+        assert box.x0 > frame.x0 and box.x1 < frame.x1, text.get_text()
+        assert box.y0 > frame.y0 and box.y1 < frame.y1, text.get_text()
+    contours = next(c for c in ax.collections if isinstance(c, ContourSet))
+    heights = [t for t in contours.labelTexts if t in numbers]
+    assert len(heights) > 3
+    for text in heights:
+        assert grid.elevation_at(*text.get_position()) == pytest.approx(int(text.get_text()), abs=0.5)
+    # the picture reaches the frame on every side: no strip of bare paper
+    picture = ax.images[0].get_extent()
+    (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+    assert picture[0] <= x0 and picture[1] >= x1 and picture[2] <= y0 and picture[3] >= y1
+    plt.close(fig)
+
+
 #: Two abutting GLO-30-style tiles, 40 cells square, named as Copernicus
 #: names them (tests/webapp/fixtures/dem/MANIFEST.json)
 DEM = Path(__file__).resolve().parent / "webapp" / "fixtures" / "dem"
@@ -478,7 +508,7 @@ def test_a_topographic_map_is_framed_on_the_square_asked_for_beyond_the_grid_edg
     import matplotlib.pyplot as plt
 
     from groundwater.mapping import area_window
-    from groundwater.mapping.regional import ADMIN_CREDIT
+    from groundwater.mapping.basemap import BASEMAP_CREDIT
     from groundwater.mapping.terrain import uncovered_cells
 
     grid = _grid(n=300)                     # 12.2-11.9 W, 8.9-9.2 N
@@ -496,9 +526,11 @@ def test_a_topographic_map_is_framed_on_the_square_asked_for_beyond_the_grid_edg
         assert ax.get_xlim() == pytest.approx((centre.lon - dlon, centre.lon + dlon))
         assert ax.get_ylim() == pytest.approx((centre.lat - dlat, centre.lat + dlat))
         # the catalogue's credit line, with the cell size worked out on the
-        # ellipsoid, then the boundaries' credit
+        # ellipsoid, then the ground's; no border runs through this square
         text = _figure_text(fig)
-        assert "Elevation: test grid. Cells about 110 by 111 m. " + ADMIN_CREDIT in text
+        assert "Elevation: test grid. Cells about 110 by 111 m. " + BASEMAP_CREDIT in text
+        key = [entry.get_text() for entry in ax.get_legend().get_texts()]
+        assert key[0].startswith("Contour, every ") and "River" in key and "District border" not in key
     finally:
         plt.close(fig)
 
@@ -575,7 +607,7 @@ def test_a_topographic_map_of_tiles_is_drawn_from_the_window_read_and_framed_on_
     import matplotlib.pyplot as plt
 
     from groundwater.mapping import read_elevation
-    from groundwater.mapping.regional import ADMIN_CREDIT
+    from groundwater.mapping.basemap import BASEMAP_CREDIT
 
     read = read_elevation([(n, DEM / n) for n in COPERNICUS_PAIR], None, 1.0, margin_km=0.0)
     assert read.uncovered > 0, "the 1 km window runs off the 40-row tiles"
@@ -585,7 +617,7 @@ def test_a_topographic_map_of_tiles_is_drawn_from_the_window_read_and_framed_on_
         assert ax.get_xlim() == (read.grid.lons[0], read.grid.lons[-1])
         assert ax.get_ylim() == (read.grid.lats[0], read.grid.lats[-1])
         text = _figure_text(fig)
-        assert " ".join(f"{read.figure_credit} {ADMIN_CREDIT}".split()) in text
+        assert " ".join(f"{read.figure_credit} {BASEMAP_CREDIT}".split()) in text
         assert "Copernicus WorldDEM-30" in read.figure_credit
         assert "One cell in" not in text, "read at the files' own spacing"
     finally:
@@ -700,6 +732,33 @@ def _coast_analysis():
     grid = ElevationGrid(-12.2 + 0.001 * np.arange(n), 8.9 + 0.001 * np.arange(n), z, source="test grid",
                          resolution_note="110 m cell", sea_clean=True)
     return analyse_terrain(grid, TerrainConfig(drainage_area_km2=0.15), assumed_sea=assumed)
+
+
+def test_a_long_site_name_makes_a_terrain_title_taller_not_the_map_smaller():
+    """The page grew as wide as a title on one line, so the full name of a
+    school left its map under half as large."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import plot_curvature, plot_terrain_relief, terrain_captions
+
+    a = _coast_analysis()
+    name = ("Saint Augustine Agricultural Secondary School and Community Health Post, "
+            "Upper Makonkonde Section")
+    for draw, key in ((plot_terrain_relief, "title_relief"), (plot_curvature, "title_curvature")):
+        shares = []
+        for place in ("Kakua", name):
+            caps = terrain_captions(a, None, place)
+            fig = draw(a, caps)
+            try:
+                fig.draw_without_rendering()
+                title = next(text for text in fig.findobj(plt.Text)
+                             if " ".join(text.get_text().split()) == caps[key])
+                ink, page = title.get_window_extent(), fig.get_tightbbox()
+                assert ink.x0 >= 0 and ink.x1 <= fig.bbox.x1 and title.get_fontsize() >= 9.0
+                shares.append(fig.axes[0].get_window_extent().width / fig.dpi / page.width)
+            finally:
+                plt.close(fig)
+        assert shares[1] > 0.9 * shares[0], key
 
 
 def _commonest(png: np.ndarray, at: tuple[int, int], half: int = 2) -> tuple[int, ...]:
@@ -879,6 +938,55 @@ def _lineament_analysis():
     lin = lineament_candidates(a)
     assert [(item.kind, round(item.strike_deg)) for item in lin.lineaments] == [("valley", 0), ("ridge", 45)]
     return a, lin
+
+
+def test_the_terrain_figures_key_every_tint_and_every_look_of_their_lines():
+    """The purple over a filled hollow, the paler drainage lines, the
+    lightened cells, the sea and the gaps were explained in the captions
+    under the figures alone, which a saved figure leaves behind. Each has its
+    entry in the key now, on a figure that has it and on no other."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import (
+        lineament_captions,
+        plot_lineaments,
+        plot_terrain_relief,
+        plot_wetness_index,
+        terrain_captions,
+    )
+
+    def keyed(fig) -> dict[str, tuple]:
+        try:
+            legend = fig.axes[0].get_legend()
+            return {text.get_text(): handle.get_facecolor() if hasattr(handle, "get_facecolor") else handle.get_color()
+                    for text, handle in zip(legend.get_texts(), legend.legend_handles, strict=True)}
+        finally:
+            plt.close(fig)
+
+    ground = {"Taken as sea (hatched: no height)", "No height in the model"}
+    pale, hollow, lighter = ("Drainage line on flat or filled ground", "Hollow filled to route the water",
+                             "Lightened: value uncertain")
+    # a coast with a missing tile and a gap, whose lines all follow a slope
+    a = _coast_analysis()
+    caps = terrain_captions(a, None, "the coast")
+    relief = keyed(plot_terrain_relief(a, caps))
+    assert {*ground, "Drainage line", "Drainage line of uncertain area"} <= set(relief)
+    assert not {pale, hollow, lighter} & set(relief)
+    wetness = keyed(plot_wetness_index(a, caps))
+    assert {*ground, lighter} <= set(wetness) and not {"Drainage line", hollow} & set(wetness)
+
+    # inland, with hollows the routing filled and lines across them
+    a, lin = _lineament_analysis()
+    caps = {**terrain_captions(a, None, "inland"), **lineament_captions(lin, "inland")}
+    fig = plot_terrain_relief(a, caps)
+    # the hollows' box has the colour they come to on this ground on average
+    r0, r1, c0, c1 = a.core.shown
+    tinted = np.asarray(fig.axes[0].images[0].get_array())[a.core.raised[r0:r1, c0:c1].astype(bool)]
+    relief = keyed(fig)
+    assert {"Drainage line", pale, hollow} <= set(relief)
+    assert not {*ground, "Taken as sea", lighter} & set(relief)
+    assert len(tinted) and np.abs(255 * np.asarray(relief[hollow]) - tinted.mean(axis=0)).max() <= 1
+    assert not {*ground, "Taken as sea"} & set(keyed(plot_lineaments(a, caps, lineaments=lin)))
 
 
 def test_the_lineament_candidates_and_their_rose_are_drawn_with_the_note_inside(tmp_path):
@@ -1362,6 +1470,13 @@ def test_a_section_through_one_sounding_is_refused(tmp_path):
                                            path=tmp_path / "section.png")
 
 
+def _said(fig) -> str:
+    """Everything written on a figure, on one line."""
+    from matplotlib.text import Text
+
+    return " ".join(" ".join(t.get_text().split()) for t in fig.findobj(Text))
+
+
 def test_a_column_stands_for_the_ground_the_sounding_reached(tmp_path):
     """Two soundings 20 km apart are not two columns 8 km wide."""
     from groundwater.ves.plots import plot_geoelectric_section
@@ -1378,11 +1493,10 @@ def test_a_column_stands_for_the_ground_the_sounding_reached(tmp_path):
                                       labels=["A", "B"], half_width_m=80.0)
     # the drawn column is a filled polygon; its width is what changed
     def widest(fig):
-        spans = [
-            float(np.ptp(coll.get_paths()[0].vertices[:, 0]))
-            for coll in fig.axes[0].collections if coll.get_paths()
-        ]
-        return max(spans) if spans else 0.0
+        ground = fig.axes[0].transData.inverted()
+        return max(
+            float(np.ptp(ground.transform(p.get_transform().transform(p.get_xy()))[:, 0]))
+            for p in fig.axes[0].patches if hasattr(p, "get_xy"))
 
     assert widest(wide) > 3000, "the old default really is kilometres wide"
     assert widest(narrow) < 500, "the reach-limited column is metres wide"
@@ -1397,14 +1511,14 @@ def test_a_correlation_across_ground_nobody_surveyed_says_so():
 
     _soundings, close = _traverse()
     profile = traverse_profile(close)
-    reach = max(i.investigation_depth_m for i in close)
+    reaches = [close[k].investigation_depth_m for k in profile.indices]
     # stations ~130 m apart, soundings reaching 100 m: correlation is fine
-    assert _correlation_note(profile, reach) == ""
+    assert _correlation_note(profile, reaches) == ""
 
     # push the last sounding 20 km away and it is not fine
     far = close[:]
     far[-1].site_easting = float(far[-1].site_easting) + 20_000.0
-    note = _correlation_note(traverse_profile(far), reach)
+    note = _correlation_note(traverse_profile(far), reaches)
     assert "no measurement between those stations" in note
     assert "times the" in note
 
@@ -1413,7 +1527,7 @@ def test_the_note_is_silent_when_there_is_nothing_to_measure_it_against():
     from groundwater.mapping.subsurface import _correlation_note
 
     _soundings, interps = _traverse()
-    assert _correlation_note(traverse_profile(interps), 0.0) == ""
+    assert _correlation_note(traverse_profile(interps), [0.0] * len(interps)) == ""
 
 
 # ---------------------------------------------------------------------------
@@ -1595,7 +1709,8 @@ def test_the_precambrian_class_hides_the_rokel_river_metasediments():
 
 
 def test_the_geology_layer_leaves_the_coast_unmapped_and_the_key_says_so():
-    """2.5% of the country is in no USGS polygon, all of it coastal.
+    """2.5% of the country is in no USGS polygon, all of it coastal, and
+    another 0.5% in one of water: the shares docs/user_guide.md gives.
 
     At 1:5,000,000 the coastal units stop short of the shore. That ground
     used to be painted the same white as the ocean, so the Bullom shore and
@@ -1608,6 +1723,8 @@ def test_the_geology_layer_leaves_the_coast_unmapped_and_the_key_says_so():
     gaps = pts[geo == ""]
     share = len(gaps) / len(pts)
     assert 0.02 < share < 0.035, f"{share:.2%} of the land is in no polygon"
+    water = float((geo == "H2O").mean())
+    assert 0.004 < water < 0.006, f"{water:.2%} of the land is in a polygon of water"
 
     coastal = {
         "Bonthe", "Port Loko", "Moyamba", "Kambia", "Pujehun",
@@ -1809,17 +1926,45 @@ def test_a_wide_gap_on_a_section_is_left_uncorrelated():
         interps[k].site_easting = base_e + gap
         interps[k].site_northing = base_n
     profile = traverse_profile(interps)
-    reach = max(i.investigation_depth_m for i in interps)
-    note = _correlation_note(profile, reach, [False, True])
+    note = _correlation_note(profile, [interps[k].investigation_depth_m for k in profile.indices], [False, True])
     assert "No boundary is correlated across the gap" in note
     assert "4,940 m" in note
     fig = geoelectric_section_along_traverse(interps)
     try:
-        said = " ".join(t.get_text() for t in fig.axes[0].texts)
+        said = _said(fig)
     finally:
         import matplotlib.pyplot as plt
         plt.close(fig)
-    assert "No boundary is correlated" in said
+    assert note in said
+
+
+def test_the_section_state_is_what_the_section_draws():
+    """The parity check compares the state with the browser's, so the figure
+    has to be drawn from it: the ground of each sounding at its chainage, the
+    gaps that may be correlated and the words of the key."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import geoelectric_section_along_traverse
+    from groundwater.mapping.subsurface import geoelectric_section_state
+    from groundwater.ves.plots import layer_symbols
+
+    _soundings, interps = _traverse(n=4)
+    interps[3].site_easting = float(interps[3].site_easting) + 5_000.0
+    state = geoelectric_section_state(interps)
+    assert state["positions_m"] == list(traverse_profile(interps).chainage_m)
+    assert state["correlate"] == [True, True, False]
+    ground = state["ground"]
+    assert [[layer["symbol"] for layer in layers] for layers in ground["columns"]] == [
+        layer_symbols(i.model, i) for i in state["interpretations"]]
+    assert {c["gap"] for c in ground["contacts"]} == {0, 1} >= {f["gap"] for f in ground["fills"]}
+    # a column never covers more than half the ground to the nearest peg
+    assert state["half_width_m"] == pytest.approx(min(np.diff(state["positions_m"])) / 4)
+    fig = geoelectric_section_along_traverse(interps)
+    said = _said(fig)
+    assert [t.get_text() for t in fig.legends[0].get_texts()] == ground["key"]
+    assert state["note"] in said and state["title"] in said
+    assert all(name in said for name in state["labels"])
+    plt.close(fig)
 
 
 def test_the_pseudosection_does_not_paint_across_a_wide_gap():
@@ -1831,9 +1976,8 @@ def test_the_pseudosection_does_not_paint_across_a_wide_gap():
     profile = traverse_profile(interps)
     fig = apparent_resistivity_pseudosection(soundings, profile)
     try:
-        ax = fig.axes[0]
-        said = " ".join(t.get_text() for t in ax.texts)
-        filled = [c for c in ax.collections if type(c).__name__ != "PathCollection"]
+        said = _said(fig)
+        filled = [c for c in fig.axes[0].collections if type(c).__name__ != "PathCollection"]
     finally:
         import matplotlib.pyplot as plt
         plt.close(fig)
@@ -1931,19 +2075,26 @@ def test_the_ground_profile_follows_the_section_rules(tmp_path):
     state = ground_profile_state(levels)
     assert state["labels"] == ["VES 1", "VES 2", "VES 3", "VES 4"]
     assert state["missing"] == 2 and not state["reason"]
+    assert state["runs"] == [[0, 3]]
     fig = ground_profile_along_traverse(levels)
-    said = " ".join(t.get_text() for t in fig.axes[0].texts)
+    said = _said(fig)
     import matplotlib.pyplot as plt
+    # the pegs are the stations that were levelled, at the elevations recorded
+    assert [t.get_text() for t in fig.axes[0].texts] == ["VES 1", "VES 4"]
+    (line,) = fig.axes[0].get_lines()
+    assert list(line.get_ydata()) == [70.0, 64.0]
     plt.close(fig)
-    assert "2 of 4 stations recorded no elevation" in said
+    assert "2 of 4 stations recorded no elevation and are not drawn." in said
+    assert "Levelled at the station" in said
 
     # a gap wider than ten depths of investigation is left open
     _s, gap = _stations([("VES 1", _E, _N, 70.0, *_H), ("VES 2", _E + 100, _N, 71.0, *_H),
                          ("VES 3", _E + 5000, _N, 64.0, *_H)])
     state = ground_profile_state(gap)
     assert state["open_gaps"] == [("VES 2", "VES 3", 4900.0)]
+    assert state["runs"] == [[0, 1], [2]]
     fig = ground_profile_along_traverse(gap)
-    said = " ".join(t.get_text() for t in fig.axes[0].texts)
+    said = _said(fig)
     spans = [max(ln.get_xdata()) - min(ln.get_xdata()) for ln in fig.axes[0].get_lines()]
     plt.close(fig)
     assert "not drawn across VES 2 to VES 3 (4,900 m)" in said
@@ -1954,6 +2105,88 @@ def test_the_ground_profile_follows_the_section_rules(tmp_path):
                          ("B (2)", 727012.0, 916125.0, 68.0, [320, 70], [3.0])])
     with pytest.raises(ValueError, match="20,751 m apart.*nobody levelled"):
         ground_profile_along_traverse(far)
+
+
+def test_the_names_on_a_ground_profile_stand_clear_of_the_ground():
+    """A name wider than a steep stretch of ground was written across it."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import ground_profile_along_traverse
+
+    _s, steep = _stations([
+        ("Rokel school A", _E, _N, 80.0, *_H), ("Rokel school B", _E + 14, _N + 2, 88.0, *_H),
+        ("Health post", _E + 90, _N, 93.0, *_H), ("Market", _E + 110, _N, 76.0, *_H)])
+    fig = ground_profile_along_traverse(steep)
+    ax = fig.axes[0]
+    renderer = fig.canvas.get_renderer()
+    boxes = [t.get_window_extent(renderer) for t in ax.texts]
+    assert len(boxes) == 4
+    ground = [ax.transData.transform(np.column_stack(line.get_data())) for line in ax.get_lines()]
+    for box in boxes:
+        for points in ground:
+            across = np.linspace(max(box.x0, points[0, 0]), min(box.x1, points[-1, 0]), 50)
+            assert (np.interp(across, points[:, 0], points[:, 1]) < box.y0).all()
+    for k, a in enumerate(boxes):
+        for b in boxes[k + 1:]:
+            assert min(a.x1, b.x1) <= max(a.x0, b.x0) or min(a.y1, b.y1) <= max(a.y0, b.y0)
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("levels", [
+    (72.5, 75.0, 75.3, 73.5, 70.6, 68.3, 64.5),
+    # a hill, whose foot is under the names at the ends of the line
+    (64.0, 65.0, 80.0, 79.0, 78.0, 66.0, 64.0),
+])
+@pytest.mark.parametrize("name", ["VES {}", "Rokel VES {}", "Rokel primary school VES {}"])
+def test_names_over_a_ground_profile_stand_clear_of_the_title_the_pegs_and_each_other(name, levels):
+    """Seven soundings on 295 m of ground. Their names are lifted over each
+    other, and the title was given its place before the last of them had
+    theirs: it was printed over one. Those at the ends of the line are kept on
+    the figure, over ground that is not that of their pegs."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import ground_profile_along_traverse
+
+    walk = zip((0, 57.2, 105.2, 142.3, 197.1, 249.3, 295.3), levels, strict=True)
+    _s, interps = _stations([(name.format(k + 1), _E + x, _N, level, *_H) for k, (x, level) in enumerate(walk)])
+    fig = ground_profile_along_traverse(interps)
+    fig.draw_without_rendering()
+    ax, renderer = fig.axes[0], fig.canvas.get_renderer()
+    names = [t.get_window_extent(renderer) for t in ax.texts]
+    assert [t.get_text() for t in ax.texts] == [name.format(k + 1) for k in range(7)]
+    for k, a in enumerate(names):
+        for b in names[k + 1:]:
+            assert min(a.x1, b.x1) <= max(a.x0, b.x0) or min(a.y1, b.y1) <= max(a.y0, b.y0)
+    title = ax.title.get_window_extent(renderer)
+    assert max(box.y1 for box in names) < title.y0 and title.y1 <= fig.bbox.y1
+    points = np.vstack([ax.transData.transform(np.column_stack(line.get_data())) for line in ax.get_lines()])
+    pegs = [ax.transData.transform((x, z)) for x, z in zip(*ax.get_lines()[0].get_data(), strict=True)]
+    for box in names:
+        across = np.linspace(max(box.x0, points[0, 0]), min(box.x1, points[-1, 0]), 50)
+        assert (np.interp(across, points[:, 0], points[:, 1]) < box.y0).all()
+        # the peg stands 10.5 points out of the ground
+        assert not [x for x, y in pegs if box.x0 < x < box.x1 and y + 10.5 * fig.dpi / 72 > box.y0]
+    # however far the names are lifted, the ground under them keeps its size
+    assert ax.get_position().height * fig.get_figheight() > 1.9
+    plt.close(fig)
+
+
+def test_the_pseudosection_cuts_no_reading_in_half():
+    """The frame ran through the end stations and the widest spacing, and the
+    colour bar was numbered 2 x 10^2."""
+    import matplotlib.pyplot as plt
+
+    soundings, interps = _traverse(n=3)
+    fig = apparent_resistivity_pseudosection(soundings, traverse_profile(interps))
+    fig.draw_without_rendering()
+    ax, bar = fig.axes
+    dots = ax.collections[-1]
+    places = ax.transAxes.inverted().transform(ax.transData.transform(dots.get_offsets()))
+    assert places.min() > 0.015 and places.max() < 0.985
+    numbers = [t.get_text() for t in bar.get_yticklabels()]
+    assert len(numbers) >= 3 and all(n.replace(",", "").isdigit() for n in numbers)
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["1", "2", "5", "10", "20", "50", "100"]
+    plt.close(fig)
 
 
 def test_an_aquifer_thickness_that_is_only_a_minimum_says_so(tmp_path):
@@ -1998,10 +2231,8 @@ def test_a_wenner_pseudosection_names_its_spacing_a():
     assert spacing_name(soundings) == "a"
     fig = apparent_resistivity_pseudosection(soundings, traverse_profile(interps))
     try:
-        ax = fig.axes[0]
-        assert ax.get_ylabel() == "a (m)"
-        assert "The Wenner spacing a is the electrode spacing" in " ".join(
-            t.get_text() for t in ax.texts)
+        assert fig.axes[0].get_ylabel() == "a (m)"
+        assert "The Wenner spacing a is the electrode spacing" in _said(fig)
     finally:
         import matplotlib.pyplot as plt
         plt.close(fig)

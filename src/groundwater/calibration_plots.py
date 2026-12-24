@@ -22,9 +22,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.patheffects import withStroke
 
 from .config import HouseStyle
-from .plotting import figure_context, save_figure
+from .plotting import figure_context, key_below, save_figure
 
 __all__ = ["plot_depth_calibration", "plot_reliability"]
 
@@ -56,7 +57,7 @@ def plot_depth_calibration(depth: dict, path: str | Path, style: HouseStyle | No
         if x is not None and y is not None:
             drawn.append((point, x, y, short, fallback))
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.72))
+        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.66), layout="constrained")
         values = [1.0]
         for point, x, y, _short, _fallback in drawn:
             values += [x, y] + ([point["band"][0], point["band"][2]] if point["band"] else [])
@@ -95,8 +96,7 @@ def plot_depth_calibration(depth: dict, path: str | Path, style: HouseStyle | No
         ax.set_xlabel("Depth to basement predicted by the best fit (m)")
         ax.set_ylabel("Depth to basement found (m)")
         ax.set_title("Depth to basement, predicted and found")
-        ax.legend(loc="best")
-        fig.tight_layout()
+        key_below(fig, *ax.get_legend_handles_labels(), most=3)
     return save_figure(fig, path, style)
 
 
@@ -105,16 +105,21 @@ def plot_reliability(odds: dict, path: str | Path, style: HouseStyle | None = No
     style = style or HouseStyle()
     shown = [b for b in odds["bins"] if b["n"]]
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.72))
+        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.66), layout="constrained")
         ax.plot([0, 100], [0, 100], color=style.neutral_color, linewidth=0.9, linestyle="--",
                 label="Calibrated")
         xs = [100.0 * b["mean_p"] for b in shown]
         ys = [100.0 * b["observed"] for b in shown]
         ax.plot(xs, ys, color=style.accent_color, linewidth=1.4, marker="o", markersize=6,
-                markeredgecolor="white", markeredgewidth=0.8, label="Forecasts, by band of chance")
+                markeredgecolor="white", markeredgewidth=0.8, label="Forecasts, by band of chance",
+                clip_on=False, zorder=3)
         for b, x, y in zip(shown, xs, ys, strict=True):
-            ax.annotate(f"{b['n']}", (x, y), xytext=(6, -12 if y > 88 else 5), textcoords="offset points",
-                        fontsize=8, color=style.neutral_color)
+            # below and to the right, or at the foot of the axes above and to
+            # the left: clear of a line that rises from band to band
+            low = y <= 8
+            ax.annotate(f"{b['n']}", (x, y), xytext=(-6, 5) if low else (6, -11), textcoords="offset points",
+                        ha="right" if low else "left", fontsize=8, color=style.neutral_color, zorder=4,
+                        path_effects=[withStroke(linewidth=2.5, foreground=style.background)])
         for b in odds["bins"][1:]:
             ax.axvline(100.0 * b["low"], color="#D9D9D9", linewidth=0.6, zorder=0)
         ax.set_xlim(0, 100)
@@ -122,6 +127,5 @@ def plot_reliability(odds: dict, path: str | Path, style: HouseStyle | None = No
         ax.set_xlabel("Mean chance forecast (%)")
         ax.set_ylabel("Boreholes that succeeded (%)")
         ax.set_title("Reliability of the chance of success")
-        ax.legend(loc="upper left")
-        fig.tight_layout()
+        key_below(fig, *ax.get_legend_handles_labels())
     return save_figure(fig, path, style)

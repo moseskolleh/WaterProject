@@ -77,6 +77,10 @@ class CostReportInputs:
     #: after the planning figure where both are given; an empty list says
     #: there is no survey to price one for.
     measurements: list[MeasurementValue] | None = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
 
 
 def measurement_block(rb: ReportBuilder, values: list[MeasurementValue]) -> None:
@@ -299,6 +303,7 @@ def build_cost_report(
         notes.append(str(flag.message))
     rb.bullets(notes)
 
+    rb.sign_off("costing", inputs.decisions, estimate=estimate)
     rb.references(references_for("cost"))
     rb.glossary(GLOSSARY)
 

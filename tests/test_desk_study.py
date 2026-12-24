@@ -86,6 +86,17 @@ def test_the_ground_inland_and_on_the_bullom_group():
     assert (coast["glg"], coast["bgs_code"], coast["formation"]) == ("Qe", "U-M/H", "Bullom Group")
 
 
+def test_ground_a_map_does_not_cover_is_the_nearest_with_its_distance():
+    # a town in an area both layers call water, most of it dry land
+    town = site_ground((7.6071, -12.18), "Bonthe")
+    assert (town["glg"], town["bgs_code"], town["formation"]) == ("Qe", "U-M/H", "Bullom Group")
+    assert town["unit_km"] == pytest.approx(0.73, abs=0.01) and town["aquifer_km"] == pytest.approx(0.86, abs=0.01)
+    # an island 15 km from any rock mapped, half a kilometre from an aquifer
+    island = site_ground((8.1009, -13.2362), "Western Area Rural")
+    assert (island["glg"], island["unit_km"], island["bgs_code"]) == ("", "", "I-L")
+    assert site_ground(INLAND)["unit_km"] == 0 == site_ground(INLAND)["aquifer_km"]
+
+
 def test_no_position_reads_no_ground():
     assert set(site_ground(None).values()) == {""}
 
@@ -162,8 +173,20 @@ def test_the_ground_table_names_both_maps_and_the_class_yields():
 
 
 def test_a_site_on_surface_water_has_no_yield_range():
-    rows = _section(desk_study_content(SITE, "T", (7.3, -11.8)), "ground")["tables"][0]["rows"]
-    assert rows[1][2] == phrase("desk_study.ground_no_yield")
+    """The nearest ground is named with its distance; the odds take nothing from
+    an aquifer the site is not on."""
+    content = desk_study_content(SITE, "T", (7.3, -11.8))
+    rows = _section(content, "ground")["tables"][0]["rows"]
+    assert rows[0][1] == "Holocene (Qe), 0.1 km from the site"
+    assert rows[1][1].endswith("(U-M/H), 0.1 km from the site")
+    assert rows[1][2] == phrase("desk_study.ground_near_yield")
+    assert content["summary"][0].startswith("The geological map has no rock mapped under the site; the nearest, ")
+    assert not any("ater (River" in text or "Surface water" in text for row in rows for text in row)
+    assert "the BGS map shows surface water here" in _section(content, "odds")["paragraphs"][2]
+    # and where there is nothing near, that is what is said
+    off = desk_study_content(SITE, "T", (8.0, -13.25))
+    assert off["summary"][0] == phrase("desk_study.summary_no_ground", km=6.0)
+    assert _section(off, "ground")["tables"][0]["rows"][0][1] == "The map has no unit within 6 km of the site."
 
 
 # --------------------------------------------------------- the water points
@@ -373,8 +396,10 @@ for (const f of ['gwt-data.js', 'gwt-geo.js', 'gwt-core.js']) {
   vm.runInContext(readFileSync(process.argv[2] + '/' + f, 'utf8'), sandbox, { filename: f });
 }
 const C = sandbox.GWT.core;
+const prior = C.oddsTables().prior;
 for await (const line of createInterface({ input: process.stdin })) {
   const r = JSON.parse(line);
+  C.oddsTables().prior = r.prior || prior;
   let answer;
   try {
     const points = r.water === null ? null : C.parseWpdxRecords(r.water);
@@ -452,9 +477,10 @@ def _terrain(rng, latlon) -> dict | None:
     }
 
 
-#: Seeds whose position is pinned: on mapped surface water, where the prior
-#: table has no yield range, and on the Bullom Group.
-_PINNED = {7: (7.3, -11.8), 11: LUNGI}
+#: Seeds whose position is pinned: in an area both maps call water, where the
+#: nearest ground is named and no yield range is taken from it; on the Bullom
+#: Group; and on an island with an aquifer mapped under it and no rock.
+_PINNED = {7: (7.3, -11.8), 11: LUNGI, 19: (8.1, -13.2)}
 
 
 def _case(seed: int) -> dict:
@@ -462,7 +488,7 @@ def _case(seed: int) -> dict:
     rows round it, earlier projects round it, a radius, and a terrain."""
     rng = np.random.default_rng(4400 + seed)
     latlon = None if rng.random() < 0.12 else [float(rng.uniform(6.95, 9.95)), float(rng.uniform(-13.25, -10.3))]
-    # two kinds of ground a position drawn over the country seldom lands on
+    # kinds of ground a position drawn over the country seldom lands on
     if seed in _PINNED:
         latlon = list(_PINNED[seed])
     water = None
@@ -529,7 +555,8 @@ def test_the_seeded_cases_reach_every_rule():
         ("ground_no_position", {}), ("water_not_loaded", {}), ("water_no_position", {}),
         ("projects_not_loaded", {}), ("projects_no_position", {}), ("terrain_none", {}),
         ("terrain_elsewhere", {}), ("plan_no_terrain", {}), ("check_rehab", {}), ("check_candidates", {}),
-        ("check_pegs", {}), ("water_depth", {}), ("odds_no_position", {}), ("ground_no_yield", {}),
+        ("check_pegs", {}), ("water_depth", {}), ("odds_no_position", {}), ("ground_near_yield", {}),
+        ("ground_none", {"km": 6.0}), ("summary_no_ground", {"km": 6.0}),
     ]:
         assert json.dumps(phrase(f"desk_study.{key}", **values))[1:-1] in told, key
     for marker in ["recorded as not working:", "so the community may already be served",
@@ -538,8 +565,26 @@ def test_the_seeded_cases_reach_every_rule():
                    "of them come within", "None of them comes within", "proposes no sounding",
                    "no profiling line could be laid", "was analysed over the square",
                    "Kpetema holds a longitude and a latitude in degrees", '"2009"]',
-                   "and no lineament candidate was found", "drilled,", "Bullom Group", "Precambrian basement"]:
+                   "and no lineament candidate was found", "drilled,", "Bullom Group", "Precambrian basement",
+                   "The geological map has no rock mapped under the site; the nearest, ",
+                   "The BGS atlas has no aquifer mapped under the site; the nearest, ",
+                   "The BGS atlas classes the aquifer as Igneous intrusive aquifer"]:
         assert marker in told, marker
+
+
+def test_a_class_with_a_rate_and_no_range_has_no_yield_range(browser, monkeypatch):
+    """A row of the prior table holds a yield range or a rate. Each class on
+    the bundled map has a range, so no position reaches the other sentence."""
+    from groundwater.siting import odds
+
+    tables = odds.odds_tables()
+    prior = [{**row, "yield_q1_l_per_s": None, "yield_q3_l_per_s": None, "rate": 0.5}
+             if row["bgs_code"] == "B-L" else row for row in tables["prior"]]
+    monkeypatch.setattr(odds, "odds_tables", lambda: {**tables, "prior": prior})
+    case = {**_case(11), "latlon": list(INLAND)}
+    content = _python(case)
+    assert _section(content, "ground")["tables"][0]["rows"][1][2] == phrase("desk_study.ground_no_yield")
+    assert browser({**case, "prior": prior}) == content
 
 
 # ------------------------------------------------------------- the document

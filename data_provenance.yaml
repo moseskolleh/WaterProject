@@ -16,7 +16,7 @@
 #        for f in sys.argv[1:]]" <paths>
 
 version: 1
-updated: "2026-08-05"
+updated: "2026-12-24"
 
 datasets:
   - id: bgs_hydrogeology
@@ -51,59 +51,127 @@ datasets:
       - docs/js/gwt-geo.js
       - docs/wasm/index.html
 
-  - id: geoboundaries_admin
-    name: geoBoundaries - Sierra Leone ADM0 and ADM2
-    source: geoBoundaries gbOpen
-    reference: "Runfola, D. et al. (2020). PLoS ONE 15(4): e0231866"
-    url: https://github.com/wmgeolab/geoBoundaries
-    version: unrecorded - needs confirmation
-    retrieved: unrecorded
-    licence: CC-BY-4.0
+  - id: ocha_cod_ab
+    name: OCHA COD-AB - Sierra Leone administrative boundaries
+    source: >-
+      Sierra Leone - Subnational Administrative Boundaries, the Common
+      Operational Dataset (COD-AB), from the Humanitarian Data Exchange
+    reference: >-
+      OCHA (2023). Sierra Leone - Subnational Administrative Boundaries, v01.
+      From Statistics Sierra Leone, revised by the World Food Programme.
+    url: https://data.humdata.org/dataset/cod-ab-sle
+    version: "v01; dataset date 2023-01-17, file updated 2026-12-18"
+    retrieved: "2026-12-23"
+    licence: CC-BY-3.0-IGO
     licence_evidence: >-
-      Asserted in the file's own description field and at
-      web/build_geodata.py; not checked against a specific release.
+      The licence field of the dataset's page on the Humanitarian Data
+      Exchange: Creative Commons Attribution for Intergovernmental
+      Organisations
+      (http://creativecommons.org/licenses/by/3.0/igo/legalcode).
     attribution: >-
-      Runfola, D. et al. (2020). geoBoundaries: A global database of political
-      administrative boundaries. PLoS ONE 15(4): e0231866. CC BY 4.0
+      Administrative boundaries: OCHA COD-AB (Statistics Sierra Leone, revised
+      by the World Food Programme), CC BY 3.0 IGO.
     share_alike: false
     changes_made: >-
-      Clipped and line-simplified. The release predates the 2017 creation of
-      Karene and Falaba, so it carries 14 districts.
+      16 districts and 209 chiefdoms, simplified together so that neighbours
+      still share their borders and stored with each border once
+      (web/build_basemap.py). 99.98% of the length of the borders is within
+      50 m of the release, and the worst place, on the shore of Sittia in
+      Bonthe, is 128 m off. The smallest islets, none over 5 hectares, and the
+      narrowest creeks and spits left out. Sixteen chiefdoms respelt, the two
+      districts of the Western Area written in full, and the two pairs of
+      chiefdoms that share a name told apart by their district. Mara and
+      Wollay Barawa placed in Bombali and Falaba, where the 2015 census counts
+      them, instead of Tonkolili and Koinadugu.
     files:
-      - path: src/groundwater/data/sl_admin_geoboundaries.geojson
-        bytes: 283018
-        sha256: 0e1e3496a9f320baf469996d356d21727962a3a7a367470d23d411457cc6a650
+      - path: src/groundwater/data/sl_boundaries_cod_ab.topojson
+        bytes: 320099
+        sha256: 530275b015e7dc7385e94f1e11999d2da49cdcd92f06f8e82ed67c6f6fca2645
         derived: true
+      - path: src/groundwater/data/sl_chiefdom_district.csv
+        bytes: 3753
+        sha256: f7469cd5b2028d717c8e823c4f6945ef01dc364eae5cb4e1a97a3fb3b812ffb6
+        derived: true
+    embedded_in:
+      - docs/js/gwt-geo.js
+      - docs/wasm/index.html
 
-  - id: geoboundaries_chiefdoms
-    name: geoBoundaries - Sierra Leone ADM3 chiefdoms
-    source: geoBoundaries gbOpen
-    reference: "Runfola, D. et al. (2020). PLoS ONE 15(4): e0231866"
-    url: https://github.com/wmgeolab/geoBoundaries
-    version: unrecorded - needs confirmation
-    retrieved: unrecorded
-    licence: CC-BY-4.0
+  - id: openstreetmap
+    name: OpenStreetMap - shore, water, rivers, roads and places
+    source: >-
+      OpenStreetMap, read from one Protomaps daily build (zoom 12 in and near
+      Sierra Leone, zoom 10 beyond)
+    reference: >-
+      OpenStreetMap contributors (2026). Protomaps daily build of 22 December
+      2026, OpenStreetMap data to 2026-12-22T04:00Z.
+    url: https://build.protomaps.com/20261222.pmtiles
+    version: "Protomaps daily build 20261222"
+    retrieved: "2026-12-23"
+    licence: ODbL-1.0
     licence_evidence: >-
-      Asserted in the file's own attribution key and at web/build_geodata.py.
+      https://www.openstreetmap.org/copyright, and the attribution field of
+      the build itself.
+    attribution: "© OpenStreetMap contributors, Open Database License 1.0"
+    share_alike: true
+    changes_made: >-
+      Land, inland water, rivers, roads, towns and villages, protected areas
+      and peaks inside the window 14.05 to 9.55 degrees west and 6.35 to 10.60
+      degrees north, joined across tiles, simplified to about 30 m and written
+      as whole numbers (web/build_basemap.py). River names spelt one way. A
+      piece of road with under 5 km of road as wide as itself within 5 km of
+      it is taken for the next narrower class. The stretches where the outline
+      of the land crosses the mouth of a wide river are marked, and are not
+      drawn as shore.
+      This extract is a derived database: it is offered under the ODbL, and a
+      map drawn from it carries the attribution.
+    files:
+      - path: src/groundwater/data/sl_basemap_osm.json
+        bytes: 1221090
+        sha256: 365971f84624a60a69f864d48187b217f811385171e724b29ac32a1fef79c8ea
+        derived: true
+    embedded_in:
+      - docs/js/gwt-geo.js
+      - docs/wasm/index.html
+
+  - id: aws_terrain_tiles
+    name: AWS Terrain Tiles - the shaded relief pictures
+    source: >-
+      Terrain Tiles on the Registry of Open Data on AWS (Tilezen Joerd,
+      terrarium encoding, zoom 11 in and near Sierra Leone, zoom 10 beyond):
+      SRTM on land, ETOPO1 at sea
+    reference: "Terrain Tiles, Registry of Open Data on AWS"
+    url: https://registry.opendata.aws/terrain-tiles/
+    version: "unversioned tiles"
+    retrieved: "2026-12-23"
+    licence: public-domain-sources
+    licence_evidence: >-
+      The attribution page of Joerd
+      (https://github.com/tilezen/joerd/blob/master/docs/attribution.md): SRTM
+      is public domain (NASA and USGS) and ETOPO1 is public domain (NOAA). No
+      other source covers this window.
     attribution: >-
-      Runfola, D. et al. (2020). geoBoundaries: A global database of political
-      administrative boundaries. PLoS ONE 15(4): e0231866. CC BY 4.0
+      Relief: SRTM (NASA/USGS); sea floor: ETOPO1 (NOAA). Terrain Tiles on
+      AWS.
     share_alike: false
     changes_made: >-
-      Each chiefdom tagged with its parent district; the merged "Koya" feature
-      split by longitude into two chiefdoms (split_koya_feature); geometry
-      filed under a chiefdom it cannot belong to withheld into
-      boundary_review.geojson by web/build_boundary_review.py, which records
-      the measurements the decision rests on. Nothing is reassigned.
+      Shaded from the north-west and saved as a grey picture 3000 pixels wide,
+      with a second small picture of a height tint on cells of about 1 km
+      (web/build_basemap.py). The tint gives each height a colour, so a rough
+      height can be worked back out of it. It is not an elevation model:
+      nothing in the toolkit is calculated from either picture, and they are
+      too coarse to site a borehole by.
     files:
-      - path: src/groundwater/data/sl_chiefdoms_geoboundaries.geojson
-        bytes: 431439
-        sha256: 082d5a3a1e638019d819c977e9a10506cd6af2401e8dbce9e0f479cdc31c9178
+      - path: src/groundwater/data/sl_relief_shade.jpg
+        bytes: 719296
+        sha256: 4fb27051837a2dae2e4fbf7f5b8a1f9a1a933f0812d5397ba6ab54bb1b085bb7
         derived: true
-      - path: src/groundwater/data/boundary_review.geojson
-        bytes: 1526
-        sha256: 4f1ba220ba547aad4b7e78045fac024ea29fa02653abcb4609e1ba30b10c9bcb
+      - path: src/groundwater/data/sl_relief_tint.jpg
+        bytes: 14234
+        sha256: 23ba456b55a4edadc7e54517704e68c172535119c3903b9191ec047bc1f0e707
         derived: true
+    embedded_in:
+      - docs/js/gwt-geo.js
+      - docs/wasm/index.html
 
   - id: mowr_salwaco_lithology
     name: Geology of Sierra Leone lithology crosswalk
@@ -144,7 +212,7 @@ datasets:
         sha256: 3228a3d0d12ea72cb4d2860d2244df0f4be7084376fbe4b86b029f1f4798f93c
       - path: src/groundwater/data/sl_lithology_usgs_crosswalk.csv
         bytes: 8068
-        sha256: d1f4cbb13268e4caa677669b79f224f398fb4746f8db1e973c68f117fdf11e03
+        sha256: 6213f6b73bfcf51c170ad73facde86097e81f72da6af3dbe8a243b572aabd0fe
         derived: true
     embedded_in:
       - docs/js/gwt-data.js
@@ -192,9 +260,10 @@ datasets:
     attribution: "Statistics Sierra Leone (2015). Population and Housing Census."
     share_alike: null
     changes_made: >-
-      Aggregated to district totals and crosswalked onto the geoBoundaries
-      chiefdom polygons; the build asserts the aggregation conserves every
-      district total.
+      Aggregated to district totals and matched to the chiefdoms of the
+      boundary file. Every census row is matched inside its own district, so
+      the district totals are kept. Port Loko City, which the boundary file
+      does not draw, is counted in Maforki.
     files:
       - path: src/groundwater/data/sl_population_district.csv
         bytes: 277
@@ -202,13 +271,9 @@ datasets:
       - path: src/groundwater/data/sl_population_chiefdom.csv
         bytes: 4950
         sha256: 6e2763072909a2c480c3f234f8bc63d655900762c7f02aab5d5ef83c5f269d7d
-      - path: src/groundwater/data/sl_chiefdom_district.csv
-        bytes: 2951
-        sha256: 1898f1de8f027d6ada245ac2ecdffd654a6abd5732c8eec88287ef7be5adf695
-        derived: true
       - path: src/groundwater/data/sl_census_crosswalk.csv
-        bytes: 5813
-        sha256: cb36f68e14be4cb8e5c407a8f40e891f75622364a7dd7133f7e531982273bed4
+        bytes: 5714
+        sha256: 9e50e47fe304b6b9a592b90ee87ae4be0a3c4690bbc31909f19d00faede0e0cb
         derived: true
 
   - id: who_guidelines
@@ -490,7 +555,7 @@ datasets:
           The sixteen districts and the province each belongs to, used for
           the pickers and the codes. It carried hand-drawn longitude and
           latitude boxes as well, which the district check was judged
-          against; that check reads the geoBoundaries polygons now and the
+          against; that check reads the boundary polygons now and the
           boxes are gone.
       - path: src/groundwater/data/site_separation_distances.csv
         bytes: 404
@@ -543,33 +608,38 @@ datasets:
           an engineer with a survey contractor's rates to confirm or replace.
 
   - id: chiefdom_name_crosswalk
-    name: Chiefdom name crosswalk - boundary layer to census spelling
+    name: Chiefdom name crosswalk - other spellings and former names
     source: >-
-      A crosswalk between two datasets already recorded here: the truncated
-      name field of the geoBoundaries ADM3 layer and the chiefdom spellings
-      used in the 2015 census tables.
-    reference: "Derived from geoboundaries_chiefdoms and statssl_census_2015."
+      The spellings of the boundary release and of the 2015 census tables that
+      differ from the name a map writes, and the chiefdoms that were divided in
+      2017 with the ones on their ground today.
+    reference: >-
+      Derived from ocha_cod_ab and statssl_census_2015; the ground of the
+      chiefdoms before 2017 from geoBoundaries gbOpen SLE ADM3 (Runfola, D. et
+      al. (2020). PLoS ONE 15(4): e0231866), CC BY 4.0.
     url: https://www.geoboundaries.org/
-    version: "1"
-    retrieved: unrecorded
+    version: "2"
+    retrieved: "2026-12-23"
     licence: same-as-repository
     licence_evidence: >-
-      The crosswalk itself is written here; the two datasets it maps between
-      carry their own licences, recorded above.
+      The table itself is written here, by web/build_basemap.py. The datasets
+      it reads carry their own licences; no geometry of geoBoundaries is
+      bundled any more.
     attribution: >-
-      geoBoundaries (CC BY 4.0) and Statistics Sierra Leone 2015 census.
+      OCHA COD-AB (CC BY 3.0 IGO), Statistics Sierra Leone 2015 census,
+      geoBoundaries (CC BY 4.0).
     share_alike: false
     changes_made: >-
-      One row per chiefdom whose name the boundary layer truncates to
-      fifteen characters, giving the census spelling to draw instead.
+      One row per other spelling. A chiefdom from before 2017 is matched to
+      each chiefdom of today that has more than half of its ground inside it,
+      under the name as the older layer cuts it off and under the whole name.
+      Koya is entered for Koya Rural as well, as it is written in the Western
+      Area, and Baoma, the usual spelling, for Boama in Bo.
     files:
       - path: src/groundwater/data/sl_chiefdom_names.csv
-        bytes: 366
-        sha256: 7ed3cbcc4294f8c52ea157ff31bce95c422c6ed656ff1fb06fabb84b8154a684
-        note: >-
-          Ten chiefdoms whose names the boundary layer truncates to fifteen
-          characters, with the census spelling a map label should carry
-          instead.
+        bytes: 3576
+        sha256: 6f3302a6d491c6ed8d3f2c585be21be0852fba95c6980adc1c93e78ae4c03c50
+        derived: true
 
 
 documents:

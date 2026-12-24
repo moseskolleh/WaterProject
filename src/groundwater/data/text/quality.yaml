@@ -130,3 +130,12 @@ temperature_not_reported: Temperature assumed 25 C (not reported).
 temperature_unreadable: >-
   Temperature assumed 25 C (the temperature is reported in a unit that could
   not be read).
+
+# The verdict on the water in words, by its state: the pages, the portfolio
+# and the reports. The words a person signs are "verdicts" in signoff.yaml.
+verdict_long:
+  health_fail: Treat before use
+  national_fail: Fails the national standard
+  indeterminate: Not proven safe - incomplete or unevaluable results
+  aesthetic: Aesthetic issues only
+  pass: Safe to drink

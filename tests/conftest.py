@@ -30,6 +30,16 @@ def sample_data():
     return DATA
 
 
+@pytest.fixture(scope="session", autouse=True)
+def letters_as_drawn():
+    """A test measures the words of a figure as the figure was drawn."""
+    import matplotlib
+
+    from groundwater.plotting import LETTERS
+
+    matplotlib.rcParams.update(LETTERS)
+
+
 @pytest.fixture()
 def rokel_ves_a() -> VESSounding:
     ab2 = [1, 2, 3, 3, 4, 5, 7, 10, 10, 15, 20, 30, 40, 40, 50, 70, 70, 80]
@@ -92,6 +102,26 @@ def synthetic_constant_test(t_min=None, drawdown=None, swl=10.0, q=5.0,
         test.recovery_level_m = swl + np.asarray(residual, float)
         test.test_type = "constant+recovery"
     return test
+
+
+@pytest.fixture(scope="session")
+def unread_sheets(sample_data, tmp_path_factory) -> dict[str, Path]:
+    """Pumping sheets that give no reading: the toolkit's own template before
+    anybody has written on it, and Dr Timbo's sheet with the time of day in
+    its minutes."""
+    from openpyxl import load_workbook
+
+    from groundwater.ingestion.templates import write_pumping_template
+
+    folder = tmp_path_factory.mktemp("unread")
+    sheets = {"blank": folder / "blank.xlsx", "clock": folder / "clock.xlsx"}
+    write_pumping_template(sheets["blank"])
+    book = load_workbook(sample_data / "dr_timbo" / "dr_timbo_constant_test.xlsx")
+    for (cell,) in book.active.iter_rows(min_row=12, max_col=1):
+        if isinstance(cell.value, (int, float)):
+            cell.value = f"08:{int(cell.value):02d}"
+    book.save(sheets["clock"])
+    return sheets
 
 
 @pytest.fixture()

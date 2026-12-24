@@ -151,7 +151,7 @@ def test_every_issue_names_the_result_it_is_about(sample_data, tmp_path):
 
 
 def test_a_hand_edited_payload_does_not_abort_the_whole_load(sample_data, tmp_path):
-    """bytes() on a str payload used to escape _materialize entirely.
+    """bytes() on a str payload used to escape source_file entirely.
 
     It propagated out of recompute_results and was caught by the app's
     blanket handler, which discarded every other result that had already

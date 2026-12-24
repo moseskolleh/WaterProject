@@ -1,7 +1,12 @@
+from itertools import combinations
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
+from groundwater.design.lithology import lithology_symbol
 from groundwater.models import LayeredModel, SiteMetadata, VESSounding
+from groundwater.utils import fmt_num
 from groundwater.ves import classify_curve, interpret_model, invert_sounding
 from groundwater.ves.arrays import geometric_factor
 from groundwater.ves import forward, inversion
@@ -15,7 +20,13 @@ from groundwater.ves.forward import (
 )
 from groundwater.ves.interpret import drilling_preference_table
 from groundwater.ves.inversion import _unpack, fit_error_percent
-from groundwater.ves.plots import plot_geoelectric_section
+from groundwater.ves.plots import (
+    layer_symbols,
+    plot_geoelectric_section,
+    plot_model_pseudosection,
+    plot_sounding_curve,
+    section_ground,
+)
 from groundwater.ves.splice import splice_segments
 
 AB2 = np.array([1, 2, 3, 5, 7, 10, 15, 20, 30, 40, 50, 70, 80, 100], dtype=float)
@@ -346,6 +357,273 @@ def test_a_section_will_not_draw_a_sounding_it_was_not_given():
     fig = plot_geoelectric_section(models, positions=[0.0, 60.0],
                                    labels=["A", "B"], depth_max=45.0)
     assert fig is not None
+
+
+@pytest.mark.parametrize("rho, h, depth_max", [
+    # Rokel A (1) and B (2) as they are fitted: 1,105, 1,637 and 1,193 ran
+    # across the right edge of the panel
+    ([1104.9, 1637.1, 47.3], [1.02, 7.08], 40.0),
+    ([1193.1, 50.0], [8.28], 40.0),
+    ([1450.0, 310.0, 95.0, 4200.0], [0.9, 3.4, 13.0], 50.0),
+    # thin layers, whose middles are closer together than their figures, with
+    # the depth of investigation written on the panel as well
+    ([4200.0, 1500.0, 300.0, 60.0, 20.0], [0.6, 0.8, 1.0, 30.0], 30.0),
+    ([20.0, 60.0, 300.0, 1500.0, 4200.0], [0.6, 0.8, 1.0, 30.0], 30.0),
+    # nothing is clear beside any layer of this one
+    ([100.0, 2000.0, 90.0, 3000.0, 80.0, 2500.0, 70.0, 2800.0], [0.5, 0.5, 0.6, 0.7, 0.4, 0.5, 0.6], 40.0),
+    # and layers of nearly one resistivity, whose axis had no number on it
+    ([300.0, 310.0, 305.0], [3.0, 20.0], 40.0),
+])
+def test_a_layers_resistivity_is_written_clear_of_the_line_the_frame_and_the_others(
+        rokel_ves_a, rho, h, depth_max):
+    model = LayeredModel(np.array(rho), np.array(h), sounding_id="A (1)", fit_error_percent=2.0)
+    fig = plot_sounding_curve(rokel_ves_a, model, depth_max=depth_max)
+    fig.draw_without_rendering()
+    renderer, panel = fig.canvas.get_renderer(), fig.axes[1]
+    frame = panel.get_window_extent(renderer)
+    written = [t for t in panel.texts if t.get_text()]
+    boxes = {t.get_text(): t.get_window_extent(renderer) for t in written}
+    figures = [fmt_num(r, 4) + (" (half-space)" if k == len(rho) - 1 else "") for k, r in enumerate(rho)]
+    assert set(figures) <= set(boxes) and len(boxes) == len(written)
+    (line,) = [ln for ln in panel.get_lines() if ln.get_label() == "fitted model"]
+    corners = panel.transData.transform(np.column_stack(line.get_data()))
+    for text, box in boxes.items():
+        assert frame.x0 < box.x0 and box.x1 < frame.x1, f"{text} crosses the side of the frame"
+        assert frame.y0 < box.y0 and box.y1 < frame.y1 + 1.0, f"{text} crosses the top or the foot of the frame"
+        for (x0, y0), (x1, y1) in zip(corners, corners[1:], strict=False):
+            struck = (min(x0, x1) < box.x1 and max(x0, x1) > box.x0
+                      and min(y0, y1) < box.y1 and max(y0, y1) > box.y0)
+            assert not struck, f"the line runs through {text}"
+    for (one, a), (two, b) in combinations(boxes.items(), 2):
+        over = min(a.x1, b.x1) - max(a.x0, b.x0) > 0.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.0
+        assert not over, f"{one} is written over {two}"
+    assert sum(1 for t in panel.get_xticklabels() if t.get_text()) >= 2
+    plt.close(fig)
+
+
+#: Five soundings along a walked line: a dry cap, a valley of weathered rock,
+#: and bedrock that is itself fractured under the fourth of them.
+WALKED = [
+    (0.0, [1450.0, 310.0, 95.0, 4200.0], [0.9, 3.4, 13.0]),
+    (74.0, [1200.0, 280.0, 60.0, 3900.0], [1.2, 4.1, 21.0]),
+    (175.0, [420.0, 45.0, 52.0, 3600.0], [1.6, 6.5, 24.0]),
+    (278.0, [260.0, 24.0, 210.0, 1100.0], [1.4, 9.0, 12.0]),
+    (360.0, [350.0, 75.0, 5200.0], [2.4, 9.5]),
+]
+
+
+@pytest.fixture
+def walked():
+    """The chainages, the models and the interpretations of the walked line."""
+    models, interps = [], []
+    for k, (_x, rho, h) in enumerate(WALKED):
+        sounding = VESSounding(site=SiteMetadata(community="Kuntolo", district="Bombali"),
+                               sounding_id=f"VES {k + 1}", ab2=AB2, mn=np.full(AB2.size, 0.5),
+                               rho_app=np.full(AB2.size, 100.0))
+        models.append(LayeredModel(np.array(rho), np.array(h), sounding_id=sounding.sounding_id))
+        interps.append(interpret_model(sounding, models[-1]))
+    return [x for x, _rho, _h in WALKED], models, interps
+
+
+def test_a_section_carries_the_ground_its_layers_are_read_as(walked):
+    """The words of the interpretation choose the symbol, by the rule the
+    borehole drawing is filled by, so the two figures agree on the ground."""
+    _positions, models, interps = walked
+    ground = section_ground(models, 50.0, interps)
+    for layers, model, interp in zip(ground["columns"], models, interps, strict=True):
+        assert [layer["symbol"] for layer in layers] == [lithology_symbol(read.unit) for read in interp.layers]
+        assert [layer["text"] for layer in layers] == [fmt_num(rho, 4) for rho in model.resistivities]
+        # the half-space goes on below the figure, and no other layer does
+        assert [layer["continues"] for layer in layers] == [False] * (model.n_layers - 1) + [True]
+    # each symbol once, from the top of the section down, then the dashes; the
+    # dry crust on the first two is laterite, the soil on the others is soil
+    assert ground["key"] == ["laterite", "topsoil", "weathered rock, fractured", "basement rock",
+                             "basement rock, fractured", "Inferred contact", "Contact not traced further"]
+
+
+def test_ground_is_joined_only_where_both_soundings_read_it_alike(walked):
+    _positions, models, interps = walked
+    ground = section_ground(models, 50.0, interps, [True, False, True, True])
+    columns = ground["columns"]
+    # nothing crosses the gap that may not be correlated
+    assert {c["gap"] for c in ground["contacts"]} == {0, 2, 3}
+    assert {f["gap"] for f in ground["fills"]} == {0, 2, 3}
+    for fill in ground["fills"]:
+        for share, top, foot in fill["sides"]:
+            beside = [layer["symbol"] for layer in columns[fill["gap"] + int(share)]
+                      if layer["top_m"] < foot and layer["bottom_m"] > top]
+            assert {(symbol.rock, symbol.weathered) for symbol in beside} == {
+                (fill["symbol"].rock, fill["symbol"].weathered)}
+    # the bedrock under VES 4 is read as fractured and that under VES 3 is
+    # not: it is one rock, and it is drawn without the fractures of one
+    (bedrock,) = [f for f in ground["fills"] if f["gap"] == 2 and f["symbol"].label == "basement rock"]
+    assert bedrock["sides"] == [[0, 32.1, 50], [1, 22.4, 50]]
+    # VES 5 has one layer fewer: its bedrock is that of VES 4 all the same
+    assert [[0, 22.4], [1, 11.9]] in [c["line"] for c in ground["contacts"] if c["gap"] == 3]
+    nothing = section_ground(models, 50.0, interps, [False] * 4)
+    assert not nothing["contacts"] and not nothing["fills"]
+    assert "Inferred contact" not in nothing["key"]
+
+
+def test_no_rock_is_named_where_nobody_read_one(walked):
+    _positions, models, interps = walked
+    bare = section_ground(models, 50.0)
+    assert not bare["fills"] and bare["key"] == ["Inferred contact"]
+    assert all(layer["symbol"] is None for layers in bare["columns"] for layer in layers)
+    # their resistivities still say which layer is which: 260, 24, 210 and
+    # 1,100 ohm-m beside 350, 75 and 5,200, and the 210 is under one peg only
+    assert [np.round(c["line"], 2).tolist() for c in bare["contacts"] if c["gap"] == 3] == [
+        [[0, 1.4], [1, 2.4]], [[0, 10.4], [0.5, 17.15]], [[0, 22.4], [0.5, 17.15], [1, 11.9]]]
+    partly = section_ground(models, 50.0, [interps[0], None, *interps[2:]])
+    assert {layer["symbol"] for layer in partly["columns"][1]} == {None}
+    assert not {0, 1} & {fill["gap"] for fill in partly["fills"]}
+    assert {0, 1} < {contact["gap"] for contact in partly["contacts"]}
+    # the interpretation of another model is not this model's
+    assert layer_symbols(models[0], interps[4]) is None
+    with pytest.raises(ValueError, match="5 soundings need 5 interpretations; got 2"):
+        plot_geoelectric_section(models, interpretations=interps[:2], depth_max=50.0)
+
+
+def _apart(fig, texts):
+    """Every one of these texts on the figure and clear of the others."""
+    fig.draw_without_rendering()
+    boxes = [(t.get_text(), t.get_window_extent()) for t in texts]
+    for text, box in boxes:
+        assert box.x0 >= 0 and box.x1 <= fig.bbox.x1 and box.y1 <= fig.bbox.y1, f"{text} runs off the figure"
+    for (one, a), (two, b) in combinations(boxes, 2):
+        over = min(a.x1, b.x1) - max(a.x0, b.x0) > 0.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.0
+        assert not over, f"{one} is written over {two}"
+
+
+def test_the_section_figure_shows_what_the_section_says(walked):
+    positions, models, interps = walked
+    names = [f"VES {k + 1}" for k in range(5)]
+    how = dict(positions=positions, labels=names, depth_max=50.0, half_width_m=100.0)
+    ground = section_ground(models, 50.0, interps)
+    fig = plot_geoelectric_section(models, interpretations=interps, **how)
+    ax = fig.axes[0]
+    assert [t.get_text() for t in fig.legends[0].get_texts()] == ground["key"]
+    # every sounding is named and every layer has its resistivity, clear of
+    # each other: the thin top layers' stand over the ground
+    numbers = [layer["text"] for layers in ground["columns"] for layer in layers]
+    # and every contact that is left open ends in a question mark
+    marks = ["?"] * sum(contact["open"] for contact in ground["contacts"])
+    assert marks and sorted(t.get_text() for t in ax.texts) == sorted(names + numbers + marks)
+    _apart(fig, ax.texts)
+    # and as the strip on the column's edge, in the colours of the bar
+    norm, shown = fig.axes[1]._colorbar.norm, {p.get_facecolor() for p in ax.patches}
+    colour = plt.get_cmap("viridis")
+    for model in models:
+        for rho in model.resistivities:
+            assert any(np.allclose(colour(norm(rho)), face, atol=0.003) for face in shown), rho
+    # what lies between the columns is drawn under them, and only there
+    between = [p for p in ax.patches if p.get_zorder() < 2.0]
+    assert between
+    plt.close(fig)
+    fig = plot_geoelectric_section(models, interpretations=interps, correlate=[False] * 4, **how)
+    assert not [p for p in fig.axes[0].patches if p.get_zorder() < 2.0]
+    assert "Inferred contact" not in [t.get_text() for t in fig.legends[0].get_texts()]
+    assert "?" not in [t.get_text() for t in fig.axes[0].texts]
+    plt.close(fig)
+
+
+def test_the_names_of_close_soundings_stand_clear_of_each_other(walked):
+    _positions, models, interps = walked
+    names = ["Rokel school A", "Rokel school B", "Health post"]
+    fig = plot_geoelectric_section(models[:3], positions=[0.0, 14.0, 210.0], labels=names, depth_max=50.0,
+                                   half_width_m=100.0, interpretations=interps[:3])
+    written = [t for t in fig.axes[0].texts if t.get_text() in names]
+    assert len(written) == 3
+    _apart(fig, written)
+    plt.close(fig)
+
+
+def test_a_column_with_a_close_neighbour_keeps_its_numbers(walked):
+    """The third column has another 14 m to its right, and open ground to its
+    left: its resistivities are written there, not left out."""
+    _positions, models, interps = walked
+    names = ["School A", "School B", "Market", "Clinic"]
+    fig = plot_geoelectric_section(models[:4], positions=[0.0, 14.0, 210.0, 224.0], labels=names, depth_max=50.0,
+                                   half_width_m=100.0, interpretations=interps[:4])
+    texts = fig.axes[0].texts
+    numbers = [fmt_num(rho, 4) for model in models[:4] for rho in model.resistivities]
+    assert sorted(t.get_text().removesuffix(" ohm-m") for t in texts if t.get_text() != "?") == sorted(
+        names + numbers)
+    _apart(fig, texts)
+    plt.close(fig)
+
+
+def test_the_column_beside_a_model_shows_the_ground_it_is_read_as(rokel_ves_a):
+    model = LayeredModel(np.array([1104.9, 1637.1, 47.3]), np.array([1.02, 7.08]), sounding_id="A (1)")
+    interp = interpret_model(rokel_ves_a, model)
+    fig = plot_sounding_curve(rokel_ves_a, model, depth_max=40.0, interpretation=interp)
+    key = [t.get_text() for t in fig.legends[0].get_texts()]
+    read = list(dict.fromkeys(lithology_symbol(layer.unit).label for layer in interp.layers))
+    assert key[-len(read):] == read
+    assert len(fig.axes) == 3 and fig.axes[2].get_title() == "Read as"
+    assert fig.axes[2].get_ylim() == fig.axes[1].get_ylim()
+    plt.close(fig)
+    # the resistivities alone name no rock
+    fig = plot_sounding_curve(rokel_ves_a, model, depth_max=40.0)
+    assert len(fig.axes) == 2
+    assert not set(read) & {t.get_text() for t in fig.legends[0].get_texts()}
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("figure", ["section", "curve", "profile", "pseudo-section"])
+def test_a_section_closed_while_it_is_drawn_comes_out_the_same(figure, walked, tmp_path, monkeypatch):
+    """Streamlit closes every figure in the process when a visitor's page has
+    run, and these are laid out before they are drawn."""
+    from groundwater.mapping import (
+        apparent_resistivity_pseudosection,
+        ground_profile_along_traverse,
+        traverse_profile,
+    )
+
+    positions, models, interps = walked
+    for x, interp in zip(positions, interps, strict=True):
+        interp.site_easting, interp.site_northing, interp.site_elevation_m = 178000.0 + x, 1e6 + x / 9, 80.0 - x / 50
+    soundings = [VESSounding(site=SiteMetadata(community="Kuntolo"), sounding_id=m.sounding_id, ab2=AB2,
+                             mn=np.full(AB2.size, 0.5), rho_app=np.linspace(100.0, 900.0, AB2.size)) for m in models]
+
+    def draw(path):
+        if figure == "section":
+            plot_geoelectric_section(models, positions=positions, interpretations=interps, path=path)
+        elif figure == "curve":
+            plot_sounding_curve(soundings[0], models[0], interpretation=interps[0], path=path)
+        elif figure == "profile":
+            ground_profile_along_traverse(interps, path=path)
+        else:
+            apparent_resistivity_pseudosection(soundings, traverse_profile(interps), path=path)
+
+    draw(tmp_path / "alone.png")
+    make, closed = plt.subplots, []
+
+    def closed_at_once(*args, **kwargs):
+        made = make(*args, **kwargs)
+        plt.close("all")
+        closed.append(made)
+        return made
+
+    monkeypatch.setattr(plt, "subplots", closed_at_once)
+    draw(tmp_path / "disturbed.png")
+    assert closed
+    assert (tmp_path / "disturbed.png").read_bytes() == (tmp_path / "alone.png").read_bytes()
+
+
+def test_the_figure_of_a_thin_layer_stands_beside_its_column():
+    """1,105 ohm-m on a layer 1 m thick was printed across the layers either
+    side of it and into the title."""
+    model = LayeredModel(np.array([1104.9, 1637.1, 47.3]), np.array([1.02, 7.08]), sounding_id="A (1)")
+    fig = plot_model_pseudosection(model, investigation_depth_m=40.0)
+    fig.draw_without_rendering()
+    ax = fig.axes[0]
+    _apart(fig, ax.texts)
+    frame = ax.get_window_extent()
+    across = {t.get_text(): (t.get_window_extent().x0 - frame.x0) / frame.width for t in ax.texts}
+    assert across["1,105 ohm-m"] > 0.6 > across["1,637 ohm-m"]
+    assert [t.get_text() for t in fig.axes[1].get_yticklabels()] == ["10", "100", "1,000", "10,000"]
+    plt.close(fig)
 
 
 def test_the_layer_search_does_not_stop_at_a_good_enough_two_layer_fit():

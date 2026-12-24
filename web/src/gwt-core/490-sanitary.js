@@ -438,7 +438,7 @@
 
     var verdict = assessment ? assessment.verdict_state : null;
     if (verdict) {
-      sentences.push(phrase('sanitary.verdict', { verdict: VERDICT_LONG[verdict] }));
+      sentences.push(phrase('sanitary.verdict', { verdict: verdictLong(verdict) }));
     }
 
     return {

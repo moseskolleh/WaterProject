@@ -43,11 +43,9 @@ from dataclasses import dataclass, replace
 from collections.abc import Callable, Iterable
 
 from .models import DataFlag
+from .text import phrase
 
-WPDX_CREDIT = (
-    "Water points: Water Point Data Exchange (WPdx+), CC BY 4.0, "
-    "https://www.waterpointdata.org"
-)
+WPDX_CREDIT = phrase("maps.credit_water_points")
 
 # WPdx+ is served from a Socrata endpoint; the resource id is documented but
 # kept overridable so a future dataset id needs no code change.

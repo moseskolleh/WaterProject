@@ -5,20 +5,24 @@ from __future__ import annotations
 import streamlit as st
 
 from groundwater.costing import CostingInputs
+from groundwater.design import MAX_TOTAL_DEPTH_M
 from groundwater.text import phrase
+from groundwater.utils import and_join
 from groundwater.ves.interpret import drilling_depth_text
 
 from shared import (
+    as_typed,
     cached_rates,
     choose_input,
     _clamp,
     compute_cost_estimate,
+    cost_differs,
+    current_cost_estimate,
     _manual_costing_rules,
     parse_source,
     run_ves_inversion,
     show_flags,
     site_from_state,
-    WIZ_MAX_DEPTH_M,
 )
 
 def render() -> None:
@@ -60,9 +64,9 @@ def render() -> None:
     if wiz_step == 0:
         st.subheader("1. Who and where")
         st.write(
-            "Fill the **Site details** panel in the sidebar (already "
-            "open). The wizard checks it off as you go; a saved project "
-            "file loads everything at once."
+            "Open **Site details** in the sidebar and fill it in. The list "
+            "below checks it off as you go. A saved project file, under "
+            "**Project file** in the sidebar, loads everything at once."
         )
         checks = [
             ("Community", bool(site.community)),
@@ -117,7 +121,7 @@ def render() -> None:
             )
         with st.expander("No VES data? Enter the planned depth directly"):
             st.number_input(
-                "Planned drilling depth (m)", 0.0, 300.0, 0.0, 5.0,
+                "Planned drilling depth (m)", 0.0, MAX_TOTAL_DEPTH_M, 0.0, 5.0,
                 key="wiz_manual_depth",
                 on_change=lambda: st.session_state.pop("_wiz_load_grace", None),
             )
@@ -164,40 +168,49 @@ def render() -> None:
         # investigated depth (max AB/2), which on a deep survey can exceed
         # these bounds. Streamlit raises on a value outside them, so clamp:
         # an unusable prefill must not take the whole page down.
-        wiz_depth = c1.number_input("Total depth (m)", 1.0, WIZ_MAX_DEPTH_M,
+        wiz_depth = c1.number_input("Total depth (m)", 1.0, MAX_TOTAL_DEPTH_M,
                                     _clamp(default_depth or 60.0,
-                                           1.0, WIZ_MAX_DEPTH_M), 1.0,
+                                           1.0, MAX_TOTAL_DEPTH_M), 1.0,
                                     key="wiz_cost_depth")
         wiz_over = c2.number_input(
-            "Overburden (m)", 0.0, WIZ_MAX_DEPTH_M,
-            _clamp(default_over, 0.0, WIZ_MAX_DEPTH_M), 1.0,
+            "Overburden (m)", 0.0, MAX_TOTAL_DEPTH_M,
+            _clamp(default_over, 0.0, MAX_TOTAL_DEPTH_M), 1.0,
             key="wiz_cost_over",
             help="0 applies the rule of thumb (half the depth, up to 30 m).",
         )
-        if default_depth > WIZ_MAX_DEPTH_M:
+        if default_depth > MAX_TOTAL_DEPTH_M:
             st.warning(
                 f"The siting result recommends {default_depth:.0f} m, beyond "
-                f"the {WIZ_MAX_DEPTH_M:.0f} m this step accepts - it is the "
+                f"the {MAX_TOTAL_DEPTH_M:.0f} m this step accepts - it is the "
                 "depth the sounding investigated, not a target zone. Check "
-                "the interpretation on the Geophysics page, or cost the "
-                "planned depth on the Costing & BoQ page, which is unbounded."
+                "the interpretation on the Geophysics page, and type the depth "
+                "planned for the hole."
             )
         wiz_dist = c3.number_input(
             "Distance from contractor base, one way (km)", 0.0, 1000.0,
             100.0, 10.0, key="wiz_cost_dist",
         )
+        basis = (
+            CostingInputs(
+                total_depth_m=wiz_depth,
+                overburden_m=wiz_over or None,
+                mobilisation_distance_km=wiz_dist,
+                **_manual_costing_rules(),
+            ),
+            cached_rates(), {},
+        )
         if st.button("Estimate the cost", key="wiz_cost_run", type="primary"):
-            compute_cost_estimate(
-                CostingInputs(
-                    total_depth_m=wiz_depth,
-                    overburden_m=wiz_over or None,
-                    mobilisation_distance_km=wiz_dist,
-                    **_manual_costing_rules(),
-                ),
-                cached_rates(),
-            )
+            # the Costing page opens with what was typed here, or it would
+            # say at once that this estimate is not of its inputs
+            st.session_state.update(cost_depth=wiz_depth, cost_overburden=wiz_over,
+                                    cost_distance=wiz_dist)
+            compute_cost_estimate(*basis[:2])
         wiz_est = st.session_state.get("cost_estimate")
         if wiz_est is not None:
+            differs = cost_differs(wiz_est, basis)
+            if differs:
+                st.warning(f"The estimate below was made with other figures for the {and_join(differs)}. "
+                           "Press Estimate the cost to make it again.")
             m1, m2, m3 = st.columns(3)
             m1.metric("Total cost", f"${wiz_est.total_cost_usd:,.0f}")
             m2.metric("Contract price", f"${wiz_est.price_usd:,.0f}")
@@ -219,7 +232,7 @@ def render() -> None:
         top_interp = _top_interp()
         est = st.session_state.get("cost_estimate")
         summary = [
-            f"**Site**: {site.community or 'not set'}"
+            f"**Site**: {as_typed(site.community or 'not set')}"
             + (f", {site.district} District" if site.district else ""),
         ]
         if top_interp is not None:
@@ -227,7 +240,12 @@ def render() -> None:
                 f"**Siting**: drill at {top_interp.sounding_id} to "
                 f"{drilling_depth_text(top_interp)}"
             )
-        if est is not None:
+        if est is not None and current_cost_estimate() is None:
+            summary.append(
+                "**Budget**: the cost estimate is not of the design and the inputs the "
+                "Costing & BoQ page has now. Estimate the cost again there."
+            )
+        elif est is not None:
             summary.append(
                 f"**Budget**: planning budget ${est.budget_usd:,.0f} "
                 f"(price ${est.price_usd:,.0f})"

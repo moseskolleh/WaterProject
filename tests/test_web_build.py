@@ -169,6 +169,21 @@ def test_webapp_data_is_current(sample_data):
     )
 
 
+def test_the_sample_cards_count_what_the_sheets_hold(sample_data):
+    """The Overview cards said Rokel has "Six Schlumberger VES points" and
+    Kuntoloh "A four-step test"; the workbooks behind them hold two soundings
+    and three filled steps, and the page under the card said so."""
+    from groundwater.ingestion import read_pumping_workbook, read_ves_workbook
+
+    builder = _load_webapp_builder()
+    words = {2: "Two", 3: "three"}
+    cards = builder.SAMPLE_PROJECTS
+    soundings = read_ves_workbook(sample_data / cards["rokel"]["files"]["ves"])
+    steps = read_pumping_workbook(sample_data / cards["kuntolo"]["files"]["pumping"]).steps
+    assert cards["rokel"]["note"].startswith(f"{words[len(soundings)]} Schlumberger soundings ")
+    assert cards["kuntolo"]["note"].startswith(f"A {words[len(steps)]}-step test ")
+
+
 def _scripts(html: str) -> list[str]:
     """The scripts a page loads, in order, whatever attributes they carry."""
     return re.findall(r'<script\b[^>]*\bsrc="([^"]+)"[^>]*></script>', html)

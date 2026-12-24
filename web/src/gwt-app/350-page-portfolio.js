@@ -114,32 +114,32 @@
     var points = C.portfolioPoints(summaries);
     nodes.push(card('Where they are', [
       points.length ? charts.figure(charts.siteMap({
-        context: (mapLayers().adminBoundaries || {}).features || [],
+        title: 'Borehole portfolio', named: true,
         points: points.map(function (p) {
-          return {
-            lon: p.lon, lat: p.lat, label: p.label, size: 5.5,
-            colour: C.STATUS_COLORS[p.status],
-          };
+          return { lon: p.lon, lat: p.lat, label: p.label, shape: 'o', size: 7.5,
+            colour: C.STATUS_COLORS[p.status] };
         }),
-        title: 'Borehole portfolio',
-        legendItems: Object.keys(C.STATUS_LABELS).map(function (key) {
-          return { label: C.STATUS_LABELS[key], colour: C.STATUS_COLORS[key] };
+        key: Object.keys(C.STATUS_LABELS).filter(function (key) {
+          return points.some(function (p) { return p.status === key; });
+        }).map(function (key) {
+          return { label: C.STATUS_LABELS[key], kind: 'point', size: 7, colour: C.STATUS_COLORS[key] };
         }),
-        width: 640, height: 560,
       }), 'Project status by location', { filename: 'portfolio_map' })
         : S.empty('Add GPS coordinates to the projects to place them on the map.'),
     ]));
 
     nodes.push(card('Comparison', [
       S.table([
-        { key: 'Community', label: 'Community' },
-        { key: 'District', label: 'District' },
-        { key: 'Status', label: 'Status' },
-        { key: 'Depth (m)', label: 'Depth (m)', align: 'right' },
-        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right' },
-        { key: 'Water', label: 'Water' },
-        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right' },
+        { key: 'Community', label: 'Community', phone: { span: 12, bare: true } },
+        { key: 'District', label: 'District', phone: { span: 6 } },
+        { key: 'Status', label: 'Status', phone: { span: 6 } },
+        { key: 'Depth (m)', label: 'Depth (m)', align: 'right', phone: { order: 1 } },
+        { key: 'Safe yield (m3/h)', label: 'Safe yield (m³/h)', align: 'right',
+          phone: { order: 1 } },
+        { key: 'Water', label: 'Water', phone: { span: 12, order: 2 } },
+        { key: 'Cost/m (USD)', label: 'Cost/m (USD)', align: 'right', phone: { order: 1 } },
       ], C.portfolioRows(summaries), {
+        stack: true,
         rowClass: function (row, i) {
           return C.classifyStatus(summaries[i]) === 'dry' ? 'row-bad' : '';
         },
@@ -454,7 +454,10 @@
       if (section.key !== 'cards' && section.key !== 'checks') return;
       section.tables.forEach(function (table) {
         body.push(el('p.muted', table.caption));
-        body.push(S.table(table.header, table.rows));
+        body.push(S.table(table.header, table.rows, { stack: true,
+          phone: table.header.map(function (_, i) {
+            return i ? { span: 6 } : { span: 12, bare: true };
+          }) }));
       });
     });
     body.push(el('div.btn-row', [

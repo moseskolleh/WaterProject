@@ -382,21 +382,23 @@
 
   Object.assign(C, {
     designBorehole: designBorehole, designSummaryRows: designSummaryRows,
+    pumpIntakeLabel: pumpIntakeLabel,
     risingMainChoice: risingMainChoice, CHEMISTRY_STATES: CHEMISTRY_STATES,
     PH_CORROSIVE_BELOW: PH_CORROSIVE_BELOW, RISING_MAIN_BASES: RISING_MAIN_BASES,
     targetZones: targetZones, sealDepthFor: sealDepthFor,
     pumpIntakeFloor: pumpIntakeFloor,
-    loggedDiameterIn: loggedDiameterIn, intervalAt: intervalAt,
+    loggedDiameterIn: loggedDiameterIn, drilledSections: drilledSections, intervalAt: intervalAt,
     annularFillLabel: annularFillLabel,
-    DESIGN_NOTE: DESIGN_NOTE, AS_BUILT_NOTE: AS_BUILT_NOTE,
+    designDepthLimits: designDepthLimits, MAX_TOTAL_DEPTH_M: MAX_TOTAL_DEPTH_M,
     ANNULUS_PACK_MIN_MM: ANNULUS_PACK_MIN_MM,
     ANNULUS_FILTER_MIN_MM: ANNULUS_FILTER_MIN_MM,
     LITHOLOGY_CLASSES: LITHOLOGY_CLASSES, LITHOLOGY_OTHER: LITHOLOGY_OTHER,
     FRACTURE_PHRASE_RE: FRACTURE_PHRASE_RE, ANY_RANGE_RE: ANY_RANGE_RE,
     CLAYEY_RE: CLAYEY_RE,
-    lithologyClass: lithologyClass, isClayey: isClayey,
+    lithologyClass: lithologyClass, isClayey: isClayey, affirmed: affirmed,
     fractureRanges: fractureRanges, hostDescription: hostDescription,
     readFractures: readFractures, hostClass: hostClass, lithologyBands: lithologyBands,
+    overburdenThicknessM: overburdenThicknessM, overburdenBasis: overburdenBasis,
     /* the same table under one name, for the drawings */
     lithology: {
       CLASSES: LITHOLOGY_CLASSES, OTHER: LITHOLOGY_OTHER,

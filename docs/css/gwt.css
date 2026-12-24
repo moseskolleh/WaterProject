@@ -179,8 +179,12 @@
   --nav-w: 15.5rem;
   /* the height of the top bar, which the sticky things under it clear */
   --top-h: 3.25rem;
-  /* running text: 60 of this face's zeros is about 72 of its characters */
-  --measure: 60ch;
+  /* running text, notes, callouts and single fields share one right edge.
+   * In rem and not in ch: measured in each size's own zeros, the small print
+   * stopped at half the card and every size of text at a width of its own.
+   * 48rem is about 100 characters of the body size, and three quarters of
+   * a card on a desktop. */
+  --measure: 48rem;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -215,7 +219,7 @@ h2 { font-size: 1.25rem; letter-spacing: -0.005em; }
 h3 { font-size: 1.0625rem; }
 h4 { font-family: var(--font); font-size: 0.8125rem; color: var(--ink-soft); }
 p { margin: 0 0 0.8em; }
-p, li, dd { max-width: var(--measure); }
+p, li, dd { max-width: var(--measure); text-wrap: pretty; }
 a { color: var(--brand); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 a:hover { color: var(--brand-strong); }
 code { font-family: var(--mono); font-size: 0.88em; }
@@ -230,6 +234,21 @@ hr { border: 0; border-top: 1px solid var(--line-strong); margin: 1.4rem 0; }
   font-family: var(--font); font-weight: 500; font-size: 0.75rem;
   line-height: 1.35; color: var(--ink-soft);
 }
+
+/* What follows a row of buttons, a list of checks, a table typed into, a
+ * table's foot or a gallery's foot stands clear of it. None of them carries a
+ * margin of its own, because most of them end the box they are in, and a note
+ * set straight under a button read as part of the button. */
+.btn-row + *, .checks + *, .checks-clear + *, .editable-host + *, .table-foot + *,
+.img-gallery + *, .img-grid + *, .chips + .btn-row,
+.card-body > .btn + :not(.btn), .card-body details + *,
+.card-body > div:has(> .btn-row:last-child) + * {
+  margin-top: 0.9rem;
+}
+.card-body details > summary { cursor: pointer; }
+.card-body details[open] > summary { margin-bottom: 0.6rem; }
+/* two buttons one after the other in a card, with no row around them */
+.card-body > .btn + .btn { margin-left: 0.5rem; }
 
 /* spacing a paragraph or a row of buttons takes after what is above it */
 .mt-s { margin-top: 0.5rem; }
@@ -429,6 +448,12 @@ hr { border: 0; border-top: 1px solid var(--line-strong); margin: 1.4rem 0; }
 .card-note { margin: 0; padding: 0.6rem 1.1rem 0; color: var(--ink-faint); font-size: 0.8125rem; }
 .card-body { padding: 1.1rem; }
 .card-body > :last-child { margin-bottom: 0; }
+.card-body > ul:first-child, .card-body > ol:first-child { margin-top: 0; }
+/* Cards side by side in a grid are one height, so what each one offers to
+ * press stands on one line, however long the words above it are. */
+.grid > .card { display: flex; flex-direction: column; }
+.grid > .card > .card-body { flex: 1; display: flex; flex-direction: column; }
+.grid > .card > .card-body > .btn:last-child { margin-top: auto; align-self: flex-start; }
 
 .grid { display: grid; gap: 1rem; }
 /* min() so a 310px track cannot overflow a narrower card on a small phone */
@@ -445,7 +470,10 @@ hr { border: 0; border-top: 1px solid var(--line-strong); margin: 1.4rem 0; }
 
 /* ----------------------------------------------------------------- forms */
 
-.field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.85rem; }
+.field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.85rem;
+  max-width: var(--measure); }
+/* a button that is a field's control keeps its own width */
+.field > .btn { align-self: flex-start; }
 .field-hint { font-size: 0.75rem; color: var(--ink-faint); }
 
 .input {
@@ -474,13 +502,16 @@ select.input { appearance: none; padding-right: 1.6rem;
   background-repeat: no-repeat;
 }
 select.input option { background: var(--bg-raised); color: var(--ink); }
-/* A cell in an editable table is borderless until it is touched. Its focus
+/* A cell in an editable table is a box of hairlines: with no edge at all, a
+   checklist of eighty questions showed nowhere to answer them. Its focus
    ring is drawn inside it, because the table's wrapper scrolls sideways and
    clips anything drawn outside a cell. */
 .input.cell { min-height: 1.875rem; padding: 0.2rem 0.4rem; font-size: 0.8125rem;
-  border-color: transparent; background: transparent; }
+  border-color: var(--line-strong); background-color: transparent; }
 .input.cell:hover { border-color: var(--line-control); }
-.input.cell:focus-visible { border-color: var(--brand); background: var(--bg-sunken);
+/* room for the arrow, which says the cell is a choice */
+select.input.cell { padding-right: 1.6rem; min-width: 5.5rem; }
+.input.cell:focus-visible { border-color: var(--brand); background-color: var(--bg-sunken);
   outline-offset: -2px; }
 .input.cell-narrow { max-width: 8rem; }
 /* the tick box; the .checks list below uses .checks > .check, so the two
@@ -489,8 +520,20 @@ select.input option { background: var(--bg-raised); color: var(--ink); }
   cursor: pointer; margin-bottom: 0.4rem; }
 .checkbox input { accent-color: var(--brand); width: 1.125rem; height: 1.125rem; }
 
-.field-row { display: flex; gap: 0.8rem; flex-wrap: wrap; }
-.field-row > .field { flex: 1 1 180px; margin-bottom: 0.85rem; min-width: 0; }
+/* Columns of one width, however many fields there are: as a wrapping flex row
+ * the field left over on the last line was stretched across the whole card.
+ * Each field takes three rows of the grid (its name, its control, its hint)
+ * so a name that runs to two lines does not push its box out of line. */
+.field-row {
+  display: grid; gap: 0 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+.field-row > .field { margin-bottom: 0.85rem; min-width: 0; max-width: none; }
+.field-row > .field:only-child { max-width: var(--measure); }
+@supports (grid-template-rows: subgrid) {
+  .field-row > .field { display: grid; grid-template-rows: subgrid; grid-row: span 3; gap: 0.3rem 0; }
+  .field-row > .field > .field-label { align-self: end; }
+}
 
 /* Buttons. The primary action is the filled one and the only thing on a page
  * that is the accent all over; a secondary action is outlined in neutral. */
@@ -523,7 +566,17 @@ select.input option { background: var(--bg-raised); color: var(--ink); }
 
 /* ---------------------------------------------------------------- tables */
 
-.table-wrap { overflow-x: auto; margin-bottom: 0.8rem; }
+/* A table wider than its card scrolls sideways, and a shade at the edge says
+   that there is more of it. The two covers move with the table, and at
+   either end one of them hides the shade, which does not move. */
+.table-wrap {
+  overflow-x: auto; margin-bottom: 0.8rem;
+  background:
+    linear-gradient(to right, var(--bg-raised) 40%, transparent) 0 0 / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--bg-raised) 40%, transparent) 100% 0 / 2rem 100% no-repeat local,
+    linear-gradient(to right, var(--line-strong), transparent) 0 0 / 0.75rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--line-strong), transparent) 100% 0 / 0.75rem 100% no-repeat scroll;
+}
 table.data {
   width: 100%; border-collapse: collapse; font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
@@ -532,8 +585,10 @@ table.data th {
   text-align: left; color: var(--ink-soft);
   padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line-strong);
   white-space: nowrap;
-  font-weight: 500; font-size: 0.75rem;
+  font-weight: 500; font-size: 0.75rem; vertical-align: bottom;
 }
+table.data th.long { white-space: normal; min-width: 7rem; }
+table.data td.word { white-space: nowrap; }
 table.data td {
   padding: 0.42rem 0.6rem; border-bottom: 1px solid var(--line);
   vertical-align: top;
@@ -576,7 +631,7 @@ table.data tr.row-ok td { background: var(--ok-bg); }
 .check-error { background: var(--bad-bg); border-color: transparent; }
 .check-warning { background: var(--warn-bg); border-color: transparent; }
 .check-info { background: var(--info-bg); border-color: transparent; }
-.check-text { min-width: 0; max-width: 78ch; }
+.check-text { min-width: 0; max-width: var(--measure); }
 .check-detail { grid-column: 2; color: var(--ink-faint); font-size: 0.8125rem; }
 .checks-clear {
   margin: 0; padding: 0.55rem 0.7rem; border-radius: var(--radius-sm); max-width: none;
@@ -595,7 +650,7 @@ table.data tr.row-ok {
 }
 /* A status badge on a tinted surface sat on two tints, where its text fell
    as low as 4.0:1; it is drawn on the raised colour there instead. */
-.check .badge, .callout .badge, .wizard-step.done .badge,
+.check .badge, .callout .badge, .wizard-step.done .badge, .chip.active .badge,
 table.data tr.row-bad .badge, table.data tr.row-warn .badge,
 table.data tr.row-info .badge, table.data tr.row-ok .badge {
   background: var(--bg-raised);
@@ -639,7 +694,7 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   gap: 0.5rem; font-size: 0.875rem; color: var(--ink); }
 
 .empty-state {
-  padding: 2rem 1rem; text-align: center; color: var(--ink-faint);
+  margin-bottom: 1rem; padding: 2rem 1rem; text-align: center; color: var(--ink-faint);
   border: 1px dashed var(--line-control); border-radius: var(--radius);
   background: var(--bg-sunken);
 }
@@ -688,7 +743,12 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   margin: 0 0 1rem; padding: 0.75rem; border: 1px solid var(--line);
   border-radius: var(--radius-sm); background: var(--viz-surface);
 }
-.figure svg { display: block; width: 100%; height: auto; max-width: 100%; }
+/* its own margin would undo the room given above to what follows these */
+.btn-row + .figure, .checks + .figure, .checks-clear + .figure, .table-foot + .figure { margin-top: 0.9rem; }
+/* --drawn is the width a chart was drawn for (figure() in gwt-charts): with
+   the row to itself one drawn for half of it had numbers 18 px high. */
+.figure svg { display: block; width: 100%; height: auto; margin: 0 auto;
+  max-width: min(100%, 1.3 * var(--drawn, 100rem)); }
 /* A map of boundaries is drawn as it is printed, light, whichever theme is
    on, because its fills and its labels are read against paper. In the dark
    theme it lies on the card as a sheet with a margin round it, not as a
@@ -857,6 +917,7 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   transition: background-color var(--ease), border-color var(--ease);
 }
 .upload-zone:hover { border-color: var(--ink-faint); background: var(--hover); }
+.upload-zone + .field, .upload-zone + .field-row { margin-top: 0.9rem; }
 /* a file held over it */
 .upload-zone.over { border-color: var(--brand); background: var(--brand-tint); }
 .upload-zone strong { display: block; font-family: var(--font); font-weight: 600;
@@ -876,7 +937,12 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
 .upload-zone.loaded strong { display: inline; margin: 0; font-family: var(--mono);
   font-weight: 500; font-size: 0.8125rem; }
 .upload-zone.loaded span { margin-left: auto; font-size: 0.75rem; }
-.upload.upload-loaded { display: flex; align-items: center; gap: 0.5rem; }
+.upload.upload-loaded { display: flex; align-items: center; gap: 0.5rem; container-type: inline-size; }
+/* in a column of a grid there is no room for the two on one line */
+@container (max-width: 30rem) {
+  .upload-zone.loaded { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .upload-zone.loaded span { grid-column: 2; margin-left: 0; }
+}
 .upload.upload-loaded .upload-zone { flex: 1; min-width: 0; }
 .upload-actions { flex: none; }
 
@@ -884,7 +950,9 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
 /* A wide figure beside a narrow one: size the columns to the figures' own
    aspect ratios so neither is stretched out of proportion. */
 .split-figure { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: start; }
-@media (max-width: 900px) {
+/* Below this each of a pair would have under 28rem, and the numbers of a
+   figure would show under 8 px: at 1,024 px they were 6 px high. */
+@media (max-width: 1250px) {
   .split, .split-figure { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -908,6 +976,38 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
 .dc-entry .img-slot { max-width: 22rem; }
 
 /* ------------------------------------------------------- narrow screens */
+
+/* A table that is filled in, or whose answer stands in its last columns, on
+ * a phone: a row is a block, each cell under its heading, on twelve columns
+ * (S.table's `stack`). The heading row is still there for a screen reader. */
+@media (max-width: 640px) {
+  table.data.stack, table.data.stack > tbody { display: block; }
+  table.data.stack > thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  table.data.stack > tbody > tr {
+    display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0.4rem 0.5rem;
+    padding: 0.7rem 0.6rem; border-bottom: 1px solid var(--line);
+  }
+  table.data.stack > tbody > tr:last-child { border-bottom: 0; }
+  table.data.stack > tbody > tr > td {
+    grid-column: span var(--span, 4); min-width: 0; padding: 0; border: 0; text-align: left;
+    background: none;
+  }
+  table.data.stack > tbody > tr > td.word { white-space: normal; }
+  table.data.stack > tbody > tr > td.empty { grid-column: 1 / -1; padding: 0.6rem; }
+  table.data.stack > tbody > tr > td[data-label]::before {
+    content: attr(data-label); display: block; color: var(--ink-soft); font-size: 0.75rem;
+  }
+  table.data.stack > tbody > tr > td.bare::before { content: none; }
+  table.data.stack > tbody > tr > td.bare.none { display: none; }
+  table.data.stack > tbody > tr > td.bare:first-child { font-weight: 600; }
+  table.data.stack .input { width: 100%; }
+  table.data.stack tr.row-bad { background: var(--bad-bg); }
+  table.data.stack tr.row-warn { background: var(--warn-bg); }
+  table.data.stack tr.row-info { background: var(--info-bg); }
+  table.data.stack tr.row-ok { background: var(--ok-bg); }
+}
 
 /* A phone. The shell stops being a grid: the page scrolls, and the top bar
  * is one row that stays at the top of it - the menu button, the project's
@@ -981,9 +1081,12 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   .figure-actions .btn, .img-slot-head .btn, .img-slot-meta .btn { min-height: 2rem; }
   .chip { min-height: 2.5rem; }
   /* a number, a date or a short choice takes half the row; a name the whole */
-  .field-row { gap: 0 0.6rem; }
-  .field-row > .field { flex: 1 1 100%; }
-  .field-row > .field.field-short { flex: 1 1 calc(50% - 0.3rem); }
+  .field-row { gap: 0 0.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field-row > .field { grid-column: 1 / -1; }
+  .field-row > .field.field-short { grid-column: auto; }
+  /* a table wider than the screen scrolls sideways; a sentence in it keeps a
+     readable width instead of standing its row up ten lines tall */
+  table.data td.long { min-width: 15rem; }
   .card-head { padding: 0.65rem 0.85rem; }
   .card-body { padding: 0.85rem; }
   .card-note { padding: 0.6rem 0.85rem 0; }
@@ -1002,6 +1105,7 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
   .app-main { max-width: none; padding: 0; overflow: visible; }
   .app-main > * { max-width: none; }
   .card { break-inside: avoid; box-shadow: none; border-color: #999; }
+  .table-wrap { background: none; }
   /* printing from the dark theme put white text on white paper: the page is
      forced back to ink on white whichever theme is on screen */
   body { background: #fff; color: #111; font-size: 11pt; }

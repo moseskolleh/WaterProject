@@ -12,11 +12,15 @@
     var w = 0;
     for (var i = 0; i < s.length; i++) {
       var c = s.charCodeAt(i);
-      /* i/l/j/t/f/r and punctuation are narrow; capitals and m/w are wide */
+      /* i/l/j/t/f/r and punctuation are narrow; capitals, digits and m/w are
+       * wide, and a per cent sign, a dash and an arrow the widest */
       if ('iljt.,:;\'`|!'.indexOf(s[i]) >= 0) w += 0.30;
       else if ('fr()[]{}/\\ '.indexOf(s[i]) >= 0) w += 0.38;
+      else if ('%\u2014\u2192'.indexOf(s[i]) >= 0) w += 1;
       else if ('mwMW@'.indexOf(s[i]) >= 0) w += 0.90;
+      else if (s[i] === '\u03A9') w += 0.75;
       else if (c >= 65 && c <= 90) w += 0.68;
+      else if ((c >= 48 && c <= 57) || '+=<>\u00D7\u00B1'.indexOf(s[i]) >= 0) w += 0.65;
       else w += 0.545;
     }
     return w * (size || 10);
@@ -75,19 +79,4 @@
       limit = placed[i].y - minGap;
     }
     return placed;
-  }
-
-  /* Black or white, whichever stays readable on `hex`. Used wherever a label
-   * is written straight onto a fill whose colour comes from the data. */
-  function readableInk(hex) {
-    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
-    if (!m) return '#FFFFFF';
-    var n = parseInt(m[1], 16);
-    function lin(v) {
-      var c = v / 255;
-      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    }
-    var L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) +
-      0.0722 * lin(n & 255);
-    return (L + 0.05) / 0.05 > 1.05 / (L + 0.05) ? '#12191A' : '#FFFFFF';
   }

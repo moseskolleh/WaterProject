@@ -80,7 +80,7 @@ _SHARED_TOKENS = """
   --radius: 10px;
   --radius-sm: 6px;
   --ease: 0.15s ease;
-  --measure: 60ch;
+  --measure: 48rem;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -210,7 +210,8 @@ hr { border-color: var(--line-strong) !important; }
   font-size: 1.125rem; letter-spacing: -0.005em; padding: 0.5rem 0 0.25rem;
 }
 [data-testid="stMain"] h4 { font-size: 1rem; }
-/* running text is capped near 72 characters */
+/* running text runs to a readable line and, in a wide window, nearly fills
+   the page; the browser app holds it to the same width */
 [data-testid="stMain"] [data-testid="stMarkdownContainer"] > p,
 [data-testid="stMain"] [data-testid="stMarkdownContainer"] li,
 [data-testid="stMain"] [data-testid="stCaptionContainer"] p {
@@ -290,6 +291,10 @@ div[data-testid="stMetric"] [data-testid="stMetricLabel"] p {
 [data-testid="stMetricValue"] > div {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* a headline value that is words, a material or an interval, may break */
+[class*="st-key-gw_words_"] [data-testid="stMetricValue"] > div {
+  white-space: normal; overflow: visible; text-overflow: clip;
+}
 [data-testid="stMetricDelta"] { font-size: 0.8125rem; }
 [data-testid="stExpander"] details {
   background: var(--bg-raised); border: 1px solid var(--line);
@@ -301,7 +306,9 @@ div[data-testid="stMetric"] [data-testid="stMetricLabel"] p {
 [data-testid="stDataFrame"], [data-testid="stTable"] {
   border-radius: var(--radius); overflow: hidden;
 }
-[data-testid="stAlert"] p { max-width: 72ch; }
+/* a cell that lists the layers of a sounding holds one to a line */
+[data-testid="stTable"] td [data-testid="stMarkdownContainer"] p { white-space: pre-line; }
+[data-testid="stAlert"] p { max-width: var(--measure); }
 /* an upload is one compact row: the button, or the file's name with the
    buttons that replace and remove it */
 [data-testid="stFileUploaderDropzone"] {

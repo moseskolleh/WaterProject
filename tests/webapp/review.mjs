@@ -454,7 +454,7 @@ await withPage(async (page, base, consoleErrors) => {
     const bytes = await (await window.GWT.docx.roundSheet({ rounds: result })).build();
     const files = await window.GWT.support.unzip(bytes);
     const xml = new TextDecoder().decode(files['word/document.xml']);
-    return { text: await window.__docText(bytes), pages: (xml.match(/w:type="page"/g) || []).length,
+    return { text: await window.__docText(bytes), pages: (xml.match(/<w:pageBreakBefore\/>/g) || []).length,
       rounds: result.rounds.length };
   });
   check('a round sheet says a borehole nobody reported on is not known and due now',
@@ -667,6 +667,9 @@ await withPage(async (page, base, consoleErrors) => {
     const base = { style: app.config().style, site: app.store.get('site'), figures: [] };
     const log = { borehole_ref: 'KTL-01', total_depth_m: 70, status: 'Successful',
       intervals: [], water_strikes_m: [] };
+    // the same sheet with the time of day in its minutes, which gives no step
+    const unread = C.analysePumpingTest(Object.assign(JSON.parse(JSON.stringify(d.analysis.test)),
+      { steps: [], recovery_time_min: null, recovery_level_m: null, pumping_duration_min: null, flags: [] }));
     const text = async (builder) => window.__docText(await (await builder).build());
     const withQ = (pump) => {
       const test = JSON.parse(JSON.stringify(d.analysis.test));
@@ -681,6 +684,13 @@ await withPage(async (page, base, consoleErrors) => {
         Object.assign({ analysis: withQ() }, base))),
       noDischarge: await text(window.GWT.docx.completionReport(
         Object.assign({ analysis: d.analysis, log }, base))),
+      unread: await text(window.GWT.docx.pumpingReport(Object.assign({ analysis: unread }, base))),
+      unreadCompletion: await text(window.GWT.docx.completionReport(
+        Object.assign({ analysis: unread, log }, base))),
+      unreadGate: C.assessReadiness({ pump_analysis: unread }, 'pumping').unmet
+        .find((r) => r.key === 'pumping_measured').detail,
+      phrases: ['drawn', 'advice', 'results'].map((id) => C.phrase('pumping.no_readings_' + id))
+        .concat(C.phrase('pumping.no_readings_summary', { reason: C.phrase('pumping.no_readings_pending') })),
       // rates on the sheet, and a pump set too shallow to leave any drawdown
       shallowPump: await text(window.GWT.docx.completionReport(
         Object.assign({ analysis: withQ(20), log }, base))),
@@ -704,6 +714,15 @@ await withPage(async (page, base, consoleErrors) => {
   check('pumping report: a step left out of the fit keeps the sheet\'s number',
     /Well efficiency\n2\n2\.20\n[^\n]*\n[^\n]*\n[^\n]*\n3\n3\.00\n/.test(kuntoloDocs.stepped),
     (kuntoloDocs.stepped.match(/Well efficiency(\n[^\n]*){12}/) || [''])[0]);
+  // "The drawdown and recovery curves are plotted from the readings as
+  // recorded", and a discharge the sheet records was asked for
+  check('a sheet with no reading: the reports say there is no curve, and why',
+    [0, 3].every((i) => kuntoloDocs.unread.includes(kuntoloDocs.phrases[i])) &&
+    kuntoloDocs.unread.includes('Transmissivity: pending (no pumping readings were read from the sheet).') &&
+    !/plotted from the readings|discharge not recorded/.test(kuntoloDocs.unread) &&
+    kuntoloDocs.unreadCompletion.includes(kuntoloDocs.phrases[1]) &&
+    !kuntoloDocs.unreadCompletion.includes('discharge must be supplied') &&
+    kuntoloDocs.unreadGate === kuntoloDocs.phrases[2], JSON.stringify([kuntoloDocs.unreadGate, kuntoloDocs.phrases]));
   check('completion: a discharge is asked for only when the sheet has none',
     kuntoloDocs.noDischarge.includes('The pumping test discharge must be supplied') &&
     !kuntoloDocs.shallowPump.includes('The pumping test discharge must be supplied'),
@@ -930,6 +949,10 @@ await withPage(async (page, base, consoleErrors) => {
     /Bullom Group/.test(geologyNote) && geophysical.includes(geologyNote) &&
     !geophysical.includes('crystalline basement complex'),
     geologyNote.slice(0, 240));
+  check('geophysical: on sand and gravel the survey does not look for bedrock',
+    geophysical.includes('how thick the saturated sands and gravels are. No resistivity') &&
+    !/whether water bearing fractures|stop in fresh rock/.test(geophysical),
+    (geophysical.match(/electrode configuration.{0,200}/) || [''])[0]);
 
   // --- the browser report says what the Python report says ------------------
   // The sounding blocks, the scorecard, the annex and the array are written
@@ -1119,7 +1142,7 @@ await withPage(async (page, base, consoleErrors) => {
   // --- a ranking that is cut short says so -----------------------------------
   // The coverage table is read to decide where to drill next, and it is sorted
   // worst first, so the rows that fall off the end are the ones already doing
-  // worst. Showing 60 of 166 without a word looks like the whole country. The
+  // worst. Showing 60 of 207 without a word looks like the whole country. The
   // same goes for the inventory it is built from: a record with no coordinates
   // is rightly dropped, but an export half full of them and a complete one
   // otherwise produce the same page.
@@ -1142,6 +1165,10 @@ await withPage(async (page, base, consoleErrors) => {
       { lat_deg: 6.9, lon_deg: -14.2, status_clean: 'Functional',
         report_date: '2019-01-01' },
     ];
+    /* and one on a piece of ground in Port Loko that is in no chiefdom of
+     * today, which was counted under a name no row of the ranking has */
+    offshore.push({ lat_deg: 8.8568, lon_deg: -12.8662, status_clean: 'Functional',
+      report_date: '2019-01-01' });
     /* one row with no position and one that is not a record at all */
     const skipped = [];
     app.derived.waterPoints = C.parseWpdxRecords(
@@ -1154,6 +1181,18 @@ await withPage(async (page, base, consoleErrors) => {
     await new Promise((r) => setTimeout(r, 400));
 
     const host = document.querySelector('#page-host');
+    const polys = C.loadPolygons();
+    const byChiefdom = C.chiefdomPopulation().population;
+    const left = C.countPointsByChiefdom(app.derived.waterPoints, polys, byChiefdom).unassigned;
+    const counted = C.chiefdomCoverageRows(byChiefdom, C.countPointsByChiefdom(
+      app.derived.waterPoints, polys, byChiefdom).counts, C.loadChiefdomDistrict())
+      .reduce((n, row) => n + row.water_points, 0);
+    const says = {
+      unplaced: C.phrase('coverage.unplaced_chiefdom', { points: String(left.length), n: left.length }),
+      ground: C.phrase('coverage.boundaries') + ' ' + C.phrase('coverage.chiefdoms_counted'),
+      piece: left.some((wp) => wp.lat === 8.8568),
+      everyPoint: counted + left.length === app.derived.waterPoints.length,
+    };
     const shown = host.querySelectorAll('table.data tbody tr').length;
     let exported = null;
     const realDownload = window.GWT.support.download;
@@ -1167,6 +1206,7 @@ await withPage(async (page, base, consoleErrors) => {
 
     return {
       text: host.textContent,
+      says,
       shown,
       buttons: buttons.length,
       exported,
@@ -1187,9 +1227,11 @@ await withPage(async (page, base, consoleErrors) => {
   // to rank worse than the data supports. Streamlit has always said how many
   // went; this page ranked the country without them and said nothing.
   check('coverage: the ranking says how many points it left out of every area',
-    /fell outside every chiefdom polygon/.test(coverage.text) &&
-    /not counted in any area above/.test(coverage.text),
-    coverage.text.slice(0, 400));
+    coverage.text.includes(coverage.says.unplaced) && coverage.says.piece && coverage.says.everyPoint,
+    JSON.stringify(coverage.says) + coverage.text.slice(0, 400));
+  check('coverage: the page says which boundaries it counts by, and what the census has no row for',
+    coverage.text.includes(coverage.says.ground) && !/boundary review/.test(coverage.text),
+    coverage.says.ground);
 
   check('coverage: the inventory says what it could not place',
     coverage.skippedCodes.includes('water_point_unplaced') &&
@@ -1360,11 +1402,11 @@ await withPage(async (page, base, consoleErrors) => {
     const saved = JSON.parse(JSON.stringify(app.store.get('site')));
     const out = [];
     const cases = [
-      { district: 'Karene', lat: 9.4967, lon: -12.2405, name: 'Karene district' },
-      { district: 'Falaba', lat: 9.85, lon: -11.3, name: 'Falaba district' },
-      { district: 'Western Area', lat: 8.35, lon: -13.1, name: 'Western Area Rural district' },
-      { district: 'Port Loko District', lat: 8.77, lon: -12.79, name: 'Port Loko district' },
-      { district: 'Karene', lat: null, lon: null, name: 'Karene district' },
+      { district: 'Karene', lat: 9.4967, lon: -12.2405, name: 'Karene District' },
+      { district: 'Falaba', lat: 9.85, lon: -11.3, name: 'Falaba District' },
+      { district: 'Western Area', lat: 8.35, lon: -13.1, name: 'Western Area Rural District' },
+      { district: 'Port Loko District', lat: 8.77, lon: -12.79, name: 'Port Loko District' },
+      { district: 'Karene', lat: null, lon: null, name: 'Karene District' },
       { district: 'Western Area', lat: null, lon: null, name: 'Western Area' },
     ];
     const realMap = charts.siteMap, realDoc = docx.supervisionReport;
@@ -1377,14 +1419,13 @@ await withPage(async (page, base, consoleErrors) => {
           utm_zone: utm ? utm.zone : null }));
         let svg = null;
         charts.siteMap = function (spec) { svg = realMap(spec); return svg; };
-        docx.supervisionReport = async () => ({ save: async () => {} });
+        docx.supervisionReport = async () => ({ build: async () => new Uint8Array() });
         await app.buildReport('supervision');
-        const fills = svg ? [...svg.querySelectorAll('path')]
-          .map((p) => (p.getAttribute('fill') || '').toUpperCase()) : [];
-        const texts = svg ? [...svg.querySelectorAll('text')].map((t) => t.textContent) : [];
+        const read = (attr) => svg ? [...svg.querySelectorAll('[' + attr + ']')]
+          .map((n) => n.getAttribute(attr)) : [];
         out.push({ case: c.district + (c.lat === null ? ' (no position)' : ''),
-          expected: c.name, lit: fills.filter((f) => f === '#CFE0D6').length,
-          legend: texts.filter((t) => / district$|^Western Area$/.test(t)) });
+          expected: c.name, lit: read('data-home'),
+          legend: read('data-key').filter((t) => / District$|^Western Area$/.test(t)) });
       }
     } finally {
       charts.siteMap = realMap;
@@ -1394,7 +1435,8 @@ await withPage(async (page, base, consoleErrors) => {
     return out;
   });
   check('locator: the district the key names is lit on the map',
-    locators.every((l) => l.lit > 0 && l.legend.includes(l.expected)),
+    locators.every((l) => l.lit.length > 0 && l.legend.includes(l.expected) &&
+      l.lit.every((name) => l.expected.startsWith(name) || name.startsWith(l.expected))),
     JSON.stringify(locators));
 
   // A pair of degrees in the site's easting and northing fields was taken at
@@ -1474,7 +1516,7 @@ await withPage(async (page, base, consoleErrors) => {
     const real = { geophysicalReport: docx.geophysicalReport,
       supervisionReport: docx.supervisionReport };
     Object.keys(real).forEach((name) => {
-      docx[name] = async (ctx) => { captured.push(ctx); return { save: async () => {} }; };
+      docx[name] = async (ctx) => { captured.push(ctx); return { build: async () => new Uint8Array() }; };
     });
     try {
       await Promise.all([app.buildReport('geophysical'), app.buildReport('supervision')]);
@@ -1516,6 +1558,44 @@ await withPage(async (page, base, consoleErrors) => {
     !light(printed.onScreen) && printed.backOnScreen === printed.onScreen,
     JSON.stringify({ documents: printed.documents, figures: printed.corners.length,
       dark: darkFigures, onScreen: printed.onScreen, back: printed.backOnScreen }));
+
+  /* --- the borehole sheet names its hole, and shows its pump, in both reports --
+   *
+   * Both drilling reports used to be handed a drawing with no name on it, no
+   * client and no contractor, and with a handpump over the hole whatever pump
+   * was recorded at the handover. */
+  const sheets = await page.evaluate(async () => {
+    const app = window.GWT.app, charts = window.GWT.charts, docx = window.GWT.docx;
+    await app.loadSample('dr_timbo');
+    app.store.set('handover.pumpType', 'Grundfos SQFlex submersible');
+    const real = { completionReport: docx.completionReport, handoverReport: docx.handoverReport };
+    const draw = charts.boreholeDesign, drawn = {};
+    let report = '';
+    charts.boreholeDesign = (design, log, options) => {
+      const svg = draw(design, log, options);
+      drawn[report] = { title: options.title, pairs: Object.fromEntries(options.header_pairs),
+        words: svg.textContent.replace(/\s+/g, ' ') };
+      return svg;
+    };
+    Object.keys(real).forEach((name) => { docx[name] = async () => ({ build: async () => new Uint8Array() }); });
+    try {
+      for (report of ['completion', 'handover']) await app.buildReport(report);
+    } finally {
+      Object.assign(docx, real);
+      charts.boreholeDesign = draw;
+      app.store.set('handover.pumpType', '');
+    }
+    return drawn;
+  });
+  for (const report of ['completion', 'handover']) {
+    const sheet = sheets[report] || { pairs: {}, words: '' };
+    check(`the borehole sheet in the ${report} report names the hole, its client and its contractor, ` +
+      'and shows the pump on record',
+      sheet.title === "Borehole design - Dr. Timbo's Residence (BH-1)" &&
+      sheet.pairs.Client === 'Dr. Timbo' && /^WiNGiN/.test(sheet.pairs.Contractor) &&
+      sheet.words.includes('rising main and pump') && !sheet.words.includes('handpump'),
+      JSON.stringify(sheet));
+  }
 
   // --- a document anyone can check (PLAN.md step 8.1) ------------------------
   // The pumping report as the user gets it, through buildReport: it carries

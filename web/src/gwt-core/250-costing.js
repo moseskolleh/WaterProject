@@ -104,6 +104,39 @@
   /** @param {number} depthM */
   function defaultCrewDays(depthM) { return Math.ceil(depthM / 25.0) + 4; }
 
+  /** The overburden to split the drilling at, and the sentence saying why
+   * (overburden_basis in costing/model.py): the drilling log first, because
+   * the driller saw where the rock starts, then the depth to basement of the
+   * sounding ranked first. Null leaves the split to the rule of thumb. No more
+   * of the hole than it has is overburden, and the sentence says so.
+   * @param {DrillingLog|null} [log]
+   * @param {Rec|null} [interpretation]
+   * @param {number|null} [totalDepthM] the hole that is priced
+   * @returns {{depth: number, text: string}|null}
+   */
+  function overburdenBasis(log, interpretation, totalDepthM) {
+    var read = log ? overburdenThicknessM(log.intervals || []) : null;
+    var hole = isFiniteNum(totalDepthM) ? Number(totalDepthM) : Infinity;
+    if (read) {
+      var over = read.depth;
+      if (read.reachesRock && over >= hole) {
+        return { depth: hole, text: phrase('costing.split_log_deep', { over: over, depth: hole }) };
+      }
+      if (read.reachesRock) return { depth: over, text: phrase('costing.split_log', { over: over }) };
+      if (hole !== Infinity && over < hole) {
+        return { depth: over, text: phrase('costing.split_log_short', { over: over }) };
+      }
+      return { depth: Math.min(over, hole),
+        text: phrase('costing.split_log_no_rock', { over: Math.min(over, hole) }) };
+    }
+    var basement = interpretation ? interpretation.depth_to_basement_m : null;
+    if (basement === null || basement === undefined) return null;
+    if (basement >= hole) {
+      return { depth: hole, text: phrase('costing.split_sounding_deep', { over: basement, depth: hole }) };
+    }
+    return { depth: basement, text: phrase('costing.split_sounding', { over: basement }) };
+  }
+
   /** Volume of the borehole/casing annulus; the allowance covers washout and
    * placement losses (1.3 is common for gravel pack ordering).
    * @param {number} boreholeDiameterIn
@@ -145,8 +178,22 @@
   /* bags of cement for a grout seal over sealM of annulus: about 20 bags per
    * cubic metre, never fewer than four */
   function cementBagsForSeal(boreholeIn, casingIn, sealM) {
-    var volume = annulusVolumeM3(boreholeIn, casingIn, sealM);
-    return Math.max(4.0, Math.ceil(volume * 20.0));
+    return cementBags(annulusVolumeM3(boreholeIn, casingIn, sealM));
+  }
+
+  function cementBags(volumeM3) { return Math.max(4.0, Math.ceil(volumeM3 * 20.0)); }
+
+  /* The annulus the drawn seal fills, at each diameter the hole was drilled
+   * at: a hole of 10 inches to 20 m over 6.5 inches used to be priced for
+   * the cement of a 6.5 inch one (costing/model.py _seal_volume_m3). */
+  function sealVolumeM3(design) {
+    var seal = design.sanitary_seal;
+    var sections = (design.drilled_sections || []).length ? design.drilled_sections
+      : [[0.0, design.total_depth_m, design.borehole_diameter_in]];
+    return sections.reduce(function (sum, row) {
+      return sum + annulusVolumeM3(row[2], design.casing_diameter_in,
+        Math.min(seal[1], row[1]) - Math.max(seal[0], row[0]));
+    }, 0.0);
   }
 
   /** @param {Rec} inputs what costingInputs returns */
@@ -227,10 +274,7 @@
       casing_diameter_in: design.casing_diameter_in,
       gravel_interval_m: packed
         ? Math.max(0.0, design.gravel_pack[1] - design.gravel_pack[0]) : 0.0,
-      cement_bags: cementBagsForSeal(
-        design.borehole_diameter_in, design.casing_diameter_in,
-        Math.max(0.0, design.sanitary_seal[1] - design.sanitary_seal[0])
-      ),
+      cement_bags: cementBags(sealVolumeM3(design)),
       mobilisation_distance_km: opts.mobilisationDistanceKm || 0.0,
       rising_main_material: upgraded ? String(choice.material || '') : '',
       rising_main_m: upgraded && design.pump_intake_m !== undefined

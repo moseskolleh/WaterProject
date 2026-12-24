@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from groundwater.depth_spine.kept import same_place
 from groundwater.design import draw_borehole_design
 from groundwater.reporting.completion import (
     build_completion_report,
@@ -15,14 +16,18 @@ from groundwater.utils import fmt_num
 from shared import (
     app_config,
     choose_input,
+    design_changed,
     figure,
     issue_for,
     offer_document,
     offer_download,
-    page_design,
+    project_design,
     parse_source,
+    plain,
     report_gate,
     show_flags,
+    spine_decisions,
+    take_log,
     workdir,
     _working,
 )
@@ -36,14 +41,15 @@ def _show_rising_main(design) -> None:
     if not choice:
         return
     st.subheader("Rising main")
-    c1, c2 = st.columns(2)
-    c1.metric(
+    # free to break: the values are words, and were cut to "galvanise..."
+    main, inspection = st.container(key="gw_words_rising_main").columns(2)
+    main.metric(
         "Rising main", choice["material"],
         help=("In place of the " + choice["standard"] + " one the handpump line "
               "includes." if choice["upgraded"]
               else "The one the handpump line includes."),
     )
-    c2.metric("Rising main inspection", f"every {choice['inspection_months']:g} months")
+    inspection.metric("Rising main inspection", f"every {choice['inspection_months']:g} months")
     # aggressive water, or water nobody has analysed, is a warning
     box = st.info if choice["chemistry"] == "not_aggressive" else st.warning
     box(choice["statement"])
@@ -57,6 +63,43 @@ def _show_rising_main(design) -> None:
     else:
         st.caption("Load or change the sample on the Water quality page and "
                    "the design follows it.")
+
+
+def _offer_report(log, design) -> None:
+    """The completion report: the document the client is handed for the
+    borehole itself. Until this page offered it, it was the one report the
+    desktop app could not produce - it had to be written from a script."""
+    st.subheader("Borehole completion report")
+    construction = "" if design is None else (
+        "the as-built construction, " if design.as_built else "the construction design, ")
+    st.caption(
+        "Introduction, methodology, the drilling record, the borehole log "
+        f"table, {construction}the pumping test, the "
+        "installation, the water quality summary and the recommendations."
+        + ("" if design is not None else
+           " The construction is left out: no design is made of this hole.")
+    )
+    _completion_gate = report_gate("completion")
+    if st.button("Build borehole completion report",
+                 key="build_completion_report"):
+        with _working("Building the borehole completion report..."):
+            report_path = build_completion_report(
+                CompletionReportInputs(
+                    log=log,
+                    design=design,
+                    pumping=st.session_state.get("pump_analysis"),
+                    quality=st.session_state.get("wq_assessment"),
+                    pump_type=st.session_state.get("ho_pump_type") or "",
+                    figures_dir=workdir(),
+                    readiness=_completion_gate,
+                    decisions=spine_decisions(),
+                ),
+                workdir() / "Borehole_Completion_Report.docx",
+                app_config(),
+                issue=issue_for("completion"),
+            )
+        offer_document(report_path,
+                       "Download borehole completion report (.docx)")
 
 
 def render() -> None:
@@ -80,74 +123,62 @@ def render() -> None:
     _test_swl = (
         _design_analysis.test.static_water_level_m if _design_analysis else None
     )
+    # read before the box is drawn: another hole's log takes the level typed
+    # for the last one out of it
+    log = parse_source("log", path)[0] if path is not None else None
+    if log is not None:
+        take_log(log)
+        if not same_place(st.session_state, log):
+            # the sidebar is drawn already, with the last hole's site details
+            st.rerun()
     # The box shows the level the design uses: the test's, unless the analyst
     # typed another. It was prefilled only when the widget had never run, so
     # opening the app before loading a test left it at 0.0 under a caption
     # saying "Prefilled from the pumping test" while the design used the
     # test's level. shared.refresh_derived fills it in before any page runs,
     # because the test can change while this page is not on screen.
-    swl_input = st.number_input("Static water level (m)", min_value=0.0, step=0.1,
-                                key="design_swl")
+    st.number_input("Static water level (m)", min_value=0.0, step=0.1, key="design_swl",
+                    on_change=design_changed)
     if _test_swl is not None:
         st.caption(
             f"Prefilled from the pumping test on this project "
             f"({fmt_num(_test_swl)} m). Type over it to design against another level."
         )
-    log = parse_source("log", path)[0] if path is not None else None
-    # while a log is selected here, the stored design is this page's and
-    # follows the pumping test as this page would (shared.refresh_derived)
-    st.session_state["_design_follows_page"] = log is not None
     if log is not None:
         show_flags(log.flags)
-        design = page_design(log, _design_analysis, swl_input)
+        try:
+            design = project_design(log, _design_analysis)
+        except ValueError as exc:
+            st.session_state.pop("borehole_design", None)
+            st.error(plain(f"No design can be made from this drilling log. {exc}"))
+            # the hole has been drilled all the same, and its record is reported
+            _offer_report(log, None)
+            return
         st.session_state.borehole_design = design
-        st.session_state.drilling_log = log
-        col_table, col_draw = st.columns([2, 3])
+        # the annulus rule and the pump-intake checks are on the design
+        # itself now, so the report and the browser app see them too
+        show_flags(design.flags)
+        # The drawing across the whole page: it is a sheet of a drilling
+        # report, and in half the page its words could not be read
+        drawing = figure(
+            draw_borehole_design, design, log,
+            title=("As-built borehole record" if design.as_built else "Borehole design")
+            + f" - {log.site.community or 'site'}",
+            pump_type=st.session_state.get("ho_pump_type") or "",
+            file_name="design.png",
+        )
+        st.image(str(drawing))
+        offer_download(drawing, "Download design drawing (.png)")
+        col_table, col_basis = st.columns([2, 3])
         with col_table:
             st.table(design.summary_rows())
-            # the annulus rule and the pump-intake checks are on the design
-            # itself now, so the report and the browser app see them too
-            show_flags(design.flags)
-            _show_rising_main(design)
-        with col_draw:
-            drawing = figure(
-                draw_borehole_design, design, log,
-                title=("As-built borehole record" if design.as_built else "Borehole design")
-                + f" - {log.site.community or 'site'}",
-                file_name="design.png",
-            )
-            st.image(str(drawing))
-            offer_download(drawing, "Download design drawing (.png)")
+        with col_basis:
+            st.caption(plain(design.construction_note))
+            st.markdown("**Design basis**")
+            st.markdown("\n".join(f"- {plain(line)}" for line in design.design_basis))
+        _show_rising_main(design)
         st.info(
             "The Costing & BoQ page can price this design: casing, screen, "
             "gravel and rising main quantities carry over automatically."
         )
-
-        # The completion report is the document the client is handed for the
-        # borehole itself, and until now it was the one report the desktop app
-        # could not produce - it had to be written from a script.
-        st.subheader("Borehole completion report")
-        st.caption(
-            "Introduction, methodology, the drilling record, the borehole log "
-            "table, the as-built construction, the pumping test, the "
-            "installation, the water quality summary and the recommendations."
-        )
-        _completion_gate = report_gate("completion")
-        if st.button("Build borehole completion report",
-                     key="build_completion_report"):
-          with _working("Building the borehole completion report..."):
-            report_path = build_completion_report(
-                CompletionReportInputs(
-                    log=log,
-                    design=design,
-                    pumping=st.session_state.get("pump_analysis"),
-                    quality=st.session_state.get("wq_assessment"),
-                    figures_dir=workdir(),
-                    readiness=_completion_gate,
-                ),
-                workdir() / "Borehole_Completion_Report.docx",
-                app_config(),
-                issue=issue_for("completion"),
-            )
-          offer_document(report_path,
-                         "Download borehole completion report (.docx)")
+        _offer_report(log, design)

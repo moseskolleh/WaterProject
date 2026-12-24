@@ -1,10 +1,12 @@
 # What the VES reader, the inversion and the interpretation say about a
 # sounding, in the words both engines write: the reader's flags
 # (groundwater/ingestion/ves.py and the VES sheet reader in gwt-core.js), the
-# inversion's refusals (groundwater/ves/inversion.py and invertSounding) and
-# the interpretation's words for a resistive cover and for a water-bearing
-# layer the sounding does not see (groundwater/ves/interpret.py and
-# interpretModel). The template rules are in src/groundwater/text.py;
+# inversion's refusals (groundwater/ves/inversion.py and invertSounding), the
+# interpretation's words for a resistive cover and for a water-bearing layer
+# the sounding does not see (groundwater/ves/interpret.py and interpretModel),
+# and the words of the section through the soundings and of the column beside
+# a layered model (groundwater/ves/plots.py, geoelectricSectionGeometry and
+# the browser's charts). The template rules are in src/groundwater/text.py;
 # CONTRIBUTING.md says how to add an entry.
 
 nonpositive_spacing: >-
@@ -64,3 +66,22 @@ vadose_layers: >-
   {n:plural:starts|start} within the top {vadose:num} m, which are taken as
   unsaturated, and the sounding resolves only {doi:num} m, so
   {n:plural:it is not counted as a water zone|they are not counted as water zones}.
+
+inferred_contact: Inferred contact
+
+open_contact: Contact not traced further
+
+not_resolved: Not resolved, below the depth of investigation
+
+column_heading: Read as
+
+section_caption: >-
+  Interpreted geoelectric section along the traverse, with the soundings at
+  their surveyed spacing rather than evenly spaced. Each column is drawn to
+  the depth of investigation of its own sounding and carries the symbols of
+  the ground its layers are read as; the numbers and the coloured strip on its
+  edge are the resistivity of each layer in ohm-m. The dashed lines are
+  inferred contacts between neighbouring soundings within reach of each other,
+  with a pale fill where both read the same ground: an interpretation, not a
+  measured contact. A contact that closes half way between two soundings, or
+  ends in a question mark, was found under only one of them.

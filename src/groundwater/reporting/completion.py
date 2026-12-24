@@ -19,7 +19,7 @@ from ..config import Config
 from ..verification import Issue
 from ..decisions import pump_decision, yield_decision
 from ..design.designer import BoreholeDesign
-from ..design.drawing import draw_borehole_design
+from ..design.drawing import draw_borehole_design, sheet_heading
 from ..hydraulics.analysis import PumpingTestAnalysis
 from ..hydraulics.analysis import METHOD_LABELS, test_type_text
 from ..hydraulics.plots import plot_diagnostic, plot_test_overview
@@ -31,7 +31,8 @@ from ..quality.assess import (
     suitability_sentence,
     unquantified_text,
 )
-from ..utils import fmt_num, safe_slug
+from ..text import phrase
+from ..utils import and_join, fmt_num, safe_slug
 from .citations import GLOSSARY, references_for
 from .docx_utils import ReportBuilder
 from ..quality.standards import PROVISIONAL_NATIONAL_NOTE
@@ -57,6 +58,10 @@ class CompletionReportInputs:
     #: certifiable the cover says so; when it is absent nothing is
     #: stamped, so an existing caller is unaffected.
     readiness: Any = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
 
 
 def _breached_limit(r) -> str:
@@ -89,6 +94,11 @@ def _pump_intake(inputs: CompletionReportInputs):
     return yr.pump_installation_depth_m if yr else None
 
 
+def _intake_by(inputs: CompletionReportInputs) -> str:
+    """What set that depth where the yield recommendation did not."""
+    return inputs.design.pump_intake_by if inputs.design is not None else ""
+
+
 def _decisions(inputs: CompletionReportInputs, config: Config) -> list:
     """The safe yield and the pump intake this report prints, each with its
     band (PLAN.md step 3.6); the intake is the design's where it has one."""
@@ -96,7 +106,7 @@ def _decisions(inputs: CompletionReportInputs, config: Config) -> list:
     if analysis is None:
         return []
     return [d for d in (yield_decision(analysis, config.pumping),
-                        pump_decision(analysis, _pump_intake(inputs), "design")) if d]
+                        pump_decision(analysis, _pump_intake(inputs), _intake_by(inputs) or "given")) if d]
 
 
 def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[str]]:
@@ -108,10 +118,9 @@ def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[
     quality = inputs.quality
     status = (log.status or "").strip()
 
-    bits = [
-        ("This report documents the drilling, construction and testing of the "
-        f"borehole at {community}.")
-    ]
+    covered = and_join(["drilling", *(["construction"] if inputs.design else []),
+                        *(["testing"] if analysis else [])])
+    bits = [f"This report documents the {covered} of the borehole at {community}."]
     if log.total_depth_m:
         s = f"The borehole was drilled to {fmt_num(log.total_depth_m)} m"
         if log.drilling_method:
@@ -121,15 +130,20 @@ def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[
         bits.append(s + ".")
     if yr is not None and yr.safe_yield_m3_per_h:
         bits.append(
-            f"The recommended safe yield is {fmt_num(yr.safe_yield_m3_per_h)} m3/h "
-            f"with the pump intake at {fmt_num(_pump_intake(inputs))} m "
-            "below the top of the casing."
+            f"The recommended safe yield is {fmt_num(yr.safe_yield_m3_per_h)} m3/h"
+            + (", " + phrase("design.intake_summary", rec=yr.pump_installation_depth_m,
+                             intake=_pump_intake(inputs))
+               if _intake_by(inputs) == "analyst" else
+               f" with the pump intake at {fmt_num(_pump_intake(inputs))} m "
+               "below the top of the casing.")
         )
         # The pumping report carried the "treat as indicative" basis and its
         # warnings; this one printed the same yield without them, and the
         # handover certificate followed it.
         if yr.is_indicative:
             bits.append(yr.confidence_text)
+    elif analysis is not None and not analysis.test.steps:
+        bits.append(phrase("pumping.no_readings_results"))
     elif analysis is not None and not analysis.test.has_discharge:
         bits.append(
             "The pumping test discharge is pending, so the yield figures are not "
@@ -182,22 +196,26 @@ def _record_span(record) -> str:
             f"to {last // 60:02d}:{last % 60:02d}).")
 
 
+def _depth_text(log) -> str:
+    return fmt_num(log.total_depth_m) + " m" if log.total_depth_m else "not recorded"
+
+
 def _construction_works(design) -> list[str]:
     """The casing and annulus bullets, worded from what the design places.
 
     "Gravel packing of the annulus." was listed as work done beside a design
     that places no pack in a 19 mm annulus, and a string the rules generated
     was listed as installed although the log records no casing. The fill
-    comes from the design, and the casing is "as designed" unless the log
-    records the screens as installed.
+    comes from the design, and the casing is "as designed" unless the screens
+    are the ones the log records as installed; where it records others, it is
+    said which.
     """
     done = "" if design.as_built else ", as designed"
     works = [
         "Supply and installation of casings (plain and screen)"
         + (", with the screens recorded as installed on the drilling log."
            if design.as_built
-           else " as designed in section 5; the drilling log records no casing "
-           "string as installed.")
+           else f" as designed in section 5; {design.log_record}.")
     ]
     if design.annular_fill == "gravel pack":
         works.append(f"Gravel packing of the annulus{done}.")
@@ -308,7 +326,7 @@ def build_completion_report(
     rb.header_block_table(
         [
             ("Contractor", site.contractor or ""), ("Client", site.client),
-            ("Location", site.community), ("Depth of borehole", fmt_num(log.total_depth_m) + " m"),
+            ("Location", site.community), ("Depth of borehole", _depth_text(log)),
             ("Start date", log.start_date), ("Completion date", log.completion_date),
             ("Drilling method", log.drilling_method), ("BH status", log.status),
         ]
@@ -350,20 +368,13 @@ def build_completion_report(
         rb.heading("5. Borehole Construction" + ("" if design.as_built else " Design"), 1)
         design_fig = figures / f"borehole_design_{slug}.png"
         draw_borehole_design(
-            inputs.design, log, path=design_fig, style=config.style,
-            # named for what it is, as the header under it and the browser
-            # drawing already were: an as-built drawing was titled a design
-            title=(("As-built borehole record" if design.as_built else "Borehole design")
-                   + f" - {site.community} ({log.borehole_ref})"),
-            header_pairs=[
-                ("Client", site.client), ("Contractor", site.contractor or ""),
-                ("Method", log.drilling_method), ("Status", log.status),
-            ],
+            inputs.design, log, path=design_fig, style=config.style, pump_type=inputs.pump_type,
+            **sheet_heading(design, log, site),
         )
         # The drilling template records the grout depth and, when the crew
         # fills it in, the screens installed; without those the drawing is a
-        # design the rules generated from the log, and it used to be
-        # captioned "as-built" all the same.
+        # design, of the rules or of the analyst who placed its screens, and
+        # it used to be captioned "as-built" all the same.
         rb.paragraph(design.construction_note, align="justify", italic=True)
         rb.table(
             [[k, v] for k, v in design.summary_rows()],
@@ -375,9 +386,13 @@ def build_completion_report(
             design_fig,
             ("As-built borehole record with lithology and construction columns."
              if design.as_built
-             else "Borehole construction design generated from the drilling log, "
-             "with lithology and construction columns."),
-            width_cm=13.5,
+             else "Borehole construction design"
+             + (", " + phrase("design.by_analyst") if design.placed_by == "analyst"
+                else " generated from the drilling log")
+             + ", with lithology and construction columns."),
+            # the width it is laid out at, which is what its lettering is
+            # sized for: at 13.5 cm the driller's words printed at 5 point
+            width_cm=16.0,
         )
         if design.design_basis:
             rb.paragraph("Design basis:", bold=True)
@@ -473,7 +488,7 @@ def build_completion_report(
         q = inputs.pumping.test.steps[-1].discharge_m3_per_h
     yr = inputs.pumping.yield_recommendation if inputs.pumping else None
     pairs = [
-        ("Borehole depth", fmt_num(log.total_depth_m) + " m"),
+        ("Borehole depth", _depth_text(log)),
         ("Borehole diameter", f'{inputs.design.borehole_diameter_in:g}"' if inputs.design else ""),
         ("Static water level", fmt_num(swl) + " m" if swl is not None else ""),
         ("Dynamic water level at the end of the test",
@@ -486,7 +501,7 @@ def build_completion_report(
         ("Pump setting during the test",
          fmt_num(inputs.pumping.test.pump_setting_m) + " m"
          if inputs.pumping and inputs.pumping.test.pump_setting_m else "not recorded"),
-        ("Recommended pump intake",
+        (inputs.design.pump_intake_label if inputs.design is not None else "Recommended pump intake",
          fmt_num(_pump_intake(inputs)) + " m below the top of the casing"
          if _pump_intake(inputs) else "pending"),
     ]
@@ -562,6 +577,8 @@ def build_completion_report(
             "The pump should rest for at least one hour in every pumping "
             "cycle and the pumping water level should be checked routinely."
         )
+    elif inputs.pumping is not None and not inputs.pumping.test.steps:
+        bullets.append(phrase("pumping.no_readings_advice"))
     elif inputs.pumping is not None and not inputs.pumping.test.has_discharge:
         bullets.append(
             "The pumping test discharge must be supplied so the yield "
@@ -586,6 +603,8 @@ def build_completion_report(
             "at least once a year."
         )
     rb.bullets(bullets)
+
+    rb.sign_off("completion", inputs.decisions, design=inputs.design, analysis=inputs.pumping)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("completion"))

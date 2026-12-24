@@ -1,143 +1,67 @@
 
   /* ------------------------------------------------------------ choropleth */
 
-  /* `spec.classes` is a fixed scale: [{kind, max_people_per_point, label,
-   * colour}], the table the Python engine reads too. Without one the classes
-   * were five quantiles recomputed from whatever was on this map, so the same
-   * chiefdom changed colour between the district view and the chiefdom view
-   * and neither key said what a colour meant. A map that cannot be compared
-   * with another map of the same country is not much of a map. */
+  /* One colour for each area. `spec`: `features`; `value` and `name`, each a
+   * function of a feature; `classes`, a fixed scale, the table the Python
+   * engine reads too; `borders`, those drawn over the colours; `credits`, the
+   * sources of the figures; `title` and `legendTitle`.
+   *
+   * The scale is fixed because it used to be five classes worked out from
+   * whatever was on the map: the same chiefdom changed colour between the
+   * district view and the chiefdom view, and neither key said what a colour
+   * meant. Every class is in the key, the two that are not on the ramp too,
+   * so that the darkest areas read as the worst case there is and not as the
+   * top of what this map happens to span. */
   function choropleth(spec) {
-    var features = spec.features || [];
-    var fixed = spec.classes && spec.classes.length ? spec.classes : null;
-    var values = features.map(spec.value).filter(function (v) {
-      return typeof v === 'number' && isFinite(v);
+    var features = spec.features || [], box = boxAround(features);
+    var borders = spec.borders || ['chiefdom', 'district'];
+    var sheet = mapSheet({
+      box: box, width: spec.width, title: spec.title, keyTitle: spec.legendTitle,
+      key: spec.classes.map(function (band) {
+        return { label: band.label, kind: 'area', colour: band.colour };
+      }).concat(keyForGround(box, borders, { thematic: true, roads: false, rivers: false })),
+      credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true, relief: false })),
     });
-    var breaks = spec.breaks || (fixed ? fixedBreaks(fixed)
-      : quantileBreaks(values, 5));
-    var pal = paperPalette();
-    /* One colour per class, sampled across the whole ramp. Slicing a fixed
-     * window off it gave fewer colours than classes as soon as the breaks
-     * were supplied rather than computed, and the top classes then shared a
-     * colour while the legend still listed them apart. */
-    var classes = breaks.length + 1;
-    var ramp = [];
-    if (fixed) {
-      ramp = fixed.filter(function (c) { return c.kind === 'class'; })
-        .map(function (c) { return c.colour; });
-    } else {
-      for (var c = 0; c < classes; c++) {
-        var t = classes === 1 ? 0.5 : c / (classes - 1);
-        ramp.push(pal.seq[Math.round(t * (pal.seq.length - 1))]);
-      }
-    }
-    var noSource = fixed ? classColour(fixed, 'no_source') : '#D8D4CB';
-    var noData = fixed ? classColour(fixed, 'no_data') : '#D8D4CB';
-
-    var legendItems = [];
-    if (spec.legend !== false && breaks.length) {
-      ramp.forEach(function (colour, i) {
-        var band = fixed ? fixed.filter(function (c) {
-          return c.kind === 'class';
-        })[i] : null;
-        var lo = i === 0 ? null : breaks[i - 1];
-        var hi = i < breaks.length ? breaks[i] : null;
-        legendItems.push({
-          colour: colour,
-          label: band ? band.label
-            : (lo === null ? 'under ' + S.sig(hi, 3)
-              : (hi === null ? S.sig(lo, 3) + ' and over'
-                : S.sig(lo, 3) + ' to ' + S.sig(hi, 3))),
-        });
-      });
-      /* An area with no functional source at all is the worst case, not a
-       * missing one - it ranks first by definition. Both were the same grey,
-       * so the areas most in need looked exactly like the areas nothing is
-       * known about. */
-      if (fixed && features.some(function (f) { return isNoSource(spec.value(f)); })) {
-        legendItems.push({ colour: noSource, label: classLabel(fixed, 'no_source') });
-      }
-      if (features.some(function (f) { return isNoData(spec.value(f)); })) {
-        legendItems.push({
-          colour: noData,
-          label: fixed ? classLabel(fixed, 'no_data') : 'no figure recorded',
-        });
-      }
-    }
-
-    var canvas = mapCanvas(spec, legendItems, features);
-    /* plot_coverage_choropleth paints sea and neighbouring land before the
-     * areas (regional.py:1170), as the portfolio map does. The browser's
-     * coverage map drew the country on blank paper, so the Atlantic and a
-     * country with no figures looked the same. */
-    clipToFrame(canvas);
-    seaAndNeighbours(canvas, spec.outline || [], MAP_LAND,
-      foreignLandFeatures(canvas.project.visibleBox()));
+    var map = sheet.frame;
+    map.drawGround();
     features.forEach(function (feature) {
-      var v = spec.value(feature);
-      var cls = classify(v, breaks);
-      var fill;
-      if (isNoData(v)) fill = noData;
-      else if (isNoSource(v)) fill = noSource;
-      else fill = ramp[Math.min(cls, ramp.length - 1)];
-      canvas.layer.appendChild(svgEl('path', {
-        d: geometryPath(feature.geometry, canvas.project),
-        'fill-rule': 'evenodd',
-        fill: fill,
-        stroke: canvas.palette.surface, 'stroke-width': 0.8,
-        'aria-label': (spec.name ? spec.name(feature) : '') +
-          (v === null || v === undefined ? '' : ': ' + S.sig(v, 3)),
-      }, [svgEl('title', {
-        text: (spec.name ? spec.name(feature) : '') +
-          (v === null || v === undefined ? '' : ': ' + S.sig(v, 3)),
-      })]));
+      var v = spec.value(feature), colour = serviceClass(v, spec.classes).colour;
+      var said = spec.name(feature) + (v === null || v === undefined ? '' : ': ' + S.sig(v, 3));
+      /* the edge is in the fill's own colour: two fills that share a border
+       * otherwise leave a hairline of paper between them */
+      map.area(feature.geometry, { fill: colour, stroke: colour, 'stroke-width': 0.3, 'aria-label': said }, said);
     });
-    drawMapPoints(canvas, spec.points);
-    return canvas.finish();
+    map.reference({ thematic: true, relief: 0, roads: false, rivers: false, borders: borders });
+    map.scaleAndNorth();
+    map.keepHeadquarters();
+    map.districtNames();
+    map.places({ rank: 1, most: 12 });
+    map.countryNames();
+    return sheet.finish();
   }
 
-  /* The two out-of-ramp cases, told apart the same way the Python engine tells
-   * them apart: nothing known at all, versus a mapped area with no working
-   * source in it. */
-  function isNoData(v) {
-    return v === null || v === undefined || typeof v !== 'number' || isNaN(v);
+  /* The country, or the areas' own ground where they lie outside it. */
+  function boxAround(features) {
+    var country = countryBox(), box = boxOfLines([].concat.apply([], features.map(function (feature) {
+      return ringLines(feature.geometry);
+    })));
+    if (!(box[2] > box[0]) || (country[0] <= box[0] && country[1] <= box[1] &&
+        country[2] >= box[2] && country[3] >= box[3])) return country;
+    var room = Math.max(box[2] - box[0], box[3] - box[1]) * 0.05;
+    return [box[0] - room, box[1] - room, box[2] + room, box[3] + room];
   }
 
-  function isNoSource(v) {
-    return typeof v === 'number' && !isNaN(v) && !isFinite(v);
-  }
-
-  function classColour(classes, kind) {
-    var hit = classes.filter(function (c) { return c.kind === kind; })[0];
-    return hit ? hit.colour : '#D8D4CB';
-  }
-
-  function classLabel(classes, kind) {
-    var hit = classes.filter(function (c) { return c.kind === kind; })[0];
-    return hit ? hit.label : kind;
-  }
-
-  function fixedBreaks(classes) {
-    return classes.filter(function (c) {
-      return c.kind === 'class' && c.max_people_per_point !== '' &&
-        c.max_people_per_point !== null && c.max_people_per_point !== undefined;
-    }).map(function (c) { return Number(c.max_people_per_point); });
-  }
-
-  function quantileBreaks(values, n) {
-    var xs = values.slice().sort(function (a, b) { return a - b; });
-    if (xs.length < n) return xs.slice(1);
-    var out = [];
-    for (var i = 1; i < n; i++) {
-      out.push(xs[Math.floor(i * xs.length / n)]);
-    }
-    return out.filter(function (v, i, a) { return i === 0 || v !== a[i - 1]; });
-  }
-
-  function classify(value, breaks) {
-    if (value === null || value === undefined || !isFinite(value)) return null;
-    for (var i = 0; i < breaks.length; i++) {
-      if (value < breaks[i]) return i;
-    }
-    return breaks.length;
+  /* The class a people-per-point figure falls in: service_class_of in the
+   * Python engine. No figure at all and no working source at all are opposite
+   * situations and take different classes: both were one grey, so the areas
+   * most in need looked like the areas nothing is known about. */
+  function serviceClass(value, classes) {
+    var bands = classes.filter(function (band) { return band.kind === 'class'; });
+    function ofKind(kind) { return classes.filter(function (band) { return band.kind === kind; })[0]; }
+    if (typeof value !== 'number' || isNaN(value)) return ofKind('no_data') || bands[bands.length - 1];
+    if (!isFinite(value)) return ofKind('no_source') || bands[bands.length - 1];
+    return bands.filter(function (band) {
+      var top = band.max_people_per_point;
+      return top !== null && top !== undefined && top !== '' && value < Number(top);
+    })[0] || bands[bands.length - 1];
   }

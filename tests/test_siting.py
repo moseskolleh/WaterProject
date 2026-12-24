@@ -165,6 +165,127 @@ def test_the_labels_of_a_dense_survey_are_placed_apart():
     assert all("suitability" in text for _, text in labels)
 
 
+def test_a_label_is_read_as_its_own_pegs_or_a_line_ties_it_there():
+    """A label went to the free place nearest its peg, also where the next peg
+    was nearer still. With pegs 100 m apart "VES 2, Rank 2" then stood over the
+    third, with no leader line, and a driller read another point's score."""
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    from groundwater.mapping import MapPoint
+    from groundwater.mapping.maps import overburden_thickness_map, suitability_label
+
+    def off(box, spot):
+        return np.hypot(max(box.x0 - spot[0], spot[0] - box.x1, 0.0),
+                        max(box.y0 - spot[1], spot[1] - box.y1, 0.0))
+
+    three = [("VES 1", 710000, 926006, 36, 3), ("VES 2", 710105, 925999, 51, 2),
+             ("VES 3", 710195, 925994, 67, 1)]
+    line = [(f"VES {k + 1}", 710000 + 98.5 * k, 926000 + 17.4 * k, 90 - 5 * k, k + 1) for k in range(12)]
+    for pegs, draw in ((three, suitability_map), (line, suitability_map), (line, overburden_thickness_map)):
+        points = [MapPoint(label=name, easting=e, northing=n, value=value, kind="Good", rank=rank)
+                  for name, e, n, value, rank in pegs]
+        fig = draw(points, zone=28)
+        try:
+            labels, _, _ = _label_layout(fig)
+            ax = fig.axes[0]
+            spots = {p.label: ax.transData.transform((p.easting, p.northing)) for p in points}
+            tied = {tuple(a.xy): a.arrow_patch.get_window_extent() for a in ax.texts
+                    if not a.get_text() and getattr(a, "arrow_patch", None) is not None}
+        finally:
+            plt.close(fig)
+        assert len(labels) == len(points)
+        for box, text in labels:
+            peg = next(p for p in points if p.label == text.split("\n")[0])
+            nearest = min(spots, key=lambda name: off(box, spots[name]))
+            assert (peg.easting, peg.northing) in tied or nearest == peg.label, text
+        # in full only where that needs no line through another label
+        full = {suitability_label(p, False) for p in points if p.rank != 1}
+        if draw is suitability_map and full & {text for _, text in labels}:
+            assert full <= {text for _, text in labels}
+
+
+def test_a_leader_through_a_label_is_no_room_for_full_labels():
+    """The labels in full were kept as long as none covered another, with
+    leaders drawn through them. The shorter wording is for that map too."""
+    import numpy as np
+
+    from groundwater.mapping.maps import _CROSSING, _LABEL_SLOTS, _label_places, _shared_ground
+
+    # eight pegs on a line 14 points apart, in the middle of a frame 160 high
+    pegs = np.column_stack([150.0 + 14.0 * np.arange(8), np.full(8, 80.0)])
+    frame, solid = np.array([0.0, 0.0, 398.0, 160.0]), np.hstack([pegs - 5.0, pegs + 5.0])
+    for size, room in (((70.0, 24.0), False), ((22.0, 8.0), True)):
+        at = pegs + (11.0, 6.0)
+        slots, _, dearest = _label_places(pegs, np.hstack([at, at + size]), solid, frame)
+        places = _LABEL_SLOTS[slots]
+        corner = pegs + places[:, :2] - places[:, 2:4] * size
+        boxes = np.hstack([corner, corner + size])
+        assert np.triu(_shared_ground(boxes, boxes), 1).sum() + _shared_ground(boxes, solid).sum() == 0
+        assert (dearest < _CROSSING) is room, size
+
+
+def test_a_survey_too_dense_for_ranks_and_scores_has_the_names_of_its_points():
+    """Sixty pegs printed their ranks and scores through each other, and the
+    map named none of them. The names alone have room there, the target keeps
+    the whole of its label, and the caption promises no more than is drawn."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import suitability_map_state
+    from groundwater.reporting.geophysical import _suitability_caption
+    from groundwater.text import phrase
+
+    for (across, up), crowded in (((10, 6), True), ((4, 3), False)):
+        points, drawn = _grid_survey(across, up, 60.0), {}
+        # the second is far enough behind the first to be told apart from it
+        for p in points:
+            p.value = 95.0 if p.rank == 1 else 80.0 - p.rank
+        fig = suitability_map(points, zone=28, drawn=drawn)
+        try:
+            labels, pegs, frame = _label_layout(fig)
+            shown = [a.get_visible() for a in fig.axes[0].texts if a.get_text().startswith("VES")]
+        finally:
+            plt.close(fig)
+        assert bool(drawn.get("names_only")) is crowded
+        caption = _suitability_caption({**suitability_map_state(points), **drawn})
+        assert (phrase("maps.caption_names_only") in caption) is crowded
+        assert ("labelled with its rank" in caption) is not crowded
+        if not crowded:
+            continue
+        kept = [label for label, on in zip(labels, shown, strict=True) if on]
+        # the few with no room are left out, and none is laid over another
+        assert len(kept) >= 50
+        for i, (box, text) in enumerate(kept):
+            assert _shared(box, frame) == pytest.approx(box.width * box.height), text
+            assert not any(_shared(box, other) for other, _ in kept[i + 1:]), text
+            assert not any(_shared(box, peg) for peg in pegs), text
+        target = next(p for p in points if p.rank == 1)
+        assert [text.split("\n")[0] for _, text in kept if "\n" in text] == [target.label]
+
+
+def test_the_long_name_of_a_sounding_stays_on_the_map():
+    """A sounding named after the place it stands at ran out of the frame on
+    both sides, on the map of the scores and on the plain one. A title as long
+    made the saved picture twice as wide, and its type half as large in print."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping.maps import site_location_map
+
+    points = _grid_survey(3, 2, 80.0)
+    points[0].label += " behind the Community Health Centre and Maternity Ward of Upper Kpanguma"
+    for draw in (suitability_map, site_location_map):
+        fig = draw(points, zone=28, title="Drill-target suitability at " + points[0].label)
+        try:
+            labels, _, frame = _label_layout(fig)
+            title = fig.axes[0].title.get_window_extent()
+        finally:
+            plt.close(fig)
+        assert title.x0 >= 0 and title.x1 <= fig.bbox.width
+        assert len(labels) == 6
+        for box, text in labels:
+            assert _shared(box, frame) == pytest.approx(box.width * box.height), text
+
+
 def test_a_label_with_room_stays_where_it_was_written_and_none_leaves_the_map():
     """The two Rokel points: A (1) keeps its place up and to the right of the
     star. B (2) is close to the right-hand edge, and its label used to run

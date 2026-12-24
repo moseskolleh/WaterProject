@@ -18,7 +18,8 @@ from ..config import Config
 from ..verification import Issue
 from ..decisions import pump_decision, yield_decision
 from ..design.designer import BoreholeDesign
-from ..design.drawing import draw_borehole_design
+from ..design.drawing import draw_borehole_design, sheet_heading
+from ..design.sheet import is_motor_pump
 from ..hydraulics.analysis import PumpingTestAnalysis
 from ..models import DrillingLog, SiteMetadata
 from ..quality.assess import (
@@ -118,10 +119,9 @@ _OM_GUIDANCE_MOTORISED = [
 
 def om_guidance(pump_type: str) -> list:
     """The care list for the pump that was actually installed."""
-    kind = (pump_type or "").lower()
-    if any(word in kind for word in ("submersible", "solar", "motor", "electric")):
-        return _OM_GUIDANCE_MOTORISED
-    return _OM_GUIDANCE
+    # read by the rule the drawing of the borehole reads it by, so the care
+    # list and the pump drawn are of one pump
+    return _OM_GUIDANCE_MOTORISED if is_motor_pump(pump_type) else _OM_GUIDANCE
 
 
 @dataclass
@@ -156,6 +156,10 @@ class HandoverReportInputs:
     #: certifiable the cover says so; when it is absent nothing is
     #: stamped, so an existing caller is unaffected.
     readiness: Any = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
 
 
 def build_handover_report(
@@ -274,16 +278,14 @@ def build_handover_report(
     if inputs.design is not None:
         design_fig = figures / f"borehole_design_{slug}.png"
         draw_borehole_design(
-            inputs.design, log, path=design_fig, style=config.style,
-            title=(f"As-built borehole record - {site.community}" if inputs.design.as_built
-                   else f"Borehole design - {site.community}"),
+            inputs.design, log, path=design_fig, style=config.style, pump_type=inputs.pump_type,
+            **sheet_heading(inputs.design, log, site),
         )
         rb.figure(
             design_fig,
             ("As-built borehole diagram." if inputs.design.as_built
-             else "Borehole construction design generated from the drilling log; "
-             "the log records no casing string, so this is not an as-built record."),
-            width_cm=13.0,
+             else "Borehole construction design. " + inputs.design.construction_note),
+            width_cm=16.0,
         )
         notes = [str(f) for f in inputs.design.flags if f.level in ("warning", "error")]
         if notes:
@@ -383,25 +385,31 @@ def build_handover_report(
     recs.extend(inputs.extra_recommendations)
     rb.bullets(recs)
 
-    # ---- references and glossary -----------------------------------------------
-    rb.references(references_for("handover"))
-    rb.glossary(GLOSSARY)
-
     # ---- signatures ----------------------------------------------------------------------
     rb.heading("8. Handover Signatures", 1)
-    rb.paragraph(
+    signed = [rb.paragraph(
         "The works described above are handed over to the client and the "
         "community in working condition."
-    )
+    )]
     for role, name in (
         ("For the contractor", inputs.contractor_rep or site.contractor),
         ("For the client", inputs.client_rep or site.client),
         ("For the community / WASH committee", inputs.community_rep),
     ):
-        rb.paragraph("")
-        rb.paragraph("." * 30)
-        rb.paragraph(f"{role}: {name}", bold=True)
-        rb.paragraph("Date: ........................")
+        signed += [
+            rb.paragraph(""),
+            rb.paragraph("." * 30),
+            rb.paragraph(f"{role}: {name}", bold=True),
+            rb.paragraph("Date: ........................"),
+        ]
+    # one page to sign, with what is signed for at the head of it
+    rb.keep_together(signed)
+    rb.sign_off("handover", inputs.decisions, design=inputs.design, analysis=inputs.pumping,
+                assessment=inputs.quality)
+
+    # ---- references and glossary -----------------------------------------------
+    rb.references(references_for("handover"))
+    rb.glossary(GLOSSARY)
 
     return rb.save(out_path)
 
@@ -415,8 +423,8 @@ def _decisions(inputs: HandoverReportInputs, config: Config) -> list:
         return []
     design = inputs.design
     intake = design.pump_intake_m if design is not None and design.pump_intake_m else None
-    return [d for d in (yield_decision(analysis, config.pumping),
-                        pump_decision(analysis, intake, "design")) if d]
+    return [d for d in (yield_decision(analysis, config.pumping), pump_decision(
+        analysis, intake, design.pump_intake_by or "given" if design is not None else None)) if d]
 
 
 def _executive_summary(inputs: HandoverReportInputs) -> tuple[list[str], list[str]]:
@@ -512,13 +520,13 @@ def default_works(inputs: HandoverReportInputs) -> list[str]:
         fill = phrase_table("handover.annular_fill").get(design.annular_fill)
         if fill is None:
             fill = phrase("handover.fill_none", annulus_mm=design.annulus_mm)
-        works.append(phrase(
-            "handover.works_construction" if design.as_built
-            else "handover.works_construction_designed",
+        built = dict(
             casing_in=design.casing_diameter_in, material=design.casing_material,
             screen_m=design.total_screen_length_m, fill=fill,
             seal_m=design.sanitary_seal[1],
-        ))
+        )
+        works.append(phrase("handover.works_construction", **built) if design.as_built
+                     else phrase("handover.works_construction_designed", record=design.log_record, **built))
         works.append(phrase("handover.works_development"))
     if inputs.pumping is not None:
         works.append(phrase("handover.works_pumping_test"))

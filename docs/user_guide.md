@@ -431,12 +431,12 @@ length, the end of the shift or a breakdown. The list is the toolkit's
 own lithology classes, the ones the design and the Depth Spine read a log
 by, so the formation is never a word the design reads as something else.
 The note goes after the class, and a note that would make the row read as
-another class is refused: "Weathered rock, sandy" would read as sand and
-gravel, and saprolite logged as "Clay, soft saprolite" would read as
-saprolite. A fracture zone is logged as an interval of its own: a depth
-range in the note ("Fracture zone, 27-28 m") is read as a zone inside the
-row, with the rest of the row as other material, and is refused. A water
-strike is never written in the note: it has its own box.
+another class is refused: "Weathered rock, fractured" would read as a
+fracture zone, and "Clay, soft saprolite" would read as saprolite. A
+fracture zone is logged as an interval of its own: a depth range in the
+note ("Fracture zone, 27-28 m") is read as a zone inside the row, with the
+rest of the row as other material, and is refused. A water strike is never
+written in the note: it has its own box.
 
 **The penetration rate** is the time from *Start drilling* to the log of
 the interval, on the device clock, over its length, in minutes per metre.
@@ -855,7 +855,7 @@ ves-1 and data-ingestion-3, where the full account of each is.
 
 ![The analysis card of the Pumping test page: a diagnostic plot, a Cooper-Jacob straight line fit and a Theis recovery plot.](guide/pumping-analysis.png "The analysis of a test whose discharge is known (Dr. Timbo's Residence): the diagnostic plot, the Cooper-Jacob line and the recovery. The table under them gives each method's transmissivity and whether it is adopted.")
 
-![The Borehole design page: tiles for total depth, screen, casing, annular fill and pump intake, two messages, and the construction drawing beside its table.](guide/design.png "Borehole design from the drilling log: the headline numbers, what the checks found, and the construction drawing to scale.")
+![The construction drawing on the Borehole design page: the formation in the driller's words, and the hole cut through it with its casing, screens, grout, water level and handpump, each named with its depths, over a key.](guide/design.png "Borehole design from the drilling log: the construction drawing, to scale in depth.")
 
 ![The Water quality page: a red verdict, Treat before use, naming manganese, above tiles for the water quality index, hazard index, ionic balance and corrosivity.](guide/quality.png "Water quality: the verdict first, in words, then the numbers behind it.")
 
@@ -888,6 +888,12 @@ contract price, and every rule of thumb applied is listed under
   catalogue has no rate for (uPVC) is not priced, and the estimate says
   so in a warning. An estimate typed in without a design takes the
   rising main from the water quality sample in the same way.
+- The browser app prices every change at once. The Streamlit page
+  prices the design and the inputs as they are when the button is
+  pressed. When either has changed since (a screen moved on the Depth
+  Spine, another hole's log, an edited rate), the page names what
+  differs, and the workbook, the cost report and the award on the
+  Procurement page wait until you press "Estimate cost" again.
 - Download the bill of quantities (`.xlsx`, with live formulas the
   contractor can edit) or the full cost estimate report (`.docx`).
 - With an "Expected success rate" under 100 percent, the Streamlit
@@ -1046,15 +1052,76 @@ arrow keys, 0.1 m a press and 1 m with Shift - and the toolkit re-runs
 the design around it: the casing string, the annulus, the acceptance
 checks and the bill of quantities all come back recomputed. A screen
 moved here is a screen moved everywhere, including on the Borehole
-design page and in the completion report.
+design page and in the completion report. The drawing can be saved as a
+picture from the buttons under it.
+
+The design says who placed its screens, on the page, on the drawing and
+in the completion and handover reports: the crew, where the drilling log
+records them as installed ("as built"); the design rules; or the
+analyst, with the screens the log records as installed named beside
+them where they are others. Where none of the screens placed by hand is
+in the hole, because another depth was typed or read, the design is made
+without them and says so. A design is made of a hole 9 to 300 m deep by
+the default rules: the seal, a metre of screen and the sump set the
+least depth, and a depth outside these is named on the page in place of
+a design.
 
 Three stages carry one professional opinion each - the design, the
-water quality verdict and the price to the client. Accepting is one
-press; overriding costs a value and a written reason, because the
-override is what ends up in front of the client with a name on it.
-Moving a screen clears the design and costing signatures, since a
-signature has to belong to the numbers that were in front of the
-person at the time.
+water quality verdict and the price to the client. Each is signed with
+a name and role, and the project's supervisor is offered. An empty name
+box signs nothing. Accepting is one press; overriding costs a value and
+a written reason, because the override is what ends up in front of the
+client with a name on it.
+Changing the design (a screen moved, or another depth, level or pump
+intake typed on the Borehole design page) clears the design and costing
+signatures, since a signature has to belong to the numbers that were in
+front of the person at the time.
+
+Where a new test, sample, log, annual swing or unit rate changes what
+was signed, the decision stays, and the page and the reports both say
+what has changed since and that it needs to be signed again. Until then
+its stage does not count as signed. What was signed is more than the
+figure on the card:
+
+- a design is its total depth, the diameters of the hole and the casing,
+  the screens, the slot, the annular fill, the grout, the water level,
+  the pump intake and the rising main. A pump intake 1 m lower is
+  another design, although the safe yield is the same;
+- a price is the lines of its bill of quantities, its overheads and its
+  margin. Two rates changed so that the total is the same are another
+  price.
+
+A decision in a project file saved by an earlier version is held to its
+figure alone. A water quality verdict whose sample has been taken out of
+the project is printed with a sentence that says that the figures it was
+signed on are no longer there.
+
+The screens, the decisions, the overburden and the depth, water level or
+pump intake typed for the design belong to the hole. Another hole's log
+starts without them, whichever way it is loaded, and the same hole's log
+loaded again has its own back. A hole is told by its community, borehole
+reference, total depth, position and drilling start date, as far as its
+log records them. Two holes with none of these apart are taken for one,
+so give each a reference.
+
+The screens and the decisions are saved with the project in both apps,
+and the reports that carry a signed figure print the decision under
+*Professional Sign-off*:
+
+| Decision | Printed in |
+|---|---|
+| Design and safe yield | completion, pumping test and handover reports |
+| Water quality verdict | water quality and handover reports |
+| Price to client | cost estimate and payment certificate |
+
+A payment certificate prints the price that was signed for its contract.
+The decision is kept with the contract when it is awarded on the
+Procurement page, and is compared with the contract sum and with the
+bill of quantities it was awarded on, so a rate edited or another price
+signed afterwards does not change it. Where the price signed was of
+another sum or another bill, the certificate says so. Where no price had
+been signed when the contract was awarded, one signed later for the same
+sum and bill is printed.
 
 The price on the costing stage is the Costing & BoQ page's price for
 the design on the section, in both apps: the unit rates as edited
@@ -1677,7 +1744,20 @@ handover reports.
 
 ![The top of the Site and maps page: the project and location fields, filled in for Rokel.](guide/site.png "Site & maps starts with the site details every report carries.")
 
-![A map of Sierra Leone with its districts and a marker at Rokel, with a scale bar, a north arrow and a latitude and longitude grid.](guide/site-map.png "Where the site sits. The maps are drawn from layers carried with the app, so they need no network.")
+![A map of Sierra Leone with its hills, rivers, main roads, towns and districts and a star at Rokel, with a scale bar, a north arrow, a latitude and longitude grid and a key.](guide/site-map.png "Where the site sits. The maps are drawn from layers carried with the app, so they need no network.")
+
+**What the maps are drawn on.** Every map stands on the real ground: the
+shore, the rivers and creeks, the roads and the towns of OpenStreetMap,
+the shape of the land from the SRTM elevation survey, and the borders of
+the country, its sixteen districts and its chiefdoms as they have been
+since 2017 (OCHA COD-AB, from Statistics Sierra Leone). It is all carried
+with the app, so a map needs no network, and its sources are named under
+it. A wide map shows the trunk roads and the main towns; a closer one
+adds the smaller roads, creeks and villages. The key names the lines and
+the tints on the map in front of you, the sea and the wide rivers among
+them, and no others. The ground is drawn to about 40 m: it is there to
+find a place by, not to measure from, and a survey less than 1.5 km across
+leaves it out rather than draw a road through the wrong peg.
 
 **Study area & setting** - the study area at a scale where the
 distances can be read off the scale bar, with the chiefdom boundaries
@@ -1732,7 +1812,9 @@ it: the BGS layer separates the two where the USGS one does not.
 **Not everything is mapped.** Two and a half per cent of the country's
 land area falls in no USGS polygon at all, all of it coastal: at
 1:5,000,000 the coastal units stop short of the shore, across the Bullom
-shore and the Sherbro estuaries. That ground is drawn in its own tint and
+shore and the Sherbro estuaries. Another half per cent the layer gives as
+open water, along the wide rivers and the estuaries, and most of that is
+dry land. All of this ground is drawn in its own tint and
 the key calls it "Not mapped at this scale" - it is not sea, and it is
 not a unit whose colour you have misread. The entry appears only when
 unmapped ground is actually in the window, so its absence means there is
@@ -1740,9 +1822,12 @@ none, not that nobody checked.
 
 **Topography** - no elevation model is bundled with this toolkit and
 none is downloaded, so the terrain is worked out from files you supply,
-and every figure names their source. Both apps read GeoTIFF and `.hgt`
-tiles and analyse the ground around the site: the Python app on its
-Topography tab, the browser app on the *Topography and terrain* card
+and every figure names their source. (The hills behind the other maps are
+a coloured picture of about 1 km a cell, not an elevation model. Nothing
+in the toolkit is calculated from it, and it is too coarse to site a
+borehole by.) Both apps read GeoTIFF and `.hgt` tiles and analyse the
+ground around the site: the Python app on its Topography tab, the browser
+app on the *Topography and terrain* card
 ([`#/site/terrain`](index.html#/site/terrain)).
 None of it needs GDAL.
 
@@ -1894,6 +1979,8 @@ file should be taken to include them. Each figure draws its credit line
 and that caveat inside the image, so both go with a downloaded PNG or
 SVG; the captions under it say the rest. On every map the sea is pale
 blue, a missing tile taken as sea the same blue hatched, and gaps grey.
+The key under a figure of one map names those that are on it, with its
+lines and tints.
 
 - **Shaded relief and drainage lines.** The land coloured by height
   under a hillshade lit from four directions (GDAL's multidirectional
@@ -2167,6 +2254,17 @@ line, or northwards where the line is within a degree of north-south,
 whatever order the soundings were entered in, so a few tens of
 centimetres of GPS scatter on a north-south line no longer turns the
 section round.
+
+On the interpreted section each sounding is a column of ground down to its
+own depth of investigation. Where the figure goes deeper, a red dashed line
+crosses the column at that depth and a pale tint stands below it, because
+the sounding was too short to see further. A contact is joined to the top of
+the same layer under the next sounding: the same rock, with a resistivity no
+more than ten times the other. A layer that only one of the two found closes
+half way between them, or, where the other has different ground in its
+place, its contacts are left open and end in a question mark. No contact
+crosses a gap wider than ten times the depth of investigation of the longer
+of its two soundings, and the note under the figure names each such gap.
 
 Every interpolated surface is blanked outside the ground the soundings
 enclose. A contour past the last peg is the interpolator continuing a

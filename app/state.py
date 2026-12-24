@@ -14,18 +14,29 @@ The schema, by kind of key:
 
 Navigation
     ``nav``: the title of the page on screen, set by the sidebar's grouped
-    radios, by every "next step" button and by tests. It is the one source
-    of truth for which page runs. ``_page_url`` is the page the browser's
-    address last showed (see ``streamlit_app.resolve_page``), and
-    ``workdir`` the session's working folder, where every file it builds
-    is written.
+    radios, by every "next step" button, by the loading of a project (which
+    opens its Overview) and by tests. It is the one source of truth for
+    which page runs. ``_page_url`` is the page the browser's address last
+    showed (see ``streamlit_app.resolve_page``), and ``workdir`` the
+    session's working folder, where every file it builds is written.
 
 Results (plain state, written by a page or by the recompute on load)
     ``ves_results`` (soundings, inversions, interpretations),
     ``pump_analysis``, ``wq_assessment``, ``drilling_log``,
-    ``borehole_design``, ``cost_estimate`` and ``cost_artifacts``,
+    ``borehole_design``, ``cost_estimate`` and ``cost_artifacts`` (made when
+    the button is pressed: ``shared.current_cost_estimate`` gives the
+    estimate only while it is of the design and the inputs in hand),
     ``programme_estimate``, ``field_checks``, ``handover_built``,
-    ``wp_result``, ``spine_ledger``, the map paths (``map_paths``,
+    ``wp_result``, ``spine_kept`` (where the analyst moved the screens on
+    the Depth Spine and what they signed there, by borehole, and for a
+    borehole that is not in hand its site details, supervision answers with
+    their photographs, handover texts, asset record and issued documents:
+    ``groundwater.depth_spine.kept``, which also keeps ``_spine_taken``, the
+    mark of the workspace's last act, and ``hole_in_hand``, the borehole the
+    static level and the overburden typed are for, ``site_hole``, the one the
+    sidebar's site details are of, and ``asset_hole``, the one
+    ``asset_record`` and ``issued_documents`` are of; ``asset_draft`` is
+    that record while nothing is recorded on it), the map paths (``map_paths``,
     ``subsurface_paths``, ``section_path``, ``pseudosection_path``,
     ``profile_path``, ``topo_path``, ``traverse``, ``geolibre_path``,
     ``geolibre_area``, ``geolibre_layers``; the Portfolio page's own
@@ -72,16 +83,23 @@ Project inputs (saved in the project file)
     photographs attached to supervision checklist items, each with its
     provenance record, saved under ``evidence``), and the contract awarded
     on the Procurement page (``proc_contract_lines``, ``proc_measured``,
-    ``proc_variations``, saved under ``procurement``; a load clears the
-    outgoing project's with every other ``proc_`` key). A save also writes
+    ``proc_variations`` and ``proc_contract_decision``, the price signed for
+    it, saved under ``procurement``; ``proc_contract_bill``, the bill it was
+    awarded on, is text and is saved by its prefix; a load clears the outgoing
+    project's with every other ``proc_`` key; ``proc_variation_rows``, the rows
+    the table of the orders started from, is not saved). A save also writes
     the works record ``shared.current_works`` makes of the project, under
     ``works``, for the Portfolio page's contractor scorecards; it is worked
     out again at every save and not kept in the session.
 
 Invalidation markers
-    ``pump_source_sig``, ``cost_design_sig``, ``wiz_prefill_sig`` and
+    ``cost_design_sig``, ``wiz_prefill_sig`` and
     ``design_swl_prefilled`` remember what an input was last set from, so a
-    new source clears inputs typed for the old one. ``project_just_loaded``
+    new source clears inputs typed for the old one; ``pump_test_in_hand``
+    names the pumping test the discharges typed are of, and
+    ``pump_discharges`` holds those typed for others. ``sheets_away`` holds
+    the pumping tests and the water samples that went with the hole they
+    name, until its log is back. ``project_just_loaded``
     marks the run a project file was applied in (the loaded inputs are not
     cleared on it) and ``_wiz_load_grace`` does the same for the guided
     start's costing step, which may be reached many runs later.
@@ -107,9 +125,23 @@ Kept uploads
     outlive a load, as their uploaders did. The ``terrain_`` inputs are
     carried between pages (below) until then.
 
+Files of a loaded project
+    ``_project_files``: the upload roles ("log", "pump", "wq", "ves") whose
+    file came with the project last loaded. The page that reads one opens it
+    without an upload (``shared.choose_input``), until a file is uploaded, a
+    sample picked or the file removed there. A file that cannot be read never
+    becomes a ``src_`` entry, and one that is removed takes with it what was
+    read from it (``shared._READ_FROM``).
+
 Carried widget values
     ``carried(key)`` below says which widget values survive while their
-    page is off screen. Everything else a page draws starts again from its
+    page is off screen, and which of the sidebar's survive a change of page.
+    The sidebar is drawn on every run, but a page is opened with
+    ``st.switch_page``, and the run that follows starts with no widget value
+    at all: every page used to open without the site details typed beside
+    it, and drew its maps and built its reports without them, until
+    something on it was pressed.
+    Everything else a page draws starts again from its
     default when the page comes back, as it would in any multipage
     Streamlit app. A page's inputs reach session state, and so the project
     file, once the page has been opened: a project saved before then leaves
@@ -142,6 +174,7 @@ PAGE_URL = "_page_url"
 #: spacing, the portfolio's site): Streamlit refuses a value set through
 #: the Session State API that is not among a widget's options.
 CARRIED_PREFIXES = (
+    "meta_",        # the site details in the sidebar
     "sample_",      # bundled-sample pickers
     "q_",           # pumping test step discharges
     "seasonal_",    # the pumping test's month and annual swing
@@ -149,9 +182,12 @@ CARRIED_PREFIXES = (
     "fx_",          # supervision field acceptance checks
 )
 CARRIED_KEYS = frozenset({
+    # the sidebar's other fields: the name the reports go out under, and the
+    # position in degrees waiting to be converted
+    "org_name", "org_details", "latlon_lat", "latlon_lon", "latlon_paste",
     "design_swl",
     "wiz_manual_depth", "wiz_cost_depth", "wiz_cost_over", "wiz_cost_dist",
-    "sup_stage", "meta_community_rep",
+    "sup_stage",
     "ho_pump_type", "ho_tariff", "ho_committee_notes", "ho_works", "ho_recs",
     "ho_contractor_rep", "ho_client_rep", "ho_community_rep",
     # the community handover sheet's hours, identifier and language (PLAN.md

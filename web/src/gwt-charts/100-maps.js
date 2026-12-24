@@ -1,36 +1,38 @@
 
   /* ===================================================================== maps
    *
-   * Every map in the toolkit is drawn by the three functions below, and every
-   * one of them gets the same furniture: a neatline, a graticule with its
-   * coordinates written on it, a scale bar in kilometres, a north arrow, a
-   * legend in its own panel below the frame, and the credit for the data.
+   * Every map stands on the same ground, drawn in 125-maps-basemap.js from the
+   * layers and the style table the reports' maps are drawn from: the shore,
+   * the rivers, the roads, the towns, the borders and the hills. On it each
+   * carries a neatline, a graticule with its coordinates written on it, a
+   * scale bar, a north arrow, a key and the credit for the data.
    *
    * The furniture is not decoration. A map of a district with no scale on it
    * cannot be used to judge whether the next village is 3 km away or 30, and
    * a map with no coordinates on it cannot be checked against a GPS. These
-   * figures go into reports that someone has to act on, so they carry what a
-   * map has to carry to be acted on.
+   * figures go into reports that someone has to act on.
    *
-   * The legend sits below the frame rather than on it. Drawn inside, it
-   * covered whatever happened to be in that corner, and there is no corner of
-   * a national map that is reliably empty.
+   * The key, the notes and the credits stand under the frame. Drawn inside,
+   * they covered whatever happened to be in that corner, and there is no
+   * corner of a national map that is reliably empty.
    */
 
-  var MAP_NO_DATA = '#EFEDE6';
-  /* The Python engine holds the same two in groundwater/mapping/cartography.py
-   * as SEA and NOT_MAPPED; change one and change the other. They are kept
-   * apart on purpose: sea and a hole in the source layer are different
-   * things, and painting both the same tint is how a coverage gap along the
-   * Bullom shore reads as ocean. */
+  /* The Python engine holds the same in groundwater/mapping/cartography.py,
+   * as SEA, NOT_MAPPED, FOREIGN_LAND and LAND; change one and change the
+   * other. The sea and a hole in the source layer are kept apart on purpose:
+   * they are different things, and painting both the same tint is how a
+   * coverage gap along the Bullom shore reads as ocean. */
   var MAP_SEA = '#D9E6EF';
   var MAP_NOT_MAPPED = '#EDEBE7';
-  /* The land across the border, and the neutral fill under an administrative
-   * map: carto.FOREIGN_LAND and carto.LAND in the Python engine. Guinea and
-   * Liberia used to take the same blue as the Atlantic on every map, so a
-   * site near the northern border looked like a site on the coast. */
-  var MAP_FOREIGN_LAND = '#F2F0EC';
+  var MAP_FOREIGN_LAND = '#E0DDD7';
   var MAP_LAND = '#FBFAF8';
+  /* INK, INK_MUTED, INK_FAINT, COAST and SITE there: the type, the frame, and
+   * the one red that says where the site is. */
+  var MAP_INK = '#1A1A1A';
+  var MAP_INK_MUTED = '#5A5A5A';
+  var MAP_INK_FAINT = '#8C8C8C';
+  var MAP_COAST = '#33414D';
+  var MAP_SITE = '#B3261E';
 
   /* A muted geological palette, keyed by the bundled USGS unit code. The
    * Python engine reads the same table in groundwater/mapping/cartography.py
@@ -101,21 +103,6 @@
   var lithologyFor = C.lithologyFor;
   var unitDistrict = C.unitDistrict;
 
-  /* Centroid of a ring, by the shoelace formula. */
-  function ringCentroid(ring) {
-    var area = 0, cx = 0, cy = 0, sx = 0, sy = 0;
-    for (var i = 0; i < ring.length - 1; i++) {
-      var cross = ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
-      area += cross;
-      cx += (ring[i][0] + ring[i + 1][0]) * cross;
-      cy += (ring[i][1] + ring[i + 1][1]) * cross;
-    }
-    ring.forEach(function (v) { sx += v[0]; sy += v[1]; });
-    area /= 2;
-    if (Math.abs(area) < 1e-12) return [sx / ring.length, sy / ring.length];
-    return [cx / (6 * area), cy / (6 * area)];
-  }
-
   /* The name to put in a map key: the formation first, then its own code,
    * then the USGS code the polygon was actually drawn from. The last is not
    * decoration - a 1:600,000 name sitting on a 1:5,000,000 line invites the
@@ -156,87 +143,4 @@
     return 'The source layer dates this polygon as ' + props.unit + '; it is ' +
       'the ' + rock.formation_name + ', ' + rock.era_actual + '. The boundary ' +
       'is the 1:5,000,000 one either way.';
-  }
-
-  function featureBounds(features) {
-    var b = { lonMin: Infinity, lonMax: -Infinity, latMin: Infinity, latMax: -Infinity };
-    function scan(coords) {
-      if (typeof coords[0] === 'number') {
-        if (coords[0] < b.lonMin) b.lonMin = coords[0];
-        if (coords[0] > b.lonMax) b.lonMax = coords[0];
-        if (coords[1] < b.latMin) b.latMin = coords[1];
-        if (coords[1] > b.latMax) b.latMax = coords[1];
-        return;
-      }
-      coords.forEach(scan);
-    }
-    features.forEach(function (f) {
-      if (f && f.geometry && f.geometry.coordinates) scan(f.geometry.coordinates);
-    });
-    return b;
-  }
-
-  /* Equirectangular, scaled about the middle latitude of the extent. Over a
-   * district or a country this is within a percent of a conformal projection
-   * and it keeps north up and the arithmetic invertible, which is what the
-   * scale bar and the graticule need. */
-  function projectionInto(features, rect, pad) {
-    var b = featureBounds(features);
-    var padPx = pad === undefined ? 0 : pad;
-    if (!isFinite(b.lonMin)) {
-      b = { lonMin: -13.4, lonMax: -10.2, latMin: 6.9, latMax: 10.0 };
-    }
-    if (b.lonMax - b.lonMin < 1e-6) { b.lonMin -= 0.02; b.lonMax += 0.02; }
-    if (b.latMax - b.latMin < 1e-6) { b.latMin -= 0.02; b.latMax += 0.02; }
-    var midLat = (b.latMin + b.latMax) / 2;
-    var kx = Math.cos(midLat * Math.PI / 180);
-    var w = (b.lonMax - b.lonMin) * kx, h = b.latMax - b.latMin;
-    var innerW = rect.w - 2 * padPx, innerH = rect.h - 2 * padPx;
-    var scale = Math.min(innerW / w, innerH / h);
-    var ox = rect.x + padPx + (innerW - w * scale) / 2;
-    var oy = rect.y + padPx + (innerH - h * scale) / 2;
-
-    function project(lon, lat) {
-      return [ox + (lon - b.lonMin) * kx * scale, oy + (b.latMax - lat) * scale];
-    }
-    project.scale = scale;
-    project.kx = kx;
-    /* one degree of longitude at the middle latitude, divided by the pixels
-     * it occupies: the number the scale bar is built from */
-    project.metresPerPx = 111320 / scale;
-    project.bounds = b;
-    project.rect = rect;
-    project.invert = function (x, y) {
-      return [b.lonMin + (x - ox) / (kx * scale), b.latMax - (y - oy) / scale];
-    };
-    /* [lonMin, latMin, lonMax, latMax] of everything the frame shows */
-    project.visibleBox = function () {
-      var sw = project.invert(rect.x, rect.y + rect.h);
-      var ne = project.invert(rect.x + rect.w, rect.y);
-      return [sw[0], sw[1], ne[0], ne[1]];
-    };
-    return project;
-  }
-
-  /* Kept for callers outside this file; the layout-aware form is the one the
-   * maps below use. */
-  function mapProjection(features, width, height, padding) {
-    var pad = padding === undefined ? 18 : padding;
-    return projectionInto(features, { x: 0, y: 0, w: width, h: height }, pad);
-  }
-
-  function geometryPath(geometry, project) {
-    var parts = [];
-    function ring(coords) {
-      parts.push(coords.map(function (c, i) {
-        var pt = project(c[0], c[1]);
-        return (i ? 'L' : 'M') + pt[0].toFixed(1) + ' ' + pt[1].toFixed(1);
-      }).join(' ') + 'Z');
-    }
-    if (!geometry) return '';
-    if (geometry.type === 'Polygon') geometry.coordinates.forEach(ring);
-    else if (geometry.type === 'MultiPolygon') {
-      geometry.coordinates.forEach(function (poly) { poly.forEach(ring); });
-    }
-    return parts.join(' ');
   }

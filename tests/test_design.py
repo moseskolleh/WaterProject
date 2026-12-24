@@ -12,14 +12,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from openpyxl import load_workbook
 
 from groundwater.config import DesignRules
 from groundwater.costing import inputs_from_design
 from groundwater.design import (
-    AS_BUILT_NOTE,
-    DESIGN_NOTE,
     design_borehole,
+    design_depth_limits,
     fracture_ranges,
     is_clayey,
     lithology_bands,
@@ -66,7 +66,9 @@ def test_the_fracture_zones_the_log_names_are_screened(sample_data):
     assert inputs_from_design(design).gravel_interval_m == 0.0
     assert any(f.code == "thin_annulus" and "no gravel pack is drawn or priced" in f.message
                for f in design.flags)
-    assert not design.as_built and design.construction_note == DESIGN_NOTE
+    assert not design.as_built and design.construction_note == (
+        "Construction generated from the drilling log by the design rules. The log records no "
+        "casing string, so this is a design, not an as-built record.")
 
 
 def test_a_seepage_in_clay_is_cased_off_not_screened():
@@ -130,7 +132,9 @@ def test_installed_screens_make_the_drawing_as_built(tmp_path):
     log = _log([(0, 10, "laterite"), (10, 40, "fractured granite")], strikes=[20.0],
                installed=[(22.0, 30.0)])
     design = design_borehole(log=log, static_water_level_m=4.0)
-    assert design.as_built and design.construction_note == AS_BUILT_NOTE
+    assert design.as_built and design.construction_note == (
+        "As built: the screens are those recorded as installed on the drilling log; the rest "
+        "of the string follows the design rules.")
     assert [(s.top_m, s.bottom_m) for s in design.screens] == [(22.0, 30.0)]
     assert design.design_basis[0].startswith("screens as installed, recorded on the drilling log")
     assert dict(design.summary_rows())["Screens (as installed)"].startswith("22-30 m")
@@ -217,6 +221,34 @@ def test_every_zone_a_fracture_phrase_names_is_read():
     basis = " | ".join(design.design_basis)
     assert "(30-31 m, 33-34 m, 40-42 m, 46-48 m), with 1 m of screen" in basis
     assert "intervals logged at 50-55 m" in basis
+
+
+def test_the_design_says_what_set_its_pump_intake():
+    """The reports said of any depth but the yield recommendation's own that the
+    design had moved it out of a screen, and called one the analyst typed the
+    recommended one."""
+    log = _log([(0, 10, "laterite"), (10, 45, "granite"),
+                (45, 50, "granite, fracture zone 49-52 m"), (50, 70, "granite")], grout=20.0)
+
+    def made(intake, by=""):
+        return design_borehole(log=log, static_water_level_m=9.44, pump_intake_m=intake, pump_intake_by=by,
+                               pump_intake_floor_m=45.26, screens_m=[(48.0, 53.0)])
+
+    assert [made(44.0).pump_intake_by, made(55.0, "seasonal").pump_intake_by] == ["", "seasonal"]
+    assert ("Recommended pump intake", "55 m") in made(55.0, "seasonal").summary_rows()
+    typed = made(45.0, "analyst")
+    assert typed.pump_intake_by == "analyst"
+    assert ("Pump intake set by the analyst", "45 m") in typed.summary_rows()
+    # the depth is the analyst's, and is still held against what the test showed
+    said = [f.message for f in typed.flags if f.code == "pump_intake_too_shallow"]
+    assert len(said) == 1 and "45 m is shallower than the 45.26 m the pumping test supports" in said[0]
+    assert not any(f.code == "pump_intake_too_shallow" for f in made(46.0, "analyst").flags)
+    # out of a screen by the design, whoever asked for the depth
+    for by, asked in (("", "from the yield recommendation"), ("analyst", "set by the analyst")):
+        moved = made(50.0, by)
+        assert (moved.pump_intake_m, moved.pump_intake_by) == (54.0, "design")
+        assert any(f"The pump intake of 50 m {asked} sits inside the 48-53 m screen" in f.message
+                   for f in moved.flags)
 
 
 def test_a_pump_intake_in_a_bottom_screen_is_not_lifted_above_the_test():
@@ -367,6 +399,80 @@ def test_an_as_built_record_is_kept_as_recorded():
     assert [f.level for f in placed.flags if f.code == "screen_clipped"] == ["info"]
 
 
+def test_a_design_says_who_placed_its_screens_and_what_the_log_records():
+    """With the crew's screens on the log and one of them moved on the Depth
+    Spine, the design said that the rules had generated it from the log and
+    that the log records no casing string. Neither is so."""
+    rows = [(0, 20, "laterite"), (20, 70, "fractured granite")]
+    installed = [(26.0, 34.0), (49.0, 53.0)]
+    placed = "The screens are where the analyst placed them; the rest of the construction follows the design rules. "
+    log, bare = _log(rows, installed=installed), _log(rows)
+
+    moved = design_borehole(log=log, screens_m=[(27.0, 35.0), (49.0, 53.0)])
+    assert (moved.placed_by, moved.as_built) == ("analyst", False)
+    assert moved.construction_note == placed + (
+        "The log records other screens as installed, at 26-34 m and 49-53 m, so this is a "
+        "design, not an as-built record.")
+    assert moved.log_record == "the drilling log records other screens as installed, at 26-34 m and 49-53 m"
+    # put back where the log records them, they are the record again
+    assert design_borehole(log=log, screens_m=installed[::-1]).as_built
+
+    own = design_borehole(log=bare, screens_m=[(27.0, 35.0)])
+    assert own.construction_note == placed + (
+        "The log records no casing string, so this is a design, not an as-built record.")
+    assert own.log_record == "the drilling log records no casing string as installed"
+    # and before drilling there is no log to speak of
+    planned = design_borehole(total_depth_m=60.0)
+    assert planned.construction_note == (
+        "There is no drilling log yet, so this is a design, not an as-built record.")
+
+
+def test_screens_that_are_not_in_the_hole_are_left_out_and_said_so():
+    """A hole made shallower than its hand-placed screens had no design, no
+    bill and no word on why."""
+    rows = [(0, 20, "laterite"), (20, 70, "fractured granite")]
+    generated = design_borehole(log=_log(rows, depth=45.0))
+    design = design_borehole(log=_log(rows, depth=45.0), screens_m=[(59.0, 63.0), (48.0, 53.0)])
+    assert design.placed_by == "rules" and design.segments == generated.segments
+    [said] = [f for f in design.flags if f not in generated.flags]
+    assert (said.level, said.code) == ("warning", "screens_left_out")
+    assert said.message == (
+        "The screens placed by hand at 48-53 m and 59-63 m do not fit above the 2 m sump of a "
+        "hole 45 m deep. The design is made without them.")
+    # one that fits is kept, and the other is said to be dropped, as before
+    part = design_borehole(log=_log(rows, depth=45.0), screens_m=[(30.0, 36.0), (48.0, 53.0)])
+    assert [(s.top_m, s.bottom_m) for s in part.screens] == [(30.0, 36.0)]
+    assert "screen_dropped" in [f.code for f in part.flags]
+
+    # a record that does not belong to the hole is no as-built record of it
+    wrong = design_borehole(log=_log(rows, depth=26.0, installed=[(26.0, 34.0)]))
+    assert not wrong.as_built and "at 26-34 m, so this is a design" in wrong.construction_note
+    assert any(f.message.endswith("a hole 26 m deep. The design is made without them. Check the "
+                                  "record against the hole.") for f in wrong.flags)
+    # and where the analyst's do not fit, the record still stands
+    kept = design_borehole(log=_log(rows, depth=45.0, installed=[(26.0, 34.0)]), screens_m=[(48.0, 53.0)])
+    assert kept.as_built and "screens_left_out" in [f.code for f in kept.flags]
+
+
+def test_a_total_depth_outside_what_the_rules_cover_is_refused_with_a_sentence():
+    """-5 m stopped on an index, 3 m put a gravel pack upside down in the
+    drawing, and 1000000000 m held the page for half a minute."""
+    rows = [(0, 20, "laterite"), (20, 70, "fractured granite")]
+    for depth in (-5.0, 0.0, 8.9, 300.5, 1e9, float("nan")):
+        with pytest.raises(ValueError, match=r"m deep is outside the 9 to 300 m the design rules cover\."):
+            design_borehole(log=_log(rows), total_depth_m=depth)
+    with pytest.raises(ValueError, match="^A design needs the total depth of the hole, from the drilling log"):
+        design_borehole(log=DrillingLog(site=SiteMetadata()))
+    # at the least depth there is room for a screen between the seal and the
+    # sump, whatever the rules make of the two
+    assert design_depth_limits(DesignRules(sanitary_seal_depth_m=3.0, sump_length_m=1.0)) == (5.0, 300.0)
+    for depth in design_depth_limits(DesignRules()):
+        design = design_borehole(log=_log(rows), total_depth_m=depth)
+        assert design.screens[0].top_m >= design.sanitary_seal[1]
+        assert design.gravel_pack[0] < design.gravel_pack[1] == depth
+        assert "hole_too_shallow" not in [f.code for f in design.flags]
+
+
 def test_an_as_built_drawing_is_titled_and_labelled_as_one(tmp_path, monkeypatch):
     """The completion report titled an as-built drawing "Borehole design"
     under a header saying "Drawing: as built", and the drawing dropped
@@ -383,7 +489,7 @@ def test_an_as_built_drawing_is_titled_and_labelled_as_one(tmp_path, monkeypatch
     design = design_borehole(log=log, static_water_level_m=4.0, pump_intake_m=33.0)
     figure = draw_borehole_design(design, log)
     texts = [t.get_text() for ax in figure.axes for t in ax.texts]
-    assert "pump intake 33 m (recommended)" in texts
+    assert "pump intake 33 m (recommended)" in " ".join(texts)
 
     titles = []
 

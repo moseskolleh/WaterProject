@@ -1,0 +1,92 @@
+# What the maps of both engines say about themselves: whose data each layer
+# is, and the notes and key entries they share. The Python package reads them
+# in groundwater/mapping (basemap.py, regional.py) and in the report captions;
+# the browser reads them in web/src/gwt-charts and web/src/gwt-app. The
+# template rules are in src/groundwater/text.py; CONTRIBUTING.md says how to
+# add an entry.
+
+# The line under a map. Each is one source, without a full stop: the map joins
+# the ones whose data is in the picture.
+credit_water_points: >-
+  Water points: Water Point Data Exchange (WPdx+), CC BY 4.0,
+  https://www.waterpointdata.org
+credit_population: >-
+  Population: Statistics Sierra Leone, 2015 Population and Housing Census
+credit_boundaries: >-
+  Boundaries: OCHA COD-AB (Statistics Sierra Leone, revised by WFP), CC BY 3.0
+  IGO
+credit_basemap: >-
+  Shore, rivers, roads and places: © OpenStreetMap contributors, ODbL
+# Under a figure that has a surface and streams of its own, and shows the roads
+# and the places alone.
+credit_roads: >-
+  Roads and places: © OpenStreetMap contributors, ODbL
+credit_relief: >-
+  Relief: SRTM (NASA/USGS)
+
+# The same, for the caption under a location or study area map in a report.
+caption_sources: >-
+  Boundaries from OCHA COD-AB (CC BY 3.0 IGO); shore, rivers, roads and places
+  © OpenStreetMap contributors (ODbL); relief from SRTM (NASA/USGS).
+# And under one so full of points that it has no border, no chiefdom's name and
+# no thumbnail of the country on it.
+caption_sources_no_boundary: >-
+  Shore, rivers, roads and places © OpenStreetMap contributors (ODbL); relief
+  from SRTM (NASA/USGS).
+# Under a drill-target map with more soundings than it can label in full.
+caption_names_only: >-
+  There are too many points for the rank and the score of each to be written on
+  the map. Each is named where there is room, and the table above has the rest.
+
+# Key entries.
+key_not_mapped: Not mapped at this scale
+key_abroad: Outside Sierra Leone
+key_sea: Sea or estuary
+key_water: Wide river, creek or lake
+key_no_position: no position recorded for this site
+key_trunk: Trunk road
+key_primary: Primary road
+key_secondary: Secondary road
+key_tertiary: Minor road
+key_road: Road
+key_river: River
+key_border: National border
+key_district: District border
+key_chiefdom: Chiefdom border
+key_contour: "Contour, every {interval:g} m"
+key_drainage: Drainage line
+key_drainage_flat: Drainage line on flat or filled ground
+key_drainage_uncertain: Drainage line of uncertain area
+key_filled: Hollow filled to route the water
+key_taken_as_sea: Taken as sea
+key_taken_as_sea_hatched: "Taken as sea (hatched: no height)"
+key_no_height: No height in the model
+key_lightened: "Lightened: value uncertain"
+key_spread: Spread of a sounding
+key_water_point: Mapped water point
+
+# Under a map of many boreholes, for those whose position is not on it.
+# {names} are the boreholes', with commas between them.
+note_off_the_map: >-
+  Not on this map, because the coordinates are outside Sierra Leone: {names}.
+  Check easting/northing and the UTM zone.
+
+# Under the map of a site's surroundings, for a sounding or a borehole whose
+# position is not on it. The map is centred on the site and reaches 40 km at
+# most, so a position beyond it is a slip more often than a survey.
+note_beyond_the_map: >-
+  Not on this map, because the recorded position is beyond its edge: {names}.
+  Check easting/northing and the UTM zone.
+
+# Why there is a tint in the country with no unit in it. The geology and the
+# aquifers have the same: units that end inland of the shore, and polygons of
+# water, wider than the rivers in them, over land that has a rock under it.
+note_not_mapped: >-
+  The not-mapped tint is land inside Sierra Leone for which the source layer
+  gives no rock or aquifer: at this scale its units stop short of the shore,
+  and some valleys and estuaries are drawn as open water.
+
+# Under a survey map, whose pegs are placed far better than its background is.
+note_generalised: >-
+  The ground is drawn to about 40 m: it is there to find the survey by, not to
+  measure from

@@ -16,6 +16,7 @@ data or the fitted models.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from ..mapping import (
     traverse_profile,
     unplaced_text,
 )
+from ..ingestion.checks import outside_country_note
 from ..models import DataFlag, LayeredModel, VESSounding
 from ..decisions import decision_numbers, recommended_points
 from ..siting.measurement import measurement_values
@@ -79,7 +81,7 @@ from ..ves.model_range import (
 )
 from ..ves.plots import model_depth_m, plot_model_pseudosection, plot_sounding_curve
 from .citations import GLOSSARY, references_for
-from .context import context_map_figures
+from .context import context_map_figures, study_area_sources
 from .docx_utils import ReportBuilder
 
 _DEFAULT_GEOLOGY = (
@@ -125,8 +127,6 @@ class GeophysicalReportInputs:
     topographic_map_credit: str = ""
     #: Ground surface along the traverse, from the levelled soundings.
     ground_profile_path: Path | None = None
-    #: The study area at a readable scale, with its locator inset.
-    study_area_map_path: Path | None = None
     #: Subsurface maps and sections built from this survey's own soundings,
     #: as ``(path, caption)`` pairs in the order they should appear.
     subsurface_figures: list[tuple[Path, str]] = field(default_factory=list)
@@ -164,12 +164,73 @@ class GeophysicalReportInputs:
     cost_distribution: Any = None
 
 
+def _on_sediment(site) -> bool | None:
+    """Whether the BGS map puts the site on sand and gravel, which hold water
+    between their grains, rather than on rock; by the nearest aquifer, where it
+    has none under the site. ``None`` where it has none near it either, and
+    False without a position."""
+    from ..mapping import aquifer_near
+
+    latlon = getattr(site, "latlon", None)
+    if latlon is None:
+        return False
+    found = aquifer_near(*latlon)
+    return "intergranular" in found[0].unit.lower() if found is not None else None
+
+
+def _of_the_ground(site, sediment: str, rock: str, unknown: str) -> str:
+    """The one of three catalogue sentences that fits the ground of the site."""
+    on_sediment = _on_sediment(site)
+    return phrase(unknown if on_sediment is None else sediment if on_sediment else rock)
+
+
+def _prospects_for(site) -> str:
+    """What the soundings look for in the ground of the site, as the field-work
+    section says it."""
+    return _of_the_ground(site, "ground.prospects_sediment", "ground.prospects_rock",
+                          "ground.prospects_unknown")
+
+
+def _formation_line(site, override: str) -> str:
+    """The rock under the site, for the conclusions: the one the geology
+    section names, read from the same map. It used to go by the district, so
+    a report whose maps and text put Rokel on the Bullom Group concluded that
+    it stands on the Freetown Complex. Empty where the analyst wrote the
+    geology section, where nothing places the site, and where the crosswalk
+    has no name for the rock."""
+    if override:
+        return ""
+    latlon = getattr(site, "latlon", None)
+    if latlon is None:
+        if region_of(getattr(site, "district", "")) == "Western Area":
+            return "The project area is part of the Freetown Basic Complex lithological formation."
+        return ""
+    from ..mapping import rock_near
+    from ..mapping.lithology import lithology_for
+    from ..mapping.regional import NEAREST_UNIT_KM, _unit_district
+
+    found = rock_near(*latlon)
+    if found is None:
+        return f"The geological map has no rock mapped within {NEAREST_UNIT_KM:g} km of the site."
+    unit, km = found
+    row = lithology_for(unit.glg, _unit_district(unit) or site.district)
+    if row is None:
+        return ""
+    if km:
+        return ("The geological map has no rock mapped under the site; the nearest unit, "
+                f"{max(km, 0.1):.1f} km away, is {row.formation_name}.")
+    return f"The geological map puts the site on this unit: {row.formation_name}."
+
+
 def _geology_for(site, override: str) -> str:
     """The geology paragraph, from the map under the site.
 
     With a GPS fix the paragraph names the USGS unit the site sits on and
     the BGS aquifer class, through the same crosswalk the map legend uses,
-    so the text and Figures 3 and 4 cannot disagree. Without a fix, the
+    so the text and Figures 3 and 4 cannot disagree. Where a map has nothing
+    under the site it names the nearest it has, with its distance, or says
+    that there is none: Lungi, on the coastal sand the maps stop short of, was
+    said to lie in the crystalline basement. Without a fix, the
     district's region decides; the Western Area gets the Freetown Complex
     paragraph because the whole peninsula is the Freetown Complex, not
     because the word "western" appears.
@@ -179,37 +240,38 @@ def _geology_for(site, override: str) -> str:
     district = getattr(site, "district", "") or ""
     latlon = getattr(site, "latlon", None)
     if latlon is not None:
-        from ..mapping import aquifer_unit_at, geology_unit_at
+        from ..mapping import aquifer_near, rock_near
         from ..mapping.lithology import describe
-        from ..mapping.regional import _unit_district
+        from ..mapping.regional import NEAREST_UNIT_KM, _unit_district
 
-        lat, lon = latlon
-        unit = geology_unit_at(lat, lon)
-        aquifer = aquifer_unit_at(lat, lon)
+        rock, aquifer = rock_near(*latlon), aquifer_near(*latlon)
         parts = []
-        if unit is not None:
+        if rock is None:
+            parts.append(phrase("ground.rock_none", km=NEAREST_UNIT_KM))
+        else:
+            unit, km = rock
+            named = f"{unit.unit} ({unit.glg})"
+            parts.append(
+                phrase("ground.rock_near", km=max(km, 0.1), unit=named) if km else
+                f"The site lies on the unit the USGS Geologic Map of Africa maps as {named}.")
             # Scoped by where the polygon is, as the map key is: scoped by
             # the sheet's district, a sheet that said Port Loko for a site on
             # the Freetown Complex got "Paleozoic Igneous (Pi)" here and
             # "Freetown Layered Complex" in the key of the figure beside it.
-            told = describe(unit.glg, _unit_district(unit) or district)
+            parts.append(describe(unit.glg, _unit_district(unit) or district))
+        if aquifer is None:
+            parts.append(phrase("ground.aquifer_none", km=NEAREST_UNIT_KM))
+        else:
+            unit, km = aquifer
+            named = unit.unit + (f" ({unit.era.lower()})" if unit.era else "")
             parts.append(
-                "The site lies on the unit the USGS Geologic Map of Africa "
-                f"maps as {unit.unit} ({unit.glg}). "
-                + (told if told else "")
-            )
-        if aquifer is not None:
-            parts.append(
-                "The BGS Africa Groundwater Atlas classes the aquifer here as "
-                f"{aquifer.unit}"
-                + (f" ({aquifer.era.lower()})" if aquifer.era else "") + "."
-            )
-        if parts:
-            return " ".join(p.strip() for p in parts) + (
-                " Groundwater potential depends on the thickness of the "
-                "weathered zone and the degree of fracturing beneath it, which "
-                "the soundings below resolve."
-            )
+                phrase("ground.aquifer_near", km=max(km, 0.1), unit=named) if km else
+                f"The BGS Africa Groundwater Atlas classes the aquifer here as {named}.")
+        if (rock and rock[1]) or (aquifer and aquifer[1]):
+            parts.append(phrase("ground.near_check"))
+        parts.append(_of_the_ground(site, "ground.potential_sediment", "ground.potential_rock",
+                                    "ground.potential_unknown"))
+        return " ".join(p.strip() for p in parts if p)
     if region_of(district) == "Western Area":
         return _FREETOWN_GEOLOGY
     return _DEFAULT_GEOLOGY
@@ -320,13 +382,16 @@ def build_geophysical_report(
                   else "VES point")}
         for s in soundings if s.site.latlon is not None
     ]
+    drawn: dict[str, Any] = {}
     context_maps = context_map_figures(site, inputs.figures_dir, config.style,
-                                       points=survey_overlay, mark_site=False)
+                                       points=survey_overlay, mark_site=False, drawn=drawn)
     if context_maps:
         if "study_area" in context_maps:
+            beyond = drawn.get("beyond", [])
             caption = _study_area_caption(
-                community, [p["label"] for p in survey_overlay],
+                community, [p["label"] for p in survey_overlay if p["label"] not in beyond],
                 preferred.sounding_id, [s.sounding_id for s in suit[:2]], bool(tie),
+                drawn.get("inset", True), beyond,
             )
             spread = _survey_spread_km(soundings)
             if spread > 5.0:
@@ -335,13 +400,13 @@ def build_geophysical_report(
                     "is unusually far for one site; the positions should be "
                     "checked against the field notes."
                 )
-            caption += " Boundaries from geoBoundaries (CC BY 4.0)."
+            caption += f" {study_area_sources(drawn)}"
             rb.figure(context_maps["study_area"], caption)
         rb.figure(
             context_maps["admin"],
-            f"Location of {community}. Boundaries from geoBoundaries "
-            "(CC BY 4.0).",
+            f"Location of {community}. {phrase('maps.caption_sources')}",
         )
+    if "hydrogeology" in context_maps:
         rb.figure(
             context_maps["hydrogeology"],
             "Aquifer type and productivity around the site, from the BGS "
@@ -354,6 +419,9 @@ def build_geophysical_report(
             "(Ministry of Water Resources/SALWACO, 2017) gives the "
             "detailed local formations.",
         )
+    elif context_maps and site.latlon is not None:
+        # a zone typed wrongly: there is no map of the ground round it
+        rb.paragraph(outside_country_note(*site.latlon), align="justify")
 
     # ---- 3 field work -----------------------------------------------------------
     rb.heading("3. Field Work", 1)
@@ -385,9 +453,7 @@ def build_geophysical_report(
             align="justify",
         )
     rb.paragraph(
-        "The weathered zone over the bedrock and the fractured rock beneath "
-        "it are the groundwater prospects in this ground, and the soundings "
-        "below are interpreted for both.",
+        _prospects_for(site),
         align="justify",
     )
     if inputs.site_map_path and Path(inputs.site_map_path).exists():
@@ -439,7 +505,9 @@ def build_geophysical_report(
     elif inputs.site_map_path and Path(inputs.site_map_path).exists():
         plotted_on = ", plotted on the survey point map"
     elif survey_overlay and "study_area" in (context_maps or {}):
-        plotted_on = ", marked on the study area map"
+        beyond = drawn.get("beyond", [])
+        plotted_on = ", marked on the study area map" + (
+            f" except {' and '.join(beyond)}, beyond its edge" if beyond else "")
     else:
         plotted_on = ""
     rb.paragraph(
@@ -473,10 +541,9 @@ def build_geophysical_report(
     rb.paragraph(
         f"{plural(len(soundings), 'vertical electrical sounding')} "
         f"({labels}) {'was' if len(soundings) == 1 else 'were'} recorded with "
-        f"the {' and '.join(arrays)} electrode configuration, to determine the "
-        "formation resistivities and the depth to bedrock, and whether water "
-        "bearing fractures or a saturated weathered zone are present at depth "
-        "and how thick they are. No resistivity profiling record was supplied"
+        f"the {' and '.join(arrays)} electrode configuration, "
+        + phrase("ground.purpose_sediment" if _on_sediment(site) else "ground.purpose_rock")
+        + ". No resistivity profiling record was supplied"
         + ("." if not inputs.profiling_note else
            "; the profiling note above describes what was run."),
         align="justify",
@@ -489,9 +556,11 @@ def build_geophysical_report(
     # while the preference table below still ranks it
     references = inputs.reference_models or {}
     ranges = inputs.model_ranges or [None] * len(inputs.inversions)
-    for sounding, inversion, interp, model_range in zip(
+    for number, (sounding, inversion, interp, model_range) in enumerate(zip(
         soundings, inputs.inversions, inputs.interpretations, ranges, strict=True
-    ):
+    )):
+        if number:
+            rb.page_break()  # each sounding opens a page; what follows the last runs on
         _sounding_block(rb, sounding, inversion, interp, inputs.figures_dir,
                         config=config.ves,
                         reference_model=references.get(sounding.sounding_id),
@@ -525,10 +594,11 @@ def build_geophysical_report(
     # ---- 5 conclusions and recommendations -------------------------------------
     rb.heading("5. Conclusions and Recommendations", 1)
     rb.paragraph("Conclusions:", bold=True)
-    conclusions = _conclusions(inputs.interpretations, district, community, tied)
+    conclusions = _conclusions(inputs.interpretations, _formation_line(site, inputs.geology_text),
+                               _on_sediment(site), tied)
     rb.bullets(conclusions)
     rb.paragraph("Recommendations:", bold=True)
-    rb.bullets(_recommendations(inputs.interpretations, tied))
+    rb.bullets(_recommendations(inputs.interpretations, tied, _on_sediment(site)))
 
     # ---- 6 limitations and uncertainty -----------------------------------------
     rb.heading("6. Limitations and Uncertainty", 1)
@@ -782,6 +852,8 @@ def _study_area_caption(
     preferred: str,
     leaders: list[str],
     tie: bool,
+    inset: bool = True,
+    beyond: Sequence[str] = (),
 ) -> str:
     """The study-area caption, worded from what was overlaid on the map.
 
@@ -789,28 +861,35 @@ def _study_area_caption(
     point whatever the map held: over a map with no sounding on it, over
     a recommended point with no recorded position, and over two points the
     ranking calls indistinguishable, one of which carried the star.
-    ``marked`` are the soundings drawn on the map.
+    ``marked`` are the soundings drawn on the map, and ``inset`` whether
+    they left a corner for the thumbnail of the country. Those ``beyond`` its
+    edge have a position that is not on it: the star was promised on one of
+    them all the same.
     """
-    if not marked:
+    if not marked and not beyond:
         return (
             f"Study area at {community}, with its location in Sierra Leone "
             "inset. No sounding carries a recorded GPS position, so none is "
             "marked on it."
         )
-    caption = (
-        f"Study area at {community}, with the survey points and its location "
-        "in Sierra Leone inset."
-    )
+    shown = [*(["the survey points"] if marked else []),
+             *(["its location in Sierra Leone inset"] if inset else [])]
+    caption = f"Study area at {community}" + (f", with {' and '.join(shown)}." if shown else ".")
     if tie and len(leaders) >= 2:
         caption += (
             f" {leaders[0]} and {leaders[1]} cannot be told apart on geophysical "
             "grounds, so neither is starred."
         )
-        missing = [label for label in leaders[:2] if label not in marked]
+        missing = [label for label in leaders[:2] if label not in marked and label not in beyond]
         if missing:
             caption += " " + unplaced_text(missing, "the map")
+        off = [label for label in leaders[:2] if label in beyond]
+        if off:
+            caption += f" {' and '.join(off)} {'are' if len(off) > 1 else 'is'} beyond the edge of the map."
     elif preferred in marked:
         caption += f" The star is the recommended drilling point, {preferred}."
+    elif preferred in beyond:
+        caption += f" The recommended drilling point, {preferred}, is beyond the edge of the map."
     else:
         caption += (
             f" The recommended drilling point, {preferred}, has no recorded "
@@ -909,7 +988,7 @@ def _sounding_block(
         sounding, inversion.model, inversion.rho_calc, inversion.ab2, path=curve_path,
         depth_max=interp.investigation_depth_m or None,
         reference_model=reference_model, reference_label=reference_label,
-        model_range=model_range,
+        model_range=model_range, interpretation=interp,
     )
     rb.figure(
         curve_path,
@@ -986,7 +1065,6 @@ def _sounding_block(
 
     # interpretation paragraph
     rb.paragraph(interp.narrative, align="justify")
-    rb.page_break()
 
 
 def _depth_to_top_cell(z) -> str:
@@ -1124,13 +1202,14 @@ def _suitability_block(rb: ReportBuilder, inputs, site,
     if map_points:
         ranking = [s.sounding_id for s in suit]
         smap = Path(inputs.figures_dir) / f"suitability_map_{_site_slug(site)}.png"
+        drawn: dict[str, Any] = {}
         try:
-            suitability_map(map_points, zone, path=smap, tie=bool(tie), ranking=ranking)
+            suitability_map(map_points, zone, path=smap, tie=bool(tie), ranking=ranking, drawn=drawn)
         except (ValueError, RuntimeError) as exc:
             rb.paragraph(f"The drill-target map could not be drawn: {exc}")
         else:
             state = suitability_map_state(map_points, tie=bool(tie), ranking=ranking)
-            rb.figure(smap, _suitability_caption(state))
+            rb.figure(smap, _suitability_caption({**state, **drawn}))
 
     _add_subsurface_figures(rb, inputs.soundings, inputs.interpretations,
                             inputs, site, profile_refusal=profile_refusal)
@@ -1173,12 +1252,15 @@ def _suitability_caption(state: dict) -> str:
     Each clause is a claim about the figure: that a star marks the target,
     or that none does because the two best points cannot be separated or
     the best has no position; that the colour between the pegs is
-    interpolated ground, or that there is none.
+    interpolated ground, or that there is none; that each point has its rank
+    and score beside it, or no more than its name.
     """
     caption = (
         "Drill-target suitability of the surveyed points, coloured by the "
-        "confidence-weighted score; greener is more suitable. Each point is "
-        "labelled with its rank and weighted score, and, where the map has "
+        "confidence-weighted score; greener is more suitable. "
+    )
+    caption += phrase("maps.caption_names_only") if state.get("names_only") else (
+        "Each point is labelled with its rank and weighted score, and, where the map has "
         "room, with the grade of its suitability before the confidence "
         "discount, as in the table above."
     )
@@ -1353,12 +1435,7 @@ def _add_subsurface_figures(rb, soundings, interpretations, inputs, site,
         made.append((
             geoelectric_section_along_traverse(
                 interpretations, path=figures_dir / f"geoelectric_section_{slug}.png"),
-            ("Interpreted geoelectric section along the traverse, with the "
-             "soundings at their surveyed spacing rather than evenly spaced "
-             "and drawn to the depth of investigation. Colour is layer "
-             "resistivity; the dashed lines correlate boundaries between "
-             "neighbouring soundings within reach of each other and are an "
-             "interpretation, not a measured contact."),
+            phrase("ves.section_caption"),
         ))
     except (ValueError, KeyError, RuntimeError) as exc:
         not_drawn.append(f"geoelectric section: {exc}")
@@ -1435,19 +1512,7 @@ def _ground_profile_figure(inputs: GeophysicalReportInputs, community: str):
 
 def _ground_profile_caption(state: dict) -> str:
     """The profile's caption, saying what the figure leaves out and why."""
-    caption = GROUND_PROFILE_CAPTION
-    if state["missing"]:
-        caption += (
-            f" {state['missing']} of {len(state['labels'])} stations recorded no "
-            "elevation and are not drawn."
-        )
-    if state["open_gaps"]:
-        caption += (
-            f" The line is not drawn across gaps wider than "
-            f"{state['max_gap_m']:,.0f} m, where nothing was levelled between "
-            "the stations."
-        )
-    return caption
+    return " ".join(filter(None, (GROUND_PROFILE_CAPTION, state["note"])))
 
 
 def _sentence(text: str) -> str:
@@ -1556,18 +1621,16 @@ def _preferred(interpretations: list[SiteInterpretation]) -> SiteInterpretation:
 
 
 def _conclusions(
-    interpretations: list[SiteInterpretation], district: str, community: str,
+    interpretations: list[SiteInterpretation], formation: str, on_sediment: bool | None,
     tied: list[SiteInterpretation] | tuple = (),
 ) -> list[str]:
-    items = []
-    if district and region_of(district) == "Western Area":
-        items.append(
-            "The project area is part of the Freetown Basic Complex "
-            "lithological formation."
-        )
+    items = [formation] if formation else []
     items.append(
-        "Groundwater potential (quality and quantity) could be favourable at "
-        "depth within weathered zones and fractured bedrock."
+        "Groundwater potential (quality and quantity) could be favourable"
+        + (", but the maps do not say whether the ground is rock or sand and gravel."
+           if on_sediment is None else
+           " within the saturated sands and gravels." if on_sediment else
+           " at depth within weathered zones and fractured bedrock.")
     )
     for interp in interpretations:
         if interp.water_zones:
@@ -1604,16 +1667,13 @@ def _conclusions(
         "It is premature to estimate quantities, which can only be "
         "determined during test drilling and test pumping."
     )
-    items.append(
-        "The borehole locations were selected within both national and "
-        "international borehole siting guidelines."
-    )
     return items
 
 
 def _recommendations(
     interpretations: list[SiteInterpretation],
     tied: list[SiteInterpretation] | tuple = (),
+    on_sediment: bool | None = False,
 ) -> list[str]:
     best = _preferred(interpretations)
     if tied:
@@ -1659,9 +1719,8 @@ def _recommendations(
     items.append(
         f"The drilling depth should be {depths}, to cut across the probable "
         "water zones."
-        + (f" Where the depth is a minimum, {reason}: drill on while the "
-           "formation is water bearing, guided by the strikes and the "
-           "penetration rate, and stop in fresh rock."
+        + (f" Where the depth is a minimum, {reason}: "
+           + phrase("ground.drill_on_sediment" if on_sediment else "ground.drill_on_rock")
            if reason else "")
     )
     items.append(

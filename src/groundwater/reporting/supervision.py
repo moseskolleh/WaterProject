@@ -237,19 +237,23 @@ def build_supervision_report(
 
     # ---- signatures --------------------------------------------------------
     rb.heading("4. Sign Off", 1)
-    rb.paragraph(
+    signed = [rb.paragraph(
         "The undersigned confirm that the checklist record above reflects "
         "the works as inspected."
-    )
+    )]
     for role, name in (
         ("Supervisor", inputs.supervisor or site.supervisor),
         ("For the driller", inputs.driller or site.contractor),
         ("For the community", inputs.community_rep),
     ):
-        rb.paragraph("")
-        rb.paragraph("." * 30)
-        rb.paragraph(f"{role}: {name}", bold=True)
-        rb.paragraph("Date: ........................")
+        signed += [
+            rb.paragraph(""),
+            rb.paragraph("." * 30),
+            rb.paragraph(f"{role}: {name}", bold=True),
+            rb.paragraph("Date: ........................"),
+        ]
+    # one page to sign, with what is signed for at the head of it
+    rb.keep_together(signed)
 
     rb.references(references_for("supervision"))
     rb.glossary(GLOSSARY)

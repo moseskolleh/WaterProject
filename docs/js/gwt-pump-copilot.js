@@ -1070,9 +1070,11 @@
     var bytes = new Uint8Array(await workbook(s));
     var store = app().store;
     store.set('sources.pumping', { name: fileName(s), b64: S.bytesToBase64(bytes) });
-    /* rates typed on the Pumping test page belonged to the sheet before
-     * this one; this sheet carries its own, or its reasons for having none */
-    store.set('pumping.manualDischarges', {});
+    /* rates typed on the Pumping test page for this test belonged to the sheet
+     * before this one; this sheet carries its own, or its reasons for having none */
+    var typed = Object.assign({}, store.get('pumping.manualDischarges'));
+    delete typed[C.testKey(C.pumpingFromGrid(workbookSheets(s, now())[0].rows))];
+    store.set('pumping.manualDischarges', typed);
     /* The readers take no casing from the sheet: the analysis works out the
      * casing-storage period with the project's own setting. The diameters
      * measured at this borehole are the ones the crew was advised on, and
@@ -1281,7 +1283,7 @@
     var step = setup.testType === 'step';
     return [
       card('The borehole', [
-        el('div.grid.grid-3', [
+        el('div.field-row', [
           txt('community', 'Community'), txt('boreholeRef', 'Borehole ref.'),
           txt('client', 'Client'), txt('district', 'District'),
           txt('operator', 'Test conducted by'),
@@ -1358,27 +1360,26 @@
     var times = pumping.concat(recovery).map(function (r) { return r.min; });
     var draws = pumping.concat(recovery).map(function (r) { return r.level - swl; });
     var intake = isNum(s.setup.pumpSettingM) ? s.setup.pumpSettingM - swl : null;
-    var f = charts.frame({
-      width: 720, height: 380, title: 'Drawdown as read',
+    var xDomain = charts.padDomain(times.concat([nextSlot(Math.max.apply(null, times))]), true);
+    var storage = isNum(ev.tc) && ev.tc > xDomain[0];
+    /* the key under the axes and the figure as wide as the screen it is on,
+     * as the other charts are: this one is read on a phone at the borehole */
+    var p = charts.palette(), key = [];
+    if (pumping.length) key.push({ label: 'Pumping', kind: 'circle', colour: p.accent });
+    if (recovery.length) key.push({ label: 'Recovery', kind: 'square', colour: p.secondary });
+    if (intake !== null) key.push({ label: 'Pump intake', kind: 'line', dash: '6 4', colour: p.critical });
+    if (storage) key.push({ label: 'Casing storage', kind: 'shade', colour: p.warning });
+    var f = charts.keyedFrame({
+      width: charts.figureWidth(720), height: 380, title: 'Drawdown as read', key: key,
       xLabel: 'Minutes since the pump started, or stopped (log scale)',
-      yLabel: 'Drawdown (m)', xLog: true, yDown: true,
-      xDomain: charts.padDomain(times.concat([nextSlot(Math.max.apply(null, times))]), true),
+      yLabel: 'Drawdown (m)', xLog: true, yDown: true, xDomain: xDomain,
       yDomain: charts.padDomain([0].concat(draws, intake === null ? [] : [intake]), false, 0.08),
     });
-    var p = f.palette;
-    var NS = 'http://www.w3.org/2000/svg';
-    if (isNum(ev.tc)) {
-      var rect = global.document.createElementNS(NS, 'rect');
-      var x0 = f.margin.left, x1 = Math.min(f.fx(ev.tc), f.margin.left + f.plotW);
-      if (x1 > x0) {
-        rect.setAttribute('x', String(x0));
-        rect.setAttribute('y', String(f.margin.top));
-        rect.setAttribute('width', String(x1 - x0));
-        rect.setAttribute('height', String(f.plotH));
-        rect.setAttribute('fill', p.warning);
-        rect.setAttribute('fill-opacity', '0.12');
-        f.plot.appendChild(rect);
-      }
+    if (storage) {
+      f.plot.appendChild(S.svgEl('rect', {
+        x: f.margin.left, y: f.margin.top, height: f.plotH,
+        width: Math.min(f.fx(ev.tc) - f.margin.left, f.plotW), fill: p.warning, 'fill-opacity': 0.14,
+      }));
     }
     if (intake !== null) {
       f.plot.appendChild(charts.polyline([[f.margin.left, f.fy(intake)],
@@ -1393,11 +1394,6 @@
       f.plot.appendChild(charts.marker(f.fx(r.min), f.fy(r.level - swl), 'square',
         p.secondary, p.surface, 3.6));
     });
-    var entries = [{ label: 'Pumping', kind: 'circle', colour: p.accent }];
-    if (recovery.length) entries.push({ label: 'Recovery', kind: 'square', colour: p.secondary });
-    if (intake !== null) entries.push({ label: 'Pump intake', kind: 'line', colour: p.critical });
-    if (isNum(ev.tc)) entries.push({ label: 'Casing storage', kind: 'square', colour: p.warning });
-    charts.legend(f, entries, {});
     return el('div.figure', f.svg);
   }
 
@@ -1430,7 +1426,7 @@
         : step.notMeasured ? el('p', 'Recorded as not measured: ' + step.notMeasured)
           : el('p.muted', 'Not measured yet.'),
       el('h4', 'Bucket and stopwatch'),
-      el('div.grid.grid-3', [
+      el('div.field-row', [
         field('Bucket volume (L)', num(bucket.litres, function (v) { bucket.litres = v; },
           { 'data-cp': 'bucket-litres' })),
         field('Timings (s)', S.textInput(bucket.timings.join(', '), function (v) {
@@ -1577,7 +1573,7 @@
           el('summary', 'Correct a figure entered before the pump started'),
           el('p.muted', 'A change here is logged, and every warning is worked out ' +
             'again from it.'),
-          el('div.grid.grid-3', [['staticM', 'Static water level (m)'],
+          el('div.field-row', [['staticM', 'Static water level (m)'],
             ['pumpSettingM', 'Pump setting (m)'], ['depthM', 'Hole depth (m)'],
             ['casingIn', 'Casing diameter (in)'], ['riserIn', 'Riser diameter (in)'],
           ].map(function (pair) {

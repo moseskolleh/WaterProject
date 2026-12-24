@@ -1,132 +1,185 @@
+import { textWidth } from '../../domain/lettering';
 import type { PiperData } from '../../domain/view';
 
 /**
- * Trilinear Piper plot, drawn from the milliequivalents the ionic balance
- * already computed.
+ * Trilinear Piper plot, laid out as the browser app draws it on a phone
+ * (web/src/gwt-charts/060-quality-figures.js): every side is numbered and says
+ * what it counts and which way, and each quarter of the diamond names its
+ * water.
  *
- * The construction only works when the gap between the triangles equals their
- * side: that is what puts the diamond's lower vertex at apex height and makes
- * the 60-degree projection rays land where they should.
+ * The construction is worked out in sides of a triangle, up from the foot of
+ * the two triangles; `at` puts it on the sheet.
  */
+const WIDTH = 380;
+const SIDE = 121;
+const RISE = Math.sqrt(3) / 2;
+/** Between the two triangles. It sets where the diamond stands, and holds the
+ * names of the two sides that face it. */
+const GAP = 0.38;
+const BASE = 14 + 2 * RISE * (1 + GAP / 2) * SIDE;
+const HEIGHT = BASE + 56;
+const SIZE = 11;
 
-const T = 90;
-const H = Math.sqrt(3) / 2;
-const PAD = 18;
-const X0 = PAD;
-const X1 = PAD + 2 * T;
-const DIAMOND_H = T * Math.sqrt(3);
-const CX = X0 + 1.5 * T;
-const BASE_Y = PAD + DIAMOND_H + T * H;
-const W = 3 * T + PAD * 2;
-const HGT = BASE_Y + 16;
+type P = [x: number, y: number];
+const at = ([x, y]: P): P => [WIDTH / 2 + (x - 1 - GAP / 2) * SIDE, BASE - y * SIDE];
+const line = (...points: P[]) => `M${points.map((p) => at(p).map((v) => v.toFixed(1)).join(' ')).join('L')}`;
+const along = (a: P, b: P, percent: number): P =>
+  [a[0] + ((b[0] - a[0]) * percent) / 100, a[1] + ((b[1] - a[1]) * percent) / 100];
 
-type P = { x: number; y: number };
+/** Where a water with these shares of the anions and the cations plots. */
+const diamond = (so4Cl: number, caMg: number): P =>
+  [1 + GAP / 2 + (so4Cl - caMg) / 2, RISE * (GAP + so4Cl + caMg)];
 
-function intersect(p1: P, d1: P, p2: P, d2: P): P {
-  const det = d1.x * -d2.y - -d2.x * d1.y;
-  const t = ((p2.x - p1.x) * -d2.y - -d2.x * (p2.y - p1.y)) / det;
-  return { x: p1.x + d1.x * t, y: p1.y + d1.y * t };
+const [CA, NA, MG]: P[] = [[0, 0], [1, 0], [0.5, RISE]];
+const [HCO3, CL, SO4]: P[] = [[1 + GAP, 0], [2 + GAP, 0], [1.5 + GAP, RISE]];
+const [FOOT, EAST, TOP, WEST] = [diamond(0, 0), diamond(1, 0), diamond(1, 1), diamond(0, 1)];
+
+const MARKS = [20, 40, 60, 80];
+
+/** Every numbered side: where it reads 0 and 100%, the way its grid lines
+ * leave the frame, which is where a number has to stand for the eye to take
+ * it down the right line, the turn of its name, and the name with the arrow
+ * it grows along. */
+const SIDES: { zero: P; full: P; out: P; turn: number; name: string }[] = [
+  { zero: NA, full: CA, out: [0.5, RISE], turn: 0, name: '← Ca' },
+  { zero: CA, full: MG, out: [-1, 0], turn: -60, name: 'Mg →' },
+  { zero: MG, full: NA, out: [0.5, -RISE], turn: 60, name: 'Na + K →' },
+  { zero: HCO3, full: CL, out: [-0.5, RISE], turn: 0, name: 'Cl →' },
+  { zero: SO4, full: HCO3, out: [-0.5, -RISE], turn: -60, name: '← HCO₃ + CO₃' },
+  { zero: CL, full: SO4, out: [1, 0], turn: 60, name: '← SO₄' },
+  { zero: WEST, full: TOP, out: [-0.5, -RISE], turn: -60, name: 'SO₄ + Cl →' },
+  { zero: EAST, full: TOP, out: [0.5, -RISE], turn: 60, name: '← Ca + Mg' },
+];
+
+/** The quarters of the diamond and the water each holds. */
+const WATERS: { middle: P; name: string[] }[] = [
+  { middle: diamond(0.25, 0.75), name: ['Ca-Mg-', 'HCO₃'] },
+  { middle: diamond(0.75, 0.25), name: ['Na-Cl'] },
+  { middle: diamond(0.75, 0.75), name: ['Ca-Mg-', 'Cl-SO₄'] },
+  { middle: diamond(0.25, 0.25), name: ['Na-HCO₃'] },
+];
+
+/** The lines that part the quarters. */
+const PARTS: [P, P][] = [[diamond(0.5, 0), diamond(0.5, 1)], [diamond(0, 0.5), diamond(1, 0.5)]];
+
+/** Whether the line from `a` to `b` passes through the box about (x, y). */
+function passesBox(a: P, b: P, [x, y]: P, halfWidth: number, halfHeight: number): boolean {
+  let enter = 0;
+  let leave = 1;
+  return [[a[0], b[0], x, halfWidth], [a[1], b[1], y, halfHeight]].every(([from, to, middle, half]) => {
+    const [along, near, far] = [to - from, middle - half - from, middle + half - from];
+    if (Math.abs(along) < 1e-9) return near < 0 && far > 0;
+    enter = Math.max(enter, Math.min(near / along, far / along));
+    leave = Math.min(leave, Math.max(near / along, far / along));
+    return enter < leave;
+  });
 }
 
-function triangle(x: number) {
-  return `${x},${BASE_Y} ${x + T},${BASE_Y} ${x + T / 2},${BASE_Y - T * H}`;
-}
-
-function gridLines(x: number) {
-  const out: [P, P][] = [];
-  for (let i = 1; i < 5; i++) {
-    const f = i / 5;
-    out.push([
-      { x: x + (T * f) / 2, y: BASE_Y - T * H * f },
-      { x: x + T - (T * f) / 2, y: BASE_Y - T * H * f },
-    ]);
-    out.push([
-      { x: x + T * f, y: BASE_Y },
-      { x: x + T * f + (T * (1 - f)) / 2, y: BASE_Y - T * H * (1 - f) },
-    ]);
-    out.push([
-      { x: x + T * f, y: BASE_Y },
-      { x: x + (T * f) / 2, y: BASE_Y - T * H * f },
-    ]);
+/**
+ * Where the name of a quarter is written: the nearest place to its middle
+ * that is clear of the sample, then in the inner half of the quarter, so that
+ * nobody reads it as the name of the next one, then clear of the lines, or of
+ * as many as can be, a line that touches the margin of the name counting for
+ * half. It is never over a side of the diamond, where the numbers stand.
+ */
+function namePlace(name: string[], [x, y]: P, sample: P, lines: [P, P][]): P {
+  const middle = diamond(0.5, 0.5);
+  const halfWidth = (Math.max(...name.map((words) => textWidth(words, SIZE))) / 2 + 2) / SIDE;
+  const halfHeight = (6 * name.length) / SIDE;
+  let best = { place: [x, y] as P, cost: Infinity };
+  for (let across = -10; across <= 10; across += 1) {
+    for (let rise = -16; rise <= 16; rise += 1) {
+      const place: P = [x + across / 50, y + rise / 50];
+      /* the diamond is 1 wide and the root of 3 high, a quarter half that */
+      const out = Math.abs(across) / 50 / 0.25 + Math.abs(rise) / 50 / (RISE / 2);
+      if (out > 1 || (Math.abs(place[0] - middle[0]) + halfWidth) / 0.5 +
+        (Math.abs(place[1] - middle[1]) + halfHeight) / RISE > 1) continue;
+      const cost = Math.hypot(across, rise) / 50 + (out > 0.5 ? 5 : 0) +
+        (passesBox(sample, sample, place, halfWidth + 8 / SIDE, halfHeight + 8 / SIDE) ? 10 : 0) +
+        [0, 2 / SIDE].reduce((struck, margin) => struck + 0.5 * lines.filter(([a, b]) =>
+          passesBox(a, b, place, halfWidth - margin, halfHeight - margin)).length, 0);
+      if (cost < best.cost - 1e-9) best = { place, cost };
+    }
   }
-  return out;
+  return best.place;
 }
 
 export function PiperDiagram({ data }: { data: PiperData }) {
-  const p = data.percent;
-  const cation: P = { x: X0 + (p.naK + p.mg / 2) * T, y: BASE_Y - p.mg * T * H };
-  const anion: P = { x: X1 + (p.cl + p.so4 / 2) * T, y: BASE_Y - p.so4 * T * H };
-  const projected = intersect(cation, { x: 0.5, y: -H }, anion, { x: -0.5, y: -H });
-
-  const bottom: P = { x: CX, y: BASE_Y - T * H };
-  const diamond = [
-    bottom,
-    { x: CX + T / 2, y: bottom.y - DIAMOND_H / 2 },
-    { x: CX, y: bottom.y - DIAMOND_H },
-    { x: CX - T / 2, y: bottom.y - DIAMOND_H / 2 },
-  ];
-
-  const grid = 'rgba(255,255,255,.07)';
-  const edge = 'rgba(255,255,255,.28)';
-  const label = 'rgba(255,255,255,.45)';
+  /* of the ions plotted, as the other two apps count them: of all the ions,
+   * nitrate and iron included, the three shares do not make 100% */
+  const { ca, mg, naK, hco3, cl, so4 } = data.meq;
+  const cations = ca + mg + naK || 1;
+  const anions = hco3 + cl + so4 || 1;
+  const cation: P = [(naK + mg / 2) / cations, (mg / cations) * RISE];
+  const anion: P = [1 + GAP + (cl + so4 / 2) / anions, (so4 / anions) * RISE];
+  const water = diamond((cl + so4) / anions, (ca + mg) / cations);
+  const ways: [P, P][] = [[cation, water], [water, anion]];
+  const dot = (point: P) =>
+    <circle cx={at(point)[0]} cy={at(point)[1]} r={point === water ? 5 : 4} data-sample="" />;
 
   return (
-    <svg
-      viewBox={`0 0 ${W} ${HGT}`}
-      style={{ width: W, height: HGT }}
-      role="img"
-      aria-label="Piper trilinear diagram of the water sample"
-    >
-      {[X0, X1].map((x) => (
-        <g key={x}>
-          {gridLines(x).map(([a, b], i) => (
-            <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={grid} />
-          ))}
-          <polygon points={triangle(x)} fill="none" stroke={edge} />
+    <svg className="plot" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" fill="none"
+      aria-label="Piper diagram of the water sample">
+      <g stroke="var(--hair)">
+        {[[CA, NA, MG], [HCO3, CL, SO4]].map(([a, b, c]) => (
+          <path key={a[0]} d={MARKS.map((f) => line(along(a, c, f), along(b, c, f)) +
+            line(along(a, b, f), along(c, b, f)) + line(along(b, a, f), along(c, a, f))).join('')} />
+        ))}
+        <path d={MARKS.map((f) => line(along(FOOT, WEST, f), along(EAST, TOP, f)) +
+          line(along(FOOT, EAST, f), along(WEST, TOP, f))).join('')} />
+      </g>
+      {PARTS.map((part, i) => (
+        <path key={i} d={line(...part)} stroke="var(--muted)" strokeDasharray="4 3" strokeOpacity={0.7} data-way="" />
+      ))}
+      {ways.map((way, i) => (
+        <path key={i} d={line(...way)} stroke="var(--accent)" strokeDasharray="3 3" data-way="" />
+      ))}
+      {/* the letters stand on the lines, which stop short of them */}
+      <g fontSize={SIZE} textAnchor="middle" dominantBaseline="central" stroke="var(--panel)"
+        strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">
+        <g fill="var(--muted)">
+          {SIDES.flatMap(({ zero, full, out, name }) => MARKS.map((f) => {
+            const [x, y] = at(along(zero, full, f));
+            /* a little farther off where the mark of a water on the side would touch it */
+            const touched = out[1] !== 0 && [cation, water, anion].map(at).some((mark) =>
+              Math.abs(mark[0] - x - out[0] * 9.5) < 13 && Math.abs(mark[1] - y - out[1] * 9.5) < 11);
+            const off = touched ? 15 : 9.5;
+            return (
+              <text key={name + f} x={x + out[0] * off} y={y + out[1] * off}
+                textAnchor={out[1] ? 'middle' : out[0] < 0 ? 'end' : 'start'}>{f}</text>
+            );
+          }))}
+          {WATERS.map(({ middle, name }) => {
+            const [x, y] = at(namePlace(name, middle, water, [...ways, ...PARTS]));
+            return name.map((words, i) => (
+              <text key={words} x={x} y={y + (i - (name.length - 1) / 2) * 12} data-field="">{words}</text>
+            ));
+          })}
         </g>
-      ))}
-
-      {[1, 2, 3, 4].map((i) => {
-        const f = i / 5;
-        return (
-          <g key={f} stroke={grid}>
-            <line
-              x1={CX - (T / 2) * f}
-              y1={bottom.y - (DIAMOND_H / 2) * f}
-              x2={CX + (T / 2) * (1 - f)}
-              y2={bottom.y - DIAMOND_H + (DIAMOND_H / 2) * (1 - f)}
-            />
-            <line
-              x1={CX + (T / 2) * f}
-              y1={bottom.y - (DIAMOND_H / 2) * f}
-              x2={CX - (T / 2) * (1 - f)}
-              y2={bottom.y - DIAMOND_H + (DIAMOND_H / 2) * (1 - f)}
-            />
-          </g>
-        );
-      })}
-      <polygon points={diamond.map((d) => `${d.x},${d.y}`).join(' ')} fill="none" stroke={edge} />
-
-      <line x1={cation.x} y1={cation.y} x2={projected.x} y2={projected.y}
-        stroke="oklch(0.72 0.13 190 / .4)" strokeDasharray="3 3" />
-      <line x1={anion.x} y1={anion.y} x2={projected.x} y2={projected.y}
-        stroke="oklch(0.72 0.13 190 / .4)" strokeDasharray="3 3" />
-
-      {[cation, anion].map((pt, i) => (
-        <circle key={i} cx={pt.x} cy={pt.y} r={3} fill="oklch(0.72 0.13 190)" />
-      ))}
-      <circle cx={projected.x} cy={projected.y} r={5} fill="oklch(0.78 0.13 190)"
-        stroke="#12181a" strokeWidth={1.5} />
-
-      <g fontFamily="'IBM Plex Mono', monospace" fontSize={8.5} fill={label}>
-        <text x={X0 - 2} y={BASE_Y + 11} textAnchor="middle">Ca</text>
-        <text x={X0 + T + 2} y={BASE_Y + 11} textAnchor="middle">Na+K</text>
-        <text x={X0 + T / 2 - 7} y={BASE_Y - T * H - 5} textAnchor="end">Mg</text>
-        <text x={X1 - 2} y={BASE_Y + 11} textAnchor="middle">HCO₃</text>
-        <text x={X1 + T + 2} y={BASE_Y + 11} textAnchor="middle">Cl</text>
-        <text x={X1 + T / 2 + 7} y={BASE_Y - T * H - 5}>SO₄</text>
-        <text x={CX - T / 2 - 5} y={bottom.y - DIAMOND_H / 2 + 3} textAnchor="end">Ca+Mg</text>
-        <text x={CX + T / 2 + 5} y={bottom.y - DIAMOND_H / 2 + 3}>Cl+SO₄</text>
+        <g fill="var(--soft)">
+          {SIDES.map(({ zero, full, turn, name }) => {
+            /* along the side, outside its numbers */
+            const [x, y] = at(along(zero, full, 50));
+            const away = turn ? [Math.sign(turn) * RISE * 30, -15] : [0, 30];
+            return (
+              <text key={name} transform={`translate(${(x + away[0]).toFixed(1)} ${(y + away[1]).toFixed(1)}) rotate(${turn})`}>
+                {name}
+              </text>
+            );
+          })}
+          <text x={at([0.5, 0])[0]} y={BASE + 48} fontWeight={600}>Cations (% of meq/L)</text>
+          <text x={at([1.5 + GAP, 0])[0]} y={BASE + 48} fontWeight={600}>Anions (% of meq/L)</text>
+        </g>
+      </g>
+      <g stroke="var(--muted)">
+        {[[CA, NA, MG], [HCO3, CL, SO4], [FOOT, EAST, TOP, WEST]].map((corners) => (
+          <path key={corners[0].join()} d={`${line(...corners, corners[0])}Z`} data-outline="" />
+        ))}
+      </g>
+      <g fill="var(--accent)" stroke="var(--panel)" strokeWidth={1.5}>
+        {dot(cation)}
+        {dot(anion)}
+        {dot(water)}
       </g>
     </svg>
   );

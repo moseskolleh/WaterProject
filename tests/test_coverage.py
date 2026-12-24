@@ -127,12 +127,14 @@ def test_bundled_population_matches_census_total():
 def test_bundled_crosswalk_covers_all_chiefdoms():
     cross = load_chiefdom_district()
     pop = load_district_population()
-    assert len(cross) == 166  # 165 geoBoundaries chiefdoms + the split Koya lobe
+    assert len(cross) == 209
     # every chiefdom maps to a district that exists in the population table
-    assert set(cross.values()) <= set(pop)
-    # the merged "Koya" feature is split so each lobe maps to its own district
-    assert cross["Koya"] == "Kenema"
+    assert set(cross.values()) == set(pop)
+    # two names are each two chiefdoms in two districts, and are kept apart
+    assert cross["Koya (Kenema)"] == "Kenema"
     assert cross["Koya (Port Loko)"] == "Port Loko"
+    assert cross["Gbanti (Bombali)"] == "Bombali"
+    assert cross["Gbanti (Karene)"] == "Karene"
 
 
 def test_real_points_assign_to_expected_districts():
@@ -160,14 +162,45 @@ def test_coverage_choropleth_renders_district_and_chiefdom(tmp_path):
     assert out2.exists() and out2.stat().st_size > 0
 
 
+def test_a_chiefdom_inside_another_shows_its_own_colour():
+    """Nongowa surrounds Kenema City and was filled whole, over the city, so
+    a reader took the class of the one for the other's."""
+    import matplotlib.pyplot as plt
+    from matplotlib.path import Path as MplPath
+
+    from groundwater.coverage import load_service_classes, service_class_of
+    from groundwater.mapping import plot_coverage_choropleth
+    from groundwater.mapping.regional import chiefdom_of
+
+    lat, lon = 7.8767, -11.1875
+    assert chiefdom_of(lat, lon)[0] == "Kenema City"
+    fig = plot_coverage_choropleth({"Kenema City": math.inf, "Nongowa": 100.0})
+
+    def covers(patch) -> bool:
+        # the outline and then its holes: contains_point alone ignores them
+        rings = patch.get_path().to_polygons(closed_only=True)
+        return (MplPath(rings[0]).contains_point((lon, lat))
+                and not any(MplPath(r).contains_point((lon, lat)) for r in rings[1:]))
+
+    fills = [p.get_facecolor() for p in fig.axes[0].patches if p.get_zorder() == 2 and covers(p)]
+    plt.close(fig)
+    import matplotlib.colors as mcolors
+
+    worst = service_class_of(math.inf, load_service_classes()).colour
+    assert fills == [mcolors.to_rgba(worst)]
+
+
 # --- chiefdom-level coverage ----------------------------------------------
 
 def test_bundled_chiefdom_population_conserves_districts():
     population, members = chiefdom_population()
     pop = load_district_population()
     cross = load_chiefdom_district()
-    # every polygon has a population, national total is the census total
-    assert len(population) == 166
+    # every chiefdom the census counts has a population, and the national total
+    # is the census total. The two it does not count are the pieces of ground
+    # still filed under a chiefdom that was divided in 2017.
+    assert len(population) == 207
+    assert set(cross) - set(population) == {"Bureh Kasseh Maconteh", "Gbendembu Ngowahun"}
     assert all(v > 0 for v in population.values())
     assert round(sum(population.values())) == 7_092_113
     # aggregating polygon populations by district reproduces each district total
@@ -176,8 +209,9 @@ def test_bundled_chiefdom_population_conserves_districts():
         by_district[cross[chiefdom]] = by_district.get(cross[chiefdom], 0) + value
     for district, total in pop.items():
         assert round(by_district[district]) == round(total), district
-    # split chiefdoms fold into a parent (e.g. Gbanti + Kamaranka)
-    assert len(members["Gbanti Kamarank"]) >= 2
+    # the census counts Port Loko City, which has no polygon: it lies in Maforki
+    assert members["Maforki"] == ["Maforki", "Port Loko City"]
+    assert all(len(rows) == 1 for name, rows in members.items() if name != "Maforki")
 
 
 def test_census_crosswalk_keys_by_district_and_chiefdom():
@@ -193,11 +227,12 @@ def test_hand_edited_crosswalk_tolerates_whitespace(tmp_path):
 
     src = (resources.files("groundwater") / "data"
            / "sl_census_crosswalk.csv").read_text(encoding="utf-8")
-    edited = src.replace("Kenema,Koya,Koya", "Kenema, Koya , Koya")
+    edited = src.replace("Kenema,Koya,Koya (Kenema)", "Kenema, Koya , Koya (Kenema)")
+    assert edited != src
     path = tmp_path / "edited.csv"
     path.write_text(edited)
     population, _ = chiefdom_population(crosswalk_path=path)
-    assert len(population) == 166
+    assert len(population) == 207
     assert round(sum(population.values())) == 7_092_113
 
 
@@ -214,6 +249,118 @@ def test_chiefdom_point_counts_and_ranking():
     # Kakua 30000/1 worse than Nongowa 10000/1
     assert rows[0].chiefdom == "Kakua" and rows[0].district == "Bo"
     assert rows[0].rank == 1
+
+
+#: A point on each of the two pieces of ground the boundary file still names
+#: after a chiefdom divided in 2017, with the district it lies in; then one in
+#: Makeni Town and one at sea.
+_ON_THE_PIECES = [(8.8568, -12.8662, "Port Loko"), (9.0536, -12.1705, "Bombali")]
+_PLACED, _AT_SEA = (8.8817, -12.0442, "Bombali"), (8.0, -14.0, "")
+
+_JS_BY_CHIEFDOM = r"""
+import { readFileSync, writeFileSync } from 'node:fs';
+import vm from 'node:vm';
+const sandbox = { console };
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+for (const f of ['support.js', 'gwt-data.js', 'gwt-geo.js', 'gwt-core.js']) {
+  vm.runInContext(readFileSync(process.argv[2] + '/' + f, 'utf8'), sandbox, { filename: f });
+}
+const C = sandbox.GWT.core;
+const polys = C.loadPolygons();
+const points = JSON.parse(process.argv[3]).map(([lat, lon]) => ({ lat, lon, functional: true }));
+const has = C.chiefdomPopulation().population;
+const lats = (list) => list.map((wp) => wp.lat);
+const counted = C.countPointsByChiefdom(points, polys, has);
+const grouped = C.groupPointsByChiefdom(points, polys, has);
+const districts = C.countPointsByDistrict(points, polys, C.loadChiefdomDistrict());
+writeFileSync(process.argv[4], JSON.stringify({
+  names: [Object.keys(counted.counts), Object.keys(grouped.grouped)],
+  left: [lats(counted.unassigned), lats(grouped.unassigned), lats(districts.unassigned)],
+  districts: Object.fromEntries(Object.entries(districts.counts).map(([k, v]) => [k, v.total])),
+}));
+"""
+
+
+def test_a_point_in_no_chiefdom_of_today_is_said_to_be_unplaced(tmp_path):
+    """The ranking by chiefdom has a row for each chiefdom the census counts,
+    and it counts nobody under the names of the two undivided pieces. A water
+    point there was grouped under such a name: it was in no row and not among
+    the points the page says it left out. By district it has a row like any
+    other. Both engines."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    from groundwater.coverage import group_points_by_chiefdom
+
+    everywhere = [*_ON_THE_PIECES, _PLACED, _AT_SEA]
+    points = [_wp(lat, lon, True) for lat, lon, _ in everywhere]
+    polys, population = load_chiefdom_polys(), chiefdom_population()[0]
+    left_by_chiefdom = [8.8568, 9.0536, 8.0]
+
+    counts, unassigned = count_points_by_chiefdom(points, polys, population)
+    assert list(counts) == ["Makeni Town"]
+    assert [wp.lat for wp in unassigned] == left_by_chiefdom
+    grouped, unassigned = group_points_by_chiefdom(points, polys, population)
+    assert list(grouped) == ["Makeni Town"]
+    assert [wp.lat for wp in unassigned] == left_by_chiefdom
+    # every point is in a row of the ranking or among those left out of it
+    rows = chiefdom_coverage_rows(population, counts, load_chiefdom_district())
+    assert sum(row.water_points for row in rows) + len(unassigned) == len(points)
+
+    by_district, unassigned = count_points_by_district(points, polys, load_chiefdom_district())
+    assert {name: c["total"] for name, c in by_district.items()} == {"Port Loko": 1, "Bombali": 2}
+    assert [wp.lat for wp in unassigned] == [8.0]
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed; run `node --version` to check")
+    driver, out = tmp_path / "driver.mjs", tmp_path / "out.json"
+    driver.write_text(_JS_BY_CHIEFDOM, encoding="utf-8")
+    result = subprocess.run(
+        [node, str(driver), str(Path(__file__).resolve().parents[1] / "docs" / "js"),
+         json.dumps(everywhere), str(out)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    js = json.loads(out.read_text(encoding="utf-8"))
+    assert js["names"] == [["Makeni Town"], ["Makeni Town"]]
+    assert js["left"] == [left_by_chiefdom, left_by_chiefdom, [8.0]]
+    assert js["districts"] == {"Port Loko": 1, "Bombali": 2}
+
+
+def test_the_page_says_what_the_boundary_file_holds():
+    """The counts and the areas in the page's sentences are the bundled ones."""
+    import re
+
+    from groundwater.text import phrase
+
+    polys, district_of = load_chiefdom_polys(), load_chiefdom_district()
+    population, members = chiefdom_population()
+    said = phrase("coverage.boundaries")
+    assert f"the {len(set(district_of.values()))} districts and {len(polys)} chiefdoms" in said
+
+    said = phrase("coverage.chiefdoms_counted")
+    assert f"counts {len(population)} of the {len(polys)}" in said
+    assert members["Maforki"] == ["Maforki", "Port Loko City"]
+    assert "Port Loko City, which the boundary file does not draw" in said
+    assert "in Maforki, the chiefdom it lies in" in said
+
+    def square_km(poly) -> float:
+        total = 0.0
+        for ring in poly.rings:
+            x = ring[:, 0] * 111.320 * np.cos(np.radians(ring[:, 1].mean()))
+            y = ring[:, 1] * 110.600
+            total += abs(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1])) / 2.0
+        return total
+
+    left = {p.name: square_km(p) for p in polys if p.name not in population}
+    areas = re.search(r"ground of (\d+) and (\d+) square kilometres that the file still calls "
+                      r"(.+?) and (.+?), after", said)
+    assert areas and {areas[3]: int(areas[1]), areas[4]: int(areas[2])} == {
+        name: round(area) for name, area in left.items()}
 
 
 def test_chiefdom_of_point_real_data():
@@ -241,7 +388,7 @@ def test_the_vectorised_join_agrees_with_the_point_by_point_one():
     lats = rng.uniform(6.9, 10.0, 3000)
     lons = rng.uniform(-13.4, -10.2, 3000)
     points = [_wp(lat, lon, bool(i % 3)) for i, (lat, lon) in enumerate(zip(lats, lons, strict=True))]
-    # the Nongowa/Kenema Town enclave pair, the case the holes exist for
+    # the Nongowa/Kenema City enclave pair, the case the holes exist for
     points.append(_wp(7.8767, -11.1875, True))
     fast = assign_chiefdoms(points, polys)
     slow = [chiefdom_of_point(wp.lat, wp.lon, polys) for wp in points]

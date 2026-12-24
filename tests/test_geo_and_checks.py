@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from groundwater.geo import (
     geodesic_distance_m,
     geographic_to_utm,
@@ -289,7 +291,7 @@ def test_the_district_check_is_judged_against_the_boundary_polygons():
     The check was judged against a table of hand-drawn bounding boxes, which
     overlap over half the country, so the second Rokel sounding was reported
     as falling in "Western Area Rural, Moyamba" - two districts at once, the
-    second of them 80 km from the point. The bundled geoBoundaries polygons
+    second of them 80 km from the point. The bundled boundary polygons
     that every map in the toolkit already draws give one answer, and name the
     chiefdom the point is in with it.
     """
@@ -381,23 +383,18 @@ def test_a_point_no_boundary_polygon_holds_is_not_given_a_district():
     assert "offshore" in flags[0].message
 
 
-def test_ground_no_chiefdom_holds_is_not_judged_by_the_older_district_layer():
-    """A point the chiefdoms cannot place is said to be unplaced, and no more.
+def test_ground_the_older_layer_could_not_place_is_placed():
+    """The Kono border the boundaries before these filed under Port Loko.
 
-    The check used to fall back to the pre-2017 district polygons for such a
-    point and had a branch for when they answered with the district Karene
-    or Falaba was split from. With the bundled layers that branch could not
-    be reached - the district lookup resolves through the same chiefdoms -
-    and its test reached it only by monkeypatching both lookups, so it held
-    a behaviour production never had. The branch is gone, and this holds
-    what production does: inside the withheld Maforki wedge, which the
-    layer does not carry, a sheet saying Kono is neither confirmed nor
-    contradicted, and no district from the older layer is named.
+    They were withheld for review, so a sheet saying Kono there was neither
+    confirmed nor contradicted. The boundaries of today hold the ground, and
+    a sheet is judged there as anywhere else.
     """
-    flags = check_site_consistency(_site_at(8.673, -10.51, "Kono"))
-    assert [f.code for f in flags] == ["coordinates_outside_districts"]
-    assert "Kono" in flags[0].message and "Koinadugu" not in flags[0].message
-    # and a Karene sheet on Kamakwie is placed through the crosswalk
+    assert check_site_consistency(_site_at(8.673, -10.51, "Kono")) == []
+    flags = check_site_consistency(_site_at(8.673, -10.51, "Port Loko"))
+    assert [f.code for f in flags] == ["district_coordinate_conflict"]
+    assert "Mafindor chiefdom, Kono district" in flags[0].message
+    # and so is a Karene sheet on Kamakwie
     assert check_site_consistency(_site_at(9.4967, -12.2405, "Karene")) == []
     flags = check_site_consistency(_site_at(9.4967, -12.2405, "Bo"))
     assert [f.code for f in flags] == ["district_coordinate_conflict"]
@@ -446,8 +443,8 @@ _CLEAR_OF_TONKOLILI = (8.43877, -12.61862)
 
 
 def test_a_point_within_the_drawing_error_of_a_border_is_not_a_wrong_district():
-    """The chiefdom rings are simplified, so the line itself is only drawn to
-    about 89 m. A site 40 m from it can fall either side of the real border
+    """The borders are thinned, so the line itself is only drawn to about
+    50 m. A site 40 m from it can fall either side of the real border
     without anybody having written anything wrong, and neither district
     stated for it is a conflict.
     """
@@ -472,45 +469,109 @@ def test_the_tolerance_forgives_a_border_and_not_a_copy_over_error():
     assert [f.code for f in flags] == ["district_coordinate_conflict"]
 
 
-def test_a_point_inside_two_districts_as_drawn_is_in_either():
-    """The rings were simplified one at a time and overlap along some
-    borders. This point is inside West II and inside a Western Area Rural
-    ring too; the lookup can only return the first, and a sheet naming the
-    second has written nothing the map contradicts.
+def test_a_point_is_inside_one_district_as_drawn():
+    """The rings were once simplified one at a time and overlapped along some
+    borders: this point was inside West II and inside a Western Area Rural
+    ring too. Neighbours share their borders now, so containment is one
+    answer, and only the drawing error is forgiven.
     """
     from groundwater.ingestion.checks import district_at
     from groundwater.mapping.regional import near_districts
 
     lat, lon = 8.46009, -13.24421
-    assert district_at(lat, lon)[1] == "Western Area Urban"
-    # containment, not distance, answers this: with no tolerance at all
-    assert near_districts(lat, lon, ["Western Area Rural"], 0.0)
-    assert not near_districts(lat, lon, ["Bo"], 0.0)
+    assert district_at(lat, lon) == ("West II", "Western Area Urban")
+    assert near_districts(lat, lon, ["Western Area Urban"], 0.0)
+    for other in ("Western Area Rural", "Bo"):
+        assert not near_districts(lat, lon, [other], 0.0)
 
 
 def test_the_district_edge_tolerance_is_the_drawing_error():
-    """The tolerance is the simplification the rings were built with, and
-    follows it. It must not drift back toward the 0.05 degrees - 5.5 km - of
-    slack that let one wrong district in fourteen through the box test.
+    """The tolerance is how far the borders may be drawn from the release, and
+    the build that draws them refuses any that stray further. It must not
+    drift back toward the 0.05 degrees - 5.5 km - of slack that let one wrong
+    district in fourteen through the box test.
     """
-    import importlib.util
-    import inspect
     from pathlib import Path
 
+    from groundwater.coverage import CHIEFDOM_EDGE_TOLERANCE_M
     from groundwater.ingestion.checks import DISTRICT_EDGE_TOLERANCE_M
 
-    repo = Path(__file__).resolve().parents[1]
+    assert DISTRICT_EDGE_TOLERANCE_M == CHIEFDOM_EDGE_TOLERANCE_M == 50.0
+    # what is measured is the document that is written on the next line
+    builder = (Path(__file__).resolve().parents[1] / "web" / "build_basemap.py").read_text(encoding="utf-8")
+    assert ("check_drift(args.raw, boundaries)\n"
+            '        _write_json(OUT / "sl_boundaries_cod_ab.topojson", boundaries)') in builder
+
+
+def _two_chiefdoms(folder, spike_m, half_width_m=55.0):
+    """A release of two square chiefdoms, 11 km a side, and a boundary file of
+    them whose shared border has a spike the release does not have."""
+    import json
+    import zipfile
+
+    from groundwater.coverage import _M_PER_DEG_LAT, _M_PER_DEG_LON
+
+    def square(west):
+        east = west + 0.1
+        return [[west, 8.0], [west, 8.1], [east, 8.1], [east, 8.0], [west, 8.0]]
+
+    release = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"adm3_pcode": code},
+         "geometry": {"type": "Polygon", "coordinates": [square(west)]}}
+        for code, west in (("SL1", -12.0), ("SL2", -11.9))]}
+    with zipfile.ZipFile(folder / "cod_ab.zip", "w") as archive:
+        archive.writestr("release/slv_admin3.geojson", json.dumps(release))
+
+    out = round(spike_m / (_M_PER_DEG_LON * math.cos(math.radians(8.05))) * 1e5)
+    half = round(half_width_m / _M_PER_DEG_LAT * 1e5)
+    lines = [
+        [(-1190000, 800000), (-1190000, 805000 - half), (-1190000 + out, 805000),
+         (-1190000, 805000 + half), (-1190000, 810000)],
+        [(-1190000, 810000), (-1200000, 810000), (-1200000, 800000), (-1190000, 800000)],
+        [(-1190000, 800000), (-1180000, 800000), (-1180000, 810000), (-1190000, 810000)],
+    ]
+    return {
+        "transform": {"scale": [1e-5, 1e-5], "translate": [0, 0]},
+        "arcs": [[list(line[0])] + [[b[0] - a[0], b[1] - a[1]] for a, b in zip(line, line[1:], strict=False)]
+                 for line in lines],
+        "objects": {"chiefdoms": {"geometries": [
+            {"type": "Polygon", "arcs": [[0, 1]], "properties": {"name": "West", "pcode": "SL1"}},
+            {"type": "MultiPolygon", "arcs": [[[2, ~0]]], "properties": {"name": "East", "pcode": "SL2"}},
+        ]}},
+    }
+
+
+def test_the_build_measures_the_borders_it_writes(tmp_path, capsys):
+    """The build measured the shapes the file is made from, before they were
+    laid on the storage grid and freed of crossings, and said 78 m where the
+    bundled file is 128 m from the release. It measures the document: each
+    border once, a shared one too, and the worst place to a metre although it
+    lies between two of the points measured at.
+    """
+    import importlib.util
+    from pathlib import Path
+
     spec = importlib.util.spec_from_file_location(
-        "build_geodata", repo / "web" / "build_geodata.py")
+        "build_basemap", Path(__file__).resolve().parents[1] / "web" / "build_basemap.py")
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
-    tol_deg = inspect.signature(builder.build_chiefdoms).parameters["tol"].default
-    # a degree of latitude in the metres coverage.py converts with, and a
-    # metre for the rounding of every vertex to five decimals
-    drawn_to_m = tol_deg * 110_600.0 + 1.0
-    assert drawn_to_m <= DISTRICT_EDGE_TOLERANCE_M <= drawn_to_m + 5.0, (
-        "the chiefdom rings are simplified at a different tolerance now; "
-        "move DISTRICT_EDGE_TOLERANCE_M, and its browser copy, with them")
+
+    share, worst = builder.border_drift(tmp_path, _two_chiefdoms(tmp_path, 0.0), 50.0)
+    assert share == 1.0 and worst < 0.1
+
+    document = _two_chiefdoms(tmp_path, 120.0)
+    share, worst = builder.border_drift(tmp_path, document, 50.0)
+    assert worst == pytest.approx(120.0, abs=1.0)
+    # 70 of the 120 m of either side of the spike is over 50 m; the border is
+    # 7 sides of a square long, because the shared one is taken once
+    over = 2 * (70 / 120) * math.hypot(55.0, 120.0)
+    side_ns, side_ew = 0.1 * 111_195.0, 0.1 * 111_195.0 * math.cos(math.radians(8.05))
+    assert 1.0 - share == pytest.approx(over / (3 * side_ns + 4 * side_ew), rel=0.2)
+    builder.check_drift(tmp_path, document)
+    assert "within 50 m of the release, and the worst place is 120 m off" in capsys.readouterr().out
+
+    with pytest.raises(ValueError, match="further than DISTRICT_EDGE_TOLERANCE_M"):
+        builder.check_drift(tmp_path, _two_chiefdoms(tmp_path, 400.0, 200.0))
 
 
 _JS_NEAR_DISTRICTS = r"""
@@ -561,9 +622,9 @@ def test_the_browser_forgives_the_same_borders(tmp_path):
          "districts": ["Kenema", "Bo"], "tolerance": None},
         {"lat": 8.46009, "lon": -13.24421,
          "districts": ["Western Area Rural"], "tolerance": 0.0},
-        {"lat": 9.8586, "lon": -11.3211,   # Falaba town, through the crosswalk
+        {"lat": 9.8586, "lon": -11.3211,   # Falaba town
          "districts": ["Falaba"], "tolerance": 0.0},
-        {"lat": 8.673, "lon": -10.51,      # the withheld Maforki wedge
+        {"lat": 8.673, "lon": -10.51,      # Kono, once filed under Port Loko
          "districts": ["Port Loko"], "tolerance": None},
     ]
     repo = Path(__file__).resolve().parents[1]
@@ -586,5 +647,5 @@ def test_the_browser_forgives_the_same_borders(tmp_path):
                        else c["tolerance"])
         for c in cases
     ]
-    assert mine == [True, False, False, True, True, False]
+    assert mine == [True, False, False, False, True, False]
     assert js["near"] == mine

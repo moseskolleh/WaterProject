@@ -62,10 +62,10 @@
     return el('div', [
       points.length ? el('p.muted', [
         S.thousands(points.length) + ' water points loaded' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]) : el('p.muted', [
         'No usable water point came back from this inventory' + source + '. ' +
-        C.WPDX_CREDIT,
+        C.phrase('maps.credit_water_points') + '.',
       ]),
       skipped.length ? el('p.muted', skipped.map(function (flag) {
         return flag.message;
@@ -210,29 +210,24 @@
           el('p', decision.rationale),
         ]),
         charts.figure(charts.siteMap({
-          context: (mapLayers().chiefdomBoundaries || {}).features || [],
+          title: 'Water points near the site', fit: 'points',
+          site: { lon: latlon.lon, lat: latlon.lat, label: siteLabel() },
           points: decision.nearby.slice(0, 200).map(function (p) {
-            return {
-              lon: p.lon, lat: p.lat,
+            return { lon: p.lon, lat: p.lat, shape: 'o', size: 6,
+              label: [p.technology || p.source, p.status_text].filter(Boolean).join(', '),
               colour: p.functional === true ? charts.mapPalette().good
                 : (p.functional === false ? charts.mapPalette().critical
-                  : charts.mapPalette().muted),
-              size: 3.5,
-            };
-          }).concat([{
-            lon: latlon.lon, lat: latlon.lat, kind: 'diamond',
-            colour: charts.mapPalette().accent, size: 7, label: 'Proposed site',
-          }]),
-          title: 'Water points near the site',
-          legendItems: [
-            { label: 'Functional', colour: charts.mapPalette().good },
-            { label: 'Non-functional', colour: charts.mapPalette().critical },
-            { label: 'Unknown', colour: charts.mapPalette().muted },
-            { label: 'Proposed site', colour: charts.mapPalette().accent, kind: 'diamond' },
+                  : charts.mapPalette().muted) };
+          }),
+          key: [
+            { label: 'Functional', kind: 'point', colour: charts.mapPalette().good },
+            { label: 'Non-functional', kind: 'point', colour: charts.mapPalette().critical },
+            { label: 'Unknown', kind: 'point', colour: charts.mapPalette().muted },
           ],
-          width: 640, height: 520,
+          credits: [C.phrase('maps.credit_water_points')],
         }), 'Mapped water points around the proposed site',
-          { filename: 'water_points' }),
+          { filename: 'water_points' }) ||
+          el('div.callout.callout-bad', el('p', C.outsideCountrySentence(latlon.lat, latlon.lon))),
       ]));
 
       if (decision.rehab_candidates.length) {

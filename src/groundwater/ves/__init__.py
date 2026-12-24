@@ -37,6 +37,7 @@ _LAZY_MODULES = (
     "interpret",
     "model_range",
     "splice",
+    "section",
     "plots",
 )
 

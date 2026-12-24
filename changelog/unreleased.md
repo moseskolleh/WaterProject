@@ -2,6 +2,122 @@
 
 The full text of every entry listed under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md), in the same order. A new entry goes at the top, and its heading goes first in that list.
 
+### Real ground under every map, and the figures, drawings and reports redrawn
+
+The maps drew a coarse outline of the country from boundaries that predate 2017, over an empty sea and with no river, road or town. The borehole drawing, the sections and several charts did not look like the things they stand for, and the reports broke tables and captions across pages. Every map, figure and drawing was looked at in both apps and in the printed reports, and put right in both engines.
+
+**Maps.**
+
+- They stand on the real coast, rivers, roads, towns, villages and hills, in both apps and in the reports. The ground is bundled, so they still work with no network. It reaches at least 60 km past the borders, and no map draws a sea or a coast beyond it.
+- The boundaries are today's: 16 districts and 209 chiefdoms, from the common operational dataset the United Nations publishes (OCHA COD-AB, dataset date 17 January 2023; source Statistics Sierra Leone, revised by WFP). The old layer was from before the 2017 order. At the points of an even grid inside the country, one every 0.01 degrees (about 1.1 km), it gave another district than the toolkit gives now at 2,556 of 59,462, 4.3%, and none at 131.
+- Every map has a scale bar, a north arrow and a grid, of whole or tenth minutes or, on a survey map, of UTM metres. Every line and tint a map draws is in its key, down to the sea, the wide rivers and creeks, the ground across the border and the ground the geology and aquifer layers leave out, and nothing is in the key that the map does not draw. Under it stand the sources whose data it shows, and no others. Names keep clear of each other, of the pegs and of the frame. The location map names every district it has room for. The name of a district too small to hold it stands at the nearest free place, with a line to the district. Of 99 sites tried on the Freetown peninsula and close to it, the browser app leaves one of the two districts of the Western Area without a name at one, and at 20 on a phone.
+- The browser app draws every map from the same ground and the same rules as the desktop app. Its location map had a strip of ocean east of 10.05° W and a straight edge of land at 13.55° W, wrote the name of the country where Bonthe should be named, left Pujehun unnamed and hid the Freetown peninsula behind the inset.
+- Guinea and Liberia are each named only on their own ground, and the ground abroad has a grey of its own. On the geology, aquifer and coverage maps it was hardly to be told from ground that is not mapped or has no data.
+- No shore is drawn across the mouth of a wide river, where the outline of the land runs from bank to bank: it was a line 4.6 km long over the Sierra Leone River off Pepel. A mine's own road, by itself 38 km from the next trunk road, is not drawn as one.
+- A survey map is framed on its own points, at one scale both ways. Two villages 20 km apart now fill the map; in the browser app they were two dots on a map of the country. A sounding farther off than the study area map reaches is named under it.
+- On a phone a map is laid out for the phone, not shrunk to it, and no letter on it is under 8 px high. In the dark theme it stays a light sheet, as it is saved and printed.
+- The terrain figures show the roads, the borders and the names over the surface. Their blue lines are the drainage worked out from the elevation model, not the mapped rivers. The topographic map, which the desktop app draws, has the shore and the rivers as well. The curvature maps and the shaded views from four sides carry none of these, because a line drawn over them would read as a feature of the ground.
+- A survey plan less than 1.5 km across carries no roads or rivers: they are placed to about 40 m, which on a small plan is a road through the wrong peg.
+- The topographic map keeps its contours off the water, colours low ground as land rather than sea and hills as hills rather than snow, and numbers its contours inside the frame.
+- A chiefdom named as it was before 2017 is still understood ("Makari Gbanti"), and so is Baoma, the usual spelling of the chiefdom in Bo that the census and the boundary file call Boama. A name two chiefdoms share is mapped with its district.
+- A name on a map stands nearer to its own marker than to any other, or a little way off with a leader line, and is left out where there is room for neither. Only the site and the recommended point are always named. With soundings 100 m apart the names lay on one another, and a driller could read the rank of the wrong one. The name of a district keeps off the star of the site, which it could be read as the name of. On a drill-target map of some thirty soundings or more, where ranks and scores have no room, the names alone are written, on a phone only those that can be followed to their pegs, and the caption sends the reader to the table for the rest. A long name is broken over rows.
+- The site's star is drawn over the points round it. The scale bar and the arrow stand in the middle of an edge where every corner holds a point. The thumbnail of the country is left out where it would cover a point, and on a map of most of the country, and the caption says so. A portfolio map names its boreholes in both apps.
+- The browser app's Geophysics page shows the drill-target map that the report prints. It drew one of its own, never less than five kilometres across.
+- The scale bar of a survey map is measured in metres. It was up to 2.4% short.
+- A site off the bundled ground, such as one typed in the wrong UTM zone, has its location map alone, with the sentence that says why. It had maps of an empty sea.
+- Some 60 places on the coast stand on sand that the geology and aquifer maps stop short of, and were described as crystalline basement. The text names the nearest rock and the nearest aquifer with their distances, up to 6 km, and asks for the ground to be confirmed in the field.
+- A map saved as SVG opens in LibreOffice as it looks on the page. Every name on it was a white blot.
+- The coverage pages say what they count by: the 16 districts and 209 chiefdoms of today, with Port Loko City in Maforki. A water point on one of the two pieces of ground that are in no chiefdom is counted among those that could not be placed. It was left out without a word.
+- The terrain figures and the survey plan have a key of what is on them. A saved coverage or water point map names where its points and its people come from.
+- The maps of a project are drawn once for all its reports, and only those that a report prints: 2 in place of 12 for the three reports of Dr Timbo's borehole. Each is saved in a fifth less time, dot for dot the same.
+
+**Drawings.**
+
+- The borehole design is a design sheet, as a drilling report prints one: the logged formation in the usual rock symbols, the hole cut through it, grout, backfill and gravel outside the casing only, slots in the screens, the pump named in the record, water levels, strikes, diameters and a key of what is drawn. It drew cement across the inside of the casing and granite as brickwork.
+- The Depth Spine, the logs and the vertical sections use the same rock symbols. The desktop app's Depth Spine is drawn as the browser app's is, on one ruler with the formation, the construction and the water, and can be saved as a picture.
+- The geoelectric section and the layered model beside each sounding curve are drawn as ground. Each layer carries the symbol of the rock it is interpreted as, with its resistivity written where there is room. The ground runs on faintly between two soundings only where they are close enough to be correlated and both read it alike. A sounding nobody has interpreted keeps its resistivity colours and is given no rock.
+- The ground profile shows soil, grass and a survey peg at each level recorded. It was a blue line over a pale fill.
+- The hole is drawn as it was drilled, one diameter below another where the log has several. Where it is too narrow for its casing the drawing says so and draws no casing below that depth, and the design is not called ready.
+- A geoelectric section joins the contacts of two soundings by what they are, the same rock at a like resistivity in the same order down, and not by their number from the top. A layer only one of two soundings found closes between them, and a contact that cannot be followed ends in a question mark. Each column is ground down to the depth its own sounding saw, and a pale tint below.
+- A design says who placed its screens: the design rules, the analyst, or the crew by the drilling log. A drawing said "generated from the drilling log" after the analyst had moved a screen.
+
+**Charts.**
+
+- The key stands under the axes, off the readings. Fitted lines end at the edge of the plot, log axes are numbered 1, 2, 5, 10, and lettering prints at 7 point or more.
+- Water levels that cannot be right, such as Kuntolo's below the bottom of the hole, are drawn as recorded over a hatched band that says so.
+- A step test with no discharge yet has a figure of its own. The Piper diagram is ruled, numbered and named on every side, with its four water types. The cost curve's labels no longer run into each other. The browser app draws the programme of works as the desktop app does, on one rig, week by week.
+- The resistivity of each layer is written inside the "Layered model" panel, clear of its line.
+- The names of the steps stand beside their own marks on the step test, clear of the line. Curves beyond the colours of a figure differ in their dashes. Every logarithmic axis has at least two numbers.
+- Two figures stand side by side on a page only where each has room for letters 8 px high, and a figure alone in its row is not blown up. At 1,024 px the numbers were 6 px high.
+- A figure looks the same from every machine. Matplotlib's own settings made small letters up to a tenth wider than planned, and the pictures in the browser app's reports were set in the machine's typeface, up to a sixth wider than the one they are laid out for: names crossed lines and frames on one machine and not on another.
+- The Piper and Stiff diagrams of the desktop app's Depth Spine have the numbers and the water types of the browser app's, and count carbonate with bicarbonate as they do.
+- A pumping sheet with no reading that can be read stops no page and no report: they say that there is nothing to draw.
+- On a computer that fits letters to whole pixels, small ones ran up to a tenth wider on the page, and the name of a step crossed the frame of the step test. The drawings of the browser app ask for the true width at any size, and a drawing saved as SVG takes its typeface with it.
+
+**Word reports.**
+
+- No table row is cut by the foot of a page, a table of up to 12 rows stays on one page, and a longer one repeats its header. A figure keeps its caption and a signature line its name.
+- The geophysical report names one rock. Its conclusions went by the district and put Rokel on the Freetown Complex, when its own maps and text have it on the sands of the Bullom Group. On sand and gravel it now looks for water in the sand and gravel, not in fractured bedrock, and says that the layers are classed by a scale made for rock.
+- It no longer says that the points were chosen "within both national and international borehole siting guidelines", which nothing in the project shows.
+- No word of a table is broken by its column, also where the widths were set by hand. The field kit's discharge and bucket tables, which ran past both edges of the page, keep to its margins.
+- What opens a page stands at the top of it, and no page is left blank after a table that ends at the foot of one.
+- The survey report has no nearly empty page after its last sounding.
+- The handover report asks the contractor, the client and the community to sign on one page, before the references as in the browser app. The community's line stood alone after the glossary.
+- A hole with no design has its completion report all the same, without the construction.
+- The reports say why the pump hangs where it does: the safe yield, the design, a drought year or the analyst. They gave the design as the reason for every depth but the first. An intake typed above the level the pumping test supports is a warning.
+- A report of the browser app that a change overtakes while it is built is made again, so that its figures, its drawing and its signatures are of one design.
+
+**The Depth Spine, and what is signed on it.**
+
+- A screen moved on the desktop app's section was forgotten when the page was left, and no other page followed it. It is now kept with the borehole and saved in the project file, and the Borehole design page, the bill of quantities and the completion report follow it, as they do in the browser app.
+- The desktop app signed every decision with one fixed name. Both apps now ask who is signing and offer the project's supervisor, and take no decision without a name.
+- The desktop page said that a decision was printed in the reports, and no report printed one. The six reports that carry a signed figure now print the decision in both apps, in the same words, with the name, the time (UTC), and the recommendation and the reason where another value was signed.
+- A decision signed before a new test, sample or rate changed the figures says so, on the page and in the report, and is not counted as signed.
+- Any change to the design takes back the signatures on the design and on its price: a screen, a depth, a water level or an intake typed on the Borehole design page as well as a screen moved on the section. Loading another borehole's log clears what was set for the last one.
+- A signature stands for what was put to the person who signed: the design, with its depth, diameters, screens, seal, water level and pump, or the lines of the bill. It was held to one figure, so the screens could move under it while the yield stayed the same. Where something differs, the page and the reports name it. A name box that was emptied signs nothing.
+- A payment certificate prints the price signed for its contract and holds it to the contract's sum and bill, whichever borehole's log is loaded. It asked today's estimate.
+- What belongs to a hole stays with that hole, in both apps and in the saved project: the screens placed, the signatures, the site details typed, the supervisor's answers and photographs, the committee and the other details of the handover, the asset record, and the pumping test and the water sample that name the hole. Another hole's log, or another project, starts clean by whichever way it comes, and the first hole's log brings its own back. The next hole's reports named the last one's village, gave its safe yield and the verdict on its water as their own, and handed the pump over to its committee. An override form half filled in for one borehole is empty for the next.
+- A screen moves by one set of rules in both apps, by mouse, finger and arrow keys, and keeps its length at the end of the hole. A finger lost it after some 20 pixels. A click without a move takes no signature back.
+- A signature given within half a second of an arrow key is not taken: the page shows the figures of the moved screen first. It was recorded for the design before the move, and the move took it away again without a word.
+
+**Pages.**
+
+- In the desktop app every page keeps the site details typed in the sidebar, and the pages of a loaded project open with the files it carries. They used to open without the first and ask again for the second.
+- The desktop app's pages use the width they have: figures across the page, small ones side by side, and a table as wide as its columns ask.
+- Tables show all their rows. A bill of quantities hid its amounts and a payment certificate its amount due.
+- Two people using the desktop app at the same moment on one server no longer break each other's charts. Streamlit closes every open figure in the process when any visitor's page has run, also one still being drawn for another.
+- The desktop app's Costing page says when its bill is not of the design, the inputs and the rates in hand, names what differs, and holds back the workbook, the report and the award until the cost is estimated again. It handed out the bill of the design before.
+- A total depth is held to what a hole can be: 9 to 300 m for a design, 1 to 300 m for a price with no design. A hole made shallower than its hand-placed screens is designed without them, and the page says so. A drilling log that gives no depth stops no page of the desktop app.
+- The guide's pictures of the borehole drawing and of the location map show the whole of each.
+- A discharge typed for one pumping test is kept with that test. After the Kuntoloh step test, whose rates have to be typed, Dr Timbo's test was analysed at 3.2 m³/h in place of its own 2.93, and with it the safe yield and the pump depth of every page.
+- A file that cannot be read takes the place of no other, and a file that is no project is refused with the project in hand kept. A pumping test, water quality or sounding workbook put in the box for the drilling log is refused with a sentence that says what it is. The head of a pumping test sheet has the depth of the borehole, which was taken for the depth column, and the sheet was read as a 70 m hole of one layer. In the desktop app Remove takes a file, and what was read from it, out of the whole project and not of one page alone.
+- Every cell typed in a contract's variation orders is kept. The desktop app lost every second one. A contract awarded again is measured against its own lines, and a payment certificate names the place its works were awarded for.
+- An emptied box on the Costing page counts as none on every page, and the boxes take no half boreholes and nothing below none. Each of these stopped the page or moved the price. The Coverage gap and Geophysics pages and the last step of Guided start wait, as the Costing page does, for a bill of the design in hand. In the browser app the bill takes its depth from the design while there is one.
+- A name, a reason or a file name is shown as it was typed. The desktop app read stars, underscores and brackets in it as formatting. On a figure, a name with two dollar signs in it was read as a formula: it lost them, or the figure could not be drawn.
+- The desktop app's project file keeps the month of the pumping test and the swing of the water table, which move the pump's depth. It lost both.
+- The browser app's Overview says whether a position is recorded. It said that one was, whatever was.
+- A page of the browser app that was reloaded, or opened in a second tab, in the first moments of the first visit is served from the copy kept on the device as well. It stayed outside it for as long as it was open, and its maps and reports needed the network.
+- A file or a sample is called loaded once it has been read, also where another reading overtakes it.
+
+**Numbers that move.**
+
+- *Drilling costs.* Overburden means one thing everywhere: the soil, laterite, clay, sand, saprolite and weathered rock above the first solid rock, as a sounding's depth to basement and the note of the drilling rate already had it. It is read from the drilling log, or else from the sounding ranked first, before the rule of thumb is used, and is never more than the hole. A body of rock up to 5 m thick with loose ground under it is a boulder, and slightly or moderately weathered rock is rock. Dr Timbo's hole is 30 m of overburden by its log. The browser app priced 65 m of it, and the desktop app a rule of thumb of 30 m. The browser app's Costing page has a box to set it by hand, as the desktop app's has.
+- *Descriptions.* "Clay in the joints" no longer makes a granite clay, and "no fractures" no longer makes a rock fractured.
+- *Cement.* The seal is worked out at the diameter drilled over its depth.
+- *A casing wider than the hole* is an error, and stops the design from being ready.
+- *Rising main.* A project reopened in the desktop app priced the rising main over the whole depth of the hole until the Borehole design page was opened. It is priced to the pump intake from the start. In the browser app a dry-season swing typed on the Pumping test page moves the intake, and the price now follows at once.
+- *Districts.* A site near an old border can fall in another district than before, and the district and chiefdom tables and the coverage map follow. Mara is counted in Bombali and Wollay Barawa in Falaba, as the census counts them. Port Loko City has a census count and no boundary of its own, so its people are counted in Maforki. `QUESTIONS.md` item 7 lists the pieces that need a decision.
+- *Samples.* The notes on the bundled samples count their readings and depths correctly.
+
+**Data and licences.** The boundaries are CC BY 3.0 IGO. The shore, rivers, roads and places are from OpenStreetMap under the Open Database Licence, which asks that the extract be shared under the same terms: `src/groundwater/data/sl_basemap_osm.json` is. The relief is a coloured picture of about 1 km a cell, made from SRTM. It is not an elevation model: nothing in the toolkit is calculated from it, and it is too coarse to site a borehole by. `web/build_basemap.py` builds all of it from the published files, and `data_provenance.yaml` and `THIRD_PARTY_NOTICES.md` name them. The browser app unpacks the relief once and cuts it to each map, with no network and also in a copy opened from the disk; a browser that cannot unpack it draws the map without the relief. The browser app's map data grows from 0.8 MB to 2.6 MB (from 0.2 MB to 1.3 MB as it is sent, compressed).
+
+**How it is held.**
+
+- `web/build_basemap.py` refuses boundaries with a gap or an overlap, or with more than 0.5% of the length of their borders over 50 m from the release, and it measures the file it writes. 99.98% of the length of the bundled borders is within 50 m of the release, and the worst place, on the shore of Sittia in Bonthe, is 128 m off.
+- New tests hold what a reader needs: that no name, key or line covers another, that a map has one scale both ways, that a district is named on its own ground, that a drawing's symbols are the ones in its key, and that no table, caption or signature is broken by a page.
+- A new browser suite, `tests/webapp/maps.mjs`, draws 30 maps on the page, on a phone and as a report prints them. It fails when a name covers another or leaves the map, when a district or a neighbouring country is named off its own ground, when the key or a source is missing, or when type is too small to read.
+- Both engines draw from the same lists of shapes, sentences and rock symbols, and parity compares them, with the decisions signed and what each report prints of them (`src/groundwater/signoff.py`, `web/src/gwt-core/435-signoff.js`).
+
 ### Signed statements: the part both apps share (PLAN.md step 8.2, first of three)
 
 A sign-off and a readiness override are to be signed, so that they are more than a name somebody typed. This is the foundation in both engines. Nothing in either app changes yet: no key is made, and no sign-off is signed. The design, and the choices taken as defaults, are in `docs/decisions/0002-signed-sign-offs.md` and QUESTIONS.md item 32.

@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from groundwater.project_io import (
+    PERSIST_PREFIXES,
     RESET_ON_LOAD_KEYS,
+    RESET_ON_LOAD_PREFIXES,
     committee_records,
     deserialize_project,
     serialize_project,
@@ -107,6 +109,48 @@ def test_summary_round_trip():
     assert updates["summary"]["safe_yield_m3_per_h"] == 2.4
 
 
+def test_screens_and_signatures_are_saved_with_the_project():
+    """Moved screens and signed decisions went with the browser tab: the
+    project file held neither, so the reopened project was the generated
+    design again, unsigned."""
+    signed = {"stage": "design", "status": "overridden", "value": "0.8 m³/h",
+              "recommended": "0.39 m³/h", "reason": "A lower dry-season level.",
+              "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": False}
+    kept = {"Rokel, BH-1, 60 m": {"screens": [(20.0, 30.5)], "decisions": {"design": signed}}}
+    saved = serialize_project({"spine_kept": kept, "_spine_taken": "1-1"}, "0.3.0")
+    assert deserialize_project(saved)["spine_kept"] == kept
+    assert "_spine_taken" not in saved.decode()
+
+    # nothing done, nothing written; and an edited file brings no nonsense
+    assert "depth_spine" not in serialize_project({"spine_kept": {}}, "0.3.0").decode()
+    broken = saved.decode().replace("30.5", "deep").replace("A. Kamara", "")
+    assert "spine_kept" not in deserialize_project(broken.encode())
+
+    # they are the outgoing project's, and so are the boxes that edit them;
+    # the mark of the workspace's last act stays, for the workspace still
+    # holds that act after the load
+    stale = stale_on_load({"spine_kept": kept, "spine_workspace Rokel": {}, "_spine_taken": "1-1"})
+    assert set(stale) == {"spine_kept", "spine_workspace Rokel"}
+
+
+def test_the_price_signed_for_a_contract_is_saved_with_it():
+    """The certificates of a contract print it, whatever is signed on the
+    Depth Spine by then."""
+    line = {"code": "MOB", "item": "Mobilisation", "unit": "lump sum", "quantity": 1.0, "rate_usd": 552.0}
+    signed = {"stage": "costing", "status": "accepted", "value": "US$ 552", "recommended": "US$ 552",
+              "detail": "Mobilisation, 1 lump sum at US$ 400.00; overheads 15%; margin 20%",
+              "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}
+
+    def back(decision):
+        session = {"proc_contract_lines": [line], "proc_contract_decision": decision}
+        return deserialize_project(serialize_project(session, "0.3.0"))["procurement"]
+
+    assert back(signed) == {"lines": [line], "measured": [], "variations": [], "decision": signed}
+    # a price nobody signed is no decision
+    for nothing in (None, "US$ 552", {**signed, "signatory": " "}):
+        assert "decision" not in back(nothing)
+
+
 def test_loading_clears_the_outgoing_project_including_the_uploaders():
     """A file left in a file_uploader outlives the src_ entry it produced.
 
@@ -125,19 +169,52 @@ def test_loading_clears_the_outgoing_project_including_the_uploaders():
         "chkw_procurement-01": "Yes",
         "rmk_procurement-01": "late",
         "rmkw_procurement-01": "late",
+        "meta_community": "Rokel",
         # settings that belong to the user, not the project
         "org_name": "GeomentAqua",
-        "meta_community": "Rokel",
         "nav": "Supervision",
     }
     stale = set(stale_on_load(session))
     assert "upload_pump" in stale and "sample_ves" in stale
     assert {"src_pump", "q_1", "design_swl"} <= stale
     assert {"chk_procurement-01", "chkw_procurement-01"} <= stale
-    assert {"rmk_procurement-01", "rmkw_procurement-01"} <= stale
-    # the loaded file supplies these itself; the branding and nav are not the
-    # project's to clear
+    assert {"rmk_procurement-01", "rmkw_procurement-01", "meta_community"} <= stale
+    # the branding and nav are not the project's to clear
     assert not ({"org_name", "nav"} & stale)
+
+
+def test_the_month_of_the_test_and_the_swing_of_the_water_table_are_saved():
+    """They can hang the pump deeper, and a project opened again had lost them."""
+    import yaml
+
+    saved = serialize_project({"seasonal_month": 4, "seasonal_range": 8.0}, "1")
+    read = deserialize_project(saved)
+    assert (read["seasonal_month"], read["seasonal_range"]) == (4, 8.0)
+    # what the page's boxes do not take is left out of a file edited by hand
+    payload = yaml.safe_load(saved)
+    for month, swing in ((14, -2), ("April", "much"), (-1, 900), (4.5, float("nan"))):
+        payload["state"].update(seasonal_month=month, seasonal_range=swing)
+        read = deserialize_project(yaml.safe_dump(payload).encode())
+        assert not {"seasonal_month", "seasonal_range"} & set(read), (month, swing)
+
+
+def test_nothing_typed_for_the_last_project_outlives_a_load():
+    """A project file leaves out what is empty. A village saved without a
+    position opened at the last village's, with its maps, its district and
+    its chiefdom, and nothing said so."""
+    # every input a project file saves but the user's own branding...
+    assert set(PERSIST_PREFIXES) - set(RESET_ON_LOAD_PREFIXES) == {"org_"}
+    # ...and what a file does not save, or saves under a name of its own
+    session = {
+        "latlon_lat": 8.35, "latlon_paste": "8.35, -13.10", "latlon_assumed": "read as west",
+        "seasonal_month": 3, "seasonal_range": 4.0,
+        "design_swl_prefilled": 9.44, "hole_in_hand": "Rokel; BH-1; 60 m",
+        "rates_overrides": {"DRL": 40.0}, "programme_estimate": (), "ho_committee_data": [{}],
+        # an override is somebody's name in place of the missing evidence
+        "_override_completion": {"pumping": {"by": "A. Bangura", "reason": "interim"}},
+        "ovr_by_completion": "A. Bangura",
+    }
+    assert set(stale_on_load(session)) == set(session)
 
 
 def test_an_elevation_model_and_its_terrain_do_not_outlive_a_project_load():
@@ -305,6 +382,29 @@ def test_a_hand_edited_project_file_fails_as_a_message_not_a_traceback():
     assert "warnings" not in back
     assert f"schema: {PROJECT_SCHEMA}".encode() in saved
     assert b"format: groundwater-toolkit-project" in saved
+
+
+def test_the_sheets_that_went_with_their_hole_are_saved():
+    """A pumping test and a water sample go with the hole they name when
+    another hole's log is loaded, and are promised back with its log: a
+    project saved then has them, and the discharges typed for the test."""
+    session = {
+        "meta_community": "Masiaka",
+        "sheets_away": {("rokel", "bh-9"): {"pump": {"name": "test.xlsx", "bytes": b"PK 1"},
+                                            "wq": {"sample": "dr_timbo/dr_timbo_water_quality.xlsx"}}},
+        "pump_discharges": {"Rokel; BH-9; step": {"q_1": 1.5, "q_2": 0.0}},
+    }
+    saved = serialize_project(session, "0.3.0")
+    updates = deserialize_project(saved)
+    assert updates["sheets_away"] == session["sheets_away"]
+    assert updates["pump_discharges"] == {"Rokel; BH-9; step": {"q_1": 1.5}}
+    assert {"sheets_away", "pump_discharges"} <= set(stale_on_load(session))
+    # none is a project without either key, and a damaged one is left out
+    assert not {"sheets_away", "pump_discharges"} & set(deserialize_project(serialize_project({}, "0.3.0")))
+    odd = saved.replace(b"UEsgMQ==", b"[]").replace(b"q_1: 1.5", b"q_1: many")
+    assert odd != saved
+    back = deserialize_project(odd)
+    assert back["sheets_away"][("rokel", "bh-9")].keys() <= {"pump", "wq"} and "pump_discharges" not in back
 
 
 def test_a_browser_app_project_file_yields_its_summary():

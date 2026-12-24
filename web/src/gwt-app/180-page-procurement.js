@@ -7,7 +7,7 @@
    * ---------------------------------------------------------------------- */
 
   function procurementState() {
-    return Object.assign({ contract: null, measured: {}, variations: [],
+    return Object.assign({ contract: null, decision: null, site: null, measured: {}, variations: [],
       number: 1, date: '', previous: 0, due: '' }, store.get('procurement') || {});
   }
 
@@ -63,6 +63,11 @@
                       retention_percent: store.get('procurement.retention', 10),
                       advance_percent: store.get('procurement.advance', 0),
                     }),
+                  /* the price signed for it, which the certificates print */
+                  decision: spineLedger().costing || null,
+                  /* and where its works are: the site details follow the log
+                   * of the hole in hand, which may be the next one's by then */
+                  site: Object.assign({}, site),
                   measured: {}, variations: [], number: 1, previous: 0,
                 });
                 S.toast('Contract frozen.', 'ok');
@@ -90,7 +95,7 @@
     var due = String(state.due || '');
     nodes.push(card('Contract', [
       S.statRow([
-        S.stat('Reference', contract.ref),
+        S.stat('Reference', contract.ref, (state.site || {}).community ? 'works at ' + state.site.community : ''),
         S.stat('Contract sum', C.money0(certificate.contract_sum_usd)),
         S.stat('Revised sum', C.money0(certificate.revised_sum_usd),
           'contract plus variations'),
@@ -108,7 +113,7 @@
         ? el('div.callout.callout-warn', el('p', C.phrase('scorecards.page_due_unread'))) : null,
       el('div.btn-row', [
         button('Start again from the estimate', function () {
-          saveProcurement({ contract: null, measured: {}, variations: [] });
+          saveProcurement({ contract: null, decision: null, site: null, measured: {}, variations: [] });
         }, { variant: 'ghost' }),
       ]),
     ].filter(Boolean)));
@@ -118,22 +123,24 @@
         'everything done so far on each line. The certificate works out what ' +
         'is new.'),
       S.table([
-        { key: 'code', label: 'Code' },
-        { key: 'item', label: 'Item' },
-        { key: 'unit', label: 'Unit' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 9, bare: true } },
+        { key: 'unit', label: 'Unit', format: S.units },
         { key: 'contract_quantity', label: 'Contract', align: 'right' },
         { key: 'authorised_quantity', label: 'Authorised', align: 'right' },
         { key: 'measured_quantity', label: 'Measured to date', align: 'right',
+          phone: { span: 8 },
           format: function (value, row) {
             return S.numberInput(state.measured[row.code] || 0, function (v) {
               var next = Object.assign({}, procurementState().measured);
               next[row.code] = v === null ? 0 : Number(v);
               saveProcurement({ measured: next });
-            }, { min: 0, step: 1 });
+            }, { min: 0, step: 1,
+              'aria-label': 'Measured to date, ' + row.code + ' ' + row.item });
           } },
         { key: 'payable_amount_usd', label: 'Payable', align: 'right',
           format: function (v) { return C.money0(v); } },
-      ], certificate.lines),
+      ], certificate.lines, { stack: true }),
     ]));
 
     nodes.push(variationCard(state, certificate));
@@ -162,7 +169,7 @@
           v.rate_usd === null || v.rate_usd === undefined ? '—'
             : C.money0(v.rate_usd),
           v.reason || '', v.authorised_by || ''];
-      })));
+      }), { stack: true, phone: [null, null, null, null, null, { span: 12 }, { span: 12 }] }));
     }
     nodes.push(el('div.field-row', [
       field('Reference', S.textInput('', function (v) {
@@ -238,14 +245,24 @@
         charts.usePrintPalette(true);
         try {
           await S.withBusy(host, 'Building the certificate…', async function () {
-            var builder = await GWT.docx.paymentCertificate({
-              style: config().style, contract: contract,
-              certificate: certificate, signOff: signOffFor('costing'),
-              /* a certificate makes no claim about the water, so it is not
-               * held back by the costing gate's design requirements */
-              readiness: reportReadiness('procurement'),
-              areaNote: areaNote(), areaMaps: await areaFigures(false),
-              issue: issueFor('procurement'),
+            /* the price signed for this contract, not the one on today's
+             * estimate, which goes on moving after the award. One signed since
+             * is with its hole, whose log may be out of hand by now. */
+            var holes = store.get('holes') || {};
+            var signed = Object.keys(holes).map(function (hole) { return holes[hole].ledger; })
+              .reduce(function (found, ledger) {
+                return C.contractDecision(found, (ledger || {}).costing, contract);
+              }, C.contractDecision(state.decision, spineLedger().costing, contract));
+            var builder = await withSite(state.site || {}, async function () {
+              return GWT.docx.paymentCertificate({
+                style: config().style, contract: contract, certificate: certificate,
+                signOff: C.signOffLines('procurement', { costing: signed }, { contract: contract }),
+                /* a certificate makes no claim about the water, so it is not
+                 * held back by the costing gate's design requirements */
+                readiness: reportReadiness('procurement'),
+                areaNote: areaNote(), areaMaps: await areaFigures(false),
+                issue: issueFor('procurement'),
+              });
             });
             var name = 'IPC_' + certificate.number + '.docx';
             var bytes = await builder.build();

@@ -116,6 +116,10 @@ class QualityReportInputs:
     #: certifiable the cover says so; when it is absent nothing is
     #: stamped, so an existing caller is unaffected.
     readiness: Any = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
 
 
 def _executive_summary(assessment: WaterQualityAssessment) -> tuple[list[str], list[str]]:
@@ -445,6 +449,8 @@ def build_quality_report(
             "used."),
         ]
     )
+
+    rb.sign_off("quality", inputs.decisions, assessment=inputs.assessment)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("quality"))

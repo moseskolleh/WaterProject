@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 import numpy as np
 
 from groundwater.geo import geographic_to_utm
@@ -113,6 +115,15 @@ SURVEY_CASES = {
         ("VES 1", _E, _N, 70.0, [320, 60, 4200], [2.5, 58.5]),
         ("VES 2", _E + 100, _N + 30, 71.0, [320, 60, 4200], [2.5, 16]),
     ],
+    # a walked line whose layers are read as five kinds of ground, with four
+    # layers at some stations and three at the last
+    "line": [
+        ("VES 1", _E, _N, 84.0, [1450, 310, 95, 4200], [0.9, 3.4, 13.0]),
+        ("VES 2", _E + 70, _N + 24, 81.5, [1200, 280, 60, 3900], [1.2, 4.1, 21.0]),
+        ("VES 3", _E + 165, _N + 60, 78.0, [420, 45, 52, 3600], [1.6, 6.5, 24.0]),
+        ("VES 4", _E + 260, _N + 90, 79.2, [260, 24, 210, 1100], [1.4, 9.0, 12.0]),
+        ("VES 5", _E + 340, _N + 118, 83.4, [350, 75, 5200], [2.4, 9.5]),
+    ],
 }
 
 
@@ -169,7 +180,8 @@ def survey_figures_reference(rokel_interps) -> dict:
         suitability_label,
         suitability_map_note,
     )
-    from groundwater.mapping.subsurface import bearing_text, spacing_note
+    from groundwater.mapping.subsurface import bearing_text, geoelectric_section_state, spacing_note
+    from groundwater.plotting import log_ticks, plain_number
     from groundwater.reporting.geophysical import (
         _SUBSURFACE_MAPS,
         _drawn_depth_text,
@@ -267,8 +279,32 @@ def survey_figures_reference(rokel_interps) -> dict:
             "caption": _ground_profile_caption(state),
             "chainage_m": clean(state["chainage_m"]),
             "open_gaps": clean(state["open_gaps"]),
-            "max_gap_m": clean(state["max_gap_m"]),
+            # the stations each piece of the ground line joins, and what is
+            # printed under it
+            "runs": clean(state["runs"]),
+            "note": state["note"],
         }
+
+    def section(interps):
+        try:
+            state = geoelectric_section_state(interps)
+        except ValueError as exc:
+            return {"reason": str(exc)}
+        # the ground itself: every layer of every column with the symbol it
+        # is drawn in, how deep each sounding sees, what is joined or left
+        # open between them, and the key
+        ground = {part: [
+            {**item, "symbol": asdict(item["symbol"])} if item.get("symbol") else item
+            for item in state["ground"][part]] for part in ("contacts", "fills")}
+        ground["columns"] = [
+            [{**layer, "symbol": layer["symbol"] and asdict(layer["symbol"])} for layer in layers]
+            for layers in state["ground"]["columns"]]
+        return clean({
+            "reason": None,
+            **{name: state[name] for name in ("title", "labels", "positions_m", "depth_max_m",
+                                              "half_width_m", "correlate", "note")},
+            "ground": {**ground, "resolved_m": state["ground"]["resolved_m"], "key": state["ground"]["key"]},
+        })
 
     cases = dict(SURVEY_CASES, zones=_zone_straddle())
     # the stations travel with the answers, so the browser builds the very
@@ -280,6 +316,7 @@ def survey_figures_reference(rokel_interps) -> dict:
             "suitability": suitability(interps),
             "traverse": traverse(interps),
             "ground": ground(interps),
+            "section": section(interps),
             "maps": maps(interps),
             "model_depth": [clean(model_depth_m(i.model, i.investigation_depth_m))
                             for i in interps],
@@ -296,7 +333,13 @@ def survey_figures_reference(rokel_interps) -> dict:
         "spacing": spacing,
         "note": spacing_note(spacing),
         "caption": _pseudosection_caption(spacing, profile),
+        "ticks": [plain_number(t) for t in log_ticks(min(_SURVEY_AB2), max(_SURVEY_AB2), most=9)],
     }
+    # the numbers a log axis or a colour bar is labelled at
+    out["log_ticks"] = [
+        [low, high, most, clean(log_ticks(low, high, most))]
+        for low, high in ((1, 100), (0.7, 85), (10, 10000), (10, 1000), (39, 905), (100, 260), (1.5, 1.9), (2, 2000))
+        for most in (7, 9, 12)]
     out["rokel_drawn_depth"] = [_drawn_depth_text(i.model, i) for i in rokel_interps]
     return out
 

@@ -4,9 +4,8 @@ A map is not a chart with coastlines on it. It has a frame, a graticule
 that says where on Earth it is, a scale bar someone can measure with, a
 north arrow, a key, and a line saying where the data came from - and the
 weight and colour of every one of those says how much attention it wants.
-Before this module those pieces were open-coded in three files with three
-sets of numbers, so the same site came out looking like three different
-maps depending on which function drew it.
+The sheet they are laid out on, and the coast, rivers, roads and towns
+under it, are :mod:`.basemap`.
 
 Two rules run through it.
 
@@ -16,15 +15,16 @@ graticule first. That is set by weight and contrast, not by adding more
 ink: the graticule here is a hairline at 12% grey, and it disappears
 until you look for it.
 
-**Nothing may look more certain than it is.** The boundaries this draws
-are simplified, and the geological contacts come from a map published at
+**Nothing may look more certain than it is.** The borders are simplified
+to about 20 m, and the geological contacts come from a map published at
 1:5,000,000. So the lines are drawn honestly at the resolution the data
-has, and the figure says what that resolution is. What this module will
+has, and the figure says what that resolution is. What these maps will
 not do is smooth a contact into a confident curve it was never surveyed
 to: a prettier line that implies a surveyor walked it is a worse map, not
 a better one. Where the jaggedness is an artefact of simplification
-rather than a property of the data, the fix is finer data, and
-``web/build_geodata.py`` is where that is decided.
+rather than a property of the data, the fix is finer data:
+``web/build_basemap.py`` decides that for the ground and the borders, and
+``web/build_geodata.py`` for the geology.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from dataclasses import dataclass
 import matplotlib.patheffects as path_effects
 import numpy as np
 from matplotlib.patches import Polygon as MplPolygon
+from matplotlib.patches import Rectangle
 
 # ---------------------------------------------------------------------------
 # Palette
@@ -44,9 +45,7 @@ from matplotlib.patches import Polygon as MplPolygon
 #: reads as a country floating in paper - and on the Freetown peninsula,
 #: which is most of what this toolkit maps, half the frame is ocean.
 SEA = "#D9E6EF"
-SEA_LINE = "#A8C4D6"
-FOREIGN_LAND = "#F2F0EC"
-FOREIGN_LINE = "#D8D4CC"
+FOREIGN_LAND = "#E0DDD7"
 
 #: Ink, in four weights. Everything textual comes from here.
 INK = "#1A1A1A"
@@ -62,7 +61,6 @@ CHIEFDOM = "#A3B1BC"
 
 #: The neutral fill under everything on an administrative map.
 LAND = "#FBFAF8"
-LAND_HIGHLIGHT = "#E8EFF5"
 
 SITE = "#B3261E"
 
@@ -147,86 +145,14 @@ def halo(size: float = 2.2, color: str = "#FFFFFF"):
     return [path_effects.withStroke(linewidth=size, foreground=color)]
 
 
-def place_label(ax, lon, lat, text, *, size=7.0, color=INK_MUTED,
-                weight="normal", style="normal", zorder=8.0, ha="center",
-                va="center", halo_color="#FFFFFF", halo_size=2.2):
-    """Draw a place name with a halo, in the house type scale."""
-    return ax.annotate(
-        text, xy=(lon, lat), ha=ha, va=va, fontsize=size, color=color,
-        fontweight=weight, fontstyle=style, zorder=zorder,
-        path_effects=halo(halo_size, halo_color),
-    )
-
-
-def declutter(
-    candidates: list[tuple[float, float, str]],
-    extent: tuple[float, float, float, float],
-    min_sep_frac: float = 0.052,
-    priority: list[float] | None = None,
-    reserved: list[tuple[float, float, float, float]] | None = None,
-) -> list[tuple[float, float, str]]:
-    """Keep the labels that fit, drop the ones that would overlap.
-
-    Matplotlib will happily draw two names through each other. On a
-    window crossing the Western Area the chiefdoms are small enough that
-    four names landed in the same centimetre, and a name nobody can read
-    is worse than no name: the reader cannot tell which polygon the
-    legible one belongs to either.
-
-    Greedy, largest-first, over estimated text boxes rather than points.
-    ``priority`` (bigger is more important, the polygon's area is the
-    obvious choice) decides who wins a collision, so the chiefdom filling
-    the frame keeps its name and the sliver clipped by the corner loses
-    it. A label whose text would run off the frame is dropped too: a name
-    half outside the neatline points at nothing.
-    """
-    if not candidates:
-        return []
-    order = (
-        np.argsort(priority)[::-1] if priority is not None
-        else np.arange(len(candidates))
-    )
-    width = extent[2] - extent[0]
-    height = extent[3] - extent[1]
-    # A label is a box, not a dot. Testing centre-to-centre distance kept
-    # "Western Area Urban" and "Western Area Rural" because their centroids
-    # are far enough apart - while the words themselves, fifteen characters
-    # wide, ran straight through each other. Character width is estimated
-    # rather than measured because the renderer has not laid the text out
-    # yet, and an estimate that is roughly right for DejaVu Sans at these
-    # sizes is enough to separate the cases that actually collide.
-    char_w = width * min_sep_frac * 0.30
-    line_h = height * min_sep_frac * 0.62
-    kept: list[tuple[float, float, str]] = []
-    # boxes nothing may be written over: the site marker, the inset, a
-    # legend. The site star used to be drawn through the district's name.
-    boxes: list[tuple[float, float, float, float]] = list(reserved or [])
-    for i in order:
-        lon, lat, text = candidates[int(i)]
-        half_w = len(text) * char_w / 2.0
-        half_h = line_h / 2.0
-        box = (lon - half_w, lat - half_h, lon + half_w, lat + half_h)
-        # a name whose word runs off the frame, sideways or vertically,
-        # points at nothing
-        if not (extent[0] < lon < extent[2] and extent[1] < lat < extent[3]):
-            continue
-        if box[0] < extent[0] or box[2] > extent[2]:
-            continue
-        if box[1] < extent[1] or box[3] > extent[3]:
-            continue
-        if any(
-            box[0] < b[2] and box[2] > b[0] and box[1] < b[3] and box[3] > b[1]
-            for b in boxes
-        ):
-            continue
-        kept.append((lon, lat, text))
-        boxes.append(box)
-    return kept
-
-
 # ---------------------------------------------------------------------------
 # Graticule
 # ---------------------------------------------------------------------------
+
+#: Graticule intervals in minutes of arc: the ones whose every line falls on a
+#: whole or a tenth of a minute, as its label says it.
+_GRATICULE_MINUTES = (300.0, 120.0, 60.0, 30.0, 20.0, 15.0, 10.0, 5.0, 3.0, 2.0, 1.0, 0.5, 0.3, 0.2, 0.1)
+
 
 def _nice_interval(span_deg: float) -> float:
     """A round graticule interval giving three to six lines across.
@@ -235,13 +161,17 @@ def _nice_interval(span_deg: float) -> float:
     fell to a 0.1 degree step and thirteen labels ran into each other
     along the bottom edge. A degree-and-minute label is about a tenth of
     the frame wide at this size; six across is the most that stay apart.
+
+    The intervals are round in minutes, which is what the labels are written
+    in. They were round in degrees, so close in the lines stood 0.15 of a
+    minute apart and their labels, to a tenth, put them up to 90 m from where
+    they were drawn.
     """
     target = span_deg / 3.5
-    for step in (5.0, 2.0, 1.0, 0.5, 0.25, 0.2, 0.1, 0.05, 0.025, 0.02,
-                 0.01, 0.005, 0.002, 0.001):
-        if step <= target:
-            return step
-    return 0.001
+    for minutes in _GRATICULE_MINUTES:
+        if minutes / 60.0 <= target:
+            return minutes / 60.0
+    return _GRATICULE_MINUTES[-1] / 60.0
 
 
 def _dms(value: float, axis: str) -> str:
@@ -268,11 +198,14 @@ def _dms(value: float, axis: str) -> str:
     return f"{deg}°{minutes:04.1f}′{hemi}"
 
 
-def graticule(ax, *, interval: float | None = None, label_size: float = 7.0):
+def graticule(ax, *, interval: float | None = None, label_size: float = 7.0,
+              upright: bool = True):
     """A hairline graticule with degree-and-minute labels.
 
     Replaces the full grey grid, which was the heaviest thing on most of
-    these maps and drew the eye before the data did.
+    these maps and drew the eye before the data did. ``upright=False`` turns
+    the latitudes on their side, as a printed sheet does, and gives their
+    margin back to the map.
     """
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
@@ -294,7 +227,7 @@ def graticule(ax, *, interval: float | None = None, label_size: float = 7.0):
     ax.set_xticklabels([_dms(x, "lon") for x in xs], fontsize=label_size,
                        color=INK_MUTED)
     ax.set_yticklabels([_dms(y, "lat") for y in ys], fontsize=label_size,
-                       color=INK_MUTED)
+                       color=INK_MUTED, rotation=0 if upright else 90, va="center")
     ax.tick_params(length=3, width=0.6, color=INK_FAINT, pad=2)
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
@@ -308,7 +241,7 @@ def graticule(ax, *, interval: float | None = None, label_size: float = 7.0):
 # Scale bar
 # ---------------------------------------------------------------------------
 
-def _nice_scale_length(span_km: float) -> float:
+def scale_length(span_km: float) -> float:
     """A round bar length at roughly a quarter of the frame."""
     target = span_km / 4.0
     if target <= 0:
@@ -320,121 +253,54 @@ def _nice_scale_length(span_km: float) -> float:
     return power
 
 
-def scale_bar(ax, mean_lat: float, *, segments: int = 4, frac_x: float = 0.055,
-              frac_y: float = 0.055, height_frac: float = 0.011):
-    """An alternating-segment scale bar with ticked divisions.
+# ---------------------------------------------------------------------------
+# The scale bar and the north arrow, on plates a map can put in any corner
+# ---------------------------------------------------------------------------
 
-    The old bar was a black line with a white half drawn over it and one
-    label at the middle, which tells a reader the total and nothing else.
-    This is the bar on a published sheet: a zero at the left, divisions
-    that can actually be counted off against a distance on the map, and
-    the unit stated once at the right.
+#: What the scale bar and the arrow stand on. A bar laid straight on a map
+#: with roads and rivers in it is one more line among them.
+PLATE = "#FFFFFFE0"
+
+
+def _plate(ax, x: float, y: float, wide: float, high: float) -> None:
+    ax.add_patch(Rectangle((x, y), wide, high, transform=ax.transAxes, facecolor=PLATE,
+                           edgecolor="none", zorder=9.6))
+
+
+def scale_plate(ax, x: float, y: float, wide: float, high: float, bar: float,
+                total_km: float) -> None:
+    """A scale bar in a corner of the frame. All lengths in axes fractions.
+
+    ``bar`` is how long ``total_km`` is on this map. The bar is cut in four,
+    so a distance can be counted off it, and says its unit once.
     """
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    km_per_deg = 111.32 * math.cos(math.radians(mean_lat))
-    total_km = _nice_scale_length((x1 - x0) * km_per_deg)
-    bar_deg = total_km / km_per_deg
-    seg_deg = bar_deg / segments
-
-    bx = x0 + (x1 - x0) * frac_x
-    by = y0 + (y1 - y0) * frac_y
-    bh = (y1 - y0) * height_frac
-
-    for i in range(segments):
-        ax.add_patch(
-            MplPolygon(
-                [(bx + i * seg_deg, by), (bx + (i + 1) * seg_deg, by),
-                 (bx + (i + 1) * seg_deg, by + bh), (bx + i * seg_deg, by + bh)],
-                closed=True, facecolor=INK if i % 2 == 0 else "#FFFFFF",
-                edgecolor=INK, lw=0.6, zorder=10.0,
-            )
-        )
-    # a zero, the midpoint and the total with its unit: enough to measure
-    # against. The unit used to be a separate "km" beside the bar, which
-    # the total overprinted whenever it had two digits.
-    ticks = {0: "0", segments // 2: f"{total_km / 2:g}", segments: f"{total_km:g} km"}
-    for i, text in ticks.items():
-        ax.annotate(
-            text, xy=(bx + i * seg_deg, by + bh * 1.25),
-            ha="center" if i < segments else "left",
-            xytext=(0, 0) if i < segments else (-4, 0), textcoords="offset points",
-            va="bottom", fontsize=6.5, color=INK, zorder=10.0,
-            path_effects=halo(2.0),
-        )
+    _plate(ax, x, y, wide, high)
+    left = x + (wide - bar) / 2.0 - bar * 0.02
+    foot, thick = y + high * 0.24, high * 0.17
+    for i in range(4):
+        ax.add_patch(Rectangle(
+            (left + bar * i / 4.0, foot), bar / 4.0, thick, transform=ax.transAxes,
+            facecolor=INK if i % 2 == 0 else "#FFFFFF", edgecolor=INK, lw=0.5, zorder=10.0))
+    metres = total_km < 1.0
+    unit, factor = ("m", 1000.0) if metres else ("km", 1.0)
+    for at, text in ((0.0, "0"), (0.5, f"{total_km * factor / 2.0:g}"),
+                     (1.0, f"{total_km * factor:g} {unit}")):
+        ax.text(left + bar * at, foot + thick * 1.5, text, transform=ax.transAxes,
+                ha="center", va="bottom", fontsize=6.2, color=INK, zorder=10.0)
 
 
-# ---------------------------------------------------------------------------
-# North arrow
-# ---------------------------------------------------------------------------
-
-def north_arrow(ax, *, frac_x: float = 0.945, frac_y: float = 0.9,
-                size_frac: float = 0.055):
-    """A filled compass needle rather than a line with a letter over it.
-
-    Two triangles about a common axis: the east half solid, the west half
-    open. It reads as a needle at a centimetre high, which an annotate
-    arrow does not.
-    """
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    cx = x0 + (x1 - x0) * frac_x
-    cy = y0 + (y1 - y0) * frac_y
-    h = (y1 - y0) * size_frac
-    w = h * 0.32 * ((x1 - x0) / (y1 - y0)) * 0.55
-
-    ax.add_patch(MplPolygon([(cx, cy + h), (cx + w, cy - h * 0.45), (cx, cy - h * 0.12)],
-                            closed=True, facecolor=INK, edgecolor=INK,
-                            lw=0.5, zorder=10.0))
-    ax.add_patch(MplPolygon([(cx, cy + h), (cx - w, cy - h * 0.45), (cx, cy - h * 0.12)],
-                            closed=True, facecolor="#FFFFFF", edgecolor=INK,
-                            lw=0.5, zorder=10.0))
-    ax.annotate("N", xy=(cx, cy + h * 1.18), ha="center", va="bottom",
-                fontsize=8.0, fontweight="bold", color=INK, zorder=10.0,
-                path_effects=halo(2.2))
-
-
-# ---------------------------------------------------------------------------
-# Sea, and the land across the border
-# ---------------------------------------------------------------------------
-
-def sea_and_neighbours(ax, outline_rings: list[np.ndarray], background: str,
-                       foreign_rings: list[np.ndarray] | None = None):
-    """Fill the frame as sea, then lay the country on top of it.
-
-    Sierra Leone has 400 km of coast and this toolkit's busiest site is
-    on the Freetown peninsula, where half of every window is Atlantic.
-    Drawn as white it read as blank paper, so the coastline looked like
-    the edge of the data rather than the edge of the land - the single
-    thing that most made these look unfinished.
-
-    Everything outside the national outline is filled: across the land
-    border that is Guinea or Liberia, not ocean, so it is drawn in a
-    neutral paper tone and the sea proper is only claimed where the
-    caller knows it is sea. The two are told apart by the caller, not
-    guessed here.
-    """
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    ax.add_patch(
-        MplPolygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], closed=True,
-                   facecolor=SEA, edgecolor="none", zorder=0.4)
-    )
-    # Guinea and Liberia, in the paper tone, laid over the sea and under
-    # the country. They were painted the same blue as the Atlantic on every
-    # map, so a site near the border looked like a site on the coast. The
-    # caller passes what it knows is land across the border; without it,
-    # everything outside the outline stays sea.
-    for ring in foreign_rings or []:
-        ax.add_patch(
-            MplPolygon(ring, closed=True, facecolor=FOREIGN_LAND,
-                       edgecolor="none", zorder=0.5)
-        )
-    for ring in outline_rings:
-        ax.add_patch(
-            MplPolygon(ring, closed=True, facecolor=background,
-                       edgecolor="none", zorder=0.6)
-        )
+def north_plate(ax, x: float, y: float, wide: float, high: float) -> None:
+    """A compass needle in a corner of the frame, in axes fractions."""
+    _plate(ax, x, y, wide, high)
+    cx, foot, tip = x + wide / 2.0, y + high * 0.12, y + high * 0.68
+    half = wide * 0.24
+    notch = foot + (tip - foot) * 0.22
+    for side, face in ((half, INK), (-half, "#FFFFFF")):
+        ax.add_patch(MplPolygon([(cx, tip), (cx + side, foot), (cx, notch)], closed=True,
+                                transform=ax.transAxes, facecolor=face, edgecolor=INK,
+                                lw=0.5, zorder=10.0))
+    ax.text(cx, y + high * 0.71, "N", transform=ax.transAxes, ha="center", va="bottom",
+            fontsize=7.6, fontweight="bold", color=INK, zorder=10.0)
 
 
 def neatline(ax):
@@ -450,14 +316,15 @@ def neatline(ax):
 # Attribution
 # ---------------------------------------------------------------------------
 
-def attribution(ax, text: str, *, width: int = 104, size: float = 5.8) -> float:
+def attribution(ax, text: str, *, width: int = 104, size: float = 5.8, top: float = -0.055) -> float:
     """The sources, set small, at the foot, on a plate that keeps it legible.
 
     It is small because it is not the map; it is present because a
     figure without its sources cannot be checked. Returns the axes-fraction
     y a caller should put the next block of small print at, because a
     three-source credit wraps to three lines and anything written at a
-    fixed offset below it lands on top of it.
+    fixed offset below it lands on top of it. ``top`` is where this one
+    starts, lower down where a key stands under the frame.
     """
     import textwrap
 
@@ -466,17 +333,11 @@ def attribution(ax, text: str, *, width: int = 104, size: float = 5.8) -> float:
     # which is the one piece of furniture a reader actually measures with.
     wrapped = textwrap.fill(text, width)
     ax.text(
-        1.0, -0.055, wrapped, transform=ax.transAxes,
+        1.0, top, wrapped, transform=ax.transAxes,
         ha="right", va="top", fontsize=size, color=INK_FAINT,
         style="italic", linespacing=1.4,
     )
     # how far down the next block has to start to clear this one
-    return -0.055 - (wrapped.count("\n") + 1) * 0.026
+    return top - (wrapped.count("\n") + 1) * 0.026
 
 
-def title_block(ax, title: str, subtitle: str = ""):
-    """Title above the frame, subtitle under it in the muted weight."""
-    ax.set_title(title, fontsize=11.5, fontweight="600", color=INK, pad=9)
-    if subtitle:
-        ax.text(0.0, 1.012, subtitle, transform=ax.transAxes, ha="left",
-                va="bottom", fontsize=7.5, color=INK_MUTED)

@@ -71,17 +71,16 @@ def points_in_ring(lon: np.ndarray, lat: np.ndarray, ring: np.ndarray) -> np.nda
     out = np.zeros(lon.shape[0], dtype=bool)
     if ring.shape[0] < 2:
         return out
-    x1, x2 = ring[:-1, 0], ring[1:, 0]
-    y1, y2 = ring[:-1, 1], ring[1:, 1]
+    x, y = ring[:, 0], ring[:, 1]
     for start in range(0, lon.shape[0], _POINTS_BLOCK):
-        la = lat[start:start + _POINTS_BLOCK, None]
-        lo = lon[start:start + _POINTS_BLOCK, None]
-        straddles = (y1 > la) != (y2 > la)
-        # an edge the point's latitude does not straddle can be level, and
-        # its division is by zero; it is masked out by straddles
-        with np.errstate(divide="ignore", invalid="ignore"):
-            x_cross = x1 + (la - y1) * (x2 - x1) / (y2 - y1)
-        crossings = np.count_nonzero(straddles & (lo < x_cross), axis=1)
+        lo, la = lon[start:start + _POINTS_BLOCK], lat[start:start + _POINTS_BLOCK]
+        above = y > la[:, None]
+        # only the edges a point's latitude straddles are worked out: a few of
+        # the hundreds in a ring
+        point, edge = np.nonzero(above[:, :-1] != above[:, 1:])
+        x1, y1 = x[edge], y[edge]
+        x_cross = x1 + (la[point] - y1) * (x[edge + 1] - x1) / (y[edge + 1] - y1)
+        crossings = np.bincount(point[lo[point] < x_cross], minlength=la.size)
         out[start:start + _POINTS_BLOCK] = (crossings & 1).astype(bool)
     return out
 

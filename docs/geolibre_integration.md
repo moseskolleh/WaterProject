@@ -43,9 +43,10 @@ Everything spatial this toolkit produces today is **a static picture**.
   iso-resistivity, overburden thickness, suitability. Scale bar, north
   arrow, coordinate grid, zone note. Interpolation is `scipy.griddata`
   (linear, nearest fill), convex-hull masked for suitability.
-- `regional.py` — bundled GeoJSON (geoBoundaries ADM2 and chiefdoms,
+- `regional.py` — bundled layers (OCHA COD-AB districts and chiefdoms,
   USGS geology, BGS hydrogeology), hand-written ray-casting
-  point-in-polygon, choropleth, portfolio and admin maps.
+  point-in-polygon, choropleth, portfolio and admin maps, drawn on the
+  coast, rivers, roads, towns and relief picture of `basemap.py`.
 - `export.py` — GeoJSON **points** only; GeoPackage points when
   geopandas is installed.
 - `geo.py` — our own Krueger-series UTM 28N/29N transform. Correct,

@@ -1,0 +1,97 @@
+# The decisions signed on the Depth Spine, as its page and the reports word
+# them. Both engines read this file: groundwater/signoff.py and the browser's
+# 435-signoff.js. The template rules are in src/groundwater/text.py;
+# CONTRIBUTING.md says how to add an entry.
+
+# What is signed at each stage, as a report names it.
+stages:
+  design: Design and safe yield
+  quality: Water quality verdict
+  costing: Price to client
+
+# The reports that print each stage's decision: REPORT_STAGES in signoff.py.
+# The page says it under the box a person signs.
+printed_in:
+  design: the completion, pumping test and handover reports
+  quality: the water quality and handover reports
+  costing: the cost estimate and the payment certificate
+
+# What can be signed about the water, best first. The toolkit recommends one
+# by the state of its verdict, so a sample that could not be graded is never
+# "Complies". It never recommends "treated": that is a person's to certify. A
+# decision keeps these words, so changing them makes every decision already
+# signed read as out of date.
+verdicts:
+  pass: Complies
+  aesthetic: Potable — acceptability exceeded
+  treated: Potable after treatment
+  indeterminate: Not proven safe — results incomplete
+  national_fail: Fails the national standard
+  health_fail: Not suitable for drinking
+
+# What is signed on a design whose pumping test gives no yield yet.
+yield_pending: >-
+  the design, its yield still pending
+
+# What a signature stands for beside the figure recommended: the design, and
+# the bill of quantities behind the price. The yield and the rounded price can
+# stay as they were while a screen moves or two lines of the bill cancel out.
+# A decision keeps this text, "; " between its parts, and is out of date once a
+# part of it is another. So changing these words makes every design and every
+# price already signed read as out of date.
+signed_design: >-
+  total depth {depth:g} m; hole {hole}; casing {casing:g} in {material};
+  screens {screens}; slot {slot:g} mm; annular fill {fill}; grout {grout};
+  water level {level}; pump intake {intake}; rising main {rising_main}
+
+signed_line: >-
+  {item}, {quantity:g} {unit} at US$ {rate:.2f}
+
+signed_rates: >-
+  overheads {overheads:g}%; margin {margin:g}%
+
+# A water level, an intake or a rising main the design has none of, and a line
+# that only one of two bills has.
+not_known: not known
+no_such_line: no such line
+
+introduction: >-
+  Each figure below was reviewed against the toolkit's recommendation before
+  this report was issued.
+
+caption: >-
+  Decisions recorded against this borehole.
+
+# {reason} is the signatory's own, so it brings its own full stop or none.
+overridden: >-
+  {label}: the toolkit recommended {recommended}. {reason}
+
+flagged: >-
+  {label}: signed while a check on the figures was still flagged.
+
+# A new test, sample, log or rate changes what is recommended after a decision
+# was signed. The report says so beside the decision instead of dropping it.
+# Where the figure is the same, {before} and {now} are the parts of the design
+# or of the bill that differ.
+superseded: >-
+  {label}: the figures have changed since this was signed. The toolkit
+  recommended {before} then and recommends {now} now, so the decision needs
+  to be signed again.
+
+# A verdict whose water sample was taken out: there is nothing to compare it
+# with, and the report around it says that there is no analysis.
+figures_gone: >-
+  {label}: the figures this was signed on are no longer in the project.
+
+# On a payment certificate, whose figure is the contract's sum and not an
+# estimate that can still change.
+contract_differs: >-
+  {label}: {value} was signed, and the contract was awarded at {contract}.
+
+# The same sum, of another bill: {before} and {now} are the lines that differ.
+# A signature keeps them at the cost rates, and the certificate prints the
+# contract's.
+contract_bill_differs: >-
+  {label}: the contract was awarded at the price signed, but on another bill of
+  quantities. At the rates before overheads and margin, the bill signed has
+  {before}, and the contract's bill has {now}.

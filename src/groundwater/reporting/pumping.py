@@ -19,6 +19,7 @@ from pathlib import Path
 from ..config import Config
 from ..verification import Issue
 from ..decisions import pump_decision, yield_decision
+from ..design.designer import BoreholeDesign
 from ..hydraulics.analysis import (
     LEVEL_FLAGS,
     METHOD_LABELS,
@@ -42,7 +43,7 @@ from ..hydraulics.spread import (
     spread_paragraphs,
 )
 from ..seasonal import MONTH_NAMES
-from ..text import phrase_table
+from ..text import phrase, phrase_table
 from ..utils import fmt_num, safe_slug
 from .citations import GLOSSARY, references_for
 from .docx_utils import ReportBuilder
@@ -65,6 +66,14 @@ class PumpingReportInputs:
     #: The seasonal projection from :func:`groundwater.seasonal.seasonal_yield`.
     #: Absent, section 5 reports the single figure as before.
     seasonal: Any = None
+    #: The decisions signed on the Depth Spine, by stage
+    #: (:mod:`groundwater.signoff`), printed where the report carries the
+    #: figure they were signed on.
+    decisions: dict | None = None
+    #: The project's design of the borehole. The report does not print it:
+    #: the yield is signed with the design, and a decision signed on another
+    #: design says so.
+    design: BoreholeDesign | None = None
 
 
 #: Where the levels are measured from. The sheets record depth to water from
@@ -122,11 +131,9 @@ def _executive_summary(analysis: PumpingTestAnalysis,
             else "The drawdown and recovery curves are plotted from the readings "
             "as recorded, but the"
         )
-        para = (
-            f"A {test_name} was carried out on the borehole at "
-            f"{community}. {curves} transmissivity and safe yield are pending "
-            "because " + reason + "."
-        )
+        pending = (f"{curves} transmissivity and safe yield are pending because {reason}."
+                   if test.steps else phrase("pumping.no_readings_summary", reason=reason))
+        para = f"A {test_name} was carried out on the borehole at {community}. {pending}"
         key = [
             f"Stabilised water level: {fmt_num(analysis.stabilised_level_m)} m."
             if analysis.stabilised_level_m is not None else "",
@@ -215,12 +222,15 @@ def build_pumping_report(
         "not recorded, so every depth in this report is to that datum.",
         italic=True,
     )
-    discharges = ", ".join(
-        f"{s.label}: " + (f"{s.discharge_m3_per_h:g} m3/h" if s.discharge_m3_per_h else "not recorded")
-        for s in test.steps
-    )
-    rb.paragraph(f"Discharge rates: {discharges}.")
-    if not test.has_discharge:
+    if test.steps:
+        discharges = ", ".join(
+            f"{s.label}: " + (f"{s.discharge_m3_per_h:g} m3/h" if s.discharge_m3_per_h else "not recorded")
+            for s in test.steps
+        )
+        rb.paragraph(f"Discharge rates: {discharges}.")
+    else:
+        rb.paragraph(phrase("pumping.no_readings_drawn"), bold=True)
+    if test.steps and not test.has_discharge:
         rb.paragraph(
             "The discharge rate was not recorded on the field sheet. The "
             "drawdown and recovery curves below remain valid; transmissivity "
@@ -416,7 +426,7 @@ def build_pumping_report(
             + (f" Note: {st.fit_note}." if st.fit_note else ""),
             align="justify",
         )
-    elif test.test_type.startswith("step") and not test.has_discharge:
+    elif test.test_type.startswith("step") and test.steps and not test.has_discharge:
         section += 1
         rb.heading(f"3.{section} Step drawdown analysis", 2)
         step_path = figures / f"step_test_{slug}.png"
@@ -453,9 +463,13 @@ def build_pumping_report(
     if rows:
         rb.table(rows, header=["Method", "Transmissivity (m2/day)", "Status"],
                  caption="Transmissivity estimates and what each is worth.")
-    else:
-        rb.paragraph("Transmissivity: pending (discharge not recorded).", bold=True)
     yr = analysis.yield_recommendation
+    if not rows:
+        # what the yield waits for: a sheet that records its discharge and
+        # gave no reading was said to have no discharge
+        reason = (yr.pending_reason if yr is not None and yr.pending_reason and (test.has_discharge or not test.steps)
+                  else "discharge not recorded")
+        rb.paragraph(f"Transmissivity: pending ({reason}).", bold=True)
     if yr is not None:
         summary_rows = [
             ["Transmissivity adopted for the yield",
@@ -603,6 +617,8 @@ def build_pumping_report(
             ),
         ]
     )
+
+    rb.sign_off("pumping", inputs.decisions, design=inputs.design, analysis=inputs.analysis)
 
     # ---- references and glossary -----------------------------------------------
     rb.references(references_for("pumping"))

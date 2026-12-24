@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 
 from .config import HouseStyle
 from .hydraulics.plots import STEP_COLOURS
-from .plotting import figure_context, save_figure
+from .plotting import figure_context, key_below, save_figure
 from .survival import DAYS_PER_YEAR
 from .text import phrase, phrase_table
 
@@ -24,6 +24,11 @@ __all__ = ["plot_survival", "survival_figure_title"]
 #: The colours after the house accent and secondary, for a third group and
 #: on: the step test's, less its first, which is the default accent.
 _MORE = STEP_COLOURS[1:]
+
+#: How the line of a group is broken once the colours have been used, one
+#: pattern for each turn of them, in widths of the line: a seventh contractor
+#: was drawn exactly as the first. SURVIVAL_DASHES in the browser's charts.
+_DASHES = ("-", (0, (3.0, 1.5)), (0, (1.0, 1.2)), (0, (4.0, 1.2, 1.0, 1.2)))
 
 
 def survival_figure_title(by: str | None) -> str:
@@ -65,12 +70,13 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
                   style: HouseStyle | None = None) -> Path:
     """The share still working against years since commissioning, for the
     judged groups among ``groups`` (a grouping's, or the overall estimate
-    alone), titled for ``by``."""
+    alone), titled for ``by``. More groups than there are colours take the
+    colours again, with their lines broken."""
     style = style or HouseStyle()
     shown = [g for g in groups if g["judged"]]
     colours = (style.accent_color, style.secondary_color) + _MORE
     with figure_context(style):
-        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.6))
+        fig, ax = plt.subplots(figsize=(style.figure_width_in, style.figure_width_in * 0.56), layout="constrained")
         right = 1.0
         for i, group in enumerate(shown):
             colour = colours[i % len(colours)]
@@ -80,6 +86,7 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
                 ax.fill_between(xs, lows, highs, color=colour, alpha=0.15, linewidth=0)
             line_x, line_y = _path(steps, "survival")
             ax.plot(line_x, line_y, color=colour, linewidth=1.6,
+                    linestyle=_DASHES[i // len(colours) % len(_DASHES)],
                     label=phrase("survival.legend", label=group["label"], n=group["n"]))
             ticks = [(s["days"] / DAYS_PER_YEAR, 100.0 * s["survival"])
                      for s in steps if s["censored"]]
@@ -87,14 +94,13 @@ def plot_survival(groups: list[dict], path: str | Path, by: str | None = None,
                 ax.plot([t[0] for t in ticks], [t[1] for t in ticks], linestyle="none",
                         marker="|", markersize=7, markeredgewidth=1.2, color=colour)
             right = max(right, group["last_days"] / DAYS_PER_YEAR)
-        if shown:
+        if any(step["censored"] for group in shown for step in group["steps"]):
             ax.plot([], [], linestyle="none", marker="|", markersize=7, markeredgewidth=1.2,
                     color=style.neutral_color, label=phrase("survival.legend_censored"))
-            ax.legend(loc="best")
         ax.set_xlim(0.0, right * 1.04)
         ax.set_ylim(0.0, 102.0)
         ax.set_xlabel(phrase("survival.axis_x"))
         ax.set_ylabel(phrase("survival.axis_y"))
         ax.set_title(survival_figure_title(by))
-        fig.tight_layout()
+        key_below(fig, *ax.get_legend_handles_labels())
     return save_figure(fig, path, style)

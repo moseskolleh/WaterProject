@@ -17,26 +17,26 @@ export interface Site {
   latlon: [number, number] | null;
 }
 
+/** A row of the drilling log, in the driller's own words. */
 export interface LithologyInterval {
   top: number;
   base: number;
   description: string;
-  aquifer: boolean;
-  /** The rock the row is logged as, from the toolkit's one class table. */
-  class?: string;
-  colour?: string;
 }
 
 /**
- * What the report's borehole drawing draws: a fracture zone the driller names
- * with its depths is a band of its own wherever those depths fall, and the
- * rest of each row is the rock it is logged as.
+ * A stretch of the hole drawn in one symbol, neighbours of one rock joined.
+ * A fracture zone the driller names with its depths is a stretch of its own,
+ * wherever in the rows those depths fall.
  */
-export interface LithologyBand {
+export interface DrawnBand {
   top: number;
   base: number;
-  class: string;
-  colour: string;
+  /** The rock, as the table of geological symbols names it. */
+  rock: string;
+  weathered: boolean;
+  fractured: boolean;
+  label: string;
 }
 
 export type SegmentKind = 'plain' | 'screen' | 'sump';
@@ -64,14 +64,12 @@ export interface ScreenLimits {
 
 export interface Section {
   totalDepth: number;
-  /** Depth at the foot of the track — a little below the hole. */
-  domain: number;
   lithology: LithologyInterval[];
-  /** Absent from a payload written before the bands were sent. */
-  bands?: LithologyBand[];
+  drawn: DrawnBand[];
   waterStrikes: number[];
   segments: Segment[];
   gravelPack: [number, number];
+  annularFill: 'gravel pack' | 'formation stabiliser' | 'none';
   backfill: [number, number];
   sanitarySeal: [number, number];
   levels: Levels;
@@ -205,6 +203,8 @@ export interface QualityBlock {
   rows: QualityRow[];
   verdict: string;
   verdictState: 'health_fail' | 'national_fail' | 'indeterminate' | 'aesthetic' | 'pass';
+  /** The verdicts a person can certify, best first. */
+  verdictChoices: string[];
   uncertainties: string[];
   healthExceedances: string[];
   nationalExceedances: string[];
@@ -269,12 +269,14 @@ export interface SpineView {
   design: DesignBlock;
   costing: CostingBlock;
   quality: QualityBlock | null;
+  /** By stage: what is signed there, as raw text, and the reports that print
+   * the decision. The recommendation is null where a stage has no figures. */
+  signOff: Record<'design' | 'quality' | 'costing', {
+    recommended: string | null;
+    /** The design or the bill it stands for, "; " between its parts. */
+    detail: string | null;
+    printedIn: string;
+  }>;
   /** True when this payload was re-derived from analyst-placed screens. */
   edited: boolean;
-}
-
-/** What the component sends back to Python. */
-export interface SpineResult {
-  screens?: [number, number][];
-  ledger?: Record<string, unknown>;
 }

@@ -1,7 +1,7 @@
 """Render the workspace as one self-contained page.
 
 The in-browser demo runs Streamlit under WebAssembly, where there is no server
-to serve a custom component's frontend from disk. ``st.components.v1.html`` is
+to serve a custom component's frontend from disk. ``st.iframe`` is
 core Streamlit, though - it puts a string in an iframe - so the same workspace
 can be shown there by baking the payload into a single-file build.
 

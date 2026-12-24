@@ -18,6 +18,8 @@
   var C = GWT.core;
 
   var EMU_PER_CM = 360000;
+  /* how tall a picture may be and still share its page with its caption */
+  var FIGURE_HEIGHT_CM = 23.0;
   var XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
   var W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
     ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' +
@@ -78,12 +80,13 @@
 
   ReportBuilder.prototype.run = function (text, attrs) {
     var a = attrs || {};
+    /* in the order the schema lists them */
     var props = '';
+    if (a.font) props += '<w:rFonts w:ascii="' + esc(a.font) + '" w:hAnsi="' + esc(a.font) + '"/>';
     if (a.bold) props += '<w:b/>';
     if (a.italic) props += '<w:i/>';
-    if (a.size) props += '<w:sz w:val="' + Math.round(a.size * 2) + '"/>';
     if (a.color) props += '<w:color w:val="' + a.color.replace('#', '') + '"/>';
-    if (a.font) props += '<w:rFonts w:ascii="' + esc(a.font) + '" w:hAnsi="' + esc(a.font) + '"/>';
+    if (a.size) props += '<w:sz w:val="' + Math.round(a.size * 2) + '"/>';
     var rPr = props ? '<w:rPr>' + props + '</w:rPr>' : '';
     /* Cell values may carry newlines for stacked layer entries. */
     var parts = String(text === null || text === undefined ? '' : text).split('\n');
@@ -95,19 +98,22 @@
 
   ReportBuilder.prototype.paragraph = function (text, attrs) {
     var a = attrs || {};
+    /* in the order the schema lists them */
     var pPr = '';
     if (a.style) pPr += '<w:pStyle w:val="' + a.style + '"/>';
-    if (a.align) {
-      pPr += '<w:jc w:val="' + (a.align === 'justify' ? 'both' : a.align) + '"/>';
+    /* the words over a list go to the next page with it */
+    if (a.keepNext || (a.bold && /:\s*$/.test(String(text)))) pPr += '<w:keepNext/>';
+    if (a.spaceAfter !== undefined || a.singleSpaced) {
+      pPr += '<w:spacing' + (a.spaceAfter !== undefined ? ' w:after="' + Math.round(a.spaceAfter * 20) + '"' : '') +
+        (a.singleSpaced ? ' w:line="240" w:lineRule="auto"' : '') + '/>';
     }
     if (a.indentCm !== undefined) {
       pPr += '<w:ind w:left="' + Math.round(a.indentCm * 567) + '"' +
         (a.hangingCm ? ' w:hanging="' + Math.round(a.hangingCm * 567) + '"' : '') + '/>';
     }
-    if (a.spaceAfter !== undefined) {
-      pPr += '<w:spacing w:after="' + Math.round(a.spaceAfter * 20) + '"/>';
+    if (a.align) {
+      pPr += '<w:jc w:val="' + (a.align === 'justify' ? 'both' : a.align) + '"/>';
     }
-    if (a.keepNext) pPr += '<w:keepNext/>';
     var body = a.raw !== undefined ? a.raw : this.run(clean(text), a);
     this.body.push('<w:p>' + (pPr ? '<w:pPr>' + pPr + '</w:pPr>' : '') + body + '</w:p>');
     return this;
@@ -135,10 +141,43 @@
     return this;
   };
 
+  var PAGE_BREAK = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+
   ReportBuilder.prototype.pageBreak = function () {
-    this.body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    this.body.push(PAGE_BREAK);
     return this;
   };
+
+  /* Each page break as a mark on the paragraph that opens the new page
+   * (reporting/docx_utils.py _settle_page_breaks). A break in a paragraph of
+   * its own takes a line, and so does the empty one under a table; after a
+   * table that ended at the foot of its page those lines went to the next,
+   * and left it blank but for them. What opens a page stands at the top of
+   * it, with none of the room a heading has above it further down. */
+  function settlePageBreaks(body) {
+    var out = [], opens = false;
+    body.forEach(function (block, i) {
+      if (block === PAGE_BREAK && /^<w:p[ >\/]/.test(body[i + 1] || '')) {
+        if (out[out.length - 1] === '<w:p/>' && /^<w:tbl>/.test(out[out.length - 2] || '')) out.pop();
+        opens = true;
+        return;
+      }
+      if (opens) {
+        /* each at its place in a paragraph's properties, as the schema has
+         * it: what holds it to the next, the mark, the spacing, the rest */
+        block = block.replace(/^<w:p(?:\/>|>(?:<w:pPr>((?:<w:(?:pStyle|keepNext|keepLines)\b[^>]*\/>)*)(?:<w:spacing([^>]*)\/>)?)?)/,
+          function (start, held, spacing) {
+            var props = '<w:p><w:pPr>' + (held || '') + '<w:pageBreakBefore/>' +
+              '<w:spacing w:before="0"' + (spacing || '').replace(/ w:before="[^"]*"/, '') + '/>';
+            if (start === '<w:p/>') return props + '</w:pPr></w:p>';
+            return held === undefined ? props + '</w:pPr>' : props;
+          });
+        opens = false;
+      }
+      out.push(block);
+    });
+    return out;
+  }
 
   /* A table of contents that reads before Word has updated anything
    * (reporting/docx_utils.py table_of_contents). The page numbers come from
@@ -307,6 +346,97 @@
 
   /* --- tables --------------------------------------------------------------- */
 
+  /* The width between the margins of an A4 page and the margins inside a
+   * cell, in centimetres. */
+  var TEXT_WIDTH_CM = 16.0, CELL_MARGINS_CM = 0.45;
+  /** How wide the letters of the reports' typeface run in bold, in hundredths
+   * of their size; every other one, a figure among them, is about 55. All
+   * letters were taken for as wide as a small one, and "MOB2" broke over two
+   * lines.
+   * @type {[number, string][]} */
+  var LETTER_WIDTHS = [[27, " ijlI.,:;'|!"], [35, 'frtJ()[]-'], [50, 'acegksvxyzEFLSTZ/"'],
+    [68, 'ADGHNOQUV&%'], [90, 'mMwW@']];
+  var OTHER_WIDTH = 55;
+  /* The longest word a column is made to hold whole, and the longest line
+   * that counts when the width left over is shared out, in the same
+   * hundredths. */
+  var LONGEST_WORD = 1200, LONGEST_LINE = 3000;
+
+  function textWidth(text) {
+    return Array.from(text).reduce(function (sum, letter) {
+      var group = LETTER_WIDTHS.filter(function (g) { return g[1].indexOf(letter) >= 0; })[0];
+      return sum + (group ? group[0] : OTHER_WIDTH);
+    }, 0);
+  }
+
+  /* How a table's columns share the page's width, in centimetres: the sum
+   * reporting/docx_utils.py column_widths does. Every column gets its longest
+   * word whole, and what is left goes to the columns with the longest lines.
+   * Widths set by hand (wanted) are kept, but for a column too narrow for its
+   * longest word: it takes what it needs from the page's free width and then
+   * from the columns with room to spare. */
+  function columnWidths(rows, header, fontSize, wanted) {
+    var table = (header ? [header] : []).concat(rows);
+    var count = header ? header.length
+      : table.reduce(function (most, row) { return Math.max(most, row.length); }, 1);
+    var word = [], line = [];
+    for (var i = 0; i < count; i++) {
+      var longestWord = 0, longestLine = 0;
+      table.forEach(function (row) {
+        var text = row[i] === null || row[i] === undefined ? '' : String(row[i]);
+        text.split(/\s+/).forEach(function (w) {
+          longestWord = Math.max(longestWord, textWidth(w));
+        });
+        text.split('\n').forEach(function (part) {
+          longestLine = Math.max(longestLine, textWidth(part));
+        });
+      });
+      word.push(Math.min(longestWord || OTHER_WIDTH, LONGEST_WORD));
+      line.push(Math.min(longestLine, LONGEST_LINE));
+    }
+    var size = fontSize * 2.54 / 7200.0;
+    var add = function (a, b) { return a + b; };
+    var hundredths = function (w) { return Math.floor(w * 100 + 0.5) / 100; };
+    var least = word.map(function (n) { return n * size + CELL_MARGINS_CM; });
+    if (wanted && wanted.length !== count) return wanted;
+    if (wanted) {
+      var need = least.map(function (a, k) { return Math.max(a - wanted[k], 0); }).reduce(add, 0);
+      var spare = least.map(function (a, k) { return Math.max(wanted[k] - a, 0); }).reduce(add, 0);
+      var taken = Math.max(need - Math.max(TEXT_WIDTH_CM - wanted.reduce(add, 0), 0), 0);
+      if (taken <= spare) {
+        var cut = spare ? taken / spare : 0;
+        return least.map(function (a, k) {
+          return hundredths(a > wanted[k] ? a : wanted[k] - (wanted[k] - a) * cut);
+        });
+      }
+    }
+    var most = line.map(function (n, k) { return Math.max(n, word[k]) * size + CELL_MARGINS_CM; });
+    var sumLeast = least.reduce(add, 0), sumMost = most.reduce(add, 0);
+    var widths;
+    if (sumMost <= TEXT_WIDTH_CM) {
+      widths = most.map(function (w) { return w * TEXT_WIDTH_CM / sumMost; });
+    } else if (sumLeast >= TEXT_WIDTH_CM) {
+      widths = least.map(function (w) { return w * TEXT_WIDTH_CM / sumLeast; });
+    } else {
+      var share = (TEXT_WIDTH_CM - sumLeast) / (sumMost - sumLeast);
+      widths = least.map(function (w, k) { return w + (most[k] - w) * share; });
+    }
+    return widths.map(hundredths);
+  }
+
+  /* The rows, header included, of a table that is never split between pages. */
+  var WHOLE_ROWS = 13;
+
+  /* Whether row `index` of `count` must stand on the same page as the row
+   * after it: every row of a short table, and in a longer one the first three
+   * and the last two (docx_utils.py keeps_with_next_row). */
+  function keepsWithNextRow(index, count) {
+    return index < count - 1 && (count <= WHOLE_ROWS || index < 2 || index === count - 2);
+  }
+
+  /* A table that runs over a page repeats its header there, and no row is
+   * cut in two. Columns with no colWidthsCm share the page by what is in
+   * them, and none is narrower than its longest word. */
   ReportBuilder.prototype.table = function (rows, options) {
     var self = this;
     var opts = options || {};
@@ -321,10 +451,10 @@
         { bold: true, size: 9, keepNext: true });
     }
 
-    var widths = opts.colWidthsCm;
+    var widths = columnWidths(rows, header, fontSize, opts.colWidthsCm);
     var grid = '<w:tblGrid>';
     for (var g = 0; g < nCols; g++) {
-      var w = widths && widths[g] ? Math.round(widths[g] * 567) : Math.round(16000 / nCols);
+      var w = Math.round((widths[g] || TEXT_WIDTH_CM / nCols) * 567);
       grid += '<w:gridCol w:w="' + w + '"/>';
     }
     grid += '</w:tblGrid>';
@@ -344,7 +474,8 @@
       if (co.widthCm) props += '<w:tcW w:w="' + Math.round(co.widthCm * 567) + '" w:type="dxa"/>';
       if (co.fill) props += '<w:shd w:val="clear" w:color="auto" w:fill="' + co.fill + '"/>';
       props += '</w:tcPr>';
-      var pPr = '<w:pPr><w:spacing w:after="20"/>' +
+      var pPr = '<w:pPr>' + (co.keepNext ? '<w:keepNext/>' : '') +
+        '<w:spacing w:before="30" w:after="30"/>' +
         (co.align ? '<w:jc w:val="' + co.align + '"/>' : '') + '</w:pPr>';
       return '<w:tc>' + props + '<w:p>' + pPr +
         self.run(text === null || text === undefined ? '' : String(text), {
@@ -352,19 +483,22 @@
         }) + '</w:p></w:tc>';
     }
 
+    var count = rows.length + (header ? 1 : 0);
     if (header) {
-      xml += '<w:tr><w:trPr><w:tblHeader/></w:trPr>' +
+      xml += '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>' +
         header.map(function (text, i) {
           return cell(text, {
             bold: true, fill: self.accent, color: 'FFFFFF',
+            keepNext: keepsWithNextRow(0, count),
             widthCm: widths && widths[i],
           });
         }).join('') + '</w:tr>';
     }
-    rows.forEach(function (row) {
-      xml += '<w:tr>';
+    rows.forEach(function (row, k) {
+      xml += '<w:tr><w:trPr><w:cantSplit/></w:trPr>';
       for (var i = 0; i < nCols; i++) {
         xml += cell(row[i], {
+          keepNext: keepsWithNextRow(k + (header ? 1 : 0), count),
           widthCm: widths && widths[i],
           align: opts.align && opts.align[i] ? opts.align[i] : null,
           bold: opts.boldRows && opts.boldRows(row),
@@ -411,6 +545,9 @@
     var rid = 'rIdImg' + index;
     var cm = widthCm || 15.0;
     var aspect = (image.height && image.width) ? image.height / image.width : 0.58;
+    /* a tall one is made narrower: past the foot of the page it is cut off,
+     * or takes a page of its own away from its caption */
+    if (cm * aspect > FIGURE_HEIGHT_CM) cm = FIGURE_HEIGHT_CM / aspect;
     var cx = Math.round(cm * EMU_PER_CM);
     var cy = Math.round(cx * aspect);
     var drawing = '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
@@ -424,7 +561,9 @@
       '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
       '</a:graphicData></a:graphic></wp:inline></w:drawing>';
-    this.paragraph('', { align: 'center', raw: '<w:r>' + drawing + '</w:r>' });
+    /* a figure at the foot of a page takes its caption with it, and the
+     * spacing of the text is for lines of text, not for a picture */
+    this.paragraph('', { align: 'center', keepNext: true, singleSpaced: true, raw: '<w:r>' + drawing + '</w:r>' });
     this.paragraph('Figure ' + this.figureNo + '. ' + clean(caption),
       { bold: true, size: 9, align: 'center' });
     return this.figureNo;
@@ -449,47 +588,25 @@
     return this;
   };
 
-  /* The professional decision behind a figure, as recorded on the Depth Spine.
-   *
-   * The toolkit recommends; a named person accepts or overrides. An override
-   * is the thing that ends up in front of the client under someone's name, so
-   * it carries its reason and the figure it replaced - a report that printed
-   * only the accepted number would hide the judgement that produced it. */
-  ReportBuilder.prototype.signOff = function (records) {
-    var self = this;
-    var list = (records || []).filter(Boolean);
-    if (!list.length) return this;
+  /* The decisions signed on the figures this report carries, where there are
+   * any: sign_off in docx_utils.py. `signed` is what C.signOffLines gives. */
+  ReportBuilder.prototype.signOff = function (signed) {
+    if (!signed || !signed.rows.length) return this;
     this.heading('Professional Sign-off', 1);
-    this.paragraph('Each figure below was reviewed against the toolkit\'s ' +
-      'recommendation before this report was issued.');
-    this.table(list.map(function (record) {
-      return [
-        record.label,
-        record.status === 'accepted' ? 'Accepted' : 'Overridden',
-        record.value,
-        record.signatory + '\n' + record.at,
-      ];
-    }), {
+    this.paragraph(C.phrase('signoff.introduction'));
+    this.table(signed.rows, {
       header: ['Stage', 'Decision', 'Certified value', 'Signed'],
       colWidthsCm: [3.6, 2.6, 4.4, 5.0], fontSize: 9.5,
-      caption: 'Decisions recorded against this borehole.',
+      caption: C.phrase('signoff.caption'),
     });
-    list.forEach(function (record) {
-      if (record.status === 'overridden') {
-        self.paragraph(record.label + ': the toolkit recommended ' +
-          record.recommended + '. ' + (record.reason || 'No reason recorded.'));
-      }
-      if (!record.clean) {
-        self.paragraph(record.label + ': signed with a data check still open. ' +
-          'The flags on that stage are listed above.');
-      }
-    });
+    signed.notes.forEach(function (note) { this.paragraph(note); }, this);
     return this;
   };
 
   ReportBuilder.prototype.signatures = function (roles) {
     var self = this;
-    this.spacer();
+    /* an empty line, held to the lines to sign so that the heading is too */
+    this.paragraph('', { keepNext: true });
     var rows = (roles || []).map(function (role) {
       return [role, '', ''];
     });
@@ -519,7 +636,7 @@
     var body = this.body.slice();
     if (this.tocIndex !== null) body[this.tocIndex] = this.tocXml();
     return XML_HEAD + '<w:document ' + W_NS + '><w:body>' +
-      body.join('') + sectPr + '</w:body></w:document>';
+      settlePageBreaks(body).join('') + sectPr + '</w:body></w:document>';
   };
 
   /* Asks Word to update the fields on opening, so the table of contents
@@ -1076,9 +1193,7 @@
       'supplied with the sounding data, so none is reported here. The sounding ' +
       'points were taken as recorded on the field sheets' +
       (site.date ? ', dated ' + site.date : '') + '.', { align: 'justify' });
-    b.paragraph('The weathered zone over the bedrock and the fractured rock ' +
-      'beneath it are the groundwater prospects in this ground, and the ' +
-      'soundings below are interpreted for both.', { align: 'justify' });
+    b.paragraph(context.prospectsNote || C.groundProspects(null), { align: 'justify' });
     /* The browser reads an elevation model on Site & maps; this report,
      * like the Python one, does not draw it until step 4.4. Silent, a
      * reader took the survey point map for a topographic one; and this is
@@ -1136,11 +1251,9 @@
       S.plural(interpretations.length, 'vertical electrical sounding') + ' (' +
       interpretations.map(function (interp) { return interp.sounding_id; }).join(', ') +
       ') ' + (interpretations.length === 1 ? 'was' : 'were') + ' recorded with the ' +
-      Object.keys(arrays).sort().join(' and ') + ' electrode configuration, to ' +
-      'determine the formation resistivities and the depth to bedrock, and ' +
-      'whether water bearing fractures or a saturated weathered zone are present ' +
-      'at depth and how thick they are. No resistivity profiling record was ' +
-      'supplied.', { align: 'justify' });
+      Object.keys(arrays).sort().join(' and ') + ' electrode configuration, ' +
+      C.phrase(context.onSediment ? 'ground.purpose_sediment' : 'ground.purpose_rock') +
+      '. No resistivity profiling record was supplied.', { align: 'justify' });
     /* The reach of each array, from its inversion (the two lists are built
      * in lockstep): the report said "a maximum AB/2 of 60 m" and "a
      * Schlumberger sounding resolves" over a Wenner survey whose spacing a
@@ -1349,8 +1462,8 @@
               return C.drillingDepthText(i) + ' at ' + i.sounding_id; }).join('; ')
           : C.drillingDepthText(best)) + '.' +
           (reason
-            ? ' ' + reason + ': drill on while the formation is water bearing, ' +
-              'guided by the strikes and the penetration rate, and stop in fresh rock.'
+            ? ' ' + reason + ': ' +
+              C.phrase(context.onSediment ? 'ground.drill_on_sediment' : 'ground.drill_on_rock')
             : ''),
         tied.length
           ? 'Target the interpreted water bearing zones: ' + tied.map(function (i) {
@@ -1393,7 +1506,7 @@
     }
 
     b.references([REFERENCES.rwsn_drilling_web, REFERENCES.salwaco_geology_web,
-      REFERENCES.bgs_atlas, REFERENCES.bgs_guide]);
+      REFERENCES.bgs_atlas, REFERENCES.bgs_guide, REFERENCES.cod_ab, REFERENCES.openstreetmap]);
     b.glossary(GLOSSARY);
     return b;
   }
@@ -1457,6 +1570,12 @@
     return yr ? yr.pump_installation_depth_m : null;
   }
 
+  /* What set that depth where the yield recommendation did not
+   * (completion._intake_by and the same in handover.py). */
+  function pumpIntakeBy(context) {
+    return (context.design && context.design.pump_intake_by) || '';
+  }
+
   async function completionReport(context) {
     var b = new ReportBuilder({ style: context.style, title: 'Borehole Completion Report',
       kind: 'completion', issue: context.issue });
@@ -1501,9 +1620,12 @@
        * warnings; this one used to print the same yield without them, and
        * the handover certificate followed it */
       summaryRec && summaryRec.safe_yield_m3_per_h
-        ? 'The recommended safe yield is ' + C.fmtNum(summaryRec.safe_yield_m3_per_h) +
-          ' m3/h with the pump intake at ' + C.fmtNum(pumpIntake(context)) +
-          ' m below the top of the casing.' +
+        ? 'The recommended safe yield is ' + C.fmtNum(summaryRec.safe_yield_m3_per_h) + ' m3/h' +
+          (pumpIntakeBy(context) === 'analyst'
+            ? ', ' + C.phrase('design.intake_summary',
+              { rec: summaryRec.pump_installation_depth_m, intake: pumpIntake(context) })
+            : ' with the pump intake at ' + C.fmtNum(pumpIntake(context)) +
+              ' m below the top of the casing.') +
           (summaryRec.is_indicative ? ' ' + summaryRec.confidence_text : '')
         : '',
     ], [
@@ -1518,13 +1640,13 @@
       /* the safe yield and the pump intake are the decision numbers below,
        * each with its band (PLAN.md step 3.6) */
     ], pumpingDecisions(context.analysis, completionPumpingConfig(context),
-      pumpIntake(context), 'design'));
+      pumpIntake(context), pumpIntakeBy(context) || 'given'));
 
     b.heading('1. Introduction', 1);
     b.paragraph('This report records the drilling and construction of borehole ' +
       (log.borehole_ref || '') + ' at ' + (site.community || 'the project site') +
-      '. It presents the drilling log, the construction details and the ' +
-      (design && design.as_built ? 'as-built construction.' : 'construction design.'),
+      '. It presents the drilling log' + (!design ? '.' : ', the construction details and the ' +
+        (design.as_built ? 'as-built construction.' : 'construction design.')),
       { align: 'justify' });
 
     areaSection(b, context, '1.1 Location and setting');
@@ -1567,8 +1689,8 @@
       b.heading('5. Borehole Construction' + (design.as_built ? '' : ' Design'), 1);
       /* The drilling template records the grout depth and, when the crew
        * fills it in, the screens installed; without those the drawing is a
-       * design the rules generated from the log, and it used to be
-       * captioned "as-built" all the same. */
+       * design, of the rules or of the analyst who placed its screens, and
+       * it used to be captioned "as-built" all the same. */
       b.paragraph(design.construction_note, { align: 'justify', italic: true });
       b.table(C.designSummaryRows(design), {
         header: ['Item', 'Detail'],
@@ -1579,8 +1701,9 @@
       if (designFig) {
         b.figure(designFig.image, design.as_built
           ? 'As-built borehole record with lithology and construction columns.'
-          : 'Borehole construction design generated from the drilling log, ' +
-            'with lithology and construction columns.',
+          : 'Borehole construction design' + (design.placed_by === 'analyst'
+            ? ', ' + C.phrase('design.by_analyst') : ' generated from the drilling log') +
+            ', with lithology and construction columns.',
           designFig.widthCm || 13);
       }
       if (design.design_basis && design.design_basis.length) {
@@ -1680,7 +1803,7 @@
       ['Pump type', context.pumpType || ''],
       ['Pump setting during the test', test && test.pump_setting_m
         ? C.fmtNum(test.pump_setting_m) + ' m' : 'not recorded'],
-      ['Recommended pump intake', pumpIntake(context)
+      [design ? C.pumpIntakeLabel(design) : 'Recommended pump intake', pumpIntake(context)
         ? C.fmtNum(pumpIntake(context)) + ' m below the top of the casing'
         : 'pending'],
     ]);
@@ -1748,6 +1871,8 @@
       }
       advice.push('The pump should rest for at least one hour in every ' +
         'pumping cycle and the pumping water level should be checked routinely.');
+    } else if (analysis && test && !(test.steps || []).length) {
+      advice.push(C.phrase('pumping.no_readings_advice'));
     } else if (analysis && test && !C.hasDischarge(test)) {
       /* asked of the steps, as Python's PumpingTest.has_discharge is: the
        * browser's test carries no such field, so this said the discharge
@@ -1848,6 +1973,9 @@
               (pumpDepthWhy ? ', ' + pumpDepthWhy : '')
             : 'a depth to be confirmed') + '.' +
           (rec.is_indicative ? ' ' + rec.confidence_text : '')
+        : !(test.steps || []).length
+          ? C.phrase('pumping.no_readings_summary',
+            { reason: rec.pending_reason || 'the analysis is incomplete' })
         /* reporting/pumping._executive_summary: levels the sheet shows cannot
          * be right are never presented as curves to read a result from */
         : (levelsInDoubt
@@ -1899,6 +2027,7 @@
       'datum. Drawdown is computed as the water level minus the static water ' +
       'level; the incremental drawdown column on the field sheet is not used.',
       { align: 'justify' });
+    if (!(test.steps || []).length) b.paragraph(C.phrase('pumping.no_readings_drawn'), { bold: true });
     (test.steps || []).forEach(function (step) {
       b.table(step.time_min.map(function (t, i) {
         return [C.fmtNum(t), step.water_level_m[i].toFixed(2),
@@ -2069,7 +2198,11 @@
         colWidthsCm: [3.6, 3.4, 8.6],
       });
     } else {
-      b.paragraph('Transmissivity: pending (discharge not recorded).', { bold: true });
+      /* what the yield waits for: a sheet that records its discharge and
+       * gave no reading was said to have no discharge */
+      b.paragraph('Transmissivity: pending (' +
+        (rec.pending_reason && (C.hasDischarge(test) || !(test.steps || []).length)
+          ? rec.pending_reason : 'discharge not recorded') + ').', { bold: true });
     }
     b.table([
       ['Transmissivity adopted for the yield', analysis.transmissivity_m2_per_day
@@ -2705,15 +2838,10 @@
     ]],
   ];
 
-  /* The care list for the pump that was actually installed, by the same
-   * words handover.py om_guidance matches on. */
+  /* The care list for the pump that was actually installed, read by the rule
+   * the drawing of the borehole reads it by (handover.py om_guidance). */
   function omGuidance(pumpType) {
-    var kind = String(pumpType || '').toLowerCase();
-    var motorised = ['submersible', 'solar', 'motor', 'electric'];
-    for (var i = 0; i < motorised.length; i++) {
-      if (kind.indexOf(motorised[i]) >= 0) return OM_GUIDANCE_MOTORISED;
-    }
-    return OM_GUIDANCE;
+    return C.isMotorPump(pumpType) ? OM_GUIDANCE_MOTORISED : OM_GUIDANCE;
   }
 
   /* The works list, built only from the records the project actually holds.
@@ -2755,12 +2883,14 @@
       var fill = Object.prototype.hasOwnProperty.call(fills, design.annular_fill)
         ? fills[design.annular_fill]
         : C.phrase('handover.fill_none', { annulus_mm: design.annulus_mm || 0 });
-      works.push(C.phrase(design.as_built ? 'handover.works_construction'
-        : 'handover.works_construction_designed', {
+      var built = {
         casing_in: design.casing_diameter_in, material: design.casing_material,
         screen_m: design.total_screen_length_m, fill: fill,
         seal_m: design.sanitary_seal[1],
-      }));
+      };
+      works.push(design.as_built ? C.phrase('handover.works_construction', built)
+        : C.phrase('handover.works_construction_designed',
+          Object.assign({ record: design.log_record }, built)));
       works.push(C.phrase('handover.works_development'));
     }
     if (context.analysis) works.push(C.phrase('handover.works_pumping_test'));
@@ -2812,9 +2942,10 @@
       /* the safe yield and the pump intake are the decision numbers below,
        * each with its band (PLAN.md step 3.6) */
       assessment
-        ? 'Water quality: ' + C.VERDICT_LONG[assessment.verdict_state].toLowerCase()
+        ? 'Water quality: ' + C.verdictLong(assessment.verdict_state).toLowerCase()
         : null,
-    ], pumpingDecisions(analysis, completionPumpingConfig(context), intake, 'design'));
+    ], pumpingDecisions(analysis, completionPumpingConfig(context), intake,
+      pumpIntakeBy(context) || 'given'));
 
     b.heading('1. Project Summary', 1);
     b.keyValueTable(siteDetails(site));
@@ -2880,8 +3011,7 @@
     if (design && designFig) {
       b.figure(designFig.image, design.as_built
         ? 'As-built borehole diagram.'
-        : 'Borehole construction design generated from the drilling log; ' +
-          'the log records no casing string, so this is not an as-built record.',
+        : 'Borehole construction design. ' + design.construction_note,
         designFig.widthCm || 14);
     }
     if (design) designNotes(b, design);
@@ -3456,6 +3586,7 @@
 
   GWT.docx = {
     ReportBuilder: ReportBuilder,
+    columnWidths: columnWidths, keepsWithNextRow: keepsWithNextRow,
     fieldKit: fieldKit,
     communitySheet: communitySheet,
     deskStudyReport: deskStudyReport,

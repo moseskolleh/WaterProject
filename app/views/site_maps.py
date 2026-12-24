@@ -36,6 +36,7 @@ from groundwater.mapping import (
     lineament_candidates,
     lineament_captions,
     lineament_geojson,
+    on_known_ground,
     plot_admin_map,
     plot_curvature,
     plot_geological_map,
@@ -70,6 +71,8 @@ from groundwater.waterpoints import DEFAULT_SEARCH_RADIUS_M
 
 from shared import (
     app_config,
+    as_typed,
+    borehole_site,
     discard_terrain_result,
     _file_stem,
     kept_portfolio,
@@ -81,7 +84,6 @@ from shared import (
     _working,
     _offer_raster,
     save_upload,
-    site_from_state,
     workdir,
 )
 
@@ -357,14 +359,15 @@ def render() -> None:
         "and the administrative location map. **What the ground is**: "
         "geology from the USGS Geologic Map of Africa (public domain), "
         "aquifer type and productivity from the BGS Africa Groundwater "
-        "Atlas (CC BY-SA 4.0), boundaries from geoBoundaries (CC BY 4.0). "
+        "Atlas (CC BY-SA 4.0), over the borders of OCHA COD-AB (CC BY 3.0 "
+        "IGO) and the shore, rivers, roads and towns of OpenStreetMap (ODbL). "
         "**The shape of it**: a topographic map, from an elevation model "
         "you supply. **What is under it**: depth to bedrock, aquifer "
         "thickness, protective capacity and the pseudo-section, all from "
         "this survey's own soundings. The area maps embed automatically "
         "into the geophysical survey and handover reports."
     )
-    site = site_from_state()
+    site = borehole_site()
     if site.latlon is None:
         st.info(
             "Enter the GPS coordinates (UTM East, North and zone) in the "
@@ -374,7 +377,7 @@ def render() -> None:
     else:
         lat, lon = site.latlon
         st.caption(f"Site at {lat:.5f} N, {abs(lon):.5f} W "
-                   f"({site.community or 'unnamed site'}).")
+                   f"({as_typed(site.community or 'unnamed site')}).")
     radius = st.slider(
         "Local map window (km around the site)", 5, 150, 40, 5,
         key="map_radius",
@@ -397,7 +400,8 @@ def render() -> None:
             "boundaries around the site, the survey points and any water "
             "points found nearby, at a scale where the distances between "
             "them can be read off the scale bar, with a thumbnail of the "
-            "country showing where in it this is."
+            "country showing where in it this is. The thumbnail is left out "
+            "where points lie in every corner of the map."
         )
         _area_geology = st.checkbox(
             "Tint the study area with the geological units",
@@ -431,20 +435,23 @@ def render() -> None:
                 )
                 paths.append(study_path)
             except ValueError as exc:
-                st.info(f"No study area map: {exc}")
+                st.info(f"No map of the area round the site: {exc}")
             admin_path = workdir() / "admin_map.png"
             plot_admin_map(site, path=admin_path, style=style)
             paths.append(admin_path)
             # the same maps the reports embed: a site without a fix is
             # centred on its chiefdom or district by area_window, and only
-            # a site with neither falls back to the national map
-            hydro_path = workdir() / "hydro_local_map.png"
-            plot_hydrogeology_map(site, path=hydro_path, style=style,
-                                  radius_km=float(radius))
-            geo_path = workdir() / "geology_local_map.png"
-            plot_geological_map(site, path=geo_path, style=style,
-                                radius_km=float(radius))
-            paths += [hydro_path, geo_path]
+            # a site with neither falls back to the national map. A position
+            # off the bundled ground has none of them, and the study area map
+            # above has said why.
+            if site.latlon is None or on_known_ground(site.latlon[1], site.latlon[0]):
+                hydro_path = workdir() / "hydro_local_map.png"
+                plot_hydrogeology_map(site, path=hydro_path, style=style,
+                                      radius_km=float(radius))
+                geo_path = workdir() / "geology_local_map.png"
+                plot_geological_map(site, path=geo_path, style=style,
+                                    radius_km=float(radius))
+                paths += [hydro_path, geo_path]
             st.session_state.map_paths = paths
         for map_path in st.session_state.get("map_paths", []):
             st.image(str(map_path))
@@ -454,12 +461,13 @@ def render() -> None:
     with tab_topo:
         st.caption(
             "No elevation model is bundled with this toolkit and none is "
-            "downloaded, so a topographic map is drawn from files you supply, "
-            "and the figure names their source. GeoTIFF tiles (`.tif`) in "
-            "longitude and latitude, as Copernicus GLO-30 and USGS "
-            "EarthExplorer SRTM tiles are published and as QGIS saves a "
-            "clip, and SRTM-format tiles (`.hgt`) are read a window at a "
-            "time, several tiles joined into one model. An ESRI ASCII grid "
+            f"downloaded. {phrase('terrain.relief_picture')} A topographic "
+            "map is drawn from files you supply, and the figure names their "
+            "source. GeoTIFF tiles (`.tif`) in longitude and latitude, as "
+            "Copernicus GLO-30 and USGS EarthExplorer SRTM tiles are "
+            "published and as QGIS saves a clip, and SRTM-format tiles "
+            "(`.hgt`) are read a window at a time, several tiles joined into "
+            "one model. An ESRI ASCII grid "
             "(`.asc`, what any GIS exports) or longitude/latitude/elevation "
             "columns (`.xyz`, `.csv`) are read one file at a time. None of "
             "it needs GDAL. Copernicus GLO-30 tiles can be downloaded by hand "

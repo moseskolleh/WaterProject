@@ -278,6 +278,39 @@ def default_overburden_m(depth_m: float) -> float:
     return min(30.0, 0.5 * depth_m)
 
 
+def overburden_basis(log=None, interpretation=None,
+                     total_depth_m: float | None = None) -> tuple[float, str] | None:
+    """The overburden to split the drilling at, and the sentence saying why.
+
+    The drilling log comes first: the driller saw where the rock starts.
+    Without one, or where its words do not say, the depth to basement of the
+    sounding ranked first (``interpretation``) stands in. ``None`` leaves the
+    split to the rule of thumb, which :meth:`CostingInputs.resolved` records
+    as an assumption. ``total_depth_m`` is the hole that is priced: no more
+    of it than it has is overburden, and the sentence says so. Both apps split
+    the bill here, so one project is not priced two ways.
+    """
+    from ..design.lithology import overburden_thickness_m
+
+    read = overburden_thickness_m(log.intervals) if log is not None else None
+    hole = math.inf if total_depth_m is None else float(total_depth_m)
+    if read is not None:
+        over, reaches_rock = read
+        if reaches_rock and over >= hole:
+            return hole, phrase("costing.split_log_deep", over=over, depth=hole)
+        if reaches_rock:
+            return over, phrase("costing.split_log", over=over)
+        if total_depth_m is not None and over < hole:
+            return over, phrase("costing.split_log_short", over=over)
+        return min(over, hole), phrase("costing.split_log_no_rock", over=min(over, hole))
+    basement = getattr(interpretation, "depth_to_basement_m", None)
+    if basement is None:
+        return None
+    if basement >= hole:
+        return hole, phrase("costing.split_sounding_deep", over=basement, depth=hole)
+    return basement, phrase("costing.split_sounding", over=basement)
+
+
 def default_casing_m(depth_m: float, screen_m: float) -> float:
     """The total depth plus 0.5 m of stick-up, less the screen."""
     return max(0.0, depth_m + 0.5 - screen_m)
@@ -302,8 +335,23 @@ def cement_bags_for_seal(
     About 20 bags per cubic metre of annulus, never fewer than four: a seal
     is mixed by the bag and a thin one still needs a batch.
     """
-    volume = annulus_volume_m3(borehole_diameter_in, casing_diameter_in, seal_m)
-    return max(4.0, float(math.ceil(volume * 20.0)))
+    return _cement_bags(annulus_volume_m3(borehole_diameter_in, casing_diameter_in, seal_m))
+
+
+def _cement_bags(volume_m3: float) -> float:
+    return max(4.0, float(math.ceil(volume_m3 * 20.0)))
+
+
+def _seal_volume_m3(design) -> float:
+    """The annulus the drawn seal fills, at each diameter the hole was
+    drilled at: a hole of 10 inches to 20 m over 6.5 inches used to be
+    priced for the cement of a 6.5 inch one."""
+    top, bottom = design.sanitary_seal
+    sections = getattr(design, "drilled_sections", None) or [
+        (0.0, design.total_depth_m, design.borehole_diameter_in)]
+    return sum_in_order(
+        annulus_volume_m3(size, design.casing_diameter_in, min(bottom, base) - max(top, start))
+        for start, base, size in sections)
 
 
 def annulus_volume_m3(
@@ -338,7 +386,6 @@ def inputs_from_design(design, *, mobilisation_distance_km: float = 0.0,
         design.total_depth_m + design.stickup_m - screen_m,
     )
     gravel_top, gravel_bottom = design.gravel_pack
-    seal_top, seal_bottom = design.sanitary_seal
     # an annulus too thin to take a pack is priced as none: the bill used
     # to carry gravel the drawing's own flag said could not be placed
     packed = getattr(design, "annular_fill", "gravel pack") != "none"
@@ -355,10 +402,7 @@ def inputs_from_design(design, *, mobilisation_distance_km: float = 0.0,
         gravel_interval_m=max(0.0, gravel_bottom - gravel_top) if packed else 0.0,
         # the cement follows the drawing's seal, so the BoQ prices what the
         # completion report shows
-        cement_bags=cement_bags_for_seal(
-            design.borehole_diameter_in, design.casing_diameter_in,
-            max(0.0, seal_bottom - seal_top),
-        ),
+        cement_bags=_cement_bags(_seal_volume_m3(design)),
         mobilisation_distance_km=mobilisation_distance_km,
         rising_main_material=str(choice.get("material", "")) if upgraded else "",
         rising_main_m=design.pump_intake_m if upgraded else None,

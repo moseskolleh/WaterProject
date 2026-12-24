@@ -4,7 +4,8 @@
   PAGES.overview = function () {
     var samples = GWT.data.samples || {};
     var stages = [
-      ['Site', 'site', !!store.get('site.community'), 'Project and location recorded'],
+      ['Site', 'site', !!store.get('site.community'), !store.get('site.community') ? 'No community named yet'
+        : C.sitePosition(store.get('site')) ? 'Project and location recorded' : 'Community named, no GPS position yet'],
       ['Geophysics', 'ves', pageDone('ves'),
         derived.interpretations ? derived.interpretations.length + ' soundings interpreted'
           : 'No sounding loaded'],
@@ -20,7 +21,7 @@
           ? (derived.assessment.health_exceedances.length
             ? derived.assessment.health_exceedances.length + ' health ' +
               S.plural(derived.assessment.health_exceedances.length, 'exceedance')
-            : C.VERDICT_LONG[derived.assessment.verdict_state])
+            : C.verdictLong(derived.assessment.verdict_state))
           : 'No analysis loaded'],
       ['Cost', 'costing', pageDone('costing'),
         derived.estimate ? S.money(derived.estimate.total_cost_usd, 0) + ' total cost'

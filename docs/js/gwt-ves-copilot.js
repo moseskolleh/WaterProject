@@ -576,7 +576,7 @@
         'sounding resolves to about ' + C.formatG(factor) + ' of its largest ' +
         'AB/2 (the rule the interpretation uses), so the line is set long ' +
         'enough before any cable is unrolled.'),
-      el('div.grid.grid-2', [
+      el('div.field-row', [
         field('Target depth (m)', S.numberInput(session.target_m, function (v) {
           target.value = v;
         }, { min: 1, step: 'any', 'data-vc': 'target' })),
@@ -655,7 +655,7 @@
       ]) : null,
       editing ? el('p.muted', 'This reading replaces reading ' + (replacing + 1) +
         ' (' + C.formatG(editing.rho) + ' ohm-m) where it stands.') : null,
-      el('div.grid.grid-2', [
+      el('div.field-row', [
         num('ab2', 'AB/2 (m)', { min: 0 }),
         num('mn', 'MN (m), full spacing', { min: 0 }),
         num('v', 'Potential V (mV)'),
@@ -673,7 +673,7 @@
       ]),
       el('details', [
         el('summary', 'Instrument'),
-        el('div.grid.grid-2', [
+        el('div.field-row', [
           field('Smallest potential it reads reliably (mV)',
             S.numberInput(minV, function (v) {
               var s = load();
@@ -784,7 +784,9 @@
         'the first reading.')));
       return;
     }
-    var all = review(session);
+    var bad = review(session).map(function (checks) {
+      return checks.some(function (c) { return c.level === 'remeasure'; });
+    });
     var calc = preview.result && preview.resultKey === previewKey(session)
       ? preview.result : null;
     var xs = readings.map(function (r) { return r.ab2; });
@@ -792,12 +794,18 @@
     if (calc) ys = ys.concat(calc.rho_calc);
     var plan = session.plan || [];
     if (plan.length) xs = xs.concat([plan[plan.length - 1].ab2]);
-    var f = charts.frame({
-      width: 720, height: 400, title: 'Sounding curve - ' + (session.sounding_id || 'VES'),
-      xLabel: 'AB/2 (m)', yLabel: 'Apparent resistivity (ohm-m)', xLog: true, yLog: true,
+    /* the key under the axes and the figure as wide as the screen it is on,
+     * as the other charts are: this one is read on a phone beside the meter */
+    var p = charts.palette(), key = [];
+    if (bad.indexOf(false) >= 0) key.push({ label: 'Reading', kind: 'circle', colour: p.accent });
+    if (bad.indexOf(true) >= 0) key.push({ label: 'Re-measure', kind: 'triangle', colour: p.critical });
+    if (calc) key.push({ label: 'Preview model', kind: 'line', colour: p.secondary, dash: '6 4' });
+    var f = charts.keyedFrame({
+      width: charts.figureWidth(720), height: 400, key: key,
+      title: 'Sounding curve - ' + (session.sounding_id || 'VES'),
+      xLabel: 'AB/2 (m, log scale)', yLabel: 'Apparent resistivity (Ω·m, log scale)', xLog: true, yLog: true,
       xDomain: charts.padDomain(xs, true), yDomain: charts.padDomain(ys, true),
     });
-    var p = f.palette;
     if (calc) {
       f.plot.appendChild(charts.polyline(calc.ab2.map(function (x, i) {
         return [f.fx(x), f.fy(calc.rho_calc[i])];
@@ -814,22 +822,12 @@
         return [f.fx(r.ab2), f.fy(r.rho)];
       }), { stroke: p.accentSoft, 'stroke-width': 1.2 }));
     });
-    var points = [];
-    var flagged = false;
     readings.forEach(function (r, i) {
-      var bad = all[i].some(function (c) { return c.level === 'remeasure'; });
-      if (bad) flagged = true;
-      var px = f.fx(r.ab2), py = f.fy(r.rho);
-      var mark = charts.marker(px, py, bad ? 'triangle' : 'circle',
-        bad ? p.critical : p.accent, p.surface, bad ? 6 : 4.5);
+      var mark = charts.marker(f.fx(r.ab2), f.fy(r.rho), bad[i] ? 'triangle' : 'circle',
+        bad[i] ? p.critical : p.accent, p.surface, bad[i] ? 6 : 4.5);
       mark.setAttribute('data-reading', String(i + 1));
       f.plot.appendChild(mark);
-      points.push({ px: px, py: py });
     });
-    var entries = [{ label: 'Reading', kind: 'circle', colour: p.accent }];
-    if (flagged) entries.push({ label: 'Re-measure', kind: 'triangle', colour: p.critical });
-    if (calc) entries.push({ label: 'Preview model', kind: 'line', colour: p.secondary, dash: '6 4' });
-    charts.legend(f, entries, { avoid: points });
     swap(view.curve, S.card('Sounding curve', f.svg));
   }
 

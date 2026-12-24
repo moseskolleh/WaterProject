@@ -228,10 +228,11 @@
         return ['unmet', 'The static water level is missing, so no drawdown ' +
           'can be computed from the test.'];
       }
-      var missing = (test.steps || []).filter(function (s) {
+      if (!(test.steps || []).length) return ['unmet', phrase('pumping.no_readings_results')];
+      var missing = test.steps.filter(function (s) {
         return s.discharge_m3_per_h === null || s.discharge_m3_per_h === undefined;
       });
-      if (missing.length === (test.steps || []).length) {
+      if (missing.length === test.steps.length) {
         return ['unmet', 'No discharge is recorded for the test, so ' +
           'transmissivity and yield stay pending.'];
       }

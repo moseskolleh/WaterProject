@@ -44,6 +44,7 @@ from shared import (
     _band,
     choose_input,
     cost_spread_for,
+    current_cost_estimate,
     current_ledger,
     figure,
     _next_step,
@@ -126,9 +127,10 @@ def _ledger_section(soundings, interps, ranges, odds) -> None:
 
 def _cost_distribution():
     """The cost distribution sampled with the cost estimate, or None before
-    the cost has been estimated. It is the one the Costing page shows, drawn
-    again there if the survey has changed since."""
-    estimate = st.session_state.get("cost_estimate")
+    the cost has been estimated and once the estimate is no longer of the
+    design and the inputs in hand. It is the one the Costing page shows,
+    drawn again there if the survey has changed since."""
+    estimate = current_cost_estimate()
     kept = cost_spread_for(estimate) if estimate is not None else None
     return kept[0] if kept is not None else None
 
@@ -214,7 +216,7 @@ def render() -> None:
                     plot_sounding_curve,
                     sounding, result.model, result.rho_calc, result.ab2,
                     file_name=f"curve_{sounding.sounding_id.replace(' ', '_')}.png",
-                    model_range=model_range,
+                    model_range=model_range, interpretation=interp,
                 )
                 col_fig.image(str(fig_path))
                 col_txt.metric(
@@ -244,12 +246,14 @@ def render() -> None:
                     help="A zone marked + continues below the depth the sounding "
                     "resolves: its base and the drilling depth are minima.",
                 )
-                col_txt.write(interp.narrative)
+                # under the curve and across the card: in the column beside it
+                # the text ran on for a page with nothing to its left
+                st.write(interp.narrative)
                 if model_range is not None:
                     # beside the best fit, never in place of it
-                    col_txt.info(" ".join(model_range_text(model_range)))
-                    col_txt.table([dict(zip(("", "P10", "P50", "P90"), row, strict=True))
-                                   for row in model_range_rows(model_range)])
+                    st.info(" ".join(model_range_text(model_range)))
+                    st.table([dict(zip(("", "P10", "P50", "P90"), row, strict=True))
+                              for row in model_range_rows(model_range)])
         st.subheader("Drilling preference")
         st.table(drilling_preference_table(interps))
 
@@ -289,7 +293,8 @@ def render() -> None:
             # row by position: two points can share an id
             site = soundings[0].site
             odds = survey_odds(interps, ranges, site.utm_zone, site.latlon, app_config())
-            st.dataframe(
+            # a table and not a data frame, which cuts the reason to one line
+            st.table(
                 [
                     {
                         "Rank": s.rank,
@@ -301,8 +306,6 @@ def render() -> None:
                     }
                     for s in suitability
                 ],
-                hide_index=True,
-                width="stretch",
             )
             best = suitability[0]
             st.success(
@@ -335,9 +338,12 @@ def render() -> None:
             if map_points:
                 zone = site_from_state().utm_zone or infer_zone_for_sierra_leone(
                     map_points[0].easting)
+                on_map: dict = {}
                 smap = figure(suitability_map, map_points, zone,
-                              file_name="suitability_map.png")
+                              file_name="suitability_map.png", drawn=on_map)
                 st.image(str(smap))
+                if on_map.get("names_only"):
+                    st.caption(phrase("maps.caption_names_only"))
                 _offer_raster(smap)
             else:
                 st.info(
@@ -376,4 +382,4 @@ def render() -> None:
           offer_document(report_path, "Download geophysical survey report (.docx)")
 
     _next_step("Cost this borehole →", "Costing & BoQ",
-               "Siting done. Price the borehole at the recommended depth.")
+               "With a target chosen, price the borehole at the recommended depth.")

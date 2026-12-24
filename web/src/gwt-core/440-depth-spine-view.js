@@ -88,6 +88,12 @@
       bands: lithologyBands((log && log.intervals) || []).map(function (b) {
         return { top: b.top_m, base: b.bottom_m, 'class': b.label, colour: b.colour };
       }),
+      /* and the geological symbol each stretch is filled with, neighbours of
+       * one rock joined, as on the borehole design sheet */
+      drawn: drawnBands((log && log.intervals) || []).map(function (b) {
+        return { top: b.top_m, base: b.bottom_m, rock: b.symbol.rock,
+          weathered: b.symbol.weathered, fractured: b.symbol.fractured, label: symbolLabel(b.symbol) };
+      }),
       waterStrikes: (design.water_strikes_m || []).slice(),
       segments: (design.segments || []).map(function (s) {
         return { kind: s.kind, top: s.top_m, base: s.bottom_m };
@@ -205,7 +211,8 @@
 
   /* Cation and anion percentages for the Piper and Stiff plots. Reuses the
    * milliequivalents the ionic balance already worked out, so the diagrams and
-   * the balance check can never disagree. */
+   * the balance check can never disagree. Carbonate is counted with
+   * bicarbonate, as in the figures. */
   function spinePiper(assessment) {
     if (!assessment.ionic) return null;
     var cations = assessment.ionic.cations_meq || {};
@@ -218,17 +225,18 @@
     function c(key) { return cations[key] || 0.0; }
     function a(key) { return anions[key] || 0.0; }
     var naK = c('sodium') + c('potassium');
+    var hco3 = a('bicarbonate') + a('carbonate');
     return {
       meq: {
         ca: spineRound(c('calcium'), 4), mg: spineRound(c('magnesium'), 4),
-        naK: spineRound(naK, 4), hco3: spineRound(a('bicarbonate'), 4),
+        naK: spineRound(naK, 4), hco3: spineRound(hco3, 4),
         cl: spineRound(a('chloride'), 4), so4: spineRound(a('sulfate'), 4),
       },
       percent: {
         ca: spineRound(c('calcium') / totalC, 4),
         mg: spineRound(c('magnesium') / totalC, 4),
         naK: spineRound(naK / totalC, 4),
-        hco3: spineRound(a('bicarbonate') / totalA, 4),
+        hco3: spineRound(hco3 / totalA, 4),
         cl: spineRound(a('chloride') / totalA, 4),
         so4: spineRound(a('sulfate') / totalA, 4),
       },
@@ -326,6 +334,7 @@
       rows: rows,
       verdict: assessment.verdict,
       verdictState: assessment.verdict_state,
+      verdictChoices: Object.values(phraseTable('signoff.verdicts')),
       uncertainties: (assessment.uncertainties || []).slice(),
       healthExceedances: (assessment.health_exceedances || [])
         .map(function (r) { return r.parameter; }),
@@ -398,13 +407,37 @@
     };
   }
 
+  /** The hole designed from its log and its pumping test alone.
+   * @param {Rec} log
+   * @param {Rec|null} analysis
+   * @param {Rec|null} assessment
+   * @param {Rec} config
+   * @param {number[][]|null} [screensM]
+   */
+  function spineDesign(log, analysis, assessment, config, screensM) {
+    var rec = analysis ? analysis.yield_recommendation : null;
+    return designBorehole({
+      log: log,
+      staticWaterLevelM: analysis && analysis.test ? analysis.test.static_water_level_m : null,
+      pumpIntakeM: rec ? rec.pump_installation_depth_m : null,
+      pumpIntakeFloorM: rec ? pumpIntakeFloor(rec, config.pumping.pump_submergence_min_m) : null,
+      rules: config.design,
+      screensM: screensM && screensM.length ? screensM : null,
+      /* the rising main, and so the bill, follow the sample */
+      quality: assessment,
+    });
+  }
+
   /** Derive the whole workspace from the analysis objects.
    *
    * ``screensM`` is the analyst's screen placement from the section. Passing it
    * re-runs the design and everything downstream of it - the annulus, the
    * checks and the bill of quantities - so the drawing and the BoQ are always
-   * the same design.
-   * @param {Rec} inputs config, analysis, log, interpretation, assessment and the rest the workspace reads
+   * the same design. ``inputs.design`` is the project's design, preferred over
+   * designing the hole here: the section, the Borehole design page and the
+   * reports are then one design, with the depth and the pump intake set for
+   * the project. It has the screens, and who placed them.
+   * @param {Rec} inputs config, analysis, log, design, assessment and the rest the workspace reads
    * @param {number[][]|null} [screensM] the analyst's screen placement
    */
   function buildSpineView(inputs, screensM) {
@@ -412,26 +445,11 @@
     var analysis = inputs.analysis || null;
     var log = inputs.log;
     if (!log) throw new Error('the Depth Spine needs a drilling log');
-    var swl = null, pumpIntake = null, intakeFloor = null;
-    if (analysis) {
-      swl = analysis.test ? analysis.test.static_water_level_m : null;
-      if (analysis.yield_recommendation) {
-        pumpIntake = analysis.yield_recommendation.pump_installation_depth_m;
-        intakeFloor = pumpIntakeFloor(analysis.yield_recommendation,
-          config.pumping.pump_submergence_min_m);
-      }
-    }
 
     var assessment = inputs.assessment || null;
     if (!assessment && inputs.quality) assessment = assessSample(inputs.quality);
 
-    var design = designBorehole({
-      log: log, staticWaterLevelM: swl, pumpIntakeM: pumpIntake,
-      pumpIntakeFloorM: intakeFloor, rules: config.design,
-      screensM: screensM && screensM.length ? screensM : null,
-      /* the rising main, and so the bill, follow the sample */
-      quality: assessment,
-    });
+    var design = inputs.design || spineDesign(log, analysis, assessment, config, screensM);
 
     /* The spine's price is signed off by a named person, so it has to be the
      * price the Costing page shows. That means the rates the analyst edited
@@ -485,15 +503,57 @@
       design: spineDesignDecisions(design, analysis, config),
       costing: spineCosting(estimate),
       quality: null,
-      edited: !!(screensM && screensM.length),
+      /* what is signed at each stage, and the reports that print it */
+      signOff: {},
+      edited: design.placed_by === 'analyst',
     };
+    var printedIn = phraseTable('signoff.printed_in');
+    Object.keys(printedIn).forEach(function (stage) {
+      payload.signOff[stage] = Object.assign(toSign(stage,
+        { design: design, analysis: analysis, assessment: assessment, estimate: estimate }),
+      { printedIn: printedIn[stage] });
+    });
 
     if (assessment) payload.quality = spineQuality(assessment);
     return payload;
   }
 
+  /** What one hole is told from another by: hole_key in depth_spine/kept.py.
+   * @param {DrillingLog|null} log
+   * @returns {string} '' without a log, and "borehole" for one that names nothing
+   */
+  function holeKey(log) {
+    if (!log) return '';
+    var site = log.site || {};
+    return [site.community, log.borehole_ref,
+      log.total_depth_m ? formatG(log.total_depth_m) + ' m' : '', recordedPosition(site),
+      log.start_date].filter(Boolean).join('; ') || 'borehole';
+  }
+
+  /** @param {Rec} site */
+  function recordedPosition(site) {
+    return isFiniteNum(site.easting) && isFiniteNum(site.northing)
+      ? pyFixed(site.easting, 0) + ' E, ' + pyFixed(site.northing, 0) + ' N' : '';
+  }
+
+  /** What one pumping test is told from another by, for the discharges typed
+   * for it. A sheet that is corrected and read again is the same test, so the
+   * level the water stood at counts only where nothing else is recorded.
+   * @param {Rec|null} test
+   * @returns {string} '' without a test
+   */
+  function testKey(test) {
+    if (!test) return '';
+    var site = test.site || {};
+    var named = [test.borehole_ref, recordedPosition(site), site.date].filter(Boolean);
+    if (!named.length && isFiniteNum(test.static_water_level_m)) {
+      named.push(formatG(test.static_water_level_m) + ' m');
+    }
+    return [site.community].concat(named, test.test_type).filter(Boolean).join('; ') || 'test';
+  }
+
   Object.assign(C, {
-    buildSpineView: buildSpineView, bindingLimit: bindingLimit,
+    buildSpineView: buildSpineView, holeKey: holeKey, testKey: testKey, bindingLimit: bindingLimit,
     spineQuality: spineQuality,
     looksLikeAquifer: looksLikeAquifer,
   });

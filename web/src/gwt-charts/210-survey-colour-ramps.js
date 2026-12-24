@@ -12,9 +12,8 @@
    * PROTECTIVE_CLASSES and GEOLOGY_COLOURS are.
    *
    * YlOrBr and GnBu are ColorBrewer's nine-colour ramps and these are their
-   * exact anchors; terrain is matplotlib's own piecewise definition, kinks
-   * and all; viridis is a 256-entry table sampled at seventeen points, which
-   * holds it to under 5 of 255 on any channel. */
+   * exact anchors; viridis is a 256-entry table sampled at seventeen points,
+   * which holds it to under 5 of 255 on any channel. */
   var COLOUR_RAMPS = {
     viridis: {
       colours: ['#440154', '#48186A', '#472D7B', '#424086', '#3B528B',
@@ -29,10 +28,11 @@
       colours: ['#F7FCF0', '#E0F3DB', '#CCEBC5', '#A7DDB5', '#7ACCC4',
         '#4DB2D3', '#2A8BBE', '#0867AB', '#084081'],
     },
-    terrain: {
-      colours: ['#333399', '#0099FF', '#00CC66', '#FFFF99', '#805C54', '#FFFFFF'],
-      positions: [0, 0.15, 0.25, 0.5, 0.75, 1],
-    },
+    /* The ground by height, from the coastal plain to the hills: height_ramp
+     * in groundwater/mapping/basemap.py, from the table both engines read. In
+     * matplotlib's terrain, which it replaces, low ground is blue and reads as
+     * water, and every hill stands under snow. */
+    heights: { get colours() { return mapTable().heights; } },
     /* ColorBrewer's eleven-colour RdYlGn, which is matplotlib's own anchor
      * table for it. The suitability map is read as a traffic light - red is
      * a poor drilling target and green is a good one - so a browser ramp
@@ -42,13 +42,6 @@
       colours: ['#A50026', '#D73027', '#F46D43', '#FDAE61', '#FEE08B',
         '#FFFFBF', '#D9EF8B', '#A6D96A', '#66BD63', '#1A9850', '#006837'],
     },
-    /* terrain.py _land_cmap: terrain with its bathymetry cut off, so that
-     * the coastal plain is not drawn as a lagoon. The Python builds it from
-     * 256 colours of terrain taken from 0.25 to 1.0, so it is a slice of
-     * terrain's own table rather than a ramp of its own, and rampColour
-     * takes it the way matplotlib does: this ramp's entry first, then the
-     * entry of terrain's table that entry was copied from. */
-    terrain_land: { of: 'terrain', from: 0.25, to: 1.0 },
     /* ColorBrewer's eleven-colour BrBG, matplotlib's anchors. The curvature
      * maps draw it reversed, as BrBG_r: brown where the ground is convex or
      * spreads water, blue-green where it is concave or gathers it. */
@@ -83,41 +76,20 @@
   function rampColour(name, t) {
     var reversed = !COLOUR_RAMPS[name] && /_r$/.test(name) && !!COLOUR_RAMPS[name.slice(0, -2)];
     var ramp = COLOUR_RAMPS[reversed ? name.slice(0, -2) : name] || COLOUR_RAMPS.viridis;
-    var i;
     var x = (typeof t === 'number' && isFinite(t)) ? Math.max(0, Math.min(1, t)) : 0;
     /* matplotlib does not interpolate its ramps continuously: it builds a
      * 256-entry lookup table and picks entry min(floor(t * 256), 255), which
      * stands for position i/255. Skipping that step put the browser up to 5
-     * of 255 off matplotlib on the steep leg of the terrain ramp, where a
-     * bedrock elevation map changes from blue to green; mirroring it holds
-     * every banded ramp here to one part in 255 of the Python's. A reversed
-     * ramp's entry i is entry 255 - i of the ramp, not the ramp at 1 - t,
-     * which lands one entry off wherever t * 256 is whole. */
+     * of 255 off matplotlib where a ramp is steep; mirroring it holds every
+     * banded ramp here to one part in 255 of the Python's. A reversed ramp's
+     * entry i is entry 255 - i of the ramp, not the ramp at 1 - t, which lands
+     * one entry off wherever t * 256 is whole. */
     var entry = Math.min(Math.floor(x * 256), 255);
     if (reversed) entry = 255 - entry;
-    if (ramp.of) {
-      /* np.linspace(from, to, 256)[entry] as numpy works it out (entry *
-       * step + from, with the last point set to `to`), then the entry of
-       * the base ramp's table matplotlib picks for that value */
-      var step = (ramp.to - ramp.from) / 255;
-      var v = entry === 255 ? ramp.to : entry * step + ramp.from;
-      entry = Math.min(Math.floor(v * 256), 255);
-      ramp = COLOUR_RAMPS[ramp.of];
-    }
-    var cols = ramp.colours, n = cols.length;
-    x = entry / 255;
-    var pos = ramp.positions;
-    if (!pos) {
-      pos = [];
-      for (i = 0; i < n; i += 1) pos.push(i / (n - 1));
-    }
-    for (i = 0; i < n - 1; i += 1) {
-      if (x <= pos[i + 1] || i === n - 2) {
-        var width = pos[i + 1] - pos[i];
-        return mixHex(cols[i], cols[i + 1], width > 0 ? (x - pos[i]) / width : 0);
-      }
-    }
-    return cols[n - 1];
+    /* the anchors are evenly spaced along the ramp */
+    var cols = ramp.colours, last = cols.length - 1;
+    var place = entry / 255 * last, low = Math.min(Math.floor(place), last - 1);
+    return mixHex(cols[low], cols[low + 1], place - low);
   }
 
   /* ves/plots.py _rho_norm, applied: where one layer resistivity sits on the

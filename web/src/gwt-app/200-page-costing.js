@@ -2,7 +2,7 @@
   /* --- costing -------------------------------------------------------------- */
 
   PAGES.costing = function () {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     function bindCost(key, rebuild) {
       return function (value) {
         store.set('costing.' + key, value);
@@ -18,8 +18,13 @@
         el('div.field-row', [
           field('Total depth (m)', S.numberInput(
             derived.design ? derived.design.total_depth_m : costing.total_depth_m,
-            bindCost('total_depth_m')),
+            bindCost('total_depth_m'), { min: COST_DEPTH_M[0], max: COST_DEPTH_M[1],
+              disabled: !!derived.design }),
             derived.design ? 'from the borehole design' : 'no design yet'),
+          field('Overburden (m)',
+            S.numberInput(costing.overburden_m, bindCost('overburden_m')),
+            derived.design ? 'blank takes it from the drilling log, else from the sounding ranked first'
+              : 'blank takes half the depth, at most 30 m'),
           field('Mobilisation, one way (km)',
             S.numberInput(costing.mobilisation_km, bindCost('mobilisation_km'))),
           field('Water quality samples',
@@ -39,7 +44,7 @@
     ];
 
     if (!derived.estimate) {
-      nodes.push(S.empty('Enter a total depth (or produce a borehole design) to ' +
+      nodes.push(S.empty(derived.costNote || 'Enter a total depth (or produce a borehole design) to ' +
         'build the bill of quantities.'));
       return nodes;
     }
@@ -84,17 +89,23 @@
         measurementNodes(surveyMeasurements(spreads.single))));
     }
 
+    /* where the drilling is split between the drag bit and the hammer: two
+     * rates apart, and the reader could not see which metres had which */
+    var split = derived.design && !(costing.overburden_m > 0) ? overburdenFromBasis() : null;
     nodes.push(card('Bill of quantities', [
+      split ? el('p.muted', split.text) : null,
       S.table([
-        { key: 'Code', label: 'Code' }, { key: 'Stage', label: 'Stage' },
-        { key: 'Item', label: 'Item' }, { key: 'Unit', label: 'Unit' },
-        { key: 'Quantity', label: 'Qty', align: 'right',
+        { key: 'Code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'Stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'Item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'Unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'Quantity', label: 'Qty', align: 'right', phone: { span: 2 },
           format: function (v) { return S.thousands(v, 2); } },
-        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right',
+        { key: 'Rate (USD)', label: 'Rate (US$)', align: 'right', phone: { span: 3 },
           format: function (v) { return S.thousands(v, 2); } },
         { key: 'Amount (USD)', label: 'Amount (US$)', align: 'right',
           format: function (v) { return S.thousands(v, 2); } },
-      ], estimate.boq_rows()),
+      ], estimate.boq_rows(), { stack: true }),
       el('div.btn-row', [
         button('Download BoQ (.xlsx)', async function () {
           var rows = estimate.boq_rows();
@@ -127,26 +138,26 @@
         'maximum are what the cost distribution draws the rate between, and move ' +
         'in proportion with an edited rate.'),
       S.table([
-        { key: 'code', label: 'Code' }, { key: 'stage', label: 'Stage' },
-        { key: 'item', label: 'Item' }, { key: 'unit', label: 'Unit' },
-        { key: 'rate', label: 'Rate (US$)', align: 'right' },
-        { key: 'min', label: 'Min (US$)', align: 'right' },
-        { key: 'max', label: 'Max (US$)', align: 'right' },
+        { key: 'code', label: 'Code', phone: { span: 3, bare: true } },
+        { key: 'stage', label: 'Stage', phone: { span: 9, bare: true } },
+        { key: 'item', label: 'Item', phone: { span: 12, bare: true } },
+        { key: 'unit', label: 'Unit', phone: { span: 3 }, format: S.units },
+        { key: 'rate', label: 'Rate (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'min', label: 'Min (US$)', align: 'right', phone: { span: 3 } },
+        { key: 'max', label: 'Max (US$)', align: 'right', phone: { span: 3 } },
       ], C.loadRates().map(function (rate, i) {
         var working = C.rateTriangle(workingRates[i]);
         return {
           code: rate.code, stage: rate.stage, item: rate.item, unit: rate.unit,
           min: S.thousands(working[0], 2), max: S.thousands(working[2], 2),
-          rate: S.numberInput(
-            (costing.rateOverrides || {})[rate.code] !== undefined
-              ? costing.rateOverrides[rate.code] : rate.unit_cost_usd,
+          rate: S.numberInput(workingRates[i].unit_cost_usd,
             function (value) {
               store.set('costing.rateOverrides.' + rate.code, value);
               rebuildCosting(); render();
             }, { step: 'any', class: 'input cell cell-narrow',
               'aria-label': 'Rate (US$), ' + rate.code + ' ' + rate.item }),
         };
-      })),
+      }), { stack: true }),
     ]));
 
     /* The survey's odds at its first-ranked point are offered beside the

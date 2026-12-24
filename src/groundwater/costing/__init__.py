@@ -19,6 +19,7 @@ from .model import (
     cement_bags_for_seal,
     inputs_from_design,
     load_rates,
+    overburden_basis,
 )
 from .enterprise import (
     DRAG_BIT,
@@ -56,6 +57,7 @@ __all__ = [
     "cement_bags_for_seal",
     "inputs_from_design",
     "load_rates",
+    "overburden_basis",
     "plot_cost_breakdown",
     "plot_cost_distribution",
     "plot_programme_gantt",

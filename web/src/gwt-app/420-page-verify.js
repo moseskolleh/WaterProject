@@ -10,7 +10,7 @@
     bundle: /** @type {Uint8Array|null} */ (null) };
 
   function verifyRecords() {
-    var held = C.issueRecordsOf({ issued: store.get('issued') || [], asset: store.get('asset') });
+    var held = heldIssueRecords();
     verifySession.files.forEach(function (file) { held = held.concat(file.records); });
     var records = C.cleanIssueRecords(held);
     /* none held and no file added: nothing was given to check against */
