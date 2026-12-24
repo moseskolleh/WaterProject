@@ -5,12 +5,14 @@ price. Two things on the page are the analyst's own: where they moved the
 screens to, and what they signed. Both are kept in the app's session under
 the hole they belong to, as plain values the project file carries::
 
-    {hole: {"screens": [(top, base), ...], "decisions": {stage: record}}}
+    {hole: {"screens": [(top, base), ...], "decisions": {stage: record},
+            "typed": {key: value}}}
 
 A record is what the workspace sends for a signed stage: its status
 (accepted or overridden), the value signed, what the toolkit recommended
 then, the reason where they differ, who signed, when, and whether every
-check was clear.
+check was clear. ``typed`` is what was typed on the app's pages for a hole
+that is no longer the one in hand (:func:`take_hole`).
 
 Pure and Streamlit-free: the functions take the session as a mapping.
 """
@@ -29,6 +31,16 @@ KEPT = "spine_kept"
 #: a project clears those keys and leaves the workspace holding its last act.
 TAKEN = "_spine_taken"
 
+#: What is typed on the app's pages for one hole and no other: the static
+#: water level on the Borehole design page and the overburden on the Costing
+#: page.
+TYPED = ("design_swl", "cost_overburden")
+
+#: The hole those two are typed for: its key, or "" while no log has been
+#: read. It is not saved, because what a project file brings belongs to the
+#: log the file brings.
+IN_HAND = "hole_in_hand"
+
 #: The stages that are signed, as the workspace names them.
 STAGES = {"design": "Design", "quality": "Water quality", "costing": "Costing & BoQ"}
 
@@ -37,9 +49,66 @@ _TEXT = ("value", "recommended", "signatory", "at", "reason")
 
 def hole_key(log) -> str:
     """What one hole is told from another by. A reference alone is not
-    enough: every village's first borehole is "BH-1"."""
-    depth = f"{log.total_depth_m:g} m" if log.total_depth_m else ""
-    return ", ".join(part for part in (log.site.community, log.borehole_ref, depth) if part) or "borehole"
+    enough: every village's first borehole is "BH-1", and many a log gives
+    none. The position and the day the drilling began tell two such holes of
+    one village and one depth apart, where the log records them. The browser
+    app's C.holeKey gives the same text."""
+    site = log.site
+    placed = site.easting is not None and site.northing is not None
+    parts = (*_named(log), f"{site.easting:.0f} E, {site.northing:.0f} N" if placed else "", log.start_date)
+    return "; ".join(part for part in parts if part) or "borehole"
+
+
+def _named(log) -> tuple[str, str, str]:
+    return log.site.community, log.borehole_ref, f"{log.total_depth_m:g} m" if log.total_depth_m else ""
+
+
+def _older_key(log) -> str:
+    """The key a project file has from before the position and the start date
+    were part of it. Its commas tell it from the key of a hole that records
+    neither, whose screens another hole of the village must not take."""
+    return ", ".join(part for part in _named(log) if part) or "borehole"
+
+
+def take_hole(session: MutableMapping, log) -> None:
+    """Make ``log``'s hole the one in hand; None while no log has been read.
+
+    The screens and the signatures are kept by hole already; only what an
+    older project file kept is brought under the hole's key of today. What
+    was typed for the last hole is put away under that hole's key, and what
+    was typed for this one comes back if it has been in hand before, so that
+    a wrong file in the drilling log box destroys nothing.
+
+    What is typed before there is a log is not another hole's. A static
+    water level is meant for the log to come, since nothing else uses it. An
+    overburden is a plan's, and gives way to what the log records.
+
+    A box with nothing typed in it holds 0, and is given that: a box on
+    screen goes on showing, and using, what is only taken out of the session.
+    """
+    if log is None:
+        session.setdefault(IN_HAND, "")
+        return
+    hole, last = hole_key(log), session.get(IN_HAND)
+    kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
+    older = _older_key(log)
+    if older in kept and hole not in kept:
+        kept[hole] = kept.pop(older)
+        session[KEPT] = kept
+    if last == hole:
+        return
+    session[IN_HAND] = hole
+    if last is None:
+        return
+    if last:
+        # a level the pumping test put in its box was typed by nobody
+        kept.setdefault(last, {})["typed"] = {
+            key: session.get(key) for key in TYPED
+            if key != "design_swl" or session.get(key) != session.get("design_swl_prefilled")}
+        session["design_swl"] = 0.0
+    session["cost_overburden"] = 0.0
+    session.update(_depths(kept.get(hole, {}).pop("typed", None)))
+    session[KEPT] = clean_kept(kept)
 
 
 def placed_screens(session, hole: str) -> list[tuple[float, float]] | None:
@@ -79,12 +148,12 @@ def take_act(session: MutableMapping, hole: str, act) -> bool:
 
 def _keep(session: MutableMapping, hole: str, screens, decisions) -> None:
     kept = dict(session.get(KEPT) or {})
-    kept[hole] = {"screens": screens, "decisions": decisions}
+    kept[hole] = {**kept.get(hole, {}), "screens": screens, "decisions": decisions}
     session[KEPT] = clean_kept(kept)
 
 
 def clean_kept(value) -> dict[str, dict]:
-    """The kept screens and decisions of every hole, or {} for anything else.
+    """What is kept of every hole, or {} for anything else.
 
     What a project file brings can have been edited by hand, and what the
     workspace sends is a browser's: an interval that is not two depths, and a
@@ -104,9 +173,20 @@ def clean_kept(value) -> dict[str, dict]:
                      if (record := _record(stage, records.get(stage) if isinstance(records, dict) else None))}
         if decisions:
             entry["decisions"] = decisions
+        typed = _depths(held.get("typed"))
+        if typed:
+            entry["typed"] = typed
         if entry:
             out[str(hole)] = entry
     return out
+
+
+def _depths(typed) -> dict[str, float]:
+    """The typed values that are a depth; an empty box holds none, or 0."""
+    values = {key: typed.get(key) for key in TYPED} if isinstance(typed, dict) else {}
+    return {key: float(value) for key, value in values.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and value > 0}
 
 
 def _items(value) -> list:

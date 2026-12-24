@@ -439,11 +439,11 @@ def test_another_projects_hours_and_identifier_do_not_carry_into_this_one():
 
     state = {"ho_sheet_hours": 8.0, "ho_sheet_asset": "SL-WAR-8FEEVKQ-T", "ho_tariff": "5 SLE",
              "ho_sheet_language": "zz"}
-    # and its language, which is that community's (PLAN.md step 9.2)
-    assert set(stale_on_load(state)) == {"ho_sheet_hours", "ho_sheet_asset",
-                                         "ho_sheet_language"}
-    # the file's own values come back after the clearing: all three are kept
-    # with the project
+    # and its language, which is that community's (PLAN.md step 9.2), as the
+    # tariff agreed with it is
+    assert set(stale_on_load(state)) == set(state)
+    # the file's own values come back after the clearing: all are kept with
+    # the project
     from groundwater.project_io import deserialize_project, serialize_project
 
     saved = deserialize_project(serialize_project({**state, "meta_community": "Rokel"}, "0.3.0"))

@@ -19,6 +19,7 @@ from conftest import goto  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 APP = str(REPO / "app" / "streamlit_app.py")
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 # Each AppTest executes the whole app script, several times over: this module
 # is a quarter of the suite's running time, so pull request CI runs it on one
@@ -2989,6 +2990,65 @@ def test_the_static_level_box_shows_the_level_the_design_uses(sample_data):
     at.run()
     assert at.number_input(key="design_swl").value == 12.0
     assert at.session_state["borehole_design"].static_water_level_m == 12.0
+
+    # with this hole: another hole's log is designed for the test's level
+    # again, and the first one's, opened once more, for the level typed
+    timbo = (REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    for name, blob, used in (("masiaka.xlsx", _another_villages(timbo), round(level, 2)),
+                             ("timbo.xlsx", timbo, 12.0)):
+        at.file_uploader(key="upload_log").set_value((name, blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        assert at.number_input(key="design_swl").value == used, name
+        assert at.session_state["borehole_design"].static_water_level_m == used, name
+
+
+def _another_villages(log: bytes) -> bytes:
+    """The Dr Timbo drilling log as another village's: the same hole in the
+    ground, recorded for Masiaka."""
+    import io
+
+    import openpyxl
+
+    book = openpyxl.load_workbook(io.BytesIO(log))
+    [cell] = [row[1] for row in book.active.iter_rows() if row[0].value == "Community"]
+    cell.value = "Masiaka"
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_a_log_that_gives_no_depth_stops_no_page(tmp_path):
+    """The design is made before the sidebar is drawn, whichever page is on
+    screen. A project whose drilling log gave no depth (an unfilled template,
+    or another workbook in its box) was one error with no sidebar, from
+    which nothing could be opened, removed or saved."""
+    from groundwater.ingestion.templates import write_drilling_template
+
+    blank = write_drilling_template(tmp_path / "blank.xlsx")
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    pages = [page for group in at.sidebar.radio for page in group.options]
+    assert "Water quality" in pages
+    at.session_state["src_log"] = {"name": "blank.xlsx", "bytes": blank.read_bytes()}
+    at.session_state["_project_files"] = ["log"]
+    at.session_state["_recompute_pending"] = True
+    for page in pages:
+        goto(at, page)
+        assert at.sidebar.button(key="project_load"), page
+    assert at.session_state["drilling_log"].total_depth_m is None
+    goto(at, "Borehole design")
+    assert any("No design can be made from this drilling log." in str(e.value) for e in at.error)
+    goto(at, "Depth Spine")
+    assert at.button(key="spine_goto_design")
+    # and the right log puts it right
+    goto(at, "Borehole design")
+    log = REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx"
+    at.file_uploader(key="upload_log").set_value(("timbo.xlsx", log.read_bytes(), XLSX))
+    at.run()
+    assert not at.exception, at.exception
+    assert not any("No design" in str(e.value) for e in at.error)
+    assert at.session_state["borehole_design"].total_depth_m == 70.0
 
 
 def test_the_design_takes_the_intake_the_pumping_report_prints(sample_data):

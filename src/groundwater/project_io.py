@@ -25,7 +25,8 @@ variation orders, as the Streamlit app's tables hold them; and ``works``:
 what the project records of its contractor's work, for the Portfolio
 page's contractor scorecards (:func:`groundwater.scorecards.works_record`),
 which both apps write alike; and ``depth_spine``: where the analyst moved
-the screens on the Depth Spine and the decisions signed there, by borehole
+the screens on the Depth Spine and the decisions signed there, by borehole,
+with what was typed for a borehole that is no longer the one in hand
 (:mod:`groundwater.depth_spine.kept`). Like the cache, each is a key a
 toolkit that predates it ignores.
 """
@@ -51,14 +52,27 @@ PERSIST_PREFIXES = (
 # outgoing project has to go first - not just the values the file restores.
 # Missing one is silent and expensive: a file left in a file_uploader outlives
 # the src_* entry it produced and is read again on the next render, putting the
-# previous borehole's readings into the loaded project's reports.
+# previous borehole's readings into the loaded project's reports. A value the
+# file leaves out is left out of the project too: a village saved without a
+# position took the last village's, with its maps and its district. The one
+# prefix of PERSIST_PREFIXES not here is "org_", which is the user's own.
 RESET_ON_LOAD_PREFIXES = (
     "src_",      # stored data sources, replaced by the file's own
+    "meta_",     # the site details in the sidebar
+    "latlon_",   # ...and the degrees waiting there to be converted
     "q_",        # pumping-test step discharges
+    "seasonal_",  # the test's month and annual swing
+    "design_",   # the static water level the hole is designed for
+    "cost_",     # the costing and programme inputs, and the estimate made from them
+    "fx_",       # supervision field acceptance checks
     "chk_",      # supervision answers
     "rmk_",      # supervision remarks
     "chkw_",     # ...and the radios that display them
     "rmkw_",
+    "ho_",       # the handover's committee, texts and sheet
+    "wiz_",      # the guided start
+    "ovr_",      # the form that issues a report on override...
+    "_override_",  # ...and who issued which, on what grounds
     "upload_",   # file_uploader widgets, which outlive their src_ entry
     "sample_",   # bundled-sample pickers, likewise
     "dem_",      # the elevation model's uploader and the files it keeps
@@ -80,15 +94,15 @@ RESET_ON_LOAD_PREFIXES = (
 # An elevation model is not saved in a project, so left behind it would draw
 # the incoming site's topographic map from tiles of somewhere else, credited
 # as though they were its own. The ledger of predictions and outcomes is the
-# outgoing survey's record; the incoming file brings its own.
+# outgoing survey's record; the incoming file brings its own. The hole in hand
+# is the outgoing log's: what the file has typed is of its own log, and would
+# be put away as the outgoing hole's.
 RESET_ON_LOAD_KEYS = (
-    "design_swl", "asset_record", "inversion_cache", "sup_evidence", "prediction_ledger",
+    "asset_record", "inversion_cache", "sup_evidence", "prediction_ledger",
     "issued_documents",
     "ledger_drilled_pick",
-    # the community handover sheet's hours and plate identifier: another
-    # project's would print the wrong borehole's number on this one's sheet;
-    # and its language, which is that community's
-    "ho_sheet_hours", "ho_sheet_asset", "ho_sheet_language",
+    "hole_in_hand",
+    "rates_overrides", "programme_estimate",
     "topo_path", "topo_source", "topo_report", "topo_inputs", "terrain_result", "profile_path",
     "map_paths", "subsurface_paths", "section_path", "pseudosection_path",
     "traverse", "geolibre_path", "geolibre_area", "geolibre_layers",

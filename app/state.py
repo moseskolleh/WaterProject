@@ -14,11 +14,11 @@ The schema, by kind of key:
 
 Navigation
     ``nav``: the title of the page on screen, set by the sidebar's grouped
-    radios, by every "next step" button and by tests. It is the one source
-    of truth for which page runs. ``_page_url`` is the page the browser's
-    address last showed (see ``streamlit_app.resolve_page``), and
-    ``workdir`` the session's working folder, where every file it builds
-    is written.
+    radios, by every "next step" button, by the loading of a project (which
+    opens its Overview) and by tests. It is the one source of truth for
+    which page runs. ``_page_url`` is the page the browser's address last
+    showed (see ``streamlit_app.resolve_page``), and ``workdir`` the
+    session's working folder, where every file it builds is written.
 
 Results (plain state, written by a page or by the recompute on load)
     ``ves_results`` (soundings, inversions, interpretations),
@@ -28,7 +28,8 @@ Results (plain state, written by a page or by the recompute on load)
     ``wp_result``, ``spine_kept`` (where the analyst moved the screens on
     the Depth Spine and what they signed there, by borehole:
     ``groundwater.depth_spine.kept``, which also keeps ``_spine_taken``, the
-    mark of the workspace's last act), the map paths (``map_paths``,
+    mark of the workspace's last act, and ``hole_in_hand``, the borehole the
+    static level and the overburden typed are for), the map paths (``map_paths``,
     ``subsurface_paths``, ``section_path``, ``pseudosection_path``,
     ``profile_path``, ``topo_path``, ``traverse``, ``geolibre_path``,
     ``geolibre_area``, ``geolibre_layers``; the Portfolio page's own

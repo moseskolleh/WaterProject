@@ -47,7 +47,13 @@ from groundwater.ingestion import (
 from groundwater.waterpoints import parse_wpdx_csv, parse_wpdx_records
 from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
-from groundwater.depth_spine.kept import hole_key, place_screens, placed_screens, signed_decisions
+from groundwater.depth_spine.kept import (
+    hole_key,
+    place_screens,
+    placed_screens,
+    signed_decisions,
+    take_hole,
+)
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
 from groundwater.portfolio import classify_status, STATUS_LABELS, VERDICT_SCHEMA
@@ -1363,6 +1369,15 @@ def record_survey_predictions(soundings, interps, ranges, odds) -> list[str]:
     return kept
 
 
+#: The site boxes of the sidebar, empty (the UTM zone has a starting value of
+#: its own there).
+BLANK_SITE = {
+    **dict.fromkeys(("meta_community", "meta_province", "meta_district", "meta_chiefdom", "meta_client",
+                     "meta_project", "meta_contractor", "meta_supervisor", "meta_date", "latlon_paste"), ""),
+    **dict.fromkeys(("meta_easting", "meta_northing", "latlon_lat", "latlon_lon"), 0.0),
+}
+
+
 def _load_project() -> None:
     """Apply an uploaded project file (button callback, runs pre-render)."""
     upload = st.session_state.get("project_upload")
@@ -1406,6 +1421,13 @@ def _load_project() -> None:
         "geolibre_layers",
     ):
         st.session_state.pop(result_key, None)
+    # A box on screen shows what was typed in it until it is given another
+    # value, and sends that back with the next thing typed: forgetting it
+    # here is not enough. The sidebar's are emptied, and the page's go with
+    # the page, its file box and the outgoing borehole's log with them. So a
+    # project opens at its Overview.
+    st.session_state.update(BLANK_SITE)
+    _goto(DEFAULT_PAGE)
     overrides = updates.pop("rates_overrides", None)
     # a file saved in a newer project format says so instead of half-loading
     st.session_state["project_load_warnings"] = updates.pop("warnings", []) or []
@@ -1812,6 +1834,29 @@ def fill_defaults() -> None:
             session.get("ho_committee_rows", DEFAULT_COMMITTEE))
 
 
+def take_log(log) -> None:
+    """Make ``log`` the project's drilling log, whichever way it came: the
+    file box of the Borehole design page, or a project file. What was typed
+    for another hole does not stay (:func:`take_hole`), and the static level
+    box shows the pumping test's again. Called before that box is drawn."""
+    session = st.session_state
+    take_hole(session, log)
+    if log is not None:
+        session["drilling_log"] = log
+    # The box shows the level the design uses: the test's, unless the
+    # analyst typed another. A box still at 0.0, or at the level last
+    # prefilled, has not been typed over and follows the test.
+    analysis = session.get("pump_analysis")
+    test_swl = analysis.test.static_water_level_m if analysis else None
+    if test_swl is not None:
+        prefill = round(float(test_swl), 2)
+        if session.get("design_swl") in (
+            None, 0.0, session.get("design_swl_prefilled"),
+        ):
+            session["design_swl"] = prefill
+        session["design_swl_prefilled"] = prefill
+
+
 def refresh_derived(page: str | None = None) -> None:
     """Bring up to date the results that follow from other results.
 
@@ -1825,25 +1870,20 @@ def refresh_derived(page: str | None = None) -> None:
     the step that page does itself is left to it.
     """
     session = st.session_state
-    analysis = session.get("pump_analysis")
-    # The box shows the level the design uses: the test's, unless the
-    # analyst typed another. A box still at 0.0, or at the level last
-    # prefilled, has not been typed over and follows the test.
-    test_swl = analysis.test.static_water_level_m if analysis else None
-    if test_swl is not None and page != "Borehole design":
-        prefill = round(float(test_swl), 2)
-        if session.get("design_swl") in (
-            None, 0.0, session.get("design_swl_prefilled"),
-        ):
-            session["design_swl"] = prefill
-        session["design_swl_prefilled"] = prefill
+    log = session.get("drilling_log")
+    if page != "Borehole design":
+        take_log(log)
 
     # The design rebuilt on loading a project is of the log alone. It used to
     # stay so until the design page was opened, with no pump intake, and the
     # bill of quantities priced a stainless rising main the depth of the hole.
-    log = session.get("drilling_log")
     if log is not None:
-        session["borehole_design"] = project_design(log, analysis)
+        try:
+            session["borehole_design"] = project_design(log, session.get("pump_analysis"))
+        except ValueError:
+            # a log that gives no depth is a hole with no design; the
+            # Borehole design page says why, and every other page works
+            session.pop("borehole_design", None)
     # The rising main follows the sample on the Water quality page, which can
     # change while no page that redesigns is on screen: a design restored
     # from a project, or kept from an earlier run, takes the current one.

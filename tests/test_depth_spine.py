@@ -16,12 +16,14 @@ import pytest
 from groundwater.config import Config
 from groundwater.depth_spine import build_view, load
 from groundwater.depth_spine.kept import (
+    KEPT,
     clean_kept,
     hole_key,
     place_screens,
     placed_screens,
     signed_decisions,
     take_act,
+    take_hole,
 )
 from groundwater.depth_spine.projects import available
 from groundwater.design import design_borehole
@@ -403,9 +405,68 @@ def test_one_holes_screens_are_not_anothers(dr_timbo):
     session: dict = {}
     place_screens(session, hole_key(log), [(25.0, 35.0)])
     assert placed_screens(session, hole_key(other)) is None
+    # nor is a village's second hole the first where neither has a reference
+    # and both are as deep: its position, or the day its drilling began,
+    # tells it from the other
+    first = replace(log, site=replace(log.site, community="Masiaka", easting=None, northing=None),
+                    borehole_ref="", start_date="")
+    beside = replace(first, site=replace(first.site, easting=750123.4, northing=921876.6))
+    later = replace(first, start_date="2018-05-14")
+    assert len({hole_key(one) for one in (first, beside, later)}) == 3
+    # the browser app's key of the same hole is this text (smoke.mjs)
+    assert hole_key(replace(beside, borehole_ref="BH-2", total_depth_m=62.5, start_date="2018-05-14")) == (
+        "Masiaka; BH-2; 62.5 m; 750123 E, 921877 N; 2018-05-14")
     # a log that names nothing still has somewhere to keep them
-    bare = replace(log, site=replace(log.site, community=""), borehole_ref="", total_depth_m=None)
+    bare = replace(first, site=replace(first.site, community=""), total_depth_m=None)
     assert hole_key(bare) == "borehole"
+
+
+def test_what_is_typed_for_one_hole_is_not_used_for_the_next(dr_timbo):
+    """The static level and the overburden have one box each, whichever hole
+    is in hand: a level typed for one borehole designed the next one, over
+    the level of its own pumping test."""
+    log = dr_timbo.log
+    other = replace(log, site=replace(log.site, community="Masiaka"))
+    session: dict = {}
+    take_hole(session, None)
+    # typed before there is a log: the level is for the log to come, the
+    # overburden is the plan's
+    session.update(design_swl=27.0, cost_overburden=12.0)
+    take_hole(session, log)
+    assert (session["design_swl"], session["cost_overburden"]) == (27.0, 0.0)
+    session["cost_overburden"] = 18.0
+    place_screens(session, hole_key(log), [(27.0, 33.0)])
+    # another hole's log, which may be the wrong file: nothing is lost by it
+    take_hole(session, other)
+    assert (session["design_swl"], session["cost_overburden"]) == (0.0, 0.0)
+    assert placed_screens(session, hole_key(other)) is None
+    take_hole(session, log)
+    assert (session["design_swl"], session["cost_overburden"]) == (27.0, 18.0)
+    assert placed_screens(session, hole_key(log)) == [(27.0, 33.0)]
+    # the level the pumping test put in the box was typed by nobody
+    session.update(design_swl=9.44, design_swl_prefilled=9.44)
+    take_hole(session, other)
+    take_hole(session, log)
+    assert (session["design_swl"], session["cost_overburden"]) == (0.0, 18.0)
+    # what is put away for a hole goes into the project file with its screens
+    take_hole(session, other)
+    assert clean_kept(session[KEPT]) == {
+        hole_key(log): {"screens": [(27.0, 33.0)], "typed": {"cost_overburden": 18.0}}}
+
+
+def test_an_older_project_file_opens_with_what_it_kept(dr_timbo):
+    """A file saved before the position and the start date were part of the
+    key has the screens under the shorter one, and its typed values are of
+    the log it brings."""
+    log = dr_timbo.log
+    older = f"{log.site.community}, {log.borehole_ref}, {log.total_depth_m:g} m"
+    session = {KEPT: {older: {"screens": [(27.0, 33.0)], "decisions": {"design": _signed()}}},
+               "design_swl": 15.0, "cost_overburden": 12.0}
+    take_hole(session, log)
+    assert set(session[KEPT]) == {hole_key(log)}
+    assert placed_screens(session, hole_key(log)) == [(27.0, 33.0)]
+    assert signed_decisions(session, hole_key(log))["design"]["signatory"] == "A. Kamara"
+    assert (session["design_swl"], session["cost_overburden"]) == (15.0, 12.0)
 
 
 def test_only_what_can_be_kept_is_kept():
@@ -428,3 +489,7 @@ def test_only_what_can_be_kept_is_kept():
     assert clean_kept({"h": {"decisions": {"costing": signed}}})["h"]["decisions"]["costing"]["reason"]
     for junk in (None, [], "x", {"h": None}):
         assert clean_kept(junk) == {}
+    # of what was typed, the two boxes' numbers
+    typed = {"design_swl": 12, "cost_overburden": True, "cost_margin": 20.0}
+    assert clean_kept({"h": {"typed": typed}}) == {"h": {"typed": {"design_swl": 12.0}}}
+    assert clean_kept({"h": {"typed": {"design_swl": float("nan"), "cost_overburden": 0.0}}}) == {}

@@ -26,6 +26,7 @@ from shared import (
     report_gate,
     show_flags,
     spine_decisions,
+    take_log,
     workdir,
     _working,
 )
@@ -84,6 +85,11 @@ def render() -> None:
     _test_swl = (
         _design_analysis.test.static_water_level_m if _design_analysis else None
     )
+    # read before the box is drawn: another hole's log takes the level typed
+    # for the last one out of it
+    log = parse_source("log", path)[0] if path is not None else None
+    if log is not None:
+        take_log(log)
     # The box shows the level the design uses: the test's, unless the analyst
     # typed another. It was prefilled only when the widget had never run, so
     # opening the app before loading a test left it at 0.0 under a caption
@@ -97,12 +103,15 @@ def render() -> None:
             f"Prefilled from the pumping test on this project "
             f"({fmt_num(_test_swl)} m). Type over it to design against another level."
         )
-    log = parse_source("log", path)[0] if path is not None else None
     if log is not None:
         show_flags(log.flags)
-        design = project_design(log, _design_analysis)
+        try:
+            design = project_design(log, _design_analysis)
+        except ValueError as exc:
+            st.session_state.pop("borehole_design", None)
+            st.error(plain(f"No design can be made from this drilling log. {exc}"))
+            return
         st.session_state.borehole_design = design
-        st.session_state.drilling_log = log
         # the annulus rule and the pump-intake checks are on the design
         # itself now, so the report and the browser app see them too
         show_flags(design.flags)

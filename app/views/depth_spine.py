@@ -57,6 +57,15 @@ def render() -> None:
             "Go to Borehole design", key="spine_goto_design",
             on_click=_goto, args=("Borehole design",),
         )
+    elif st.session_state.get("borehole_design") is None:
+        st.info(
+            "The drilling log in this project makes no design, so there is no "
+            "section to draw. The Borehole design page says why."
+        )
+        st.button(
+            "Go to Borehole design", key="spine_goto_design",
+            on_click=_goto, args=("Borehole design",),
+        )
     else:
         # One instance of the workspace per hole, so what was done on one hole
         # is never read as another's. Its value is what the analyst last did,
