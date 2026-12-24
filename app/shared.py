@@ -175,13 +175,13 @@ def working_rates():
             for r in cached_rates()]
 
 
-def project_overburden_basis():
+def project_overburden_basis(total_depth_m: float | None = None):
     """The overburden this project's log, or its first-ranked sounding, gives
-    and the sentence saying which, or None: costing.model.overburden_basis,
-    which the browser app asks the same way."""
+    in a hole of that depth and the sentence saying which, or None:
+    costing.model.overburden_basis, which the browser app asks the same way."""
     held = st.session_state.get("ves_results")
     ranked = sorted(held[2], key=lambda i: i.rank or 99) if held else []
-    return overburden_basis(st.session_state.get("drilling_log"), ranked[0] if ranked else None)
+    return overburden_basis(st.session_state.get("drilling_log"), ranked[0] if ranked else None, total_depth_m)
 
 
 def costing_overburden_m() -> float | None:

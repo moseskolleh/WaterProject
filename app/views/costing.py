@@ -323,7 +323,7 @@ def render() -> None:
         # bill's codes and items, and its quantities, rates and amounts were
         # out of sight
         st.subheader("Bill of quantities")
-        basis = project_overburden_basis()
+        basis = project_overburden_basis(design.total_depth_m if design is not None else None)
         # said only while it is what the bill was priced on
         if basis and use_design and not overburden:
             st.caption(basis[1])

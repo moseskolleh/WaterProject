@@ -126,7 +126,8 @@
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
       costing: {
-        mobilisation_km: 0, wq_samples: 1, handpumps: 1,
+        /* overburden_m: null takes it from the drilling log or the sounding */
+        overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,
         overheads: 15, margin: 20, contingency: 10, vat: 0,
         exchange: 23, programme_n: 1, success_rate: 100, inter_site_km: 15,
         rateOverrides: {},

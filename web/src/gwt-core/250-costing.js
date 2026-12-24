@@ -107,20 +107,33 @@
   /** The overburden to split the drilling at, and the sentence saying why
    * (overburden_basis in costing/model.py): the drilling log first, because
    * the driller saw where the rock starts, then the depth to basement of the
-   * sounding ranked first. Null leaves the split to the rule of thumb.
+   * sounding ranked first. Null leaves the split to the rule of thumb. No more
+   * of the hole than it has is overburden, and the sentence says so.
    * @param {DrillingLog|null} [log]
    * @param {Rec|null} [interpretation]
+   * @param {number|null} [totalDepthM] the hole that is priced
    * @returns {{depth: number, text: string}|null}
    */
-  function overburdenBasis(log, interpretation) {
+  function overburdenBasis(log, interpretation, totalDepthM) {
     var read = log ? overburdenThicknessM(log.intervals || []) : null;
+    var hole = isFiniteNum(totalDepthM) ? Number(totalDepthM) : Infinity;
     if (read) {
-      return { depth: read.depth, text: read.reachesRock
-        ? phrase('costing.split_log', { over: read.depth })
-        : phrase('costing.split_log_no_rock', { over: read.depth }) };
+      var over = read.depth;
+      if (read.reachesRock && over >= hole) {
+        return { depth: hole, text: phrase('costing.split_log_deep', { over: over, depth: hole }) };
+      }
+      if (read.reachesRock) return { depth: over, text: phrase('costing.split_log', { over: over }) };
+      if (hole !== Infinity && over < hole) {
+        return { depth: over, text: phrase('costing.split_log_short', { over: over }) };
+      }
+      return { depth: Math.min(over, hole),
+        text: phrase('costing.split_log_no_rock', { over: Math.min(over, hole) }) };
     }
     var basement = interpretation ? interpretation.depth_to_basement_m : null;
     if (basement === null || basement === undefined) return null;
+    if (basement >= hole) {
+      return { depth: hole, text: phrase('costing.split_sounding_deep', { over: basement, depth: hole }) };
+    }
     return { depth: basement, text: phrase('costing.split_sounding', { over: basement }) };
   }
 

@@ -126,7 +126,8 @@
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
       costing: {
-        mobilisation_km: 0, wq_samples: 1, handpumps: 1,
+        /* overburden_m: null takes it from the drilling log or the sounding */
+        overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,
         overheads: 15, margin: 20, contingency: 10, vat: 0,
         exchange: 23, programme_n: 1, success_rate: 100, inter_site_km: 15,
         rateOverrides: {},
@@ -994,6 +995,7 @@
       var choice = C.risingMainChoice(derived.assessment || null, rules);
       inputs = C.costingInputs({
         total_depth_m: costing.total_depth_m,
+        overburden_m: costing.overburden_m > 0 ? costing.overburden_m : null,
         mobilisation_distance_km: costing.mobilisation_km,
         borehole_diameter_in: rules.borehole_diameter_in,
         casing_diameter_in: rules.casing_diameter_in,
@@ -1027,10 +1029,15 @@
    * came from: the engine's overburdenBasis over this project's log and its
    * first-ranked sounding, as the Streamlit app asks it. */
   function overburdenFromBasis() {
-    return C.overburdenBasis(derived.log || null, bestInterpretation());
+    return C.overburdenBasis(derived.log || null, bestInterpretation(),
+      derived.design ? derived.design.total_depth_m : null);
   }
 
+  /* The thickness typed on the Costing page, else what the project's data
+   * gives; null leaves it to the rule of thumb. */
   function overburdenFromData() {
+    var typed = store.get('costing.overburden_m');
+    if (typed > 0) return typed;
     var basis = overburdenFromBasis();
     return basis ? basis.depth : null;
   }
@@ -5347,6 +5354,10 @@
             derived.design ? derived.design.total_depth_m : costing.total_depth_m,
             bindCost('total_depth_m')),
             derived.design ? 'from the borehole design' : 'no design yet'),
+          field('Overburden (m)',
+            S.numberInput(costing.overburden_m, bindCost('overburden_m')),
+            derived.design ? 'blank takes it from the drilling log, else from the sounding ranked first'
+              : 'blank takes half the depth, at most 30 m'),
           field('Mobilisation, one way (km)',
             S.numberInput(costing.mobilisation_km, bindCost('mobilisation_km'))),
           field('Water quality samples',
@@ -5413,7 +5424,7 @@
 
     /* where the drilling is split between the drag bit and the hammer: two
      * rates apart, and the reader could not see which metres had which */
-    var split = derived.design ? overburdenFromBasis() : null;
+    var split = derived.design && !(costing.overburden_m > 0) ? overburdenFromBasis() : null;
     nodes.push(card('Bill of quantities', [
       split ? el('p.muted', split.text) : null,
       S.table([

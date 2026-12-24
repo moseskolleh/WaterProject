@@ -10,7 +10,20 @@ split_log: >-
 split_log_no_rock: >-
   Drilling is priced as {over:num} m of overburden: the drilling log reaches
   no rock.
+# The same where the hole is deeper than the log, and where it is not as deep
+# as the rock.
+split_log_short: >-
+  Drilling is priced as {over:num} m of overburden and the rest as hard rock:
+  the drilling log ends in loose ground at {over:num} m, and what is below it
+  is not known.
+split_log_deep: >-
+  Drilling is priced as {depth:num} m of overburden: the hole is {depth:num} m
+  deep and the drilling log reaches rock at {over:num} m.
 split_sounding: >-
   Drilling is priced as {over:num} m of overburden and the rest as hard rock:
   the sounding ranked first puts the basement at {over:num} m. The drilling
   log takes over once the hole is drilled.
+split_sounding_deep: >-
+  Drilling is priced as {depth:num} m of overburden: the hole is {depth:num} m
+  deep and the sounding ranked first puts the basement at {over:num} m. The
+  drilling log takes over once the hole is drilled.

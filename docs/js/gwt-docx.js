@@ -313,17 +313,36 @@
 
   /* --- tables --------------------------------------------------------------- */
 
-  /* The width between the margins of an A4 page, a character of table type to
-   * a point of its size and the margins inside a cell, in centimetres; then
-   * the longest word a column is made to hold whole and the longest line that
-   * counts when the width left over is shared out, in characters. */
-  var TEXT_WIDTH_CM = 16.0, CHARACTER_CM = 0.0185, CELL_MARGINS_CM = 0.45;
-  var LONGEST_WORD = 22, LONGEST_LINE = 60;
+  /* The width between the margins of an A4 page and the margins inside a
+   * cell, in centimetres. */
+  var TEXT_WIDTH_CM = 16.0, CELL_MARGINS_CM = 0.45;
+  /** How wide the letters of the reports' typeface run in bold, in hundredths
+   * of their size; every other one, a figure among them, is about 55. All
+   * letters were taken for as wide as a small one, and "MOB2" broke over two
+   * lines.
+   * @type {[number, string][]} */
+  var LETTER_WIDTHS = [[27, " ijlI.,:;'|!"], [35, 'frtJ()[]-'], [50, 'acegksvxyzEFLSTZ/"'],
+    [68, 'ADGHNOQUV&%'], [90, 'mMwW@']];
+  var OTHER_WIDTH = 55;
+  /* The longest word a column is made to hold whole, and the longest line
+   * that counts when the width left over is shared out, in the same
+   * hundredths. */
+  var LONGEST_WORD = 1200, LONGEST_LINE = 3000;
+
+  function textWidth(text) {
+    return Array.from(text).reduce(function (sum, letter) {
+      var group = LETTER_WIDTHS.filter(function (g) { return g[1].indexOf(letter) >= 0; })[0];
+      return sum + (group ? group[0] : OTHER_WIDTH);
+    }, 0);
+  }
 
   /* How a table's columns share the page's width, in centimetres: the sum
    * reporting/docx_utils.py column_widths does. Every column gets its longest
-   * word whole, and what is left goes to the columns with the longest lines. */
-  function columnWidths(rows, header, fontSize) {
+   * word whole, and what is left goes to the columns with the longest lines.
+   * Widths set by hand (wanted) are kept, but for a column too narrow for its
+   * longest word: it takes what it needs from the page's free width and then
+   * from the columns with room to spare. */
+  function columnWidths(rows, header, fontSize, wanted) {
     var table = (header ? [header] : []).concat(rows);
     var count = header ? header.length
       : table.reduce(function (most, row) { return Math.max(most, row.length); }, 1);
@@ -333,19 +352,32 @@
       table.forEach(function (row) {
         var text = row[i] === null || row[i] === undefined ? '' : String(row[i]);
         text.split(/\s+/).forEach(function (w) {
-          longestWord = Math.max(longestWord, Array.from(w).length);
+          longestWord = Math.max(longestWord, textWidth(w));
         });
         text.split('\n').forEach(function (part) {
-          longestLine = Math.max(longestLine, Array.from(part).length);
+          longestLine = Math.max(longestLine, textWidth(part));
         });
       });
-      word.push(Math.min(longestWord || 1, LONGEST_WORD));
+      word.push(Math.min(longestWord || OTHER_WIDTH, LONGEST_WORD));
       line.push(Math.min(longestLine, LONGEST_LINE));
     }
-    var size = CHARACTER_CM * fontSize;
-    var least = word.map(function (n) { return n * size + CELL_MARGINS_CM; });
-    var most = line.map(function (n, k) { return Math.max(n, word[k]) * size + CELL_MARGINS_CM; });
+    var size = fontSize * 2.54 / 7200.0;
     var add = function (a, b) { return a + b; };
+    var hundredths = function (w) { return Math.floor(w * 100 + 0.5) / 100; };
+    var least = word.map(function (n) { return n * size + CELL_MARGINS_CM; });
+    if (wanted && wanted.length !== count) return wanted;
+    if (wanted) {
+      var need = least.map(function (a, k) { return Math.max(a - wanted[k], 0); }).reduce(add, 0);
+      var spare = least.map(function (a, k) { return Math.max(wanted[k] - a, 0); }).reduce(add, 0);
+      var taken = Math.max(need - Math.max(TEXT_WIDTH_CM - wanted.reduce(add, 0), 0), 0);
+      if (taken <= spare) {
+        var cut = spare ? taken / spare : 0;
+        return least.map(function (a, k) {
+          return hundredths(a > wanted[k] ? a : wanted[k] - (wanted[k] - a) * cut);
+        });
+      }
+    }
+    var most = line.map(function (n, k) { return Math.max(n, word[k]) * size + CELL_MARGINS_CM; });
     var sumLeast = least.reduce(add, 0), sumMost = most.reduce(add, 0);
     var widths;
     if (sumMost <= TEXT_WIDTH_CM) {
@@ -356,7 +388,7 @@
       var share = (TEXT_WIDTH_CM - sumLeast) / (sumMost - sumLeast);
       widths = least.map(function (w, k) { return w + (most[k] - w) * share; });
     }
-    return widths.map(function (w) { return Math.floor(w * 100 + 0.5) / 100; });
+    return widths.map(hundredths);
   }
 
   /* The rows, header included, of a table that is never split between pages. */
@@ -371,7 +403,7 @@
 
   /* A table that runs over a page repeats its header there, and no row is
    * cut in two. Columns with no colWidthsCm share the page by what is in
-   * them. */
+   * them, and none is narrower than its longest word. */
   ReportBuilder.prototype.table = function (rows, options) {
     var self = this;
     var opts = options || {};
@@ -386,7 +418,7 @@
         { bold: true, size: 9, keepNext: true });
     }
 
-    var widths = opts.colWidthsCm || columnWidths(rows, header, fontSize);
+    var widths = columnWidths(rows, header, fontSize, opts.colWidthsCm);
     var grid = '<w:tblGrid>';
     for (var g = 0; g < nCols; g++) {
       var w = Math.round((widths[g] || TEXT_WIDTH_CM / nCols) * 567);

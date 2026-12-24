@@ -278,28 +278,37 @@ def default_overburden_m(depth_m: float) -> float:
     return min(30.0, 0.5 * depth_m)
 
 
-def overburden_basis(log=None, interpretation=None) -> tuple[float, str] | None:
+def overburden_basis(log=None, interpretation=None,
+                     total_depth_m: float | None = None) -> tuple[float, str] | None:
     """The overburden to split the drilling at, and the sentence saying why.
 
     The drilling log comes first: the driller saw where the rock starts.
     Without one, or where its words do not say, the depth to basement of the
     sounding ranked first (``interpretation``) stands in. ``None`` leaves the
     split to the rule of thumb, which :meth:`CostingInputs.resolved` records
-    as an assumption. Both apps split the bill here, so one project is not
-    priced two ways.
+    as an assumption. ``total_depth_m`` is the hole that is priced: no more
+    of it than it has is overburden, and the sentence says so. Both apps split
+    the bill here, so one project is not priced two ways.
     """
     from ..design.lithology import overburden_thickness_m
 
     read = overburden_thickness_m(log.intervals) if log is not None else None
+    hole = math.inf if total_depth_m is None else float(total_depth_m)
     if read is not None:
         over, reaches_rock = read
+        if reaches_rock and over >= hole:
+            return hole, phrase("costing.split_log_deep", over=over, depth=hole)
         if reaches_rock:
             return over, phrase("costing.split_log", over=over)
-        return over, phrase("costing.split_log_no_rock", over=over)
+        if total_depth_m is not None and over < hole:
+            return over, phrase("costing.split_log_short", over=over)
+        return min(over, hole), phrase("costing.split_log_no_rock", over=min(over, hole))
     basement = getattr(interpretation, "depth_to_basement_m", None)
-    if basement is not None:
-        return basement, phrase("costing.split_sounding", over=basement)
-    return None
+    if basement is None:
+        return None
+    if basement >= hole:
+        return hole, phrase("costing.split_sounding_deep", over=basement, depth=hole)
+    return basement, phrase("costing.split_sounding", over=basement)
 
 
 def default_casing_m(depth_m: float, screen_m: float) -> float:

@@ -20,6 +20,10 @@
             derived.design ? derived.design.total_depth_m : costing.total_depth_m,
             bindCost('total_depth_m')),
             derived.design ? 'from the borehole design' : 'no design yet'),
+          field('Overburden (m)',
+            S.numberInput(costing.overburden_m, bindCost('overburden_m')),
+            derived.design ? 'blank takes it from the drilling log, else from the sounding ranked first'
+              : 'blank takes half the depth, at most 30 m'),
           field('Mobilisation, one way (km)',
             S.numberInput(costing.mobilisation_km, bindCost('mobilisation_km'))),
           field('Water quality samples',
@@ -86,7 +90,7 @@
 
     /* where the drilling is split between the drag bit and the hammer: two
      * rates apart, and the reader could not see which metres had which */
-    var split = derived.design ? overburdenFromBasis() : null;
+    var split = derived.design && !(costing.overburden_m > 0) ? overburdenFromBasis() : null;
     nodes.push(card('Bill of quantities', [
       split ? el('p.muted', split.text) : null,
       S.table([

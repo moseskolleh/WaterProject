@@ -662,6 +662,25 @@ def test_a_column_is_as_wide_as_its_contents_ask():
     assert column_widths([["", None]], None, 9.5) == [8.0, 8.0]
 
 
+def test_no_word_of_a_table_is_broken_by_its_column(tmp_path):
+    """The bill's codes came out as "MOB" over "2", and the payment certificate
+    had "Measure" over "d" in a column of 1.4 cm set by hand."""
+    def holds(text, width, size):
+        # the widths of the bold letters of the reports' typeface
+        em = sum({"M": 0.874, "O": 0.676, "B": 0.561, "2": 0.507, "e": 0.503, "a": 0.494, "s": 0.399, "u": 0.537,
+                  "r": 0.355, "d": 0.537}[letter] for letter in text)
+        return em * size * 2.54 / 72 + 0.38 <= width
+
+    bill = [["MOB2", "Mobilisation of the drilling rig, the crew and the compressor to the site and back", "trip", "1"]]
+    assert holds("MOB2", column_widths(bill, ["Code", "Description", "Unit", "Quantity"], 8.5)[0], 8.5)
+    header = ["Code", "Description", "Unit", "Planned", "Measured"]
+    row = [["DRL1", "Drilling in overburden", "m", "70", "68.5"]]
+    widths = column_widths(row, header, 8.5, [1.6, 10.2, 1.2, 1.6, 1.4])
+    assert holds("Measured", widths[4], 8.5) and sum(widths) == pytest.approx(16.0, abs=0.05)
+    # widths that hold their words are the ones that were asked for
+    assert column_widths([["SWL", "Static water level"]], ["Term", "Meaning"], 9.0, [3.5, 12.0]) == [3.5, 12.0]
+
+
 def test_a_report_page_does_not_break_a_table_a_figure_or_a_signature(tmp_path):
     """What a client saw: a row cut across two pages, a table going on with
     no header over it, a caption without its figure, and a line to sign with

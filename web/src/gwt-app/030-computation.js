@@ -286,6 +286,7 @@
       var choice = C.risingMainChoice(derived.assessment || null, rules);
       inputs = C.costingInputs({
         total_depth_m: costing.total_depth_m,
+        overburden_m: costing.overburden_m > 0 ? costing.overburden_m : null,
         mobilisation_distance_km: costing.mobilisation_km,
         borehole_diameter_in: rules.borehole_diameter_in,
         casing_diameter_in: rules.casing_diameter_in,
@@ -319,10 +320,15 @@
    * came from: the engine's overburdenBasis over this project's log and its
    * first-ranked sounding, as the Streamlit app asks it. */
   function overburdenFromBasis() {
-    return C.overburdenBasis(derived.log || null, bestInterpretation());
+    return C.overburdenBasis(derived.log || null, bestInterpretation(),
+      derived.design ? derived.design.total_depth_m : null);
   }
 
+  /* The thickness typed on the Costing page, else what the project's data
+   * gives; null leaves it to the rule of thumb. */
   function overburdenFromData() {
+    var typed = store.get('costing.overburden_m');
+    if (typed > 0) return typed;
     var basis = overburdenFromBasis();
     return basis ? basis.depth : null;
   }

@@ -57,31 +57,55 @@ _CONTRACTION_RE = re.compile(
 _TEXT_WIDTH_CM = 16.0
 #: How tall a picture may be and still share its page with its caption.
 FIGURE_HEIGHT_CM = 23.0
-#: A character of table type, in centimetres to a point of its size, and the
-#: margins inside a cell.
-_CHARACTER_CM, _CELL_MARGINS_CM = 0.0185, 0.45
+#: The margins inside a table's cell, in centimetres.
+_CELL_MARGINS_CM = 0.45
+#: How wide the letters of the reports' typeface run in bold, in hundredths of
+#: their size; every other one, a figure among them, is about 55. All letters
+#: were taken for as wide as a small one, and "MOB2" broke over two lines.
+_LETTER_WIDTHS = {letter: width for width, letters in (
+    (27, " ijlI.,:;'|!"), (35, "frtJ()[]-"), (50, 'acegksvxyzEFLSTZ/"'), (68, "ADGHNOQUV&%"), (90, "mMwW@"),
+) for letter in letters}
+_OTHER_WIDTH = 55
 #: The longest word a column is made to hold whole, and the longest line that
-#: counts when the width left over is shared out, in characters.
-_LONGEST_WORD, _LONGEST_LINE = 22, 60
+#: counts when the width left over is shared out, in the same hundredths.
+_LONGEST_WORD, _LONGEST_LINE = 1200, 3000
 
 
-def column_widths(rows: list[list], header: list[str] | None, font_size_pt: float) -> list[float]:
+def _text_width(text: str) -> int:
+    return sum(_LETTER_WIDTHS.get(letter, _OTHER_WIDTH) for letter in text)
+
+
+def column_widths(rows: list[list], header: list[str] | None, font_size_pt: float,
+                  wanted: list[float] | None = None) -> list[float]:
     """How a table's columns share the page's width, in centimetres.
 
     Every column gets its longest word whole, and what is left goes to the
     columns with the longest lines. Equal columns gave "Diameter" as much
     room as the driller's words for the ground, which then ran to five lines
-    a row. gwt-docx.js columnWidths is the same sum.
+    a row. Widths set by hand (``wanted``) are kept, but for a column too
+    narrow for its longest word: it takes what it needs from the page's free
+    width and then from the columns with room to spare. gwt-docx.js
+    columnWidths is the same sum.
     """
     table = [*([header] if header else []), *rows]
     count = len(header) if header else max((len(row) for row in table), default=1)
     cells = [["" if i >= len(row) or row[i] is None else str(row[i]) for row in table] for i in range(count)]
-    word = [min(max((len(w) for text in column for w in text.split()), default=1), _LONGEST_WORD)
+    word = [min(max((_text_width(w) for text in column for w in text.split()), default=_OTHER_WIDTH), _LONGEST_WORD)
             for column in cells]
-    line = [min(max((len(part) for text in column for part in text.split("\n")), default=1), _LONGEST_LINE)
+    line = [min(max(_text_width(part) for text in column for part in text.split("\n")), _LONGEST_LINE)
             for column in cells]
-    size = _CHARACTER_CM * font_size_pt
+    size = font_size_pt * 2.54 / 7200.0
     least = [n * size + _CELL_MARGINS_CM for n in word]
+    if wanted and len(wanted) != count:
+        return list(wanted)
+    if wanted:
+        need = sum(max(a - w, 0.0) for a, w in zip(least, wanted, strict=True))
+        spare = sum(max(w - a, 0.0) for a, w in zip(least, wanted, strict=True))
+        taken = max(need - max(_TEXT_WIDTH_CM - sum(wanted), 0.0), 0.0)
+        if taken <= spare:
+            cut = taken / spare if spare else 0.0
+            widths = [a if a > w else w - (w - a) * cut for a, w in zip(least, wanted, strict=True)]
+            return [math.floor(w * 100.0 + 0.5) / 100.0 for w in widths]
     most = [max(n, m) * size + _CELL_MARGINS_CM for n, m in zip(line, word, strict=True)]
     if sum(most) <= _TEXT_WIDTH_CM:
         widths = [w * _TEXT_WIDTH_CM / sum(most) for w in most]
@@ -601,8 +625,8 @@ class ReportBuilder:
         The caption goes above the table (report convention). Cell
         values may contain newlines for stacked layer entries. A table that
         runs over a page repeats its header there, and no row is cut in two.
-        Columns with no ``col_widths_cm`` share the page by what is in them
-        (:func:`column_widths`).
+        Columns with no ``col_widths_cm`` share the page by what is in them,
+        and none is narrower than its longest word (:func:`column_widths`).
         """
         self._table_no += 1
         if caption:
@@ -646,7 +670,7 @@ class ReportBuilder:
                 para = cells[i].paragraphs[0]
                 run = para.add_run(_clean("" if value is None else str(value)))
                 run.font.size = Pt(font_size_pt)
-        self._table_layout(table, col_widths_cm or column_widths(rows, header, font_size_pt))
+        self._table_layout(table, column_widths(rows, header, font_size_pt, col_widths_cm))
         self.doc.add_paragraph()
         return self._table_no
 

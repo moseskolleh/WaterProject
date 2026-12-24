@@ -429,10 +429,16 @@ SOFT_ROCK_RE = re.compile(
     r"(?:weathered|decomposed)|\bdecomposed\b"
 )
 
+#: Weathered rock the drag bit does not cut: hardly touched, or hard still.
+HARD_ROCK_RE = re.compile(
+    r"\b(?:slightly|moderately|partly|partially|faintly|less)[\s-]+(?:weathered|decomposed)\b"
+    r"|\b(?:fresh|unweathered|hard|massive)\b"
+)
+
 #: Loose ground that has no class of its own.
 _OTHER_LOOSE_RE = re.compile(r"\b(?:silts?|silty|peat|alluvi\w*|colluvi\w*)\b")
 
-#: How thick one row of rock over loose ground may be and still be a boulder.
+#: How thick a body of rock over loose ground may be and still be a boulder.
 BOULDER_MAX_M = 5.0
 
 
@@ -443,9 +449,7 @@ def _ground(interval: LithologyInterval) -> str:
     if key in _LOOSE_KEYS:
         return "loose"
     if key in _ROCK_KEYS:
-        # weathered rock that is clayey as well is cut like the clay it is
-        # turning into
-        soft = SOFT_ROCK_RE.search(text) or (key == "weathered" and CLAYEY_RE.search(text))
+        soft = SOFT_ROCK_RE.search(text) or (key == "weathered" and not HARD_ROCK_RE.search(text))
         return "loose" if soft else "rock"
     if _FRACTURE_WORD_RE.search(affirmed(interval.description)):
         return "rock"
@@ -455,25 +459,38 @@ def _ground(interval: LithologyInterval) -> str:
 def overburden_thickness_m(intervals: list[LithologyInterval]) -> tuple[float, bool] | None:
     """How deep the loose ground goes, and whether the log reaches rock.
 
-    The overburden is what a drag bit cuts (soil, laterite, clay, sand,
-    saprolite, and rock logged as highly weathered or decomposed); the hammer
-    takes over at the first row logged as rock. One row of rock, no thicker
-    than :data:`BOULDER_MAX_M`, with loose ground under it is a boulder and is
-    passed over. The bill used to be
-    split at the first row whose description said "fresh", so a log that
-    entered granite at 25 m and called only its last row fresh was priced as
-    65 m of overburden in a 70 m hole.
+    The overburden is what a drag bit cuts: soil, laterite, clay, sand,
+    saprolite and weathered rock, as in the depth to basement of a sounding
+    and in the note of the rate it is priced at. The hammer takes over at the
+    first rock that is fresh, or no more than slightly or moderately
+    weathered. A body of rock no thicker than :data:`BOULDER_MAX_M` with loose
+    ground under it is a boulder and is passed over; a fractured zone under
+    the rock is a zone in it, however soft. The bill used to be split at the
+    first row whose description said "fresh", so a log with hard granite from
+    30 m that called only its last row fresh was priced as 65 m of overburden
+    in a 70 m hole.
 
     ``None`` when the log's words do not say: no interval, or rows below the
     loose ground that name neither loose ground nor rock.
     """
     rows = sorted(intervals or [], key=lambda iv: iv.top_m)
     kinds = [_ground(iv) for iv in rows]
+    top: float | None = None
     for i, kind in enumerate(kinds):
-        boulder = (i + 1 < len(rows) and kinds[i + 1] == "loose"
-                   and rows[i].bottom_m - rows[i].top_m <= BOULDER_MAX_M + 1e-9)
-        if kind == "rock" and not boulder:
-            return float(rows[i].top_m), True
+        if kind != "rock":
+            continue
+        # the body of rock this row belongs to, which a log kept metre by
+        # metre writes over several rows
+        if top is None or kinds[i - 1] != "rock":
+            top = float(rows[i].top_m)
+        under = rows[i + 1] if i + 1 < len(rows) else None
+        if under is not None and kinds[i + 1] == "rock":
+            continue
+        boulder = (under is not None and kinds[i + 1] == "loose"
+                   and rows[i].bottom_m - top <= BOULDER_MAX_M + 1e-9
+                   and not _FRACTURE_WORD_RE.search(affirmed(under.description)))
+        if not boulder:
+            return top, True
     if kinds and kinds[-1] == "loose":
         return float(rows[-1].bottom_m), False
     return None

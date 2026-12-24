@@ -2548,7 +2548,7 @@ await withPage(async (page, base, consoleErrors) => {
   });
   // a report's table takes its shape from what is in it
   const tables = await page.evaluate((T) => ({
-    widths: T.widths.map((c) => window.GWT.docx.columnWidths(c.rows, c.header, c.size)),
+    widths: T.widths.map((c) => window.GWT.docx.columnWidths(c.rows, c.header, c.size, c.wanted)),
     kept: T.kept.map((c) => c.rows.map((_, i) => window.GWT.docx.keepsWithNextRow(i, c.count))),
   }), R.report_tables);
   R.report_tables.widths.forEach((c, i) => {

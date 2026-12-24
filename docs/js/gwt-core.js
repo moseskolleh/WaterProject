@@ -15374,10 +15374,14 @@
   var SOFT_ROCK_RE = new RegExp('\\b(?:highly|completely|strongly|deeply|heavily|extremely|very)[\\s-]+' +
     '(?:weathered|decomposed)|\\bdecomposed\\b');
 
+  /* Weathered rock the drag bit does not cut: hardly touched, or hard still. */
+  var HARD_ROCK_RE = new RegExp('\\b(?:slightly|moderately|partly|partially|faintly|less)[\\s-]+' +
+    '(?:weathered|decomposed)\\b|\\b(?:fresh|unweathered|hard|massive)\\b');
+
   /* Loose ground that has no class of its own. */
   var OTHER_LOOSE_RE = /\b(?:silts?|silty|peat|alluvi\w*|colluvi\w*)\b/;
 
-  /* How thick one row of rock over loose ground may be and still be a
+  /* How thick a body of rock over loose ground may be and still be a
    * boulder. */
   var BOULDER_MAX_M = 5.0;
 
@@ -15390,9 +15394,7 @@
     var key = classOfWords(text.replace(FRACTURE_WORDS_RE, ' ')).key;
     if (LOOSE_KEYS.indexOf(key) >= 0) return 'loose';
     if (ROCK_KEYS.indexOf(key) >= 0) {
-      /* weathered rock that is clayey as well is cut like the clay it is
-       * turning into */
-      return SOFT_ROCK_RE.test(text) || (key === 'weathered' && CLAYEY_RE.test(text)) ? 'loose' : 'rock';
+      return SOFT_ROCK_RE.test(text) || (key === 'weathered' && !HARD_ROCK_RE.test(text)) ? 'loose' : 'rock';
     }
     if (affirmed(iv.description).search(FRACTURE_WORDS_RE) >= 0) return 'rock';
     return OTHER_LOOSE_RE.test(text) ? 'loose' : 'unknown';
@@ -15400,21 +15402,27 @@
 
   /** How deep the loose ground goes, and whether the log reaches rock
    * (lithology.overburden_thickness_m). The hammer takes over at the first
-   * row logged as rock; one row of rock, no thicker than BOULDER_MAX_M, with
-   * loose ground under it is a boulder and is passed over. Null when the
-   * log's words do not say.
+   * rock that is fresh, or no more than slightly or moderately weathered; a
+   * body of rock no thicker than BOULDER_MAX_M with loose ground under it is
+   * a boulder and is passed over, and a fractured zone under the rock is a
+   * zone in it, however soft. Null when the log's words do not say.
    * @param {Rec[]} intervals a log's intervals
    * @returns {{depth: number, reachesRock: boolean}|null}
    */
   function overburdenThicknessM(intervals) {
     var rows = (intervals || []).slice().sort(function (a, b) { return a.top_m - b.top_m; });
     var kinds = rows.map(drilledGround);
+    var top = 0;
     for (var i = 0; i < rows.length; i++) {
+      if (kinds[i] !== 'rock') continue;
+      /* the body of rock this row belongs to, which a log kept metre by metre
+       * writes over several rows */
+      if (kinds[i - 1] !== 'rock') top = Number(rows[i].top_m);
+      if (kinds[i + 1] === 'rock') continue;
       var boulder = kinds[i + 1] === 'loose' &&
-        Number(rows[i].bottom_m) - Number(rows[i].top_m) <= BOULDER_MAX_M + 1e-9;
-      if (kinds[i] === 'rock' && !boulder) {
-        return { depth: Number(rows[i].top_m), reachesRock: true };
-      }
+        Number(rows[i].bottom_m) - top <= BOULDER_MAX_M + 1e-9 &&
+        affirmed(rows[i + 1].description).search(FRACTURE_WORDS_RE) < 0;
+      if (!boulder) return { depth: top, reachesRock: true };
     }
     if (rows.length && kinds[rows.length - 1] === 'loose') {
       return { depth: Number(rows[rows.length - 1].bottom_m), reachesRock: false };
@@ -17792,20 +17800,33 @@
   /** The overburden to split the drilling at, and the sentence saying why
    * (overburden_basis in costing/model.py): the drilling log first, because
    * the driller saw where the rock starts, then the depth to basement of the
-   * sounding ranked first. Null leaves the split to the rule of thumb.
+   * sounding ranked first. Null leaves the split to the rule of thumb. No more
+   * of the hole than it has is overburden, and the sentence says so.
    * @param {DrillingLog|null} [log]
    * @param {Rec|null} [interpretation]
+   * @param {number|null} [totalDepthM] the hole that is priced
    * @returns {{depth: number, text: string}|null}
    */
-  function overburdenBasis(log, interpretation) {
+  function overburdenBasis(log, interpretation, totalDepthM) {
     var read = log ? overburdenThicknessM(log.intervals || []) : null;
+    var hole = isFiniteNum(totalDepthM) ? Number(totalDepthM) : Infinity;
     if (read) {
-      return { depth: read.depth, text: read.reachesRock
-        ? phrase('costing.split_log', { over: read.depth })
-        : phrase('costing.split_log_no_rock', { over: read.depth }) };
+      var over = read.depth;
+      if (read.reachesRock && over >= hole) {
+        return { depth: hole, text: phrase('costing.split_log_deep', { over: over, depth: hole }) };
+      }
+      if (read.reachesRock) return { depth: over, text: phrase('costing.split_log', { over: over }) };
+      if (hole !== Infinity && over < hole) {
+        return { depth: over, text: phrase('costing.split_log_short', { over: over }) };
+      }
+      return { depth: Math.min(over, hole),
+        text: phrase('costing.split_log_no_rock', { over: Math.min(over, hole) }) };
     }
     var basement = interpretation ? interpretation.depth_to_basement_m : null;
     if (basement === null || basement === undefined) return null;
+    if (basement >= hole) {
+      return { depth: hole, text: phrase('costing.split_sounding_deep', { over: basement, depth: hole }) };
+    }
     return { depth: basement, text: phrase('costing.split_sounding', { over: basement }) };
   }
 
