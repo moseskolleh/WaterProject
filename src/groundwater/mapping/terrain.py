@@ -517,6 +517,9 @@ def plot_topographic_map(
         return fig
 
 
+_NUMBERED = {"fmt": "%g", "fontsize": 6.5}
+
+
 def _contour_numbers(ax, contours) -> list:
     """Every second contour's height, where the whole number is on the map.
 
@@ -524,10 +527,9 @@ def _contour_numbers(ax, contours) -> list:
     the frame is cut by it. So the numbers are placed once to see which of
     them fit, and then those alone, each in a gap of its own.
     """
-    numbered = {"levels": np.asarray(contours.levels)[::2], "fmt": "%g", "fontsize": 6.5}
     frame = ax.get_window_extent()
     whole = []
-    for text in list(ax.clabel(contours, inline=False, **numbered)):
+    for text in list(ax.clabel(contours, np.asarray(contours.levels)[::2], inline=False, **_NUMBERED)):
         box = text.get_window_extent()
         if (box.x0 > frame.x0 + 3 and box.x1 < frame.x1 - 3
                 and box.y0 > frame.y0 + 3 and box.y1 < frame.y1 - 3):
@@ -536,7 +538,9 @@ def _contour_numbers(ax, contours) -> list:
     if not whole:
         return []
     before = len(contours.labelTexts)
-    ax.clabel(contours, inline=True, manual=whole, **numbered)
+    # each place is on its contour, which is found among all of them: asked for
+    # every second one alone, matplotlib before 3.11 writes another's height
+    ax.clabel(contours, inline=True, manual=whole, **_NUMBERED)
     return list(contours.labelTexts[before:])
 
 

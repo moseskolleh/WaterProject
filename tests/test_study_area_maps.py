@@ -458,10 +458,13 @@ def test_topographic_map_renders_with_contours_and_spot_heights(tmp_path):
 
 def test_the_contours_numbers_stand_whole_inside_the_frame():
     """matplotlib numbers a contour wherever it runs straight, and the frame
-    cut the numbers it put at the edge in half."""
+    cut the numbers it put at the edge in half. Each is the height of the
+    ground it stands on."""
     import matplotlib.pyplot as plt
+    from matplotlib.contour import ContourSet
 
-    fig = plot_topographic_map(_grid(), _site())
+    grid = _grid()
+    fig = plot_topographic_map(grid, _site())
     fig.canvas.draw()
     ax = fig.axes[0]
     frame = ax.get_window_extent()
@@ -471,6 +474,11 @@ def test_the_contours_numbers_stand_whole_inside_the_frame():
         box = text.get_window_extent()
         assert box.x0 > frame.x0 and box.x1 < frame.x1, text.get_text()
         assert box.y0 > frame.y0 and box.y1 < frame.y1, text.get_text()
+    contours = next(c for c in ax.collections if isinstance(c, ContourSet))
+    heights = [t for t in contours.labelTexts if t in numbers]
+    assert len(heights) > 3
+    for text in heights:
+        assert grid.elevation_at(*text.get_position()) == pytest.approx(int(text.get_text()), abs=0.5)
     # the picture reaches the frame on every side: no strip of bare paper
     picture = ax.images[0].get_extent()
     (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
