@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from groundwater.plotting import figure_context, save_figure
+from groundwater.plotting import figure_context, key_below, save_figure
 
 
 def test_a_plot_that_fails_part_way_does_not_leave_its_figure_open():
@@ -141,3 +141,19 @@ def test_a_figure_closed_while_it_is_drawn_comes_out_the_same(draws, tmp_path, m
     draws(tmp_path / "disturbed.png")
     assert made
     assert (tmp_path / "disturbed.png").read_bytes() == (tmp_path / "alone.png").read_bytes()
+
+
+def test_a_long_note_over_a_key_leaves_it_its_columns():
+    """The lines of a note run as wide as the figure. One that came out a
+    little wider stood for the width of the entries under it, and the key of a
+    section was eight lines of one entry each."""
+    columns = []
+    for notes in ([], ["NOTHING WAS MEASURED BETWEEN THEM. " * 6]):
+        with figure_context():
+            fig, ax = plt.subplots(layout="constrained")
+            key = key_below(fig, ax.plot(np.zeros((2, 6))), [f"Layer {k}" for k in range(6)], notes=notes)
+            fig.draw_without_rendering()
+        assert bool(key.get_title().get_text()) == bool(notes)
+        columns.append(len({round(t.get_window_extent().x0) for t in key.get_texts()}))
+        plt.close(fig)
+    assert columns == [4, 4]
