@@ -34,6 +34,11 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
     },
   });
 
+  /* While a screen is in hand, or the keys have not rested, the figures beside
+   * the drawing are of the design before. A signature given then went with the
+   * move that came after it. */
+  const busy = signOff.busy || preview !== null;
+
   /* A move that still waits for the keys to rest does not come after this. */
   const back = () => {
     drag.forget();
@@ -101,7 +106,8 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
         </Card>
       </div>
 
-      <SignOff {...signOff} stage="design" what="the design" clean={design.flags.every((f) => f.level === 'info')}
+      <SignOff {...signOff} busy={busy} stage="design" what="the design"
+        clean={design.flags.every((f) => f.level === 'info')}
         override={{
           kind: 'number',
           label: 'Certified safe yield',

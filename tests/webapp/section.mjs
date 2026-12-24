@@ -314,6 +314,21 @@ for (const app of APPS) {
   const stands = await where(part(app.frame(page), 3, 'Base'));
   check(say('the drawing keeps its place under the keys'), near(stands, stood), JSON.stringify([stood, stands]));
 
+  /* Until the keys rest the figures are of the design before. A signature
+   * given then was taken, and went with the move half a second later. */
+  if (app.name === 'desktop app') {
+    await app.fresh(page);
+    await part(app.frame(page), 1, 'Top').focus();
+    await page.keyboard.press('ArrowDown');
+    const early = await app.frame(page).getByRole('button', { name: 'Accept the design' }).isEnabled();
+    await sign(app.frame(page));
+    await sleep(800);
+    const late = await app.read(page);
+    check(say('a design is signed with the screens where the keys leave them, and not before'),
+      !early && same(late, { screens: [[25.1, 35], [48, 53], [59, 63]], signed: ['design'] }),
+      JSON.stringify([early, late]));
+  }
+
   /* screen 2 pulled into screen 1: the third is now the second, and a key
    * pressed again must not go to it */
   await app.fresh(page);
