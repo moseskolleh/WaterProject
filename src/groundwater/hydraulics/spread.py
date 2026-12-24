@@ -55,8 +55,9 @@ Five things live here, each mirrored rule for rule in ``docs/js/gwt-core.js``
   normal equations with the Theis derivatives in closed form, from where the
   search stops to the minimum itself. Both engines take the same search and
   the same finish, and agree on a fitted transmissivity to about one part in
-  1e12, as they do on a straight line's. Where the Theis curve is a straight
-  line in log time (``theis_line``) the refits need no search at all.
+  1e12, as they do on a straight line's. A search that ends where the Theis
+  curve is a straight line in log time takes the line's own answer
+  (``theis_line``), which does not depend on where the search gave out.
 * **The Bourdet derivative** (Bourdet, Ayoub and Pirard 1989), ds/d ln t by
   the weighted central difference over neighbours at least L apart in log
   time, and a reading of the flow regime from the slope of the derivative on
@@ -645,13 +646,13 @@ def fit_series(analysis, method: str):
     result = analysis.theis if method == "theis" else analysis.papadopulos_cooper
     q_day = result.discharge_m3_per_h * 24.0
     start = (math.log10(result.transmissivity_m2_per_day), math.log10(result.storativity))
+    finish = None
     if method == "theis":
         model = theis_model(q_day, result.radius_m)
-        refit = _theis_refit(x, start, q_day, result.radius_m)
+        finish = _theis_finish(x, q_day, result.radius_m)
     else:
         model = pc_model(q_day, result.radius_m, result.casing_radius_m)
-        refit = _curve_refit(model, x, start)
-    return x, y, model(x, *start), refit
+    return x, y, model(x, *start), _curve_refit(model, x, start, finish)
 
 
 def _line(x, y) -> tuple[float, float]:
@@ -689,9 +690,10 @@ def theis_line(t_day, s, q_day: float, radius_m: float) -> tuple[float, float] |
     the answer is the same in both engines and costs nothing.
 
     None where u at the first reading is not below LINE_REGIME_U: the curve
-    is then curved. ``(inf, -inf)`` where the line does not rise: the misfit
-    falls all the way to a level line, T without bound and S nought, so there
-    is no fit, and no floor S is above.
+    is then curved. ``(inf, -inf)`` where the line does not rise: of all lines
+    a level one then fits best, T without bound and S nought, which is no fit,
+    and no floor S is above. That says nothing of a curve that bends, which
+    may still fit such readings (see ``_theis_finish``).
     """
     x = np.log(np.asarray(t_day, dtype=float))
     slope, intercept = _line(x, np.asarray(s, dtype=float))
@@ -715,16 +717,13 @@ def _line_refit(x, q_day):
     return refit
 
 
-def _curve_refit(model, x, start, derivatives=None):
-    """``derivatives``: the curve's closed-form partial derivatives, where it
-    has them. The refit is then finished with ``polish_log2``, as the fit it
-    resamples was: a refit that stopped short on a valley floor used to be
-    counted or thrown out by where it stopped, 10^-279.4 against a minimum at
-    10^-280.2 on the sheet that showed it, either side of the floor."""
+def _curve_refit(model, x, start, finish=None):
+    """``finish(y, p, cost)``: what to make of the ``p`` a search stopped at,
+    for a curve that has a finish."""
     def refit(y):
         p, cost = lm_log2(model, x, y, start)
-        if derivatives is not None:
-            p, _ = polish_log2(derivatives, x, y, p, cost)
+        if finish is not None:
+            p = finish(y, p, cost)
         transmissivity = pow10(p[0])
         if not (math.isfinite(transmissivity) and pow10(p[1]) >= STORATIVITY_FLOOR):
             return None
@@ -732,31 +731,36 @@ def _curve_refit(model, x, start, derivatives=None):
     return refit
 
 
-def _theis_refit(x, start, q_day: float, radius_m: float):
-    """A Theis refit asks the line first, as the fit it resamples did.
+def _theis_finish(x, q_day: float, radius_m: float):
+    """The finish of a Theis refit: ``polish_log2``, as the fit it resamples
+    had, and the line where that ends on the straight part of the curve.
 
-    Where the curve through the resampled readings is a line, ``theis_line``
-    gives the refit, or refuses it: its minimum is under the floor, or there
-    is none. The search has LM_MAX_ITERATIONS for a refit, and on one sheet a
-    refit whose minimum is at 10^-316 had walked to 10^-279.3 when they ran
-    out, two steps short of the floor. Its finish then went on to where a
-    float holds u to about one part in 400, and where it landed, and so
-    whether it was taken or the unfinished 10^-279.3 kept, was the last bit's
-    luck: 399 refits in one engine and 400 in the other, P90 641.0 against
-    641.5 m2/day
+    There the fit is the least squares line, and a search is no way to it: the
+    valley runs on for hundreds of decades of storativity, and a refit has
+    LM_MAX_ITERATIONS. On one sheet a refit whose minimum is at 10^-316 had
+    walked to 10^-279.3 when they ran out, two steps short of the floor. The
+    Newton steps then went on to where a float holds u to about one part in
+    400, and where they landed, and so whether they were kept or the
+    unfinished 10^-279.3 was, was the last bit's luck: 399 refits in one
+    engine and 400 in the other, P90 641.0 against 641.5 m2/day
     (tests/fuzz/regressions/pumping-bootstrap-refit-beyond-the-floor.json).
-    On 740 generated sheets the line's T and the search's agreed to 3e-12 in
-    log10 T on each of the 153,249 refits the line gives.
-    """
-    search = _curve_refit(theis_model(q_day, radius_m), x, start,
-                          theis_derivatives(q_day, radius_m))
+    The line does not depend on where the search stopped.
 
-    def refit(y):
-        line = theis_line(x, y, q_day, radius_m)
-        if line is None:
-            return search(y)
-        return pow10(line[0]) if line[1] >= math.log10(STORATIVITY_FLOOR) else None
-    return refit
+    It is asked last, not first, because it speaks for the straight part
+    only. In a nearly dry hole the curve bends at every reading, and one level
+    misread by twenty metres can tip the line through a refit over, which is
+    no fit, while a curve that bends still fits better than any level line.
+    """
+    derivatives = theis_derivatives(q_day, radius_m)
+    # log10 u at the first reading, for T = S = 1
+    log_u_at_one = math.log10(radius_m * radius_m / (4.0 * float(np.min(x))))
+
+    def finish(y, p, cost):
+        p, _ = polish_log2(derivatives, x, y, p, cost)
+        if log_u_at_one + p[1] - p[0] < math.log10(LINE_REGIME_U):
+            return theis_line(x, y, q_day, radius_m) or p
+        return p
+    return finish
 
 
 def bootstrap_fit(analysis, method: str, config: PumpingConfig | None = None) -> BootstrapResult:

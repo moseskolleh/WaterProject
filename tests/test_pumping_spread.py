@@ -17,7 +17,7 @@ from scipy.optimize import curve_fit
 from scipy.special import exp1, j0, j1, y0, y1
 
 from groundwater.config import PumpingConfig
-from groundwater.hydraulics import analyse_pumping_test
+from groundwater.hydraulics import analyse_pumping_test, spread
 from groundwater.hydraulics.analysis import (
     PumpingTestAnalysis,
     cooper_jacob,
@@ -298,33 +298,57 @@ def test_the_line_gives_the_fit_the_search_finds_and_stands_aside_for_a_curve():
             math.inf, -math.inf)
 
 
-def test_a_refit_the_line_answers_is_not_searched_for(monkeypatch):
+def _theis_refit(start, times=TIMES, q=Q):
+    x = times / 1440
+    model = theis_model(q * 24, 0.1)
+    return spread._curve_refit(model, x, start, spread._theis_finish(x, q * 24, 0.1))
+
+
+def test_a_refit_that_ends_on_the_straight_part_is_the_lines(monkeypatch):
     """A bootstrap refit whose minimum lies beyond the storativity floor used
-    to be sent after it. Its 200 steps ran out at 10^-279.3 on one sheet, two
-    short of the floor, and the last bit of the finish decided whether the
-    refit was thrown out or counted at the T it had got to
-    (tests/fuzz/regressions/pumping-bootstrap-refit-beyond-the-floor.json)."""
-    from groundwater.hydraulics import spread
-
-    x = TIMES / 1440
+    to be counted or thrown out by where its search gave out. Its 200 steps
+    ran out at 10^-279.3 on one sheet, two short of the floor, and the last
+    bit of the finish decided
+    (tests/fuzz/regressions/pumping-bootstrap-refit-beyond-the-floor.json).
+    The line through the readings is the fit there, wherever the search was."""
     start = (math.log10(400.0), -10.5)
-    offset = 0.21 + 0.02 * np.log10(TIMES)  # u is 2e-11 at one minute: a curve
-    line = 2.0 + 0.05 * np.log10(TIMES)  # S near 1e-39: a line, to every digit
-    model, derivatives = theis_model(Q * 24, 0.1), theis_derivatives(Q * 24, 0.1)
-    searched, _ = polish_log2(derivatives, x, line, *spread.lm_log2(model, x, line, start))
-    refit = spread._theis_refit(x, start, Q * 24, 0.1)
-    assert refit(line) == pytest.approx(10 ** searched[0], rel=1e-10)
-    assert refit(offset) is not None
+    refit = _theis_refit(start)
+    line = 2.0 + 0.05 * np.log10(TIMES)  # S near 1e-39
+    beyond = 21.0 + 0.06 * np.log10(TIMES)  # S near 1e-349
+    recovers = 30.0 - 0.1 * np.log10(TIMES)
+    x, model = TIMES / 1440, theis_model(Q * 24, 0.1)
+    searched, _ = polish_log2(theis_derivatives(Q * 24, 0.1), x, line,
+                              *spread.lm_log2(model, x, line, start))
+    answer = refit(line)
+    assert answer == pytest.approx(10 ** searched[0], rel=1e-10)
+    assert answer == pytest.approx(2.303 * Q * 24 / (4 * math.pi * 0.05), rel=1e-3)
+    assert refit(beyond) is None
+    assert refit(recovers) is None
+    # wherever the search gives out on the straight part, and the misfit of
+    # nought keeps the finish from moving it
+    for log_s in (-60.0, -200.0, -279.26, -300.0):
+        monkeypatch.setattr(spread, "lm_log2", lambda *a, p=[3.9, log_s]: (list(p), 0.0))
+        assert refit(line) == answer
+        assert refit(beyond) is None
+        assert refit(recovers) is None
 
-    def search(*args, **kwargs):
-        raise AssertionError("a refit the line answers was searched for")
 
-    monkeypatch.setattr(spread, "lm_log2", search)
-    assert refit(line) == pytest.approx(2.303 * Q * 24 / (4 * math.pi * 0.05), rel=1e-3)
-    assert refit(21.0 + 0.06 * np.log10(TIMES)) is None  # S near 1e-349
-    assert refit(30.0 - 0.1 * np.log10(TIMES)) is None  # the level recovers
-    with pytest.raises(AssertionError, match="was searched for"):
-        refit(_read_with_errors(5.0, 1e-3, seed=3))
+def test_a_refit_that_bends_is_the_searchs_though_its_line_falls():
+    """In a hole that is nearly dry the curve bends at every reading. In this
+    refit a misreading of twenty metres has fallen on the first level and on
+    the last but one: the least squares line falls, and a curve that bends
+    fits better than any level line. The line speaks for the straight part of
+    the curve only, and asked before the search it would refuse this refit."""
+    times = np.arange(10.0, 130.0, 10.0)
+    y = np.array([19.9, -1.2, -0.4, 1.6, 1.8, 2.1, 4.2, 4.1, 4.1, 3.6, 25.7, 3.9])
+    x, q = times / 1440, 0.03
+    assert theis_line(x, y, q * 24, 0.1) == (math.inf, -math.inf)
+    start = (math.log10(0.0142), math.log10(0.0603))
+    found = _theis_refit(start, times, q)(y)
+    model = theis_model(q * 24, 0.1)
+    p, cost = polish_log2(theis_derivatives(q * 24, 0.1), x, y, *spread.lm_log2(model, x, y, start))
+    assert cost < np.sum((y - y.mean()) ** 2) - 5.0
+    assert found == spread.pow10(p[0]) == pytest.approx(0.00089, rel=0.01)
 
 
 def test_theis_band_where_log_t_is_zero():

@@ -219964,21 +219964,268 @@
     ]
    }
   },
-  "refit_beyond_the_floor": {
-   "grid": "[[\"PUMPING TEST FIELD SHEET (STEP / CONSTANT DISCHARGE)\", null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Community\", \"Dr. Timbo's Residence\", null, \"Date\", \"10/05/2018\", null, \"GPS Coordinate East\", null, null, null, null, null, null, null, null], [\"Client\", \"Dr. Timbo\", null, \"Length of each step (min)\", null, null, \"GPS Coordinate North\", null, null, null, null, null, null, null, null], [\"Test conducted by\", \"WiNGiN\", null, \"Start time\", \"17:14\", null, \"UTM Zone (28N or 29N)\", null, null, null, null, null, null, null, null], [\"Borehole Ref. No.\", \"BH-1\", null, \"Depth of Borehole (m)\", 60, null, \"Elevation (m)\", null, null, null, null, null, null, null, null], [\"Static water level (m)\", 33.59, null, \"Pump setting (m)\", 50, null, null, null, null, null, null, null, null, null, null], [\"Test type (step or constant)\", \"constant\", null, \"District\", \"Western Area Rural\", null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Discharge per step (m3/h)\", \"Step 1 Q\", 1.48, null, \"Step 2 Q\", null, null, \"Step 3 Q\", null, null, \"Step 4 Q\", null, null, null, null], [\"Constant discharge 0-60 min\", null, null, \"Constant discharge 61-120 min\", null, null, \"Constant discharge 121-180 min\", null, null, \"Constant discharge 181-240 min\", null, null, \"Recovery\", null, null], [\"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Recovery (m)\"], [1, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [2, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [3, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [4, 33.79, null, null, null, null, null, null, null, null, null, null, null, null, null], [5, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [6, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [7, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [8, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [9, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [10, 33.79, null, null, null, null, null, null, null, null, null, null, null, null, null], [12, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [14, 33.85, null, null, null, null, null, null, null, null, null, null, null, null, null], [16, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [18, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [20, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [25, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [30, 33.78, null, null, null, null, null, null, null, null, null, null, null, null, null], [35, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [40, 33.83, null, null, null, null, null, null, null, null, null, null, null, null, null], [45, 33.83, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]",
-   "boot": {
-    "method": "theis",
-    "replicates": 400,
-    "failed": 26,
-    "block_length": 3,
-    "seed": 32,
-    "n_points": 20,
-    "p10": 291.4976555072945,
-    "p50": 503.3363705198928,
-    "p90": 1950.422942756806,
-    "reason": ""
+  "bands": {
+   "refit_beyond_the_floor": {
+    "grid": "[[\"PUMPING TEST FIELD SHEET (STEP / CONSTANT DISCHARGE)\", null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Community\", \"Dr. Timbo's Residence\", null, \"Date\", \"10/05/2018\", null, \"GPS Coordinate East\", null, null, null, null, null, null, null, null], [\"Client\", \"Dr. Timbo\", null, \"Length of each step (min)\", null, null, \"GPS Coordinate North\", null, null, null, null, null, null, null, null], [\"Test conducted by\", \"WiNGiN\", null, \"Start time\", \"17:14\", null, \"UTM Zone (28N or 29N)\", null, null, null, null, null, null, null, null], [\"Borehole Ref. No.\", \"BH-1\", null, \"Depth of Borehole (m)\", 60, null, \"Elevation (m)\", null, null, null, null, null, null, null, null], [\"Static water level (m)\", 33.59, null, \"Pump setting (m)\", 50, null, null, null, null, null, null, null, null, null, null], [\"Test type (step or constant)\", \"constant\", null, \"District\", \"Western Area Rural\", null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Discharge per step (m3/h)\", \"Step 1 Q\", 1.48, null, \"Step 2 Q\", null, null, \"Step 3 Q\", null, null, \"Step 4 Q\", null, null, null, null], [\"Constant discharge 0-60 min\", null, null, \"Constant discharge 61-120 min\", null, null, \"Constant discharge 121-180 min\", null, null, \"Constant discharge 181-240 min\", null, null, \"Recovery\", null, null], [\"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Recovery (m)\"], [1, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [2, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [3, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [4, 33.79, null, null, null, null, null, null, null, null, null, null, null, null, null], [5, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [6, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [7, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [8, 33.8, null, null, null, null, null, null, null, null, null, null, null, null, null], [9, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [10, 33.79, null, null, null, null, null, null, null, null, null, null, null, null, null], [12, 33.81, null, null, null, null, null, null, null, null, null, null, null, null, null], [14, 33.85, null, null, null, null, null, null, null, null, null, null, null, null, null], [16, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [18, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [20, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [25, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [30, 33.78, null, null, null, null, null, null, null, null, null, null, null, null, null], [35, 33.82, null, null, null, null, null, null, null, null, null, null, null, null, null], [40, 33.83, null, null, null, null, null, null, null, null, null, null, null, null, null], [45, 33.83, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]",
+    "boot": {
+     "method": "theis",
+     "replicates": 400,
+     "failed": 26,
+     "block_length": 3,
+     "seed": 32,
+     "n_points": 20,
+     "p10": 291.4976555072945,
+     "p50": 503.3363705198928,
+     "p90": 1950.422942756806,
+     "reason": ""
+    }
+   },
+   "misread_and_recovering": {
+    "grid": "[[\"PUMPING TEST FIELD SHEET (STEP / CONSTANT DISCHARGE)\", null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Community\", \"Dr. Timbo's Residence\", null, \"Date\", \"10/05/2018\", null, \"GPS Coordinate East\", null, null, null, null, null, null, null, null], [\"Client\", \"Dr. Timbo\", null, \"Length of each step (min)\", null, null, \"GPS Coordinate North\", null, null, null, null, null, null, null, null], [\"Test conducted by\", \"WiNGiN\", null, \"Start time\", \"17:14\", null, \"UTM Zone (28N or 29N)\", null, null, null, null, null, null, null, null], [\"Borehole Ref. No.\", \"BH-1\", null, \"Depth of Borehole (m)\", 60, null, \"Elevation (m)\", null, null, null, null, null, null, null, null], [\"Static water level (m)\", 15.67, null, \"Pump setting (m)\", 50, null, null, null, null, null, null, null, null, null, null], [\"Test type (step or constant)\", \"constant\", null, \"District\", \"Western Area Rural\", null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Discharge per step (m3/h)\", \"Step 1 Q\", 2.54, null, \"Step 2 Q\", null, null, \"Step 3 Q\", null, null, \"Step 4 Q\", null, null, null, null], [\"Constant discharge 0-60 min\", null, null, \"Constant discharge 61-120 min\", null, null, \"Constant discharge 121-180 min\", null, null, \"Constant discharge 181-240 min\", null, null, \"Recovery\", null, null], [\"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Recovery (m)\"], [5, 22.5, null, null, null, null, null, null, null, null, null, null, null, null, null], [10, 23.18, null, null, null, null, null, null, null, null, null, null, null, null, null], [15, 26.57, null, null, null, null, null, null, null, null, null, null, null, null, null], [20, 23.85, null, null, null, null, null, null, null, null, null, null, null, null, null], [25, 24.07, null, null, null, null, null, null, null, null, null, null, null, null, null], [30, 24.23, null, null, null, null, null, null, null, null, null, null, null, null, null], [35, 24.25, null, null, null, null, null, null, null, null, null, null, null, null, null], [40, 24.33, null, null, null, null, null, null, null, null, null, null, null, null, null], [45, 24.31, null, null, null, null, null, null, null, null, null, null, null, null, null], [50, 24.29, null, null, null, null, null, null, null, null, null, null, null, null, null], [55, 24.25, null, null, null, null, null, null, null, null, null, null, null, null, null], [60, 24.21, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]",
+    "boot": {
+     "method": "theis",
+     "replicates": 400,
+     "failed": 41,
+     "block_length": 3,
+     "seed": 32,
+     "n_points": 12,
+     "p10": 5.742044512091325,
+     "p50": 9.472349896606264,
+     "p90": 16.44396742675886,
+     "reason": ""
+    }
+   },
+   "misread_in_a_dry_hole": {
+    "grid": "[[\"PUMPING TEST FIELD SHEET (STEP / CONSTANT DISCHARGE)\", null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Community\", \"Dr. Timbo's Residence\", null, \"Date\", \"10/05/2018\", null, \"GPS Coordinate East\", null, null, null, null, null, null, null, null], [\"Client\", \"Dr. Timbo\", null, \"Length of each step (min)\", null, null, \"GPS Coordinate North\", null, null, null, null, null, null, null, null], [\"Test conducted by\", \"WiNGiN\", null, \"Start time\", \"17:14\", null, \"UTM Zone (28N or 29N)\", null, null, null, null, null, null, null, null], [\"Borehole Ref. No.\", \"BH-1\", null, \"Depth of Borehole (m)\", 60, null, \"Elevation (m)\", null, null, null, null, null, null, null, null], [\"Static water level (m)\", 8.0, null, \"Pump setting (m)\", 50, null, null, null, null, null, null, null, null, null, null], [\"Test type (step or constant)\", \"constant\", null, \"District\", \"Western Area Rural\", null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [\"Discharge per step (m3/h)\", \"Step 1 Q\", 0.03, null, \"Step 2 Q\", null, null, \"Step 3 Q\", null, null, \"Step 4 Q\", null, null, null, null], [\"Constant discharge 0-60 min\", null, null, \"Constant discharge 61-120 min\", null, null, \"Constant discharge 121-180 min\", null, null, \"Constant discharge 181-240 min\", null, null, \"Recovery\", null, null], [\"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Drawdown (m)\", \"Time (min)\", \"Water Level (m)\", \"Recovery (m)\"], [10, 8.49, null, null, null, null, null, null, null, null, null, null, null, null, null], [20, 8.88, null, null, null, null, null, null, null, null, null, null, null, null, null], [30, 9.27, null, null, null, null, null, null, null, null, null, null, null, null, null], [40, 9.64, null, null, null, null, null, null, null, null, null, null, null, null, null], [50, 9.96, null, null, null, null, null, null, null, null, null, null, null, null, null], [60, 10.27, null, null, null, null, null, null, null, null, null, null, null, null, null], [70, 10.57, null, null, null, null, null, null, null, null, null, null, null, null, null], [80, 30.84, null, null, null, null, null, null, null, null, null, null, null, null, null], [90, 11.11, null, null, null, null, null, null, null, null, null, null, null, null, null], [100, 11.37, null, null, null, null, null, null, null, null, null, null, null, null, null], [110, 11.6, null, null, null, null, null, null, null, null, null, null, null, null, null], [120, 11.85, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]",
+    "boot": {
+     "method": "theis",
+     "replicates": 400,
+     "failed": 38,
+     "block_length": 3,
+     "seed": 32,
+     "n_points": 12,
+     "p10": 0.001123715019843436,
+     "p50": 0.010042116142239446,
+     "p90": 0.03391602439420552,
+     "reason": ""
+    }
    }
-  }
+  },
+  "line": [
+   {
+    "name": "a fit",
+    "t": [
+     0.0006944444444444445,
+     0.001388888888888889,
+     0.0020833333333333333,
+     0.003472222222222222,
+     0.005555555555555556,
+     0.008333333333333333,
+     0.013888888888888888,
+     0.020833333333333332,
+     0.03125,
+     0.041666666666666664,
+     0.0625,
+     0.08333333333333333
+    ],
+    "s": [
+     1.8305237610972063,
+     1.8443867047084053,
+     1.8524960068705685,
+     1.8627125193458884,
+     1.872112591930803,
+     1.8802218940929663,
+     1.8904384065682862,
+     1.8985477087304494,
+     1.9066570108926126,
+     1.9124106523416484,
+     1.9205199545038116,
+     1.9262735959528474
+    ],
+    "q": 60.0,
+    "r": 0.1,
+    "line": [
+     2.3779113906975735,
+     -38.17839111007041
+    ]
+   },
+   {
+    "name": "beyond any float",
+    "t": [
+     0.0006944444444444445,
+     0.001388888888888889,
+     0.0020833333333333333,
+     0.003472222222222222,
+     0.005555555555555556,
+     0.008333333333333333,
+     0.013888888888888888,
+     0.020833333333333332,
+     0.03125,
+     0.041666666666666664,
+     0.0625,
+     0.08333333333333333
+    ],
+    "s": [
+     15.64603431906148,
+     15.659897262672677,
+     15.668006564834844,
+     15.678223077310163,
+     15.687623149895076,
+     15.69573245205724,
+     15.705948964532562,
+     15.714058266694725,
+     15.722167568856888,
+     15.727921210305922,
+     15.736030512468085,
+     15.741784153917122
+    ],
+    "q": 60.0,
+    "r": 0.1,
+    "line": [
+     2.3779113906976197,
+     -338.17839111011165
+    ]
+   },
+   {
+    "name": "just straight",
+    "t": [
+     0.0006944444444444445,
+     0.001388888888888889,
+     0.0020833333333333333,
+     0.003472222222222222,
+     0.005555555555555556,
+     0.008333333333333333,
+     0.013888888888888888,
+     0.020833333333333332,
+     0.03125,
+     0.041666666666666664,
+     0.0625,
+     0.08333333333333333
+    ],
+    "s": [
+     0.5431833193336969,
+     0.5570462629448957,
+     0.5651555651070591,
+     0.5753720775823788,
+     0.5847721501672936,
+     0.5928814523294569,
+     0.6030979648047766,
+     0.6112072669669399,
+     0.6193165691291033,
+     0.6250702105781388,
+     0.6331795127403022,
+     0.6389331541893377
+    ],
+    "q": 60.0,
+    "r": 0.1,
+    "line": [
+     2.3779113906975695,
+     -10.224148600630498
+    ]
+   },
+   {
+    "name": "just bent",
+    "t": [
+     0.0006944444444444445,
+     0.001388888888888889,
+     0.0020833333333333333,
+     0.003472222222222222,
+     0.005555555555555556,
+     0.008333333333333333,
+     0.013888888888888888,
+     0.020833333333333332,
+     0.03125,
+     0.041666666666666664,
+     0.0625,
+     0.08333333333333333
+    ],
+    "s": [
+     0.5391699054244539,
+     0.5530328490356528,
+     0.5611421511978161,
+     0.5713586636731358,
+     0.5807587362580505,
+     0.5888680384202138,
+     0.5990845508955337,
+     0.6071938530576969,
+     0.6153031552198602,
+     0.6210567966688959,
+     0.6291660988310591,
+     0.6349197402800948
+    ],
+    "q": 60.0,
+    "r": 0.1,
+    "line": null
+   },
+   {
+    "name": "a curve",
+    "t": [
+     0.0006944444444444445,
+     0.001388888888888889,
+     0.0020833333333333333,
+     0.003472222222222222,
+     0.005555555555555556,
+     0.008333333333333333,
+     0.013888888888888888,
+     0.020833333333333332,
+     0.03125,
+     0.041666666666666664,
+     0.0625,
+     0.08333333333333333
+    ],
+    "s": [
+     6.35960573424134,
+     7.021168852824055,
+     7.408244935692246,
+     7.895955809727229,
+     8.344724651735707,
+     8.731886662160443,
+     9.219666282880818,
+     9.606845481137025,
+     9.994028499016373,
+     10.268740822542208,
+     10.655927660082897,
+     10.930641893447994
+    ],
+    "q": 60.0,
+    "r": 0.1,
+    "line": null
+   },
+   {
+    "name": "falls",
+    "t": [
+     0.0006944444444444445,
+     0.001388888888888889,
+     0.0020833333333333333,
+     0.003472222222222222,
+     0.005555555555555556,
+     0.008333333333333333,
+     0.013888888888888888,
+     0.020833333333333332,
+     0.03125,
+     0.041666666666666664,
+     0.0625,
+     0.08333333333333333
+    ],
+    "s": [
+     3.0,
+     2.9306852819440055,
+     2.890138771133189,
+     2.83905620875659,
+     2.7920558458320164,
+     2.7515093350212,
+     2.700426772644601,
+     2.6598802618337842,
+     2.619333751022968,
+     2.5905655437777897,
+     2.5500190329669734,
+     2.521250825721795
+    ],
+    "q": 60.0,
+    "r": 0.1,
+    "line": "does not rise"
+   }
+  ]
  },
  "ves_forward": {
   "ab2": [

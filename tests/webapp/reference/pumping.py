@@ -69,16 +69,8 @@ def _wide_band_grid() -> list[list]:
     return grid
 
 
-def _refit_beyond_the_floor_grid() -> list[list]:
-    """Forty-five minutes at 1.48 m3/h with a drawdown of 20 cm that hardly
-    rises: the Theis fit is adopted, and 26 of the 400 refits its band comes
-    from have no fit: four with their storativity under the floor, 22 whose
-    level does not rise. The search for one of the four runs out of steps at
-    10^-263, above the floor, with its minimum at 10^-325, which no float
-    holds, so nothing can finish it. Asked of the search it was counted, on
-    any machine, and the band's upper end came out at 1,995 m2/day; asked of
-    the line it is refused, and the end is 1,950. This holds each engine to
-    asking the line."""
+def _one_step_grid(static_m, m3_per_h, times, levels) -> list[list]:
+    """Dr Timbo's sheet with one constant step of other readings on it."""
     from groundwater.ingestion import common
 
     grid, _ = common.load_grid(DATA / "dr_timbo" / "dr_timbo_constant_test.xlsx")
@@ -86,13 +78,85 @@ def _refit_beyond_the_floor_grid() -> list[list]:
     for row in grid[11:]:
         for c in range(15):
             row[c] = None
-    grid[4][4], grid[5][1], grid[5][4], grid[8][2] = 60, 33.59, 50, 1.48
-    times = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40, 45]
-    levels = [33.82, 33.8, 33.8, 33.79, 33.81, 33.8, 33.81, 33.8, 33.81, 33.79, 33.81,
-              33.85, 33.82, 33.82, 33.82, 33.82, 33.78, 33.82, 33.83, 33.83]
+    grid[4][4], grid[5][1], grid[5][4], grid[8][2] = 60, static_m, 50, m3_per_h
     for i, (t, level) in enumerate(zip(times, levels, strict=True)):
         grid[11 + i][0], grid[11 + i][1] = t, level
     return grid
+
+
+def _refit_beyond_the_floor_grid() -> list[list]:
+    """Forty-five minutes at 1.48 m3/h with a drawdown of 20 cm that hardly
+    rises: the Theis fit is adopted, and 26 of the 400 refits its band comes
+    from have no fit: four with their storativity under the floor, 22 whose
+    level does not rise. The search for one of the four runs out of steps at
+    10^-263, above the floor, with its minimum at 10^-325, which no float
+    holds, so nothing can finish it. Counted where it stopped, on any
+    machine, it put the band's upper end at 1,995 m2/day; the line refuses
+    it, and the end is 1,950. This holds each engine to taking the line's
+    answer on the straight part of the curve."""
+    times = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40, 45]
+    levels = [33.82, 33.8, 33.8, 33.79, 33.81, 33.8, 33.81, 33.8, 33.81, 33.79, 33.81,
+              33.85, 33.82, 33.82, 33.82, 33.82, 33.78, 33.82, 33.83, 33.83]
+    return _one_step_grid(33.59, 1.48, times, levels)
+
+
+def _misread_in_a_dry_hole_grid() -> list[list]:
+    """Two hours at 0.03 m3/h in a hole that is nearly dry, 0.014 m2/day, with
+    the level at 80 minutes written down as 30.84 m for 10.84. The curve bends
+    at every reading. In nine of the 400 refits the twenty metres fall on the
+    first reading and on a late one: the least squares line then falls, and
+    the search ends on a curve that bends, which on seven of them fits better
+    than any level line. This holds each engine to asking the line only where
+    the search has ended on the straight part of the curve: asked first, it
+    refused all nine, and the lower end of the band came out at 0.0023 m2/day
+    for 0.0011."""
+    times = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]
+    levels = [8.49, 8.88, 9.27, 9.64, 9.96, 10.27, 10.57, 30.84, 11.11, 11.37, 11.6, 11.85]
+    return _one_step_grid(8.0, 0.03, times, levels)
+
+
+def _misread_and_recovering_grid() -> list[list]:
+    """An hour at 2.54 m3/h with the level at 15 minutes written down three
+    metres too deep and the water rising again at the end. 41 of the 400
+    refits have no fit: on two the storativity is under the floor, on 39 the
+    line falls. The search for nine of them stops on its way down, at a
+    storativity of 10^-210 to 10^-275 and a transmissivity of about 300
+    m2/day, where the test gives 11: counted there, they put the band's upper
+    end at 18.9 m2/day for 16.4. This holds each engine to refusing a refit
+    whose line falls, too."""
+    times = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
+    levels = [22.5, 23.18, 26.57, 23.85, 24.07, 24.23, 24.25, 24.33, 24.31, 24.29, 24.25, 24.21]
+    return _one_step_grid(15.67, 2.54, times, levels)
+
+
+def _theis_line_reference() -> list[dict]:
+    """The straight line asked directly: a fit it gives, one no float holds the
+    storativity of, one either side of where the curve begins to bend, an
+    ordinary curve, and a level that falls."""
+    from groundwater.hydraulics.spread import EULER_GAMMA, theis_line, theis_model
+
+    t = np.array([1, 2, 3, 5, 8, 12, 20, 30, 45, 60, 90, 120], float) / 1440.0
+    q_day, radius = 60.0, 0.1
+
+    def straight(ln_u_first):
+        return 0.02 * (-EULER_GAMMA - ln_u_first + np.log(t / t[0]))
+
+    records = {
+        "a fit": straight(-40.0 * math.log(10.0)),
+        "beyond any float": straight(-340.0 * math.log(10.0)),
+        "just straight": straight(math.log(0.9e-12)),
+        "just bent": straight(math.log(1.1e-12)),
+        "a curve": theis_model(q_day, radius)(t, math.log10(5.0), -3.0),
+        "falls": 3.0 - 0.1 * np.log(t / t[0]),
+    }
+    out = []
+    for name, s in records.items():
+        line = theis_line(t, s, q_day, radius)
+        if line is not None and not math.isfinite(line[0]):
+            line = "does not rise"
+        out.append({"name": name, "t": t.tolist(), "s": np.asarray(s).tolist(),
+                    "q": q_day, "r": radius, "line": line})
+    return out
 
 
 def _spread_summary(analysis) -> dict:
@@ -229,13 +293,17 @@ def pumping_spread_reference() -> dict:
                        **_spread_summary(analyse_pumping_test(test))}
     out["cases"] = cases
 
-    # Held for its band alone: a record this flat has no casing storage in it
-    # either, and leaves the large-diameter fit's storativity part way down
-    # its valley, where the engines stop half a percent apart.
-    grid = _refit_beyond_the_floor_grid()
-    analysis = analyse_pumping_test(_assemble(grid, "refit_beyond_the_floor.xlsx"))
-    out["refit_beyond_the_floor"] = {"grid": json.dumps(grid),
-                                     "boot": _spread_summary(analysis)["boot"]}
+    # Held for their bands alone: a record as flat as the first has no casing
+    # storage in it either, and leaves the large-diameter fit's storativity
+    # part way down its valley, where the engines stop half a percent apart.
+    out["bands"] = {}
+    for name, grid in (("refit_beyond_the_floor", _refit_beyond_the_floor_grid()),
+                       ("misread_and_recovering", _misread_and_recovering_grid()),
+                       ("misread_in_a_dry_hole", _misread_in_a_dry_hole_grid())):
+        analysis = analyse_pumping_test(_assemble(grid, f"{name}.xlsx"))
+        out["bands"][name] = {"grid": json.dumps(grid),
+                              "boot": _spread_summary(analysis)["boot"]}
+    out["line"] = _theis_line_reference()
     return out
 
 

@@ -2985,8 +2985,15 @@ await withPage(async (page, base, consoleErrors) => {
     const bandOf = (boot) => (boot ? ['method', 'replicates', 'failed', 'block_length',
       'seed', 'n_points', 'p10', 'p50', 'p90', 'reason']
       .reduce((o, k) => { o[k] = boot[k]; return o; }, {}) : null);
-    out.refit_beyond_the_floor = bandOf(C.analysePumpingTest(C.pumpingFromGrid(
-      JSON.parse(PS.refit_beyond_the_floor.grid), 'refit_beyond_the_floor.xlsx')).spread.bootstrap);
+    out.bands = {};
+    Object.keys(PS.bands).forEach((name) => {
+      out.bands[name] = bandOf(C.analysePumpingTest(C.pumpingFromGrid(
+        JSON.parse(PS.bands[name].grid), name + '.xlsx')).spread.bootstrap);
+    });
+    out.line = PS.line.map((v) => {
+      const line = C.theisLine(v.t, v.s, v.q, v.r);
+      return line && !isFinite(line[0]) ? 'does not rise' : line;
+    });
     Object.keys(PS.cases).forEach((name) => {
       const grid = JSON.parse(PS.cases[name].grid || edge[name]);
       const a = C.analysePumpingTest(C.pumpingFromGrid(grid, name + '.xlsx'));
@@ -3055,14 +3062,18 @@ await withPage(async (page, base, consoleErrors) => {
       { regimes: PS.regimes[name].regimes, plateau: PS.regimes[name].plateau }, name, 1e-9);
     check(`flow regime of a synthetic ${name} curve`, d === null, d);
   });
-  /* a refit whose search runs out of steps above the storativity floor, its
-   * minimum far below it, is refused by the straight line in both engines;
-   * left to the search it is counted, and P90 comes out 2 percent high */
-  {
-    const d = spreadWithin(spreadJs.refit_beyond_the_floor, PS.refit_beyond_the_floor.boot,
-      'refit_beyond_the_floor', 1e-6);
-    check('pumping spread: a refit beyond the storativity floor is refused', d === null, d);
-  }
+  PS.line.forEach((v, i) => {
+    const d = spreadWithin(spreadJs.line[i], v.line, v.name, 1e-11);
+    check('the Theis curve as a straight line: ' + v.name, d === null, d);
+  });
+  /* three bands that turn on when the straight line is asked for a refit. Not
+   * asked where the search stops on the straight part, the first one's P90 is
+   * 2 percent high and the second one's 15; asked before the search, it
+   * refuses refits that bend, and the third one's P10 is twice its size. */
+  Object.keys(PS.bands).forEach((name) => {
+    const d = spreadWithin(spreadJs.bands[name], PS.bands[name].boot, name, 1e-6);
+    check('pumping spread, band of ' + name, d === null, d);
+  });
   Object.keys(PS.cases).forEach((name) => {
     const js = spreadJs.cases[name], py = Object.assign({}, PS.cases[name]);
     delete py.grid;
