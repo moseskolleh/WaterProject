@@ -11,6 +11,7 @@ from groundwater.utils import and_join
 from groundwater.ves.interpret import drilling_depth_text
 
 from shared import (
+    as_typed,
     cached_rates,
     choose_input,
     _clamp,
@@ -230,7 +231,7 @@ def render() -> None:
         top_interp = _top_interp()
         est = st.session_state.get("cost_estimate")
         summary = [
-            f"**Site**: {site.community or 'not set'}"
+            f"**Site**: {as_typed(site.community or 'not set')}"
             + (f", {site.district} District" if site.district else ""),
         ]
         if top_interp is not None:

@@ -18,6 +18,7 @@ from groundwater.text import languages, phrase
 from shared import (
     _file_stem,
     app_config,
+    borehole_site,
     DEFAULT_COMMITTEE,
     evidence_bundle,
     issue_for,
@@ -26,7 +27,6 @@ from shared import (
     offer_download,
     report_gate,
     session_documents,
-    site_from_state,
     spine_decisions,
     workdir,
 )
@@ -52,7 +52,8 @@ def render() -> None:
               help="Assess a sample in the Water quality page.")
     st.caption(
         "Community, district, client, contractor and supervisor come from "
-        "the site details in the sidebar."
+        "the site details in the sidebar, and from the drilling log where "
+        "nothing is typed there."
     )
 
     st.subheader("1. The water point")
@@ -121,7 +122,7 @@ def render() -> None:
         ]
         report_path = build_handover_report(
             HandoverReportInputs(
-                site=site_from_state(),
+                site=borehole_site(),
                 log=log,
                 design=design,
                 pumping=pumping,
@@ -159,10 +160,13 @@ def _community_sheet_section(pumping, quality, committee_rows, gate) -> None:
     by one function in each engine, held together by the parity suite."""
     st.subheader("Community handover sheet")
     st.caption(phrase("community_sheet.about"))
-    held = st.session_state.get("asset_record") or {}
-    if "ho_sheet_asset" not in st.session_state and held.get("asset_id"):
-        # the borehole the Asset registry page is on, where there is one
-        st.session_state["ho_sheet_asset"] = held["asset_id"]
+    # the borehole the Asset registry page is on, where there is one, until
+    # another is typed: put in once and left, it was the last borehole's when
+    # another's log was loaded
+    held = str((st.session_state.get("asset_record") or {}).get("asset_id") or "")
+    if st.session_state.get("ho_sheet_asset") in (None, st.session_state.get("ho_sheet_asset_prefilled", "")):
+        st.session_state["ho_sheet_asset"] = held
+    st.session_state["ho_sheet_asset_prefilled"] = held
     # The choice of language is offered only where a translation is: one that
     # names who translated it and who checked it, and has no fault
     # (groundwater.text.languages). With none, the sheet is English and says
@@ -204,7 +208,7 @@ def _community_sheet_section(pumping, quality, committee_rows, gate) -> None:
         asset_id=asset_id or "", hours_per_day=hours, example=example, config=app_config(),
         language=language or "")
     try:
-        content = community_sheet_content(site_from_state(), **given)
+        content = community_sheet_content(borehole_site(), **given)
     except ValueError as exc:
         # a report address the registry will not print on a plate, or a link
         # too long for the square
@@ -221,7 +225,7 @@ def _community_sheet_section(pumping, quality, committee_rows, gate) -> None:
         # a sheet in another language is a file of its own beside the English
         name = f"community_sheet_{language}.docx" if language else "community_sheet.docx"
         try:
-            path = build_community_sheet(site_from_state(), folder / name,
+            path = build_community_sheet(borehole_site(), folder / name,
                                          folder, issue=issue_for("community_sheet"), **given)
         except ValueError as exc:
             st.error(f"Could not build the community sheet: {exc}")
@@ -256,7 +260,7 @@ def _evidence_bundle_section() -> None:
         except ValueError as exc:
             st.error(str(exc))
             return
-        site = site_from_state()
+        site = borehole_site()
         path = workdir() / f"Evidence_Bundle_{_file_stem(site.community or site.project)}.zip"
         path.write_bytes(built["bytes"])
         offer_download(path, "Download evidence bundle (.zip)")

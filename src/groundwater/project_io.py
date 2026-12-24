@@ -96,12 +96,13 @@ RESET_ON_LOAD_PREFIXES = (
 # as though they were its own. The ledger of predictions and outcomes is the
 # outgoing survey's record; the incoming file brings its own. The hole in hand
 # is the outgoing log's: what the file has typed is of its own log, and would
-# be put away as the outgoing hole's.
+# be put away as the outgoing hole's. So would its asset record.
 RESET_ON_LOAD_KEYS = (
     "asset_record", "inversion_cache", "sup_evidence", "prediction_ledger",
     "issued_documents",
     "ledger_drilled_pick",
-    "hole_in_hand",
+    "hole_in_hand", "site_hole", "asset_hole", "asset_draft",
+    "pump_test_in_hand", "pump_discharges", "sheets_away",
     "rates_overrides", "programme_estimate",
     "topo_path", "topo_source", "topo_report", "topo_inputs", "terrain_result", "profile_path",
     "map_paths", "subsurface_paths", "section_path", "pseudosection_path",
@@ -427,7 +428,8 @@ def deserialize_project(raw: bytes) -> dict:
 
     Raises ValueError if the bytes are not a valid project file. The returned
     dict may include ``rates_overrides`` (dict) and ``committee`` (list of
-    dict rows) alongside the scalar input keys.
+    dict rows) alongside the scalar input keys, and has ``unread`` where the
+    file holds inputs and none of them is this app's.
     """
     try:
         payload = yaml.safe_load(raw.decode("utf-8"))
@@ -461,11 +463,18 @@ def _updates_from_payload(payload: dict) -> dict:
             value, (str, int, float, bool)
         ):
             updates[str(key)] = value
+    # The browser app keeps the inputs and the data files in a form of its
+    # own, under the same key. Its file is read for the tables that pool
+    # projects; as the project in hand it would be an empty one.
+    unread = bool(payload["state"]) and not updates and not payload.get("sources")
+
     # supervision answers saved before the checklist CSV carried stable ids
     # are keyed by position; carry them onto the questions they answered
     from .supervision.checklists import migrate_response_keys
 
     updates = migrate_response_keys(updates)
+    if unread:
+        updates["unread"] = True
     if warnings:
         updates["warnings"] = warnings
 

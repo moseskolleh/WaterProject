@@ -44,6 +44,7 @@ from shared import (
     _band,
     choose_input,
     cost_spread_for,
+    current_cost_estimate,
     current_ledger,
     figure,
     _next_step,
@@ -126,9 +127,10 @@ def _ledger_section(soundings, interps, ranges, odds) -> None:
 
 def _cost_distribution():
     """The cost distribution sampled with the cost estimate, or None before
-    the cost has been estimated. It is the one the Costing page shows, drawn
-    again there if the survey has changed since."""
-    estimate = st.session_state.get("cost_estimate")
+    the cost has been estimated and once the estimate is no longer of the
+    design and the inputs in hand. It is the one the Costing page shows,
+    drawn again there if the survey has changed since."""
+    estimate = current_cost_estimate()
     kept = cost_spread_for(estimate) if estimate is not None else None
     return kept[0] if kept is not None else None
 

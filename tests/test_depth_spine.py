@@ -490,6 +490,19 @@ def test_what_is_typed_for_one_hole_is_not_used_for_the_next(dr_timbo):
     take_hole(session, other)
     assert clean_kept(session[KEPT]) == {
         hole_key(log): {"screens": [(27.0, 33.0)], "typed": {"cost_overburden": 18.0}}}
+    # nor is anything lost by its own log taken out of the project, and what
+    # is typed without one is again for the log to come
+    take_hole(session, log)
+    session["design_swl"] = 14.0
+    take_hole(session, None)
+    assert (session["design_swl"], session["cost_overburden"]) == (0.0, 0.0)
+    session.update(design_swl=11.0, cost_overburden=6.0)
+    take_hole(session, other)
+    assert (session["design_swl"], session["cost_overburden"]) == (11.0, 0.0)
+    take_hole(session, None)
+    take_hole(session, log)
+    assert (session["design_swl"], session["cost_overburden"]) == (14.0, 18.0)
+    assert placed_screens(session, hole_key(log)) == [(27.0, 33.0)]
 
 
 def test_an_older_project_file_opens_with_what_it_kept(dr_timbo):

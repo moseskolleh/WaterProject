@@ -161,6 +161,9 @@
       /* per report kind: { requirementKey: {reason, by} } */
       overrides: {},
       asset: null,
+      /* the hole the asset record and the documents issued are of, and those
+       * put away for other holes, by key: see takeRecords */
+      records: { hole: '', others: {} },
       seasonal: {},
       /* site: the site details the contract was awarded for. due: the
        * contract's completion date, for the contractor scorecards */

@@ -2648,6 +2648,15 @@ def test_coverage_chooses_where_to_drill_within_a_budget(sample_data):
     path = Path(at.session_state["artifacts"][phrase("allocation.download")])
     assert path.read_text(encoding="utf-8") == want
 
+    # nor is a programme priced from a bill that is held back
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_distance").set_value(250.0)
+    at.run()
+    goto(at, "Coverage gap")
+    assert not at.exception
+    assert any("Estimate the cost again there" in i.value for i in at.info)
+    assert not [n for n in at.number_input if n.key == "cov_budget"]
+
 
 def test_coverage_says_why_when_every_row_was_discarded(sample_data):
     """An export that parsed to nothing explains itself.
@@ -3288,31 +3297,251 @@ def test_the_static_level_box_shows_the_level_the_design_uses(sample_data):
     assert at.number_input(key="design_swl").value == 12.0
     assert at.session_state["borehole_design"].static_water_level_m == 12.0
 
-    # with this hole: another hole's log is designed for the test's level
-    # again, and the first one's, opened once more, for the level typed
+    # with this hole: another hole's log is designed without it, and without
+    # the test, which names the first hole; the first one's, opened once more,
+    # is designed for the level typed
     timbo = (REPO / "examples" / "data" / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
-    for name, blob, used in (("masiaka.xlsx", _another_villages(timbo), round(level, 2)),
-                             ("timbo.xlsx", timbo, 12.0)):
+    for name, blob, shown, used in (("masiaka.xlsx", _another_villages(timbo), 0.0, None),
+                                    ("timbo.xlsx", timbo, 12.0, 12.0)):
         at.file_uploader(key="upload_log").set_value((name, blob, XLSX))
         at.run()
         assert not at.exception, at.exception
-        assert at.number_input(key="design_swl").value == used, name
+        assert at.number_input(key="design_swl").value == shown, name
         assert at.session_state["borehole_design"].static_water_level_m == used, name
 
 
-def _another_villages(log: bytes) -> bytes:
+def _another_villages(log: bytes, community: str = "Masiaka", cells=()) -> bytes:
     """The Dr Timbo drilling log as another village's: the same hole in the
-    ground, recorded for Masiaka."""
+    ground, recorded for Masiaka. ``cells`` are other cells of its heading,
+    as pairs of a label and what stands beside it."""
     import io
 
     import openpyxl
 
     book = openpyxl.load_workbook(io.BytesIO(log))
-    [cell] = [row[1] for row in book.active.iter_rows() if row[0].value == "Community"]
-    cell.value = "Masiaka"
+    for label, value in [("Community", community), *cells]:
+        [cell] = [row[k + 1] for row in book.active.iter_rows(max_row=10)
+                  for k in range(len(row) - 1) if row[k].value == label]
+        cell.value = value
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()
+
+
+def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
+    """The details typed in the sidebar win over what the sheets say, and
+    stayed when another borehole's log was loaded: its handover report handed
+    over the last one's village, at the last one's position, while its
+    completion report named its own. Whoever issued a report of the last one
+    with something outstanding stood for the next one's as well."""
+    from docx import Document
+
+    from groundwater.registry import asset_from_dict
+
+    timbo = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    east, north, ref = "GPS Coordinate East", "GPS Coordinate North", "Borehole Ref. No."
+    one = _another_villages(timbo, cells=[(east, 708958), (north, 923456)])
+    two = _another_villages(timbo, "Rokel", [(east, 700100), (north, 930200), (ref, "BH-9")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def log(blob: bytes) -> dict:
+        goto(at, "Borehole design")
+        at.file_uploader(key="upload_log").set_value(("log.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        return {key: at.session_state[key] for key in typed}
+
+    typed = {"meta_community": "Masiaka Town", "meta_easting": 709000.0, "meta_northing": 923500.0,
+             "meta_client": "The District Council", "meta_supervisor": "A. Kamara", "meta_zone": "28N"}
+    log(one)
+    # the position is the log's, in the log's zone, though the box says 29N
+    assert asset_from_dict(at.session_state["asset_record"]).latlon == pytest.approx((8.35, -13.10), abs=0.01)
+    for key, value in typed.items():
+        at.session_state[key] = value
+    at.run()
+    override = {"yield_established": {"reason": "Interim issue", "by": "A. Kamara"}}
+    at.session_state["_override_completion"] = override
+    # the same borehole's log, corrected, leaves them where they are
+    assert log(_another_villages(timbo, cells=[(east, 708950), (north, 923456)])) == typed
+    # another's takes away what is of the borehole and what its own log says
+    # (its client); who supervises the project is said nowhere else
+    assert log(two) == {**typed, "meta_community": "", "meta_easting": 0.0, "meta_northing": 0.0, "meta_client": ""}
+    assert "_override_completion" not in at.session_state
+    goto(at, "Handover")
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join(p.text for p in Document(report).paragraphs)
+    assert "\nat Rokel, Western Area Rural District\n" in said and "Masiaka" not in said
+    # and they are there again with their borehole
+    assert log(one) == typed and at.session_state["_override_completion"] == override
+
+
+def test_every_page_names_the_borehole_its_log_names(sample_data, monkeypatch):
+    """With nothing typed in the sidebar the completion report and the asset
+    record had the village and the position from the log, while the Overview
+    said "New project", the Site maps and Water points pages asked for the
+    coordinates, and the project was saved for the Portfolio without a name."""
+    monkeypatch.syspath_prepend(str(REPO / "app"))
+    import shared
+
+    saved = []
+    keep = shared.serialize_project
+    monkeypatch.setattr(shared, "serialize_project",
+                        lambda session, version: saved.append(session["project_summary"]) or keep(session, version))
+    log = _another_villages((sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes(), "Masiaka", [
+        ("GPS Coordinate East", 708958), ("GPS Coordinate North", 923456), ("UTM Zone (28N or 29N)", "28N")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.file_uploader(key="upload_log").set_value(("log.xlsx", log, XLSX))
+    at.run()
+    for page in ("Overview", "Site maps", "Water points"):
+        goto(at, page)
+        assert not at.exception, at.exception
+        said = [e.value for e in (*at.markdown, *at.caption)]
+        assert any("Masiaka" in text and "New project" not in text for text in said), page
+        if page != "Overview":
+            assert any(text.startswith("Site at 8.3") for text in said), page
+            assert not [e.value for e in at.info if "Enter the GPS coordinates" in e.value], page
+    held = {key: saved[-1].get(key) for key in ("community", "easting", "northing", "utm_zone")}
+    assert held == {"community": "Masiaka", "easting": 708958.0, "northing": 923456.0, "utm_zone": 28}
+
+
+def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data):
+    """Both name the hole they were recorded at, and stayed under another
+    hole's log: its completion and handover reports gave the last one's safe
+    yield, water level and pump depth, and the verdict on its water, as its
+    own."""
+    from docx import Document
+
+    def sheet(*name: str) -> bytes:
+        return sample_data.joinpath(*name).read_bytes()
+
+    timbo = sheet("dr_timbo", "dr_timbo_drilling_log.xlsx")
+    kuntoloh = _another_villages(timbo, "Kuntoloh", [("Borehole Ref. No.", "KTL-01")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def load(page: str, key: str, blob: bytes) -> None:
+        goto(at, page)
+        at.file_uploader(key=f"upload_{key}").set_value((f"{key}.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+
+    def held() -> tuple:
+        state = at.session_state
+        test = state["pump_analysis"].test if "pump_analysis" in state else None
+        return (test and (test.borehole_ref, [step.discharge_m3_per_h for step in test.steps]),
+                state["wq_assessment"].sample.sample_id if "wq_assessment" in state else None,
+                state["borehole_design"].static_water_level_m, "src_pump" in state, "src_wq" in state)
+
+    load("Borehole design", "log", timbo)
+    load("Pumping test", "pump", sheet("dr_timbo", "dr_timbo_constant_test.xlsx"))
+    load("Water quality", "wq", sheet("dr_timbo", "dr_timbo_water_quality.xlsx"))
+    first = (("BH-1", [2.93]), "WQ-BH1-01", 9.44, True, True)
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == (None, None, None, False, False)
+    assert ("The pumping test and the water sample are of BH-1 at Dr. Timbo's Residence, "
+            "and will be back with its drilling log.") in [i.value for i in at.info]
+    goto(at, "Handover")
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [report] = [path for path in at.session_state["artifacts"].values() if "andover" in path]
+    said = "\n".join(p.text for p in Document(report).paragraphs)
+    assert "Kuntoloh" in said and "0.391" not in said and "WQ-BH1-01" not in said
+
+    # its own test, analysed at the discharges typed for it, goes and comes
+    # back in the same way
+    load("Pumping test", "pump", sheet("kuntolo", "kuntolo_step_test.xlsx"))
+    for step, value in ((1, 1.5), (2, 2.5), (3, 3.5)):
+        at.number_input(key=f"q_{step}").set_value(value)
+    at.run()
+    second = (("KTL-01", [1.5, 2.5, 3.5]), None, 19.28, True, False)
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
+    load("Borehole design", "log", timbo)
+    assert held() == first
+    load("Borehole design", "log", kuntoloh)
+    assert held() == second
+    goto(at, "Pumping test")
+    assert not at.exception and held() == second
+
+
+def test_the_asset_record_is_of_the_borehole_in_hand(sample_data):
+    """The record drafted from the first position there was stayed for good.
+    With another borehole's log loaded, the handover sheet and the project
+    saved had the first one's identifier; a position put right kept the
+    identifier of the wrong one; and a test loaded after the log left the
+    record without a yield."""
+    from groundwater.registry import Asset, AssetEvent, asset_from_dict
+
+    timbo = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    east, north = "GPS Coordinate East", "GPS Coordinate North"
+    one = _another_villages(timbo, cells=[(east, 708958), (north, 923456)])
+    two = _another_villages(timbo, "Rokel", [(east, 700100), (north, 930200)])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+
+    def log(blob: bytes) -> Asset:
+        goto(at, "Borehole design")
+        at.file_uploader(key="upload_log").set_value(("log.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        return asset_from_dict(at.session_state["asset_record"])
+
+    first = log(one)
+    assert (first.community, first.easting, first.safe_yield_m3_per_h) == ("Masiaka", 708958.0, None)
+    goto(at, "Pumping test")
+    at.selectbox(key="sample_pump").select("dr_timbo/dr_timbo_constant_test.xlsx")
+    at.run()
+    record = asset_from_dict(at.session_state["asset_record"])
+    assert record.safe_yield_m3_per_h == pytest.approx(0.391, abs=0.001)
+    # a position typed for the site, wrong at first
+    for northing in (993456.0, 923500.0):
+        at.session_state["meta_easting"], at.session_state["meta_northing"] = 709000.0, northing
+        at.run()
+        record = asset_from_dict(at.session_state["asset_record"])
+        assert (record.easting, record.northing) == (709000.0, northing)
+    assert record.asset_id != first.asset_id
+    at.session_state["meta_easting"] = at.session_state["meta_northing"] = 0.0
+    at.run()
+
+    # what is recorded on it and issued about it is the borehole's own
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == first.asset_id
+    at.button(key="build_handover").click()
+    at.run()
+    assert not at.exception, at.exception
+    [issued] = at.session_state["issued_documents"]
+    recorded = asset_from_dict(at.session_state["asset_record"])
+    assert recorded.documents == [issued] and at.session_state["handover_built"]
+    recorded.events = [AssetEvent("2026-01-10", "commissioned")]
+    at.session_state["asset_record"] = recorded.as_dict()
+    # a corrected log of the same borehole keeps its history
+    assert log(_another_villages(one, cells=[("Borehole Ref. No.", "BH-2")])).events
+    second = log(two)
+    assert (second.community, second.easting) == ("Rokel", 700100.0) and second.asset_id != first.asset_id
+    assert not second.events and not second.documents
+    assert not at.session_state["issued_documents"] and "handover_built" not in at.session_state
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == second.asset_id
+    # an identifier typed stays, and is of the borehole it was typed for
+    at.text_input(key="ho_sheet_asset").set_value("PLATE 9")
+    at.run()
+    goto(at, "Overview")
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == "PLATE 9"
+    again = log(one)
+    assert (again.asset_id, again.documents) == (first.asset_id, [issued])
+    assert [event.kind for event in again.events] == ["commissioned"]
+    assert at.session_state["issued_documents"] == [issued]
+    goto(at, "Handover")
+    assert at.text_input(key="ho_sheet_asset").value == first.asset_id
 
 
 def test_a_log_that_gives_no_depth_stops_no_page(tmp_path):

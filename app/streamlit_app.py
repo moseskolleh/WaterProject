@@ -51,7 +51,6 @@ from groundwater.geo import (
     utm_to_geographic,
 )
 from groundwater.mapping import chiefdom_of, district_of
-from groundwater.registry import asset_from_dict, asset_from_project, asset_with_rising_main
 from groundwater.recompute import recompute_results
 
 import state
@@ -70,17 +69,16 @@ from shared import (
     _load_project,
     _loaded_sources,
     _nav_changed,
-    _project_state,
     _project_summary,
     _status_chip,
     active_theme,
+    borehole_site,
     app_config,
     cached_districts,
     fill_defaults,
     project_file_bytes,
     refresh_derived,
     sample_data_dir,
-    site_from_state,
     steps_done,
     theme_sync,
     workdir,
@@ -284,7 +282,7 @@ with st.sidebar:
             if _chiefdom:
                 st.session_state["meta_chiefdom"] = _chiefdom
 
-    _probe = site_from_state()
+    _probe = borehole_site()
     _chip_label, _chip_css = _status_chip()
     if _probe.community:
         _proj_name = _html.escape(_probe.community)
@@ -499,23 +497,6 @@ with _project_panel:
     )
     # capture a headline summary so the saved file feeds the portfolio view
     st.session_state["project_summary"] = _project_summary()
-    # and the asset identifier, so a located borehole carries one into the
-    # registry without anybody having to visit that page first
-    if not st.session_state.get("asset_record"):
-        _drafted = asset_from_project(_project_state())
-        if _drafted is not None:
-            st.session_state["asset_record"] = _drafted.as_dict()
-    else:
-        # with the rising main the design now specifies, as the registry page
-        # shows it: the routine inspection is due by its interval (PLAN.md
-        # step 7.3), and a record drafted before the water was analysed
-        # would otherwise go out with the interval for no chemistry
-        _record = asset_from_dict(st.session_state["asset_record"])
-        _rising = getattr(st.session_state.get("borehole_design"), "rising_main", None)
-        if _record is not None and _rising is not None:
-            _kept = asset_with_rising_main(_record, _rising).as_dict()
-            if _kept != st.session_state["asset_record"]:
-                st.session_state["asset_record"] = _kept
     st.download_button(
         "Save project (.yaml)",
         project_file_bytes(),
@@ -531,7 +512,8 @@ with _project_panel:
     if st.session_state.pop("project_loaded", False):
         st.success("Project loaded.")
     if st.session_state.pop("project_load_error", False):
-        st.error("That file is not a toolkit project file.")
+        st.error("That file is not a project this app can open, and the project in hand is as it was. "
+                 "A project saved by the browser app (.gwt.json) opens in the browser app.")
 
 # the post-load grace flag protects restored inputs for exactly one full
 # run. The pages that used to read it on that run now leave the check to

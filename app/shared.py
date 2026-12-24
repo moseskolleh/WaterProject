@@ -49,11 +49,19 @@ from groundwater.waterpoints import parse_wpdx_csv, parse_wpdx_records
 from groundwater.geo import geographic_to_utm, parse_utm_zone, read_latlon
 from groundwater.hydraulics.analysis import pump_intake_depth
 from groundwater.depth_spine.kept import (
+    DRAFTED,
+    SITE_OF,
+    TEST_IN_HAND,
     hole_key,
+    hole_names,
+    key_among,
     place_screens,
     placed_screens,
     signed_decisions,
     take_hole,
+    take_records,
+    take_site,
+    take_test,
 )
 from groundwater.design import design_borehole, pump_intake_floor, rising_main_choice
 from groundwater.models import SiteMetadata
@@ -65,8 +73,8 @@ from groundwater.project_io import (
     stale_on_load,
 )
 from groundwater.readiness import assess_readiness
-from groundwater.recompute import source_file
-from groundwater.registry import asset_from_dict
+from groundwater.recompute import recompute_results, source_file
+from groundwater.registry import asset_from_dict, asset_from_project, asset_with_rising_main
 from groundwater.seasonal import month_of, seasonal_yield
 from groundwater.supervision import load_checklists, load_separation_distances
 from groundwater.text import phrase, phrase_table
@@ -258,6 +266,15 @@ def plain(text: str) -> str:
     signs as LaTeX, so "US$ 9,463 ... US$ 4,289" was shown with both signs
     gone."""
     return text.replace("$", "\\$")
+
+
+def as_typed(text) -> str:
+    """What somebody typed, a name or a reason or the name of a file, for the
+    same places, with none of its characters read as Markdown. A name with
+    stars around it was set in slanted letters without them, and one with
+    brackets in it could become a link."""
+    # an underscore inside a word, as file names have them, is one anyway
+    return _re.sub(r"[\\`*\[\]<>#|~$]|(?<!\w)_|_(?!\w)", lambda found: "\\" + found[0], str(text))
 
 
 def table_height(rows) -> int:
@@ -491,7 +508,7 @@ def kept_upload(label: str, key: str, *, on_disk: bool = False, **kwargs):
     session[store] = {**kept, "restored": True}
     note, remove = st.columns([5, 1])
     note.caption(
-        f"Using {', '.join(f.name for f in restored)}, uploaded earlier in this "
+        f"Using {as_typed(', '.join(f.name for f in restored))}, uploaded earlier in this "
         "session. Upload another file to replace it."
     )
     if remove.button("Remove", key=f"{key}_forget"):
@@ -506,36 +523,95 @@ def _forget_upload(key: str, on_disk: bool) -> None:
         shutil.rmtree(_kept_folder(key), ignore_errors=True)
 
 
+#: What is read from a page's data file, or worked out from it, by the key of
+#: its uploader: it goes with the file.
+_READ_FROM = {
+    "ves": ("ves_results", "ves_ranges"),
+    "wiz_ves": ("ves_results", "ves_ranges"),
+    "pump": ("pump_analysis",),
+    "wq": ("wq_assessment",),
+    "log": ("drilling_log", "borehole_design"),
+}
+
+
 def choose_input(label: str, key: str, types: list[str], samples: list[str]) -> Path | None:
     """File uploader with an optional bundled-sample fallback.
 
-    Returns the path of the uploaded file, of the file the loaded project
-    carries, of the chosen sample, or None.
+    Returns the path of the file the page reads: the uploaded one, the one
+    in use already, the chosen sample, or None. A file that cannot be read
+    says so and takes no other's place: every page and the project file went
+    on with the last one's results, and the project was saved with a file
+    that gives none of them. A file that is removed leaves the project.
     """
+    session = st.session_state
+    last = session.get(f"upload_{key}_kept")
     upload = kept_upload(label, f"upload_{key}", type=types)
     if upload is not None:
-        _forget_project_file(key)
-        # remember the raw upload so it can be saved with the project and the
-        # analysis recomputed on load without re-uploading
-        st.session_state[f"src_{key}"] = {
-            "name": upload.name, "bytes": bytes(upload.getvalue())
-        }
-        return save_upload(upload)
-    from_project = _project_file(key)
-    if from_project is not None:
-        return from_project
+        path = save_upload(upload)
+        if _readable(key, path):
+            _forget_project_file(key)
+            # remember the raw upload so it can be saved with the project and the
+            # analysis recomputed on load without re-uploading
+            session[f"src_{key}"] = {
+                "name": upload.name, "bytes": bytes(upload.getvalue())
+            }
+            return path
+        _forget_upload(f"upload_{key}", False)
+    elif last:
+        # taken out of its box, or let go beside it
+        _remove_file(key)
+        st.rerun()
+    in_use = _file_in_use(key)
+    if in_use is not None:
+        return in_use
     root = sample_data_dir()
     if root is not None:
         available = [s for s in samples if (root / s).exists()]
         if available:
-            none_option = "(or pick a bundled sample to try)"
             pick = st.selectbox(
-                "Bundled sample", [none_option] + available, key=f"sample_{key}"
+                "Bundled sample", [_NO_SAMPLE] + available, key=f"sample_{key}",
+                on_change=_sample_picked, args=(key,),
             )
-            if pick != none_option:
-                st.session_state[f"src_{key}"] = {"sample": pick}
+            if pick != _NO_SAMPLE:
+                session[f"src_{key}"] = {"sample": pick}
                 return root / pick
     return None
+
+
+_NO_SAMPLE = "(or pick a bundled sample to try)"
+
+
+def _sample_picked(key: str) -> None:
+    """A picker set back to no sample lets the sample go."""
+    if st.session_state.get(f"sample_{key}") == _NO_SAMPLE:
+        _remove_file(key)
+
+
+def _readable(key: str, path: Path) -> bool:
+    """Whether an uploaded file gives its page anything to read. Where it
+    does not, the page says why."""
+    reading, set_aside = parse_source("ves" if key == "wiz_ves" else key, path)
+    if reading == []:
+        show_flags(set_aside)
+        st.error("No soundings found in the workbook.")
+    return bool(reading)
+
+
+def _remove_file(key: str) -> None:
+    """Take a page's data file out of the project, with what was read from it.
+
+    What was typed, placed and signed for a borehole is kept under that
+    borehole, and is there again when its log is (:func:`take_hole`).
+    """
+    session = st.session_state
+    _forget_project_file(key)
+    for name in (f"src_{key}", *_READ_FROM[key]):
+        session.pop(name, None)
+    told = session.get("recompute_diagnostics")
+    if told:
+        # nor does a file that is gone have anything left to be told of it
+        session["recompute_diagnostics"] = {
+            **told, "issues": [i for i in told.get("issues", []) if i.get("source") != key]}
 
 
 def _forget_project_file(key: str) -> None:
@@ -545,28 +621,32 @@ def _forget_project_file(key: str) -> None:
         st.session_state["_project_files"] = [k for k in held if k != key]
 
 
-def _project_file(key: str) -> Path | None:
-    """The file a loaded project carries for this page, or None.
+def _file_in_use(key: str) -> Path | None:
+    """The page's data file when its uploader holds none, or None.
 
     A project file brings back the data files its results were worked out
     from. The Overview listed those results, but the pages that show them and
     build their reports read a file from their uploader only, and opened
-    empty, asking for a workbook the project already held. As with a file
-    uploaded earlier (:func:`kept_upload`), a caption says which file is in
-    use, and a Remove button beside it lets it go.
+    empty, asking for a workbook the project already held. The file uploaded
+    before one that could not be read is in use still. As with a file
+    uploaded earlier (:func:`kept_upload`), a caption says which file it is,
+    and a Remove button beside it lets it go.
     """
     source = st.session_state.get(f"src_{key}")
-    if key not in (st.session_state.get("_project_files") or []) or not isinstance(source, dict):
+    loaded = key in (st.session_state.get("_project_files") or [])
+    if not isinstance(source, dict) or not (loaded or source.get("bytes") is not None):
+        # a sample picked on the page is named by its picker
         return None
     path, _ = source_file(source, sample_data_dir(), workdir())
     if path is None:
         # the file could not be read, which the load itself has reported
         return None
     note, remove = st.columns([5, 1])
-    note.caption(f"Using {path.name}, from the project loaded. Upload another file to replace it.")
+    came = "from the project loaded" if loaded else "uploaded earlier in this session"
+    note.caption(f"Using {as_typed(path.name)}, {came}. Upload another file to replace it.")
     if remove.button("Remove", key=f"project_file_{key}_forget"):
-        _forget_project_file(key)
-        return None
+        _remove_file(key)
+        st.rerun()
     return path
 
 
@@ -755,7 +835,7 @@ def parse_source(kind: str, path: Path):
         return _parsed(kind, path.name, path.read_bytes(), str(path))
     except Exception as exc:  # noqa: BLE001 - a bad workbook is an error, not a crash
         st.error(
-            f"Could not read {path.name}: {exc}. Check that the file "
+            f"Could not read {as_typed(path.name)}: {as_typed(exc)}. Check that the file "
             "follows the standard template (Templates page)."
         )
         return None, []
@@ -807,6 +887,7 @@ def site_from_state() -> SiteMetadata:
         value = get(key, 0.0)
         return float(value) if value else None
 
+    easting, northing = num("meta_easting"), num("meta_northing")
     return SiteMetadata(
         community=get("meta_community", "") or "",
         chiefdom=get("meta_chiefdom", "") or "",
@@ -816,20 +897,32 @@ def site_from_state() -> SiteMetadata:
         contractor=get("meta_contractor", "") or "",
         supervisor=get("meta_supervisor", "") or "",
         date=get("meta_date", "") or "",
-        easting=num("meta_easting"),
-        northing=num("meta_northing"),
+        easting=easting,
+        northing=northing,
         # "Zone 28" copied into the zone cell is the zone 28, and a cell this
         # cannot read leaves the zone unrecorded - SiteMetadata.utm then
         # infers it from the easting and the checks say so - rather than
         # defaulting to 29N. A zone relabelled instead of read keeps the
-        # easting and moves the site 660 km into the next zone.
-        utm_zone=parse_utm_zone(get("meta_zone", "29N")),
+        # easting and moves the site 660 km into the next zone. The box always
+        # shows a zone, and it is of a position typed: the log's, merged under
+        # this one, had the zone nobody chose.
+        utm_zone=parse_utm_zone(get("meta_zone", "29N")) if easting or northing else None,
     )
+
+
+def borehole_site() -> SiteMetadata:
+    """The site details as every page and document about the borehole gives
+    them: those typed in the sidebar, and its log's where nothing is typed.
+    The handover report of a borehole whose log names its village had no
+    village, the Overview called it a new project, and the Site maps page
+    asked for the coordinates its log gives."""
+    log = st.session_state.get("drilling_log")
+    return site_from_state() if log is None else site_from_state().merged_with(log.site)
 
 
 def _project_summary() -> dict:
     """Headline summary of the current project, saved for the portfolio view."""
-    site = site_from_state()
+    site = borehole_site()
     summary = {
         "community": site.community, "district": site.district,
         "chiefdom": site.chiefdom, "easting": site.easting,
@@ -1041,7 +1134,7 @@ def evidence_bundle(added=()) -> dict:
     for name, data in [*session_documents(), *added]:
         files.append({"folder": "reports", "name": name, "data": data})
         files += document_figures(name, data)
-    site = site_from_state()
+    site = borehole_site()
     stored = st.session_state.get("asset_record")
     asset = asset_from_dict(stored) if stored else None
     return build_evidence_bundle(
@@ -1098,10 +1191,10 @@ def report_gate(report: str, scope: str = "", decided: dict | None = None):
             for req in readiness.unmet:
                 st.markdown(f"**{req.title}** — {req.detail}")
             for req in readiness.overridden:
-                who = f" ({req.override_by})" if req.override_by else ""
+                who = f" ({as_typed(req.override_by)})" if req.override_by else ""
                 st.markdown(
                     f"**{req.title}** — {req.detail}  \n"
-                    f"_Overridden{who}: {req.override_reason or 'no reason recorded'}_"
+                    f"_Overridden{who}: {as_typed(req.override_reason or 'no reason recorded')}_"
                 )
             if readiness.unmet:
                 st.caption(
@@ -1313,7 +1406,7 @@ def current_works() -> dict | None:
                        "variations": procurement_variations(st.session_state.get("proc_variations")),
                        "due": st.session_state.get("proc_due") or ""}
     metres = {"logged_m": st.session_state.get("fx_logs_m"), "claimed_m": st.session_state.get("fx_invoiced_m")}
-    return works_record(site_from_state(), st.session_state.get("drilling_log"),
+    return works_record(borehole_site(), st.session_state.get("drilling_log"),
                         st.session_state.get("pump_analysis"), current_ledger(), supervision_answers(),
                         metres, procurement, config, cached_checklists())
 
@@ -1387,6 +1480,8 @@ def _load_project() -> None:
         return
     try:
         updates = deserialize_project(upload.getvalue())
+        if updates.get("unread"):
+            raise ValueError("a project of the browser app")
     except ValueError:
         st.session_state.project_load_error = True
         return
@@ -1467,7 +1562,8 @@ def _load_project() -> None:
         # the pages that read these files open with them, and the discharges
         # restored beside a pumping test are its own, not an earlier sheet's
         st.session_state["_project_files"] = sorted(sources)
-        st.session_state["pump_source_sig"] = repr(_source_signature(sources.get("pump")))
+        if "pump" in sources:
+            st.session_state[TEST_IN_HAND] = None
     # restore the WASH committee: set the data_editor base and clear its
     # stale edit delta so the saved rows show cleanly after loading
     if isinstance(committee, list) and committee:
@@ -1530,7 +1626,7 @@ def steps_done() -> dict[str, bool]:
     """
     session = st.session_state
     done = {
-        "Site maps": bool(site_from_state().community),
+        "Site maps": bool(borehole_site().community),
         "Geophysics (VES)": session.get("ves_results") is not None,
         "Borehole design": session.get("borehole_design") is not None,
         "Pumping test": session.get("pump_analysis") is not None,
@@ -1847,13 +1943,106 @@ def take_log(log) -> None:
     # prefilled, has not been typed over and follows the test.
     analysis = session.get("pump_analysis")
     test_swl = analysis.test.static_water_level_m if analysis else None
-    if test_swl is not None:
-        prefill = round(float(test_swl), 2)
-        if session.get("design_swl") in (
-            None, 0.0, session.get("design_swl_prefilled"),
-        ):
-            session["design_swl"] = prefill
+    prefill = None if test_swl is None else round(float(test_swl), 2)
+    before = session.pop("design_swl_prefilled", None)
+    if prefill is not None:
         session["design_swl_prefilled"] = prefill
+    if (prefill, before) != (None, None) and session.get("design_swl") in (None, 0.0, before):
+        # and is empty again without a test, or with one that gives no level
+        session["design_swl"] = prefill or 0.0
+
+
+#: The sheets that name the hole they were recorded at, by the key of their
+#: file: the result in hand, what of it was read from the sheet, and its name.
+_SHEETS_OF_A_HOLE = {"pump": ("pump_analysis", "test", "the pumping test"),
+                     "wq": ("wq_assessment", "sample", "the water sample")}
+
+
+def _take_sheets(last: tuple[str, str], log) -> None:
+    """Let the pumping test and the water sample go with the hole they name.
+
+    Under another hole's log its completion and handover reports gave the
+    last one's safe yield, water level and pump depth, and the verdict on its
+    water, as its own. A sheet that names the hole left behind, by community
+    and reference, is put away with it, and is back with its log, in a box
+    that is empty. One that names no hole, or another, stays. The browser
+    app's takeSheets does the same.
+    """
+    session = st.session_state
+    away = {hole: dict(files) for hole, files in (session.get("sheets_away") or {}).items()}
+    left = {}
+    for key, (result, part, _) in _SHEETS_OF_A_HOLE.items():
+        sheet = getattr(session.get(result), part, None)
+        if sheet is None or not session.get(f"src_{key}") or not all(last) or hole_names(sheet) != last:
+            continue
+        away.setdefault(last, {})[key] = session[f"src_{key}"]
+        left[key] = sheet
+        _remove_file(key)
+        _forget_upload(f"upload_{key}", False)
+        session.pop(f"sample_{key}", None)
+    own = away.pop(hole_names(log), {})
+    back = {key: source for key, source in own.items() if not session.get(f"src_{key}")}
+    if len(back) < len(own):
+        away[hole_names(log)] = {key: source for key, source in own.items() if key not in back}
+    session["sheets_away"] = away
+    for key, source in back.items():
+        session[f"src_{key}"] = source
+        if source.get("sample"):
+            # the page names a bundled sample by its picker
+            session[f"sample_{key}"] = source["sample"]
+    _read_again(back)
+    if left:
+        sheet = next(iter(left.values()))
+        words = " and ".join(_SHEETS_OF_A_HOLE[key][2] for key in left)
+        words = f"{words[0].upper()}{words[1:]} {'are' if len(left) > 1 else 'is'}"
+        st.info(f"{words} of {as_typed(sheet.borehole_ref)} at {as_typed(sheet.site.community)}, "
+                "and will be back with its drilling log.")
+
+
+def _read_again(sources: dict) -> None:
+    """Work out again what is read from ``sources``, with the discharges typed
+    for the pumping test among them."""
+    session = st.session_state
+
+    def read(files: dict, discharges: dict) -> None:
+        found = recompute_results(files, discharges=discharges, config=app_config(),
+                                  sample_root=sample_data_dir(), tmp_dir=workdir())
+        if not found["recompute_diagnostics"]["issues"]:
+            del found["recompute_diagnostics"]
+        session.update(found)
+
+    if sources:
+        read(sources, {})
+    if "pump" in sources and session.get("pump_analysis") is not None:
+        take_test(session, session["pump_analysis"].test)
+        typed = {str(key)[len("q_"):]: value for key, value in session.items()
+                 if str(key).startswith("q_") and value}
+        if typed:
+            read({"pump": sources["pump"]}, typed)
+
+
+def _take_borehole(log) -> None:
+    """Let what is a borehole's besides its log go with the log in hand: the
+    site details typed, its pumping test and its water sample
+    (:func:`_take_sheets`), the names of those who had its reports issued with
+    something outstanding, its asset record and the documents issued about
+    it. Called before the sidebar is drawn, whose boxes hold the details."""
+    session = st.session_state
+    last, *names = session.get(SITE_OF) or ("", "", "")
+    if take_site(session, log, BLANK_SITE):
+        _take_sheets(tuple(names), log)
+        kept = dict(session.get("_override_kept") or {})
+        # the survey is of no one hole
+        names = [f"_override_{kind}" for kind in BOREHOLE_KINDS if kind != "geophysical"]
+        # and the identifier typed for the handover sheet is on one plate
+        names += ["ho_sheet_asset", "ho_sheet_asset_prefilled"]
+        kept[last] = {name: session.pop(name) for name in names if name in session}
+        session.update(kept.pop(key_among(kept, log), {}))
+        session["_override_kept"] = kept
+        # the handover report built was the last hole's
+        session.pop("handover_built", None)
+    draft = asset_from_project(_project_state())
+    take_records(session, hole_key(log), draft.asset_id if draft is not None else "")
 
 
 def refresh_derived(page: str | None = None) -> None:
@@ -1870,6 +2059,8 @@ def refresh_derived(page: str | None = None) -> None:
     """
     session = st.session_state
     log = session.get("drilling_log")
+    if page is None and log is not None:
+        _take_borehole(log)
     if page != "Borehole design":
         take_log(log)
 
@@ -1900,6 +2091,42 @@ def refresh_derived(page: str | None = None) -> None:
                 session.pop("cost_depth", None)
     if current_cost_estimate() is None:
         _forget_cost_files()
+    _keep_asset_record()
+
+
+def _keep_asset_record() -> None:
+    """The borehole's asset record, as the project file carries it.
+
+    A borehole with a position has one without anybody opening the Asset
+    registry page. Until something is recorded on it, it is a draft and says
+    what the project says: drafted once and kept, it had the identifier of a
+    position typed wrong and put right since, and no yield where the test was
+    loaded after the log. From then on it is the borehole's own, and follows
+    only the rising main the design now specifies, as the registry page shows
+    it: the routine inspection is due by its interval (PLAN.md step 7.3).
+    """
+    session = st.session_state
+    held = asset_from_dict(session.get("asset_record") or {})
+    drafted = held is not None and session["asset_record"] == session.get(DRAFTED)
+    draft = asset_from_project(_project_state())
+    if draft is not None and (held is None or drafted or _nothing_recorded(held, draft)):
+        draft.documents = clean_issue_records([*draft.documents, *(held.documents if held else [])])
+        session["asset_record"] = session[DRAFTED] = draft.as_dict()
+    elif drafted:
+        # the position it was drafted from has been taken out again
+        session["asset_record"] = None
+    elif held is not None:
+        rising = getattr(session.get("borehole_design"), "rising_main", None)
+        if rising is not None:
+            session["asset_record"] = asset_with_rising_main(held, rising).as_dict()
+
+
+def _nothing_recorded(asset, draft) -> bool:
+    """Whether a record, a project file's perhaps, holds nothing but what a
+    draft does. A document that prints the identifier has settled it."""
+    return not (asset.events or asset.pump_type or asset.area_mechanic
+                or any(r["kind"] in ("placard", "asset", "community_sheet") for r in asset.documents)
+                ) and asset.installed_by in ("", draft.installed_by)
 
 
 def run_ves_inversion(soundings) -> None:
@@ -2193,11 +2420,12 @@ def allocation_cost():
     at the estimate's and no dry hole drawn, since the range of models and
     the odds at the survey's first-ranked point belong to one site and the
     allocation gives every area its own odds. None before an estimate is
-    made (or where one was made without its distribution). Kept with the
-    estimate it belongs to and the sampling settings, so the page does not
-    sample it again on every rerun."""
+    made (or where one was made without its distribution), and once it is no
+    longer of the design and the inputs in hand, as the bill is held back
+    then. Kept with the estimate it belongs to and the sampling settings, so
+    the page does not sample it again on every rerun."""
     kept = st.session_state.get("cost_spread")
-    estimate = st.session_state.get("cost_estimate")
+    estimate = current_cost_estimate()
     if kept is None or estimate is None or kept[0] is not estimate:
         return None
     _estimate, _spread, _path, inputs, rates, pct, _survey = kept
@@ -2233,20 +2461,6 @@ def cost_spread_for(estimate):
 
 def _clamp(value: float, low: float, high: float) -> float:
     return min(max(float(value), low), high)
-
-
-def _source_signature(source) -> tuple:
-    """A cheap identity for an uploaded file or bundled sample.
-
-    Used to notice that a page is now looking at a different borehole's
-    sheet, so inputs typed for the previous one are not carried over.
-    """
-    if not isinstance(source, dict):
-        return ()
-    if source.get("sample"):
-        return ("sample", str(source["sample"]))
-    blob = source.get("bytes") or b""
-    return ("upload", str(source.get("name") or ""), len(blob))
 
 
 def _rows_html(rows: list[tuple[str, str]]) -> str:

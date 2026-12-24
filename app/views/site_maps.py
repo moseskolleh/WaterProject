@@ -70,6 +70,8 @@ from groundwater.waterpoints import DEFAULT_SEARCH_RADIUS_M
 
 from shared import (
     app_config,
+    as_typed,
+    borehole_site,
     discard_terrain_result,
     _file_stem,
     kept_portfolio,
@@ -81,7 +83,6 @@ from shared import (
     _working,
     _offer_raster,
     save_upload,
-    site_from_state,
     workdir,
 )
 
@@ -365,7 +366,7 @@ def render() -> None:
         "this survey's own soundings. The area maps embed automatically "
         "into the geophysical survey and handover reports."
     )
-    site = site_from_state()
+    site = borehole_site()
     if site.latlon is None:
         st.info(
             "Enter the GPS coordinates (UTM East, North and zone) in the "
@@ -375,7 +376,7 @@ def render() -> None:
     else:
         lat, lon = site.latlon
         st.caption(f"Site at {lat:.5f} N, {abs(lon):.5f} W "
-                   f"({site.community or 'unnamed site'}).")
+                   f"({as_typed(site.community or 'unnamed site')}).")
     radius = st.slider(
         "Local map window (km around the site)", 5, 150, 40, 5,
         key="map_radius",

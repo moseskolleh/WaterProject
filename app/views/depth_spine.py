@@ -13,6 +13,7 @@ from groundwater.depth_spine.kept import (
 )
 from groundwater.signoff import out_of_date
 from shared import (
+    as_typed,
     build_spine_view,
     component_available,
     CONFIG,
@@ -20,7 +21,6 @@ from shared import (
     depth_spine,
     _goto,
     _next_step,
-    plain,
     refresh_derived,
     render_static,
     SPINE_ERROR,
@@ -168,17 +168,17 @@ def _show_decisions(decisions: dict[str, dict], now: dict[str, dict]) -> None:
         with st.container(border=True):
             head, meta = st.columns([3, 2])
             head.markdown(
-                f"**{STAGES[stage]}**: {plain(record['value'])}  ·  "
+                f"**{STAGES[stage]}**: {as_typed(record['value'])}  ·  "
                 + (":orange[signed in place of the recommendation]" if overridden
                    else ":orange[accepted, now out of date]" if changed else ":green[accepted]")
             )
-            meta.caption(f"{plain(record['signatory'])} · {record['at']} UTC")
+            meta.caption(f"{as_typed(record['signatory'])} · {record['at']} UTC")
             if overridden:
                 st.caption(
-                    f"The toolkit recommended {plain(record['recommended'])}. "
-                    f"Reason given: {plain(record['reason'])}"
+                    f"The toolkit recommended {as_typed(record['recommended'])}. "
+                    f"Reason given: {as_typed(record['reason'])}"
                 )
             if not record["clean"]:
                 st.caption(":orange[Signed with a check still flagged.]")
             if changed:
-                st.caption(f":orange[{plain(changed)}]")
+                st.caption(f":orange[{as_typed(changed)}]")

@@ -43,6 +43,7 @@ from groundwater.waterpoints import (
 
 from shared import (
     allocation_cost,
+    current_cost_estimate,
     app_config,
     content_token,
     cov_chiefdom_population,
@@ -388,7 +389,10 @@ def _allocation_view(rows, chiefdom: bool) -> None:
     st.subheader(phrase("allocation.heading"))
     cost = allocation_cost()
     if cost is None:
-        st.info(phrase("allocation.no_estimate"))
+        st.info("The cost estimate is not of the design and the inputs the Costing & BoQ page "
+                "has now. Estimate the cost again there, and the boreholes are priced from it."
+                if st.session_state.get("cost_estimate") is not None and current_cost_estimate() is None
+                else phrase("allocation.no_estimate"))
         return
     budget = st.number_input(phrase("allocation.col_budget"), min_value=0.0, value=0.0,
                              step=10000.0, key="cov_budget")
