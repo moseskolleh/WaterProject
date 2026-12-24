@@ -166947,7 +166947,7 @@
    "5 inch uPVC casing in a 6.5 inch hole",
    "no gravel pack: the 19 mm annulus between the 5 inch casing and the 6.5 inch hole is too thin to place one, so the annulus below the seal is left to the formation",
    "cement sanitary seal from surface to 6 m with concrete apron with drainage channel and soakaway",
-   "screens kept at least 5 m below the static water level"
+   "no static water level is recorded, so the depth of the screens below it is not checked"
   ]
  },
  "geo": [
@@ -188273,13 +188273,13 @@
     ],
     "size": 8.5,
     "widths": [
-     1.57,
-     2.04,
-     1.24,
-     1.24,
-     3.27,
-     4.94,
-     1.71
+     1.65,
+     1.85,
+     1.19,
+     1.19,
+     3.29,
+     5.16,
+     1.66
     ]
    },
    {
@@ -188299,8 +188299,8 @@
     ],
     "size": 9.5,
     "widths": [
-     3.66,
-     12.34
+     3.44,
+     12.56
     ]
    },
    {
@@ -188318,8 +188318,8 @@
     "size": 9.5,
     "widths": [
      9.44,
-     4.25,
-     2.31
+     4.15,
+     2.41
     ]
    },
    {
@@ -188342,9 +188342,9 @@
     ],
     "size": 9.5,
     "widths": [
-     3.3,
-     3.3,
-     9.4
+     3.27,
+     3.4,
+     9.33
     ]
    },
    {
@@ -188374,6 +188374,97 @@
      2.67,
      2.67,
      2.67
+    ]
+   },
+   {
+    "header": [
+     "Term",
+     "Meaning"
+    ],
+    "rows": [
+     [
+      "SWL",
+      "Static water level"
+     ]
+    ],
+    "size": 9.0,
+    "wanted": [
+     3.5,
+     12.0
+    ],
+    "widths": [
+     3.5,
+     12.0
+    ]
+   },
+   {
+    "header": [
+     "Code",
+     "Description",
+     "Unit",
+     "Planned",
+     "Measured",
+     "Certified"
+    ],
+    "rows": [
+     [
+      "MOB2",
+      "Mobilisation of the rig and crew",
+      "sample",
+      "1",
+      "1",
+      "1"
+     ],
+     [
+      "DRL1",
+      "Development by airlift",
+      "m",
+      "70",
+      "68.5",
+      "68.5"
+     ]
+    ],
+    "size": 8.5,
+    "wanted": [
+     1.0,
+     4.2,
+     1.2,
+     1.6,
+     1.4,
+     1.6
+    ],
+    "widths": [
+     1.25,
+     4.2,
+     1.42,
+     1.6,
+     1.75,
+     1.6
+    ]
+   },
+   {
+    "header": [
+     "WWWWWWWW",
+     "MMMMMMMM",
+     "Averyveryveryveryverylongheading"
+    ],
+    "rows": [
+     [
+      "1",
+      "2",
+      "3"
+     ]
+    ],
+    "size": 12.0,
+    "wanted": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "widths": [
+     3.5,
+     3.5,
+     5.53
     ]
    }
   ],
@@ -193453,7 +193544,7 @@
         "gap": 0,
         "layer": 0,
         "symbol": {
-         "rock": "topsoil",
+         "rock": "laterite",
          "weathered": false,
          "fractured": false
         },
@@ -193515,23 +193606,6 @@
         "right_m": [
          26.3,
          50.0
-        ]
-       },
-       {
-        "gap": 1,
-        "layer": 0,
-        "symbol": {
-         "rock": "topsoil",
-         "weathered": false,
-         "fractured": false
-        },
-        "left_m": [
-         0.0,
-         1.2
-        ],
-        "right_m": [
-         0.0,
-         1.6
         ]
        },
        {
@@ -193679,7 +193753,7 @@
          "rho_ohm_m": 1450.0,
          "text": "1,450",
          "symbol": {
-          "rock": "topsoil",
+          "rock": "laterite",
           "weathered": false,
           "fractured": false
          },
@@ -193729,7 +193803,7 @@
          "rho_ohm_m": 1200.0,
          "text": "1,200",
          "symbol": {
-          "rock": "topsoil",
+          "rock": "laterite",
           "weathered": false,
           "fractured": false
          },
@@ -193912,6 +193986,7 @@
        ]
       ],
       "key": [
+       "laterite",
        "topsoil",
        "weathered rock, fractured",
        "basement rock",
@@ -195603,6 +195678,7 @@
     ]
    ],
    "pump": null,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 20 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 6 m; the drilling log records no casing string as installed.",
@@ -195708,6 +195784,7 @@
     ]
    ],
    "pump": 52,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 70 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 28 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -195814,6 +195891,7 @@
     ]
    ],
    "pump": 46.0,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 70 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 21 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -195918,6 +195996,7 @@
     ]
    ],
    "pump": 52,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 70 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 28 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -196022,6 +196101,7 @@
     ]
    ],
    "pump": null,
+   "cement": 11.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 9 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 58 m; the drilling log records no casing string as installed.",
@@ -196111,6 +196191,7 @@
     ]
    ],
    "pump": null,
+   "cement": 10.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 3 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 55 m; the drilling log records no casing string as installed.",
@@ -196201,6 +196282,7 @@
     ]
    ],
    "pump": null,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 5 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -196278,6 +196360,7 @@
     ]
    ],
    "pump": null,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 1 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 6 m; the drilling log records no casing string as installed.",
@@ -196363,6 +196446,7 @@
     ]
    ],
    "pump": null,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 40 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 24 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 6 m; the drilling log records no casing string as installed.",
@@ -196469,6 +196553,7 @@
     ]
    ],
    "pump": null,
+   "cement": 10.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction with 4 inch uPVC casing, 20 m of screen as installed, formation stabiliser and sanitary seal to 20 m.",
@@ -196550,6 +196635,7 @@
    ],
    "flags": [],
    "pump": null,
+   "cement": 18.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 4 m of screen, gravel pack and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -196633,6 +196719,7 @@
     ]
    ],
    "pump": null,
+   "cement": 4.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 5 inch uPVC casing, 6 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -196716,6 +196803,7 @@
     ]
    ],
    "pump": null,
+   "cement": 18.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 18 m of screen, gravel pack and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -196791,6 +196879,7 @@
    ],
    "flags": [],
    "pump": null,
+   "cement": 6.0,
    "works": [
     "Drilling of the borehole to 30 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 4 m of screen, gravel pack and sanitary seal to 6 m; the drilling log records no casing string as installed.",
@@ -196878,6 +196967,7 @@
     ]
    ],
    "pump": null,
+   "cement": 18.0,
    "works": [
     "Drilling of the borehole to 24 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 9 m of screen, gravel pack and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -196961,6 +197051,7 @@
     ]
    ],
    "pump": null,
+   "cement": 18.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 10 m of screen, gravel pack and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -197039,6 +197130,7 @@
     ]
    ],
    "pump": null,
+   "cement": 18.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 10 m of screen, gravel pack and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -197122,6 +197214,7 @@
     ]
    ],
    "pump": null,
+   "cement": 10.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 9 m of screen, formation stabiliser and sanitary seal to 20 m; the drilling log records no casing string as installed.",
@@ -197194,6 +197287,7 @@
    ],
    "flags": [],
    "pump": null,
+   "cement": 14.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 22.6 m of screen, gravel pack and sanitary seal to 15.4 m; the drilling log records no casing string as installed.",
@@ -197263,13 +197357,297 @@
     "4 inch uPVC casing in a 10 inch hole",
     "gravel pack (well sorted siliceous gravel, 2-4 mm) from 7.3 m to the bottom, 1 m above the top screen",
     "cement grout from surface to 7.3 m as recorded on the drilling log (the rule's minimum is 6 m), with concrete apron with drainage channel and soakaway",
-    "screens kept at least 5 m below the static water level"
+    "top screen 3.3 m below the static water level, where the design rules keep 5 m"
    ],
    "flags": [],
    "pump": null,
+   "cement": 7.0,
    "works": [
     "Drilling of the borehole to 60 m by DTH.",
     "Construction designed with 4 inch uPVC casing, 31.7 m of screen, gravel pack and sanitary seal to 7.3 m; the drilling log records no casing string as installed.",
+    "Development of the borehole by air lifting until clear."
+   ]
+  },
+  {
+   "spec": {
+    "total": 70,
+    "grout": 20,
+    "swl": 8.2,
+    "pump": 52,
+    "strikes": [
+     31
+    ],
+    "intervals": [
+     [
+      0,
+      14,
+      "Laterite, red, gravelly",
+      10
+     ],
+     [
+      14,
+      24,
+      "Weathered granite, brown",
+      8.5
+     ],
+     [
+      24,
+      40,
+      "Granite, fractured, water at 31 m",
+      6.5
+     ],
+     [
+      40,
+      70,
+      "Fresh granite, no fractures"
+     ]
+    ]
+   },
+   "rows": [
+    [
+     "Total depth",
+     "70 m"
+    ],
+    [
+     "Drilled diameter",
+     "10\" to 14 m, 8.5\" to 24 m, 6.5\" to 70 m"
+    ],
+    [
+     "Casing",
+     "5\" uPVC, stick-up 0.5 m"
+    ],
+    [
+     "Screens",
+     "24-40 m (slot 0.75 mm)"
+    ],
+    [
+     "Annular fill",
+     "22-70 m: no gravel pack: the 19 mm annulus is too thin to place one"
+    ],
+    [
+     "Backfill",
+     "20-22 m"
+    ],
+    [
+     "Sanitary seal",
+     "0-20 m cement grout"
+    ],
+    [
+     "Static water level",
+     "8.20 m"
+    ],
+    [
+     "Water strikes",
+     "31 m"
+    ],
+    [
+     "Recommended pump intake",
+     "52 m"
+    ]
+   ],
+   "basis": [
+    "screens positioned against the water strikes recorded in the drilling log (31 m)",
+    "screens positioned against the fractured or water-bearing intervals logged at 24-40 m",
+    "5 inch uPVC casing in a hole drilled 10 inch to 14 m, 8.5 inch to 24 m, 6.5 inch to 70 m, as logged",
+    "no gravel pack: the 19 mm annulus between the 5 inch casing and the 6.5 inch hole is too thin to place one, so the annulus below the seal is left to the formation",
+    "cement grout from surface to 20 m as recorded on the drilling log (the rule's minimum is 6 m), with concrete apron with drainage channel and soakaway",
+    "screens kept at least 5 m below the static water level"
+   ],
+   "flags": [
+    [
+     "warning",
+     "thin_annulus",
+     "A 5 inch casing in a 6.5 inch hole leaves 19 mm of annulus per side, under the 50 mm needed to place gravel without bridging (70 mm for a true filter pack), so no gravel pack is drawn or priced and the screen slot must suit the formation; use a larger bit or smaller casing to fit one."
+    ]
+   ],
+   "pump": 52,
+   "cement": 14.0,
+   "works": [
+    "Drilling of the borehole to 70 m by DTH.",
+    "Construction designed with 5 inch uPVC casing, 16 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 20 m; the drilling log records no casing string as installed.",
+    "Development of the borehole by air lifting until clear."
+   ]
+  },
+  {
+   "spec": {
+    "total": 60,
+    "grout": 12,
+    "swl": 8.2,
+    "strikes": [
+     31
+    ],
+    "intervals": [
+     [
+      0,
+      24,
+      "Laterite, red, gravelly",
+      8
+     ],
+     [
+      24,
+      40,
+      "Granite, fractured",
+      4.5
+     ],
+     [
+      40,
+      60,
+      "Fresh granite",
+      4.5
+     ]
+    ]
+   },
+   "rows": [
+    [
+     "Total depth",
+     "60 m"
+    ],
+    [
+     "Drilled diameter",
+     "8\" to 24 m, 4.5\" to 60 m"
+    ],
+    [
+     "Casing",
+     "5\" uPVC, stick-up 0.5 m"
+    ],
+    [
+     "Screens",
+     "24-40 m (slot 0.75 mm)"
+    ],
+    [
+     "Annular fill",
+     "22-60 m: no gravel pack: the 0 mm annulus is too thin to place one"
+    ],
+    [
+     "Backfill",
+     "12-22 m"
+    ],
+    [
+     "Sanitary seal",
+     "0-12 m cement grout"
+    ],
+    [
+     "Static water level",
+     "8.20 m"
+    ],
+    [
+     "Water strikes",
+     "31 m"
+    ]
+   ],
+   "basis": [
+    "screens positioned against the water strikes recorded in the drilling log (31 m)",
+    "screens positioned against the fractured or water-bearing intervals logged at 24-40 m",
+    "5 inch uPVC casing in a hole drilled 8 inch to 24 m, 4.5 inch to 60 m, as logged",
+    "no annular fill below 24 m: the 5 inch casing does not go into the 4.5 inch hole drilled there",
+    "cement grout from surface to 12 m as recorded on the drilling log (the rule's minimum is 6 m), with concrete apron with drainage channel and soakaway",
+    "screens kept at least 5 m below the static water level"
+   ],
+   "flags": [
+    [
+     "error",
+     "casing_too_wide",
+     "The 5 inch casing does not go into the 4.5 inch hole logged below 24 m, so the string and its screens cannot be set there as designed. Ream the hole, use a smaller casing, or end the casing at 24 m and leave the rock below it open."
+    ]
+   ],
+   "pump": null,
+   "cement": 5.0,
+   "works": [
+    "Drilling of the borehole to 60 m by DTH.",
+    "Construction designed with 5 inch uPVC casing, 16 m of screen, no gravel pack (the 0 mm annulus is too thin to place one) and sanitary seal to 12 m; the drilling log records no casing string as installed.",
+    "Development of the borehole by air lifting until clear."
+   ]
+  },
+  {
+   "spec": {
+    "total": 60,
+    "swl": 5,
+    "intervals": [
+     [
+      0,
+      3,
+      "Topsoil"
+     ],
+     [
+      3,
+      12,
+      "Sandy laterite"
+     ],
+     [
+      12,
+      30,
+      "Fresh granite with clay filled joints"
+     ],
+     [
+      30,
+      34,
+      "Gneiss, no fractures seen"
+     ],
+     [
+      34,
+      40,
+      "Sandstone, fractured"
+     ],
+     [
+      40,
+      60,
+      "Dolerite, massive"
+     ]
+    ]
+   },
+   "rows": [
+    [
+     "Total depth",
+     "60 m"
+    ],
+    [
+     "Drilled diameter",
+     "6.5\""
+    ],
+    [
+     "Casing",
+     "5\" uPVC, stick-up 0.5 m"
+    ],
+    [
+     "Screens",
+     "34-40 m (slot 0.75 mm)"
+    ],
+    [
+     "Annular fill",
+     "32-60 m: no gravel pack: the 19 mm annulus is too thin to place one"
+    ],
+    [
+     "Backfill",
+     "6-32 m"
+    ],
+    [
+     "Sanitary seal",
+     "0-6 m cement grout"
+    ],
+    [
+     "Static water level",
+     "5.00 m"
+    ]
+   ],
+   "basis": [
+    "screens positioned against the fractured or water-bearing intervals logged at 34-40 m",
+    "5 inch uPVC casing in a 6.5 inch hole",
+    "no gravel pack: the 19 mm annulus between the 5 inch casing and the 6.5 inch hole is too thin to place one, so the annulus below the seal is left to the formation",
+    "cement sanitary seal from surface to 6 m with concrete apron with drainage channel and soakaway",
+    "screens kept at least 5 m below the static water level"
+   ],
+   "flags": [
+    [
+     "warning",
+     "thin_annulus",
+     "A 5 inch casing in a 6.5 inch hole leaves 19 mm of annulus per side, under the 50 mm needed to place gravel without bridging (70 mm for a true filter pack), so no gravel pack is drawn or priced and the screen slot must suit the formation; use a larger bit or smaller casing to fit one."
+    ]
+   ],
+   "pump": null,
+   "cement": 4.0,
+   "works": [
+    "Drilling of the borehole to 60 m by DTH.",
+    "Construction designed with 5 inch uPVC casing, 6 m of screen, no gravel pack (the 19 mm annulus is too thin to place one) and sanitary seal to 6 m; the drilling log records no casing string as installed.",
     "Development of the borehole by air lifting until clear."
    ]
   }

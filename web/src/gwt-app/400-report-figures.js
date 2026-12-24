@@ -291,6 +291,7 @@
            * intergranular aquifer. */
           context.geologyNote = C.geologyParagraph(context.site, siteLatLon());
           context.prospectsNote = C.groundProspects(siteLatLon());
+          context.onSediment = C.onSediment(siteLatLon());
           for (var i = 0; i < derived.inversions.length; i++) {
             var result = derived.inversions[i];
             /* off the interpretation, which was pushed with this inversion; a

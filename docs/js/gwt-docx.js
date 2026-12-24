@@ -1217,11 +1217,9 @@
       S.plural(interpretations.length, 'vertical electrical sounding') + ' (' +
       interpretations.map(function (interp) { return interp.sounding_id; }).join(', ') +
       ') ' + (interpretations.length === 1 ? 'was' : 'were') + ' recorded with the ' +
-      Object.keys(arrays).sort().join(' and ') + ' electrode configuration, to ' +
-      'determine the formation resistivities and the depth to bedrock, and ' +
-      'whether water bearing fractures or a saturated weathered zone are present ' +
-      'at depth and how thick they are. No resistivity profiling record was ' +
-      'supplied.', { align: 'justify' });
+      Object.keys(arrays).sort().join(' and ') + ' electrode configuration, ' +
+      C.phrase(context.onSediment ? 'ground.purpose_sediment' : 'ground.purpose_rock') +
+      '. No resistivity profiling record was supplied.', { align: 'justify' });
     /* The reach of each array, from its inversion (the two lists are built
      * in lockstep): the report said "a maximum AB/2 of 60 m" and "a
      * Schlumberger sounding resolves" over a Wenner survey whose spacing a
@@ -1430,8 +1428,8 @@
               return C.drillingDepthText(i) + ' at ' + i.sounding_id; }).join('; ')
           : C.drillingDepthText(best)) + '.' +
           (reason
-            ? ' ' + reason + ': drill on while the formation is water bearing, ' +
-              'guided by the strikes and the penetration rate, and stop in fresh rock.'
+            ? ' ' + reason + ': ' +
+              C.phrase(context.onSediment ? 'ground.drill_on_sediment' : 'ground.drill_on_rock')
             : ''),
         tied.length
           ? 'Target the interpreted water bearing zones: ' + tied.map(function (i) {

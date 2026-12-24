@@ -930,6 +930,10 @@ await withPage(async (page, base, consoleErrors) => {
     /Bullom Group/.test(geologyNote) && geophysical.includes(geologyNote) &&
     !geophysical.includes('crystalline basement complex'),
     geologyNote.slice(0, 240));
+  check('geophysical: on sand and gravel the survey does not look for bedrock',
+    geophysical.includes('how thick the saturated sands and gravels are. No resistivity') &&
+    !/whether water bearing fractures|stop in fresh rock/.test(geophysical),
+    (geophysical.match(/electrode configuration.{0,200}/) || [''])[0]);
 
   // --- the browser report says what the Python report says ------------------
   // The sounding blocks, the scorecard, the annex and the array are written

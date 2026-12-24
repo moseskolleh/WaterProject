@@ -374,6 +374,10 @@ def test_the_rokel_report_labels_its_half_space_and_carries_the_sheet_warnings(
     assert "[WARNING] segment_overlap_discrepancy (B (2)): " in text
     assert "The boundary at 1.02 m (x/ 3.7) is poorly resolved" in text
     assert "The data at A (1) are fitted with a 3 layer model" in text
+    # the site is on the Bullom sands: the soundings were not made to find bedrock
+    assert ("electrode configuration, to determine the formation resistivities, and at what depth and "
+            "how thick the saturated sands and gravels are. No resistivity profiling") in text
+    assert "depth to bedrock, and whether water bearing fractures" not in text
     assert "The data at A (1) resolves" not in text
 
 
@@ -441,6 +445,12 @@ def test_a_depth_cut_back_to_the_depth_of_investigation_reads_as_a_minimum():
     assert depth.startswith("The drilling depth should be at least 40 m at point S1")
     assert ("Where the depth is a minimum, the margin drilled below the deepest water "
             "zone runs past what the survey resolves") in depth
+    assert depth.endswith("and stop in fresh rock.")
+    # under a coastal sand there is no fresh rock to stop in, and salt water to look out for
+    sands = next(item for item in _recommendations([interp], on_sediment=True)
+                 if item.startswith("The drilling depth"))
+    assert "rock beneath" not in sands and "fresh rock" not in sands
+    assert sands.endswith("stop where the samples turn to clay or rock or the water turns saline.")
 
 # ---------------------------------------------------------------------------
 # Captions say what the survey's own figures show
