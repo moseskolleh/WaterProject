@@ -554,9 +554,11 @@ def build_geophysical_report(
     # while the preference table below still ranks it
     references = inputs.reference_models or {}
     ranges = inputs.model_ranges or [None] * len(inputs.inversions)
-    for sounding, inversion, interp, model_range in zip(
+    for number, (sounding, inversion, interp, model_range) in enumerate(zip(
         soundings, inputs.inversions, inputs.interpretations, ranges, strict=True
-    ):
+    )):
+        if number:
+            rb.page_break()  # each sounding opens a page; what follows the last runs on
         _sounding_block(rb, sounding, inversion, interp, inputs.figures_dir,
                         config=config.ves,
                         reference_model=references.get(sounding.sounding_id),
@@ -1052,7 +1054,6 @@ def _sounding_block(
 
     # interpretation paragraph
     rb.paragraph(interp.narrative, align="justify")
-    rb.page_break()
 
 
 def _depth_to_top_cell(z) -> str:

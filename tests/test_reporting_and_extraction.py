@@ -76,6 +76,16 @@ def test_geophysical_report_structure(geophysical_report):
     assert "Figure 1" in text
 
 
+def test_each_sounding_opens_a_page_and_what_follows_the_last_runs_on(geophysical_report):
+    """A page break after every sounding, the last one too, left a page with
+    one paragraph on it before the points in order of preference."""
+    path, _, _ = geophysical_report
+    opens = {p.text: bool(p.paragraph_format.page_break_before) for p in docx.Document(str(path)).paragraphs}
+    soundings = [mark for text, mark in opens.items() if "VES data recorded at point" in text]
+    [preference] = [mark for text, mark in opens.items() if "in order of preference for drilling" in text]
+    assert (soundings, preference) == ([False, True], False)
+
+
 def test_geophysical_report_reproducible(geophysical_report):
     path, inputs, tmp = geophysical_report
     first = hashlib.sha256(path.read_bytes()).hexdigest()
