@@ -40,7 +40,8 @@
    * The key names the units that cover ground inside the window and inside the
    * country. Taken from the whole layer, a 10 km window over the Freetown
    * peninsula listed formations 200 km away, and Ordovician and Silurian rocks
-   * that lie wholly in Guinea. */
+   * that lie wholly in Guinea. What the layers call water is no unit: left
+   * out, it shows as land they do not map, with the real river on it. */
   function thematicMap(spec) {
     var kind = UNIT_MAPS[spec.kind], window_ = spec.window || null;
     if (window_ && !onKnownGround(window_.lon, window_.lat)) return null;
@@ -53,14 +54,13 @@
      * Freetown Layered Complex on one map and as "Paleozoic Igneous", the
      * age the crosswalk itself calls wrong, on another 100 km away. */
     var inView = units.filter(function (unit) {
-      return outerLines(unit.geometry).some(function (line) { return lineReachesBox(line, box); }) &&
-        meetsCountry(unit.geometry);
+      return !C.isWaterUnit(unit.properties) && unitShows(unit.geometry, box);
     }).map(function (unit) {
       return { props: unit.properties || {}, geometry: unit.geometry,
         district: unitDistrict(unit.geometry) || spec.district };
     });
 
-    var rows = [], notes = [], credits = [kind.credit];
+    var rows = [], notes = [];
     inView.forEach(function (unit) {
       var label = unitLabel(unit.props, kind, unit.district);
       if (!rows.some(function (row) { return row.key.label === label; })) {
@@ -91,9 +91,12 @@
         'sediments.');
     }
     /* of the window that was drawn: without a position there is none, and the
-     * national map is the scale the data was published at */
-    notes.push(C.scaleCaveat(window_ ? window_.radiusKm : null, kind.sourceScale, kind.publisherNote));
-    if (kind.nameLithology && inView.some(function (unit) { return lithologyFor(unit.props.glg, spec.district); })) {
+     * national map is the scale the data was published at. A window with none
+     * of the country in it has no unit on it, and says why. */
+    notes.push(rows.length ? C.scaleCaveat(window_ ? window_.radiusKm : null, kind.sourceScale, kind.publisherNote)
+      : window_ ? C.outsideCountrySentence(window_.lat, window_.lon) : '');
+    var credits = rows.length ? [kind.credit] : [];
+    if (kind.nameLithology && inView.some(function (unit) { return lithologyFor(unit.props.glg, unit.district); })) {
       credits.push(LITHOLOGY_CREDIT);
     }
     /* Era first and the source's own code after it: youngest at the top, the
@@ -106,9 +109,9 @@
 
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title || unitMapTitle(kind, window_, spec.site),
-      keyTitle: kind.keyTitle, key: rows.map(function (row) { return row.key; }), notes: notes,
-      credits: credits.concat(C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
-        C.phrase('maps.credit_relief')),
+      keyTitle: rows.length ? kind.keyTitle : '', notes: notes,
+      key: rows.map(function (row) { return row.key; }).concat(keyForGround(box, ['district'])),
+      credits: credits.concat(creditsForGround(box, ['district'], { named: true, thematic: true })),
     });
     var map = sheet.frame, spots = site ? [spotOf(site)] : [];
     /* what is left showing in this tint is ground the source draws nothing for */
@@ -179,33 +182,46 @@
     return false;
   }
 
-  /* Does a unit cover any ground inside Sierra Leone? The layers are clipped
-   * to a rectangle and not to the border, and a unit wholly in Guinea is
-   * painted out when the map is drawn: in the key it would send a reader
-   * hunting for a colour that is not there. A point of the unit inside the
-   * country, or a point of the border inside the unit and in none of its
-   * holes: _ring_meets_country in the Python engine. */
-  var countryUnits = new WeakMap();
-  function meetsCountry(geometry) {
-    var ground = theGround();
+  /* Does a unit cover any ground of Sierra Leone inside the window? The layers
+   * are clipped to a rectangle and not to the border, and a unit in Guinea or
+   * out at sea is painted out when the map is drawn: in the key it would send a
+   * reader hunting for a colour that is not there. A point of the unit in the
+   * country, a point of the border in the unit and in none of its holes, or a
+   * corner of the window in both: _ring_meets_country in the Python engine. */
+  function unitShows(geometry, box) {
+    if (!outerLines(geometry).some(function (line) { return lineReachesBox(line, box); })) return false;
+    var ground = theGround(), rings = ringLines(geometry);
     if (!ground) return true;
-    if (!countryUnits.has(geometry)) {
-      var every = ringLines(geometry);
-      countryUnits.set(geometry, outerLines(geometry).some(function (ring) {
-        for (var i = 0; i < ring.at.length; i += 2) {
-          if (insideAny(ring.at[i], ring.at[i + 1], ground.country)) return true;
-        }
-        return false;
-      }) || ground.country.some(function (ring) {
-        for (var i = 0; i < ring.at.length; i += 2) {
-          var lon = ring.at[i], lat = ring.at[i + 1];
-          /* inside an odd number of its rings: in the unit, and in no hole */
-          if (every.filter(function (line) { return insideLine(lon, lat, line); }).length % 2) return true;
-        }
-        return false;
-      }));
+    function inCountry(lon, lat) { return insideAny(lon, lat, ground.country); }
+    /* inside an odd number of its rings: in the unit, and in no hole */
+    function inUnit(lon, lat) {
+      return rings.filter(function (ring) { return insideLine(lon, lat, ring); }).length % 2 === 1;
     }
-    return countryUnits.get(geometry);
+    return outlineMeets(rings, box, inCountry) || outlineMeets(ground.country, box, inUnit) ||
+      [box[0], box[2]].some(function (lon) {
+        return [box[1], box[3]].some(function (lat) { return inCountry(lon, lat) && inUnit(lon, lat); });
+      });
+  }
+
+  /* Whether `test` holds at a point of these outlines inside the window, or
+   * where one of them leaves it. */
+  function outlineMeets(lines, box, test) {
+    return lines.some(function (line) {
+      if (!boxesMeet(line.box, box)) return false;
+      var at = line.at;
+      for (var i = 0; i < at.length; i += 2) {
+        if (inBox(box, at[i], at[i + 1]) && test(at[i], at[i + 1])) return true;
+        for (var side = 0; i && side < 4; side++) {
+          var axis = side % 2, limit = box[side], from = at[i - 2 + axis], to = at[i + axis];
+          if ((from < limit) === (to < limit)) continue;
+          var share = (limit - from) / (to - from), other = 1 - axis;
+          var across = at[i - 2 + other] + share * (at[i + other] - at[i - 2 + other]);
+          if (across > box[other] && across < box[other + 2] &&
+              (axis ? test(across, limit) : test(limit, across))) return true;
+        }
+      }
+      return false;
+    });
   }
 
   /* Is there ground in the window that the source draws no polygon for? The

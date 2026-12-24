@@ -14,11 +14,6 @@
   var WPDX_DOMAIN = 'data.waterpointdata.org';
   var WPDX_RESOURCE = 'eqje-vguj';
 
-  var WPDX_CREDIT = 'Water point data: Water Point Data Exchange (WPdx+), ' +
-    'CC BY 4.0. Downloaded from wpdx.org.';
-  var POPULATION_CREDIT = 'Population: 2015 Population and Housing Census, ' +
-    'Statistics Sierra Leone.';
-
   /**
    * @param {number} lat1
    * @param {number} lon1
@@ -1200,7 +1195,6 @@
     DEFAULT_SEARCH_RADIUS_M: DEFAULT_SEARCH_RADIUS_M,
     SERVICE_RADIUS_M: SERVICE_RADIUS_M,
     DRILL_NEW: DRILL_NEW, ASSESS_REHAB: ASSESS_REHAB, VERIFY_NEED: VERIFY_NEED,
-    WPDX_CREDIT: WPDX_CREDIT, POPULATION_CREDIT: POPULATION_CREDIT,
     haversineM: haversineM, pointInRing: pointInRing, loadPolygons: loadPolygons,
     geoLayers: geoLayers,
     polyContains: polyContains, chiefdomOfPoint: chiefdomOfPoint,

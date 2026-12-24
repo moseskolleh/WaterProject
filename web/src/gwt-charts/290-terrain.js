@@ -183,12 +183,13 @@
     panel.under.appendChild(image);
   }
 
-  /* Contours of the land heights, by marching squares over the display's
+  /** Contours of the land heights, by marching squares over the display's
    * heights thinned again to at most 300 cells a side, every `interval`
    * metres. Sea, assumed sea and gaps are left out, so a contour stops at
-   * the coast and at a gap rather than running round a fill value. */
+   * the coast and at a gap rather than running round a fill value.
+   * @returns {Array<any>} their entry for the key, none where the map has none */
   function terrainContours(panel, display, geo, interval) {
-    if (!(interval > 0)) return;
+    if (!(interval > 0)) return [];
     var step = Math.max(1, Math.ceil(Math.max(display.rows, display.cols) / 300));
     var nx = Math.ceil(display.cols / step), ny = Math.ceil(display.rows / step), s = display.stride;
     var xs = [], ys = [], zs = [], lo = Infinity, hi = -Infinity, i, j;
@@ -206,13 +207,14 @@
         if (v > hi) hi = v;
       }
     }
-    if (!(hi >= lo)) return;
-    var levels = [];
+    if (!(hi >= lo)) return [];
+    var levels = [], drawn = false;
     for (var n = Math.ceil(lo / interval); n * interval <= hi && levels.length < 400; n++) {
       levels.push(n * interval);
     }
     contourLinePaths({ nx: nx, ny: ny, x: xs, y: ys, z: zs }, levels).forEach(function (segments) {
       if (!segments.length) return;
+      drawn = true;
       var d = '';
       segments.forEach(function (seg) {
         d += 'M' + seg[0][0].toFixed(1) + ' ' + seg[0][1].toFixed(1) +
@@ -223,6 +225,8 @@
         'data-contour': 'true',
       }));
     });
+    return !drawn ? [] : [{ kind: 'line', colour: TERRAIN_CONTOUR, width: 0.8, opacity: 0.7,
+      label: C.phrase('maps.key_contour', { interval: interval }) }];
   }
 
   /* The drainage lines' parts, which the analysis cut to the square shown:
@@ -263,6 +267,23 @@
     });
   }
 
+  /** The key entries for the drainage lines in a map of `box`: the whole ones,
+   * and the dashed ones, whose area is uncertain.
+   * @returns {Array<any>} */
+  function drainageKey(parts, geo, box) {
+    return [{ uncertain: false, dashes: null, label: C.phrase('maps.key_drainage') },
+      { uncertain: true, dashes: [4.3, 2.7], label: C.phrase('maps.key_drainage_uncertain') }]
+      .filter(function (kind) {
+        return drawnIn((parts || []).filter(function (part) {
+          return !!part.edge_contaminated === kind.uncertain && (part.vertices || []).length > 1;
+        }).map(function (part) {
+          return lineOf(part.vertices.map(function (v) { return [geo.lon(v[1]), geo.lat(v[0])]; }));
+        }), box);
+      }).map(function (kind) {
+        return { kind: 'line', colour: TERRAIN_LINE, width: 1.1, dashes: kind.dashes, label: kind.label };
+      });
+  }
+
   /* One terrain figure, on the paper every map is drawn on and in the frame
    * they share: its title; its panels, two across, each a map of `box`, the
    * square shown unless the figure gives another; a bar beside a single map,
@@ -277,8 +298,10 @@
    * two of either would argue.
    *
    * `bar` is {range, ramp, label}, or null; `key` the entries of the key under
-   * the map, to which the roads are added where there is one; and `caveat`,
-   * where given, is drawn in place of the captions' figure_caveat. */
+   * the map, read once the panels are drawn, to which the roads and the borders
+   * are added where there is one, as a road is straight too; `credits` the
+   * sources of the data drawn over the model's surface; and `caveat`, where
+   * given, is drawn in place of the captions' figure_caveat. */
   function terrainFigure(display, opts, spec) {
     var LEFT = 23, EDGE = 7.2, TOP = 24.5, APART = 8;
     var page = mapPage(opts.width), paper = mapPaper(page, spec.title), sheet = paper.sheet;
@@ -340,16 +363,16 @@
     });
 
     var at = TOP + Math.ceil(panels.length / columns) * down;
-    var key = centredKey((spec.key || []).concat(spec.key && roadsShown(box)
-      ? [{ kind: 'line', colour: mapTable().colours.road_plain, width: 1.3, label: 'Road' }] : []),
-    page.points - 2 * EDGE);
+    var key = centredKey((spec.key || []).concat(known ? keyForGround(box, ['district'], { plain: true }) : []),
+      page.points - 2 * EDGE);
     if (key.high) {
       key.draw(sheet, page.points / 2, at + 3);
       at += key.high + 5;
     }
     /* the small print ends where the last map does */
     var end = left + (columns - 1) * across + wide, credit = opts.figureCredit || '';
-    if (known) credit = creditLine([credit, C.phrase('maps.credit_basemap')]) + '.';
+    var sources = (spec.credits || []).concat(known ? creditsForGround(box, ['district'], { plain: true }) : []);
+    if (sources.length) credit = creditLine([credit].concat(sources)) + '.';
     var caveat = spec.caveat !== undefined ? spec.caveat : opts.captions && opts.captions.figure_caveat;
     [[credit, MAP_INK_FAINT, { 'data-note': 'credit', 'font-style': 'italic' }],
       [caveat, MAP_INK_MUTED, { 'data-note': 'caveat' }]].forEach(function (note) {
@@ -374,8 +397,8 @@
    * @property {{lon: number, lat: number, label?: string}|null} [site] the site, starred where it
    *   falls in the square shown, with its label beside the star when it has one
    * @property {string|null} [figureCredit] the elevation model's credit line, as the read's
-   *   figureCredit gives it, drawn inside every figure above the caveat, with the roads' and the
-   *   towns' where a map shows them
+   *   figureCredit gives it, drawn inside every figure above the caveat, with those of the roads,
+   *   the towns and the borders where a map shows them
    * @property {Object|null} [cfg] the configuration's terrain section; hillshadeDirections names its
    *   panels' layers by hillshade_panel_azimuths_deg
    * @property {Object|null} [lineaments] what C.lineamentCandidates gives (lineamentMap and
@@ -412,9 +435,12 @@
       if (z[k] < lo) lo = z[k];
       if (z[k] > hi) hi = z[k];
     }
+    /** @type {any[]} */
+    var key = [];
     var land = rampTable('heights');
     return terrainFigure(display, o, {
       title: captions.title_relief,
+      key: key,
       panels: [{
         name: 'relief',
         colourOf: function (value, k, x, y) {
@@ -427,7 +453,8 @@
           return raised[k] ? mixPacked(c, TERRAIN_FILL_TINT, 0.25) : c;
         },
         overlay: function (panel, geo) {
-          terrainContours(panel, display, geo, summary.contour_interval);
+          key.push.apply(key, terrainContours(panel, display, geo, summary.contour_interval)
+            .concat(drainageKey(o.parts, geo, [geo.west, geo.south, geo.east, geo.north])));
           terrainDrainage(panel, o.parts, geo);
         },
       }],
@@ -546,9 +573,16 @@
     return [captions.figure_note, captions.figure_caveat].filter(Boolean).join(' ');
   }
 
-  /** @type {Array<any>} */
-  var LINEAMENT_KEY = [{ kind: 'line', colour: LINEAMENT_VALLEY, width: 2, label: 'Straight valley' },
-    { kind: 'line', colour: LINEAMENT_RIDGE, width: 2, label: 'Straight ridge' }];
+  /** The key entries for the candidates in a map of `box`, a valley's and a
+   * ridge's.
+   * @returns {Array<any>} */
+  function lineamentKey(segments, box) {
+    return [{ of: 'valley', colour: LINEAMENT_VALLEY, label: 'Straight valley' },
+      { of: 'ridge', colour: LINEAMENT_RIDGE, label: 'Straight ridge' }].filter(function (kind) {
+      return drawnIn(segments.filter(function (seg) { return seg.kind === kind.of; })
+        .map(function (seg) { return lineOf([seg.a, seg.b]); }), box);
+    }).map(function (kind) { return { kind: 'line', colour: kind.colour, width: 2, label: kind.label }; });
+  }
 
   /* The candidates' ends in longitude and latitude, and their lines. */
   function lineamentSegments(result, axes) {
@@ -578,8 +612,9 @@
    * as every terrain panel draws them. Each candidate is a straight line
    * from its start to its end, placed by C.lineamentLonLat on the analysed
    * grid's cell centres, a valley blue and a ridge orange, keyed under the
-   * map with the roads, which are straight too. The note that the candidates are inferred from terrain is
-   * drawn with the caveat under the credit.
+   * map with the roads, which are straight too, and the borders. The note that
+   * the candidates are inferred from terrain is drawn with the caveat under
+   * the credit.
    * @param {Object|null} display what C.terrainDisplayLayers gives
    * @param {TerrainFigureOptions} opts with `lineaments` and `axes`
    * @returns {SVGElement|null} the figure, or null without a display or candidates' analysis
@@ -589,7 +624,7 @@
     if (!display || !o.lineaments || !o.axes) return null;
     var captions = o.captions || {}, grey = rampTable('gray'), multi = display.hillshadeMulti;
     var result = o.lineaments, axes = o.axes;
-    var segments = lineamentSegments(result, axes);
+    var segments = lineamentSegments(result, axes), geo = terrainGeometry(display);
     return terrainFigure(display, o, {
       title: captions.title_lineaments,
       caveat: lineamentNote(captions),
@@ -603,7 +638,7 @@
         },
         overlay: function (panel) { drawLineaments(panel, segments); },
       }],
-      key: LINEAMENT_KEY, bar: null,
+      key: lineamentKey(segments, [geo.west, geo.south, geo.east, geo.north]), bar: null,
     });
   }
 
@@ -814,10 +849,32 @@
     var path = function (panel, points, attrs) {
       return polyline(points.map(function (p) { return panel.project(p[0], p[1]); }), attrs);
     };
+    var box = [southWest[0], southWest[1], northEast[0], northEast[1]];
+    var rings = plan.rings.map(function (ring) { return planRing(plan, axes, ring[0], ring[1], ring[3]); });
+    var mapped = plan.rings.some(function (ring) {
+      var spot = at([ring[0], ring[1]]);
+      return inBox(box, spot[0], spot[1]);
+    });
+    /* a survey plan is for walking by, so its key has what this one shows and
+     * nothing that only another would */
+    var key = drainageKey(parts, terrainGeometry(crop), box).concat(lineamentKey(segments, box),
+      { kind: 'line', colour: PLAN_LINE, width: 2, label: 'Profiling line' });
+    if (plan.soundings.length) {
+      key.push({ kind: 'marker', colour: '#FFFFFF', edge: PLAN_LINE, edgeWidth: 1.6, size: 8, label: 'Proposed sounding' },
+        { kind: 'line', colour: PLAN_LINE, width: 0.8, dashes: [3, 2], opacity: 0.75, label: C.phrase('maps.key_spread') });
+    }
+    if (mapped) {
+      key.push({ kind: 'marker', marker: 's', colour: PLAN_WATER, size: 4.5, label: C.phrase('maps.key_water_point') });
+    }
+    if (drawnIn(rings.map(lineOf), box)) {
+      key.push({ kind: 'line', colour: PLAN_RING, width: 0.9, dashes: [2, 2], label: 'Separation ring' });
+    }
+    key.push({ kind: 'line', colour: PLAN_RADIUS, width: 1.2, dashes: [5, 3], label: 'Service radius' });
     return terrainFigure(crop, o, {
       title: captions.title_plan,
       caveat: [captions.plan_note, captions.figure_caveat].filter(Boolean).join(' '),
-      box: [southWest[0], southWest[1], northEast[0], northEast[1]],
+      box: box,
+      credits: mapped ? [C.phrase('maps.credit_water_points')] : [],
       panels: [{
         name: 'plan',
         colourOf: function (value, k, x, y) {
@@ -839,8 +896,8 @@
           layer.appendChild(path(panel, planRing(plan, axes, sx, sy, plan.radius_m), {
             stroke: PLAN_RADIUS, 'stroke-width': 1.2, 'stroke-dasharray': '5 3', 'data-radius': plan.radius_m,
           }));
-          plan.rings.forEach(function (ring) {
-            layer.appendChild(path(panel, planRing(plan, axes, ring[0], ring[1], ring[3]), {
+          plan.rings.forEach(function (ring, i) {
+            layer.appendChild(path(panel, rings[i], {
               stroke: PLAN_RING, 'stroke-width': 0.9, 'stroke-dasharray': '2 2', 'data-ring': ring[2],
               'data-distance': ring[3],
             }));
@@ -887,11 +944,6 @@
           });
         },
       }],
-      key: LINEAMENT_KEY.concat([
-        { kind: 'line', colour: PLAN_LINE, width: 2, label: 'Profiling line' },
-        { kind: 'marker', colour: '#FFFFFF', edge: PLAN_LINE, edgeWidth: 1.6, size: 8, label: 'Proposed sounding' },
-        { kind: 'line', colour: PLAN_RING, width: 0.9, dashes: [2, 2], label: 'Separation ring' },
-        { kind: 'line', colour: PLAN_RADIUS, width: 1.2, dashes: [5, 3], label: 'Service radius' }]),
-      bar: null,
+      key: key, bar: null,
     });
   }

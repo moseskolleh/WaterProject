@@ -4946,8 +4946,9 @@ await withPage(async (page, base, consoleErrors) => {
         sizes: sizes, title: flat(texts.join(' ')).includes(flat(captions[want.title])),
         panelTitles: name !== 'hillshadeDirections' ||
           settings.hillshade_panel_azimuths_deg.every((a, t) => texts.includes(captions['panel_' + t])),
-        /* a figure of one map carries the roads and the towns, and their credit */
-        credit: note('credit') === (images.length > 1 ? credit : credit + ' ' + C.phrase('maps.credit_basemap') + '.'),
+        /* no road, town or border runs through this window, so the elevation
+         * model is all there is to name; the card below has the others */
+        credit: note('credit') === credit,
         caveat: note('caveat') === flat(captions.figure_caveat),
         stars: svg.querySelectorAll('[data-marker="site"]').length,
         north: texts.filter((t) => t === 'N').length,
@@ -5159,7 +5160,7 @@ await withPage(async (page, base, consoleErrors) => {
         texts(map).filter((t) => /^\d+(\.\d+)? k?m$/.test(t)).length].join(),
       inside: [map, rose].map((svg) => [flat(texts(svg).join(' ')).includes(flat(captions['title_' +
         (svg === map ? 'lineaments' : 'rose')])),
-      notes(svg, 'credit') === (svg === map ? credit + ' ' + C.phrase('maps.credit_basemap') + '.' : credit),
+      notes(svg, 'credit') === credit,
       notes(svg, 'caveat') === flat(captions.figure_note + ' ' + captions.figure_caveat)].join()),
       petals, headings: [captions.rose_valleys, captions.rose_ridges].every((h) => texts(rose).includes(h)),
       rings: rose.querySelectorAll('text[data-ring]').length,
@@ -5979,10 +5980,11 @@ await withPage(async (page, base, consoleErrors) => {
         layers: Array.from(svg.querySelectorAll('image'))
           .map((image) => image.getAttribute('data-layer')).join() === (layers[name] || []).join(),
         title: flat(texts.join(' ')).includes(flat(captions['title_' + name])),
-        /* the roads and the towns are on the figures of one map, but for the
-         * plan, which is too narrow for them */
+        /* the roads, the towns and the border of two districts are on the
+         * figures of one map, but for the plan, which is too narrow for them */
         credit: note('credit') === flat(s.read.figureCredit) + (['relief', 'wetness', 'lineaments'].includes(name)
-          ? ' ' + window.GWT.core.phrase('maps.credit_basemap') + '.' : ''),
+          ? ['boundaries', 'roads'].map((source) => ' ' + window.GWT.core.phrase('maps.credit_' + source) + '.').join('')
+          : ''),
         caveat: note('caveat') === flat(lineament(name) ? captions.figure_note + ' ' + captions.figure_caveat
           : name === 'plan' ? captions.plan_note + ' ' + captions.figure_caveat : captions.figure_caveat),
         stars: svg.querySelectorAll('[data-marker="site"]').length === (layers[name] || []).length &&

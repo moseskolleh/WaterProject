@@ -6,9 +6,9 @@
    * and `size` of its own; `site`, {lon, lat, label}, drawn as the red star;
    * `home`, {name, districts}, the districts to light, as C.homeDistrict gives
    * them; `fit: 'points'` to frame the map on the points and not on the
-   * country; `key`, the entries for the points; `named: true` to write the
-   * points' names; `title`. Null for a map to be framed on points that are off
-   * the bundled ground. */
+   * country; `key`, the entries for the points, and `credits`, their sources;
+   * `named: true` to write the points' names; `title`. Null for a map to be
+   * framed on points that are off the bundled ground. */
   function siteMap(spec) {
     var every = (spec.points || []).filter(isPlaced), placed = isPlaced(spec.site) ? spec.site : null;
     var local = spec.fit === 'points' && (every.length || placed);
@@ -17,13 +17,14 @@
     /* what is on the map is keyed, and what is not is said under it */
     var points = every.filter(isOn(box)), site = placed && isOn(box)(placed) ? placed : null, notes = [];
     var off = every.filter(function (point) { return points.indexOf(point) < 0; });
+    var credits = points.length ? spec.credits || [] : [];
     if (off.length) {
       notes.push(C.phrase('maps.note_off_the_map', { names: off.map(function (point) {
         return point.label || 'site';
       }).join(', ') }));
     }
     if (local) {
-      return localMap({ box: box, title: spec.title, width: spec.width, notes: notes,
+      return localMap({ box: box, title: spec.title, width: spec.width, notes: notes, credits: credits,
         points: points, site: site, key: siteKey(site).concat(pointKeys(spec.key, points)), named: spec.named });
     }
     var home = spec.home || { name: '', districts: [] };
@@ -44,8 +45,7 @@
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title, notes: notes,
       key: key.concat(pointKeys(spec.key, points), keyForGround(box, ['district'])),
-      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
-        C.phrase('maps.credit_relief')],
+      credits: credits.concat(creditsForGround(box, ['district'], { named: true })),
     });
     var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
     map.drawGround({ reliefColour: true });
@@ -136,12 +136,11 @@
   /* The ground around a site or a survey, with everything on it named that
    * there is room for: plot_study_area_map in the Python engine. */
   function localMap(spec) {
-    var box = spec.box, points = spec.points, site = spec.site;
+    var box = spec.box, points = spec.points, site = spec.site, borders = ['chiefdom', 'district'];
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title, notes: spec.notes,
-      key: spec.key.concat(keyForGround(box, ['chiefdom', 'district'])),
-      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap'),
-        C.phrase('maps.credit_relief')],
+      key: spec.key.concat(keyForGround(box, borders)),
+      credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true })),
     });
     var map = sheet.frame, spots = points.concat(site || []).map(spotOf);
     map.drawGround({ reliefColour: true });

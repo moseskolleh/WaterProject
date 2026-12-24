@@ -41,11 +41,10 @@ import numpy as np
 
 from ._geometry import RingIndex
 from ._resources import bundled_boundaries, bundled_json, bundled_text
+from .text import phrase
 from .waterpoints import WaterPoint
 
-POPULATION_CREDIT = (
-    "Population: Statistics Sierra Leone, 2015 Population and Housing Census"
-)
+POPULATION_CREDIT = phrase("maps.credit_population")
 
 #: How far outside every chiefdom a point may fall and still be placed on the
 #: chiefdom whose ring it is nearest to, in metres.

@@ -36,7 +36,7 @@ import functools
 import io
 import math
 import textwrap
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -45,6 +45,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.font_manager import FontProperties
+from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch, Polygon, Rectangle
 from matplotlib.path import Path as MplPath
 from matplotlib.textpath import TextPath
@@ -65,6 +66,7 @@ KM_PER_DEGREE = 111.32
 #: so both engines credit it in the same words.
 ADMIN_CREDIT = phrase("maps.credit_boundaries")
 BASEMAP_CREDIT = phrase("maps.credit_basemap")
+ROADS_CREDIT = phrase("maps.credit_roads")
 RELIEF_CREDIT = phrase("maps.credit_relief")
 
 
@@ -229,15 +231,43 @@ def ground_shown(box: Box) -> bool:
     return ground_covers(box) and (box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid) >= GROUND_FROM_KM
 
 
+def drawn_in(lines: Iterable[Line], box: Box) -> bool:
+    """Whether a part of any of these lines lies inside a window.
+
+    Asked of the segments and not of the points: a straight road crosses a
+    small window with no point of its own in it.
+    """
+    x0, y0, x1, y1 = box
+    for line in lines:
+        if not _touches(line.box, box):
+            continue
+        a, b = line.points[:-1], line.points[1:]
+        low, high = np.minimum(a, b), np.maximum(a, b)
+        near = (low[:, 0] < x1) & (high[:, 0] > x0) & (low[:, 1] < y1) & (high[:, 1] > y0)
+        if not near.any():
+            continue
+        a, step = a[near], (b - a)[near]
+        # it crosses the window when the corners are not all on one side of it
+        sides = [step[:, 0] * (y - a[:, 1]) - step[:, 1] * (x - a[:, 0])
+                 for x in (x0, x1) for y in (y0, y1)]
+        if ((np.min(sides, axis=0) < 0) & (np.max(sides, axis=0) > 0)).any():
+            return True
+    return False
+
+
 def roads_shown(box: Box) -> bool:
     """Whether a map of this ground has a road on it at its scale."""
     mid = math.radians((box[1] + box[3]) / 2.0)
     drawn = detail_for((box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid))["roads"]
-    x0, y0, x1, y1 = box
-    return any(
-        ((p[:, 0] > x0) & (p[:, 0] < x1) & (p[:, 1] > y0) & (p[:, 1] < y1)).any()
-        for kind, wide in drawn.items() if wide
-        for p in (line.points for line in load_basemap().roads[kind] if _touches(line.box, box)))
+    return any(wide and drawn_in(load_basemap().roads[kind], box) for kind, wide in drawn.items())
+
+
+def _rivers_shown(detail: dict) -> Iterator[River]:
+    """The rivers a map of this detail draws: those long enough for it, and
+    the ones without a name only on a map close in."""
+    for river in load_basemap().rivers:
+        if river.length_km >= detail["shortest_river_km"] and (river.name or detail["unnamed_rivers"]):
+            yield river
 
 
 def dry_ground(lons: np.ndarray, lats: np.ndarray) -> np.ndarray:
@@ -493,13 +523,21 @@ class Key:
     marker: str = "o"
     size: float = 6.0
 
+    def handle(self) -> Line2D:
+        """A line of the key as a legend of matplotlib's own draws it, for a
+        figure that is laid out by one."""
+        return Line2D([0], [0], color=self.color, lw=self.width, label=self.label,
+                      linestyle=(0, tuple(d / self.width for d in self.dashes)) if self.dashes else "-")
+
 
 #: What each line of the ground is called in the key.
 _LINE_NAMES = {
+    "road": phrase("maps.key_road"),
     "trunk": phrase("maps.key_trunk"),
     "primary": phrase("maps.key_primary"),
     "secondary": phrase("maps.key_secondary"),
     "tertiary": phrase("maps.key_tertiary"),
+    "river": phrase("maps.key_river"),
     "border": phrase("maps.key_border"),
     "district": phrase("maps.key_district"),
     "chiefdom": phrase("maps.key_chiefdom"),
@@ -510,33 +548,71 @@ _KEY_ROW = 0.155  # inches
 _SWATCH = 17.0  # points
 
 
-def key_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district")) -> list[Key]:
-    """The lines of the ground itself, for the key: only those in the window."""
+def key_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district"), *, roads: bool = True,
+                   rivers: bool = True, plain: bool = False,
+                   own: dict[str, tuple[Line, ...]] | None = None) -> list[Key]:
+    """The lines a map of this window draws of the ground, for its key.
+
+    Asked with what the map gives :meth:`MapSheet.reference`, or with
+    ``plain`` for :meth:`MapSheet.outline`, whose roads are all of one grey
+    and which draws no river. A line is keyed where a part of it is drawn in
+    the window, and nowhere else. The shore is not: it is the edge of the sea.
+    """
     table = style_table()
     colours, lines, dashes = table["colours"], table["lines"], table["dashes"]
     mid = math.radians((box[1] + box[3]) / 2.0)
     detail = detail_for((box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid))
-    base = load_basemap()
-
-    def seen(rows: Iterable[Line]) -> bool:
-        return any(
-            _touches(row.box, box) and bool(np.any(
-                (row.points[:, 0] > box[0]) & (row.points[:, 0] < box[2])
-                & (row.points[:, 1] > box[1]) & (row.points[:, 1] < box[3])))
-            for row in rows)
-
     keys = []
-    for kind, wide in detail["roads"].items():
-        if seen(base.roads[kind]):
-            keys.append(Key(_LINE_NAMES[kind], "line", colours[kind], width=wide + 0.3))
-    if seen(line for river in base.rivers if river.name for line in river.lines):
-        keys.append(Key(phrase("maps.key_river"), "line", colours["river"],
-                        width=detail["river_width"] + 0.4))
+    if plain and roads_shown(box):
+        keys.append(Key(_LINE_NAMES["road"], "line", colours["road_plain"], width=1.3))
+    elif roads and not plain:
+        for kind, wide in detail["roads"].items():
+            if wide and drawn_in(load_basemap().roads[kind], box):
+                keys.append(Key(_LINE_NAMES[kind], "line", colours[kind], width=wide + 0.3))
+    if rivers and not plain and drawn_in(
+            (line for river in _rivers_shown(detail) for line in river.lines), box):
+        keys.append(Key(_LINE_NAMES["river"], "line", colours["river"], width=detail["river_width"] + 0.4))
     for kind in ("border", *reversed(borders)):
-        if seen(border_lines()[kind]):
+        if drawn_in((own or border_lines())[kind], box):
             keys.append(Key(_LINE_NAMES[kind], "line", colours[kind],
                             width=lines[kind] + 0.2, dashes=tuple(dashes[kind])))
     return keys
+
+
+def credits_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district"), *, named: bool = False,
+                       thematic: bool = False, relief: bool = True, plain: bool = False,
+                       own: dict[str, tuple[Line, ...]] | None = None) -> list[str]:
+    """Whose data a map of this window shows of the ground, a line to a source.
+
+    The boundaries where a border is drawn in the window, and always on a map
+    that names the districts or has the thumbnail of the country (``named``).
+    The relief unless the map has none of it (``relief``): the wash of
+    colour, or on a ``thematic`` map the shading alone, which a narrow map is
+    without. ``plain`` is for :meth:`MapSheet.outline` with the places over
+    it, which show the roads and the places and nothing else of the ground.
+    ``own`` are borders of the caller's, which are not the bundled source's.
+    """
+    mid = math.radians((box[1] + box[3]) / 2.0)
+    width_km = (box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid)
+    kinds = border_lines()
+    bordered = own is None and any(drawn_in(kinds[kind], box) for kind in ("border", *borders))
+    credits = [ADMIN_CREDIT] if named or bordered else []
+    if not plain:
+        credits.append(BASEMAP_CREDIT)
+    elif roads_shown(box) or _places_in(box):
+        credits.append(ROADS_CREDIT)
+    if relief and not plain and (not thematic or MapSheet.relief_fades(width_km)):
+        credits.append(RELIEF_CREDIT)
+    return credits
+
+
+def _places_in(box: Box) -> bool:
+    """Whether a map of this ground has a town or a village on it to name."""
+    mid = math.radians((box[1] + box[3]) / 2.0)
+    rank = detail_for((box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid))["place_rank"]
+    return any(place.rank <= rank and (place.home or place.rank <= 1)
+               and box[0] < place.lon < box[2] and box[1] < place.lat < box[3]
+               for place in load_basemap().places)
 
 
 def _key_rows(entries: Sequence[Key], room: float) -> tuple[list[list[tuple[Key, str]]], float]:
@@ -848,13 +924,8 @@ class MapSheet:
         if rivers:
             # under the sea and the wide water: a centre line stops at the shore
             wide = detail["river_width"]
-            for river in base.rivers:
-                if river.length_km < detail["shortest_river_km"]:
-                    continue
-                if river.name:
-                    self.stroke(river.lines, 4.17, colours["river"], wide)
-                elif detail["unnamed_rivers"]:
-                    self.stroke(river.lines, 4.17, colours["river"], wide * 0.6)
+            for river in _rivers_shown(detail):
+                self.stroke(river.lines, 4.17, colours["river"], wide if river.name else wide * 0.6)
         # the sea again, cut round the land, so no fill and no shading runs
         # over the shore
         self.fill(base.land, 4.2, framed=True, facecolor=carto.SEA, edgecolor="none")

@@ -236,6 +236,82 @@ async function wrongZone() {
   return out;
 }
 
+/* Runs in the page. What the keys and the sources under the maps say, at places
+ * where they said too much or too little: tests/test_cartography.py has the same
+ * places. */
+async function keysAndSources() {
+  const { charts, core: C, app } = window.GWT;
+  const keyed = (svg) => Array.from(svg.querySelectorAll('[data-key]')).map((g) => g.getAttribute('data-key'));
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  const words = (svg) => flat(Array.from(svg.querySelectorAll('text')).map((t) => t.textContent).join(' '));
+  const source = (name) => C.phrase('maps.credit_' + name);
+  const has = (svg, there, absent) => there.every((name) => words(svg).includes(source(name))) &&
+    absent.every((name) => !words(svg).includes(source(name)));
+  const lines = (list, there, absent) => there.every((name) => list.includes(name)) &&
+    absent.every((name) => !list.includes(name));
+  const at = (label, lat, lon, radiusKm) => ({ label, lat, lon, radiusKm, exact: false });
+  const study = (area) => charts.studyAreaMap({ window: area, points: [], site: null });
+  const unit = (kind, area, district) => charts.thematicMap({ kind, window: area, site: null, district });
+  const out = {}, near = study(at('Mendetown', 8.0509, -12.8034, 5)), wide = study(at('Tombay', 7.6047, -12.9065, 40));
+  out.streams = lines(keyed(near), ['River', 'Chiefdom border'], ['District border', 'Trunk road']) &&
+    lines(keyed(wide), ['Secondary road'], ['River']);
+  const aquifers = keyed(unit('aquifer', at('Balie', 8.857, -13.0922, 40), 'Port Loko'));
+  out.ground = lines(aquifers, ['Trunk road', 'Primary road', 'Secondary road', 'River', 'National border',
+    'District border', 'Unconsolidated intergranular aquifer - moderate to high productivity'], []) &&
+    !aquifers.some((name) => name.startsWith('Igneous intrusive aquifer'));
+  out.valley = ['geology', 'aquifer'].every((kind) => {
+    const names = keyed(unit(kind, at('Mattru Jong', 7.6071, -12.18, 20), 'Bonthe'));
+    return lines(names, [C.phrase('maps.key_not_mapped'), 'River'], ['Surface water']) &&
+      !names.some((name) => /water \(/i.test(name));
+  });
+
+  const survey = (spots) => charts.subsurfaceMap(Object.assign({ title: 'Aquifer protective capacity' },
+    C.protectiveCapacityMapData(spots.map(([lat, lon], i) => {
+      const peg = C.geographicToUtm(lat, lon);
+      return { label: 'VES ' + (i + 1), easting: peg.easting, northing: peg.northing, value: 0.3, kind: 'VES point' };
+    }), {})), { zone: 28 });
+  const border = survey([[9.0662, -13.2464], [9.0755, -13.2380], [9.0602, -13.2325]]);
+  const inland = survey([[8.0509, -12.8134], [8.0600, -12.8034], [8.0420, -12.7934]]);
+  out.survey = keyed(border).includes('National border') && has(border, ['boundaries', 'basemap', 'relief'], []) &&
+    !keyed(inland).includes('National border') && has(inland, ['basemap', 'relief'], ['boundaries']);
+
+  /* a made-up surface on real ground: the border of two districts, a road and
+   * a village */
+  const n = 120, step = 1 / 3600, z = new Float64Array(n * n);
+  const lons = Float64Array.from({ length: n }, (_, k) => -11.95 + k * step);
+  const lats = Float64Array.from({ length: n }, (_, k) => 8.735 + k * step);
+  z.forEach((_, k) => { z[k] = 100 + 0.05 * (k % n) + 6 * Math.sin(Math.floor(k / n) / 19) * Math.cos((k % n) / 23); });
+  const grid = { lons, lats, z, rows: n, cols: n, shown: [2, 118, 2, 118], assumedSea: null,
+    sourceId: 'copernicus_glo30', seaClean: true, label: 'a generated window' };
+  const analysis = C.analyseTerrain(grid, null, null, 'float64', grid.shown);
+  const relief = charts.terrainRelief(C.terrainDisplayLayers(analysis, grid, 1024), { summary: analysis.summary,
+    parts: analysis.parts, captions: C.terrainCaptions(analysis, null, 'Testville'), figureCredit: 'Elevation: a test.' });
+  out.terrain = lines(keyed(relief), [C.phrase('maps.key_contour', { interval: analysis.summary.contour_interval }),
+    'Drainage line', 'Road', 'District border'], ['River']) &&
+    has(relief, ['boundaries', 'roads'], ['basemap', 'relief']);
+
+  const drawn = {}, here = app.siteLatLon();
+  const rows = Array.from({ length: 60 }, (_, i) => ({ status_clean: 'Functional',
+    lat_deg: here.lat + 0.004 * Math.sin(i), lon_deg: here.lon + 0.004 * Math.cos(i) }));
+  app.derived.waterPoints = C.parseWpdxRecords(rows, []);
+  for (const name of ['site', 'waterpoints', 'coverage']) {
+    await app.goto(name);
+    for (let i = 0; i < 100 && !document.querySelector('#page-host svg.sheet-paper'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    drawn[name] = Array.from(document.querySelectorAll('#page-host svg.sheet-paper'));
+  }
+  app.derived.waterPoints = null;
+  const marked = drawn.site.filter((svg) => svg.querySelector('[data-marker="water point"]'));
+  const without = drawn.site.filter((svg) => !marked.includes(svg));
+  out.water = marked.length === 1 && has(marked[0], ['water_points'], ['population']) && without.length > 0 &&
+    without.every((svg) => has(svg, [], ['water_points'])) &&
+    drawn.waterpoints.length === 1 && has(drawn.waterpoints[0], ['water_points'], ['population']) &&
+    drawn.coverage.length === 1 && has(drawn.coverage[0], ['water_points', 'population', 'boundaries'], ['relief']) &&
+    lines(keyed(drawn.coverage[0]), ['National border', 'District border'], ['Trunk road', 'River']);
+  return out;
+}
+
 /* Runs in the page. The colours at places the old maps had wrong, as they come
  * out of the PNG a report prints. */
 async function places() {
@@ -347,6 +423,14 @@ await withPage(async (page, base, consoleErrors) => {
     String(away.page) === '1,3', String(away.page));
   check('the report has the location map and the sentence, and no map of the ground round the site',
     String(away.report) === 'true,true,false,false,false', String(away.report));
+
+  const said = await page.evaluate(keysAndSources);
+  check('a stream without a name is keyed where one is drawn, and no river where none is', said.streams);
+  check('the maps of the ground key their roads, rivers and borders, and no aquifer that is off the shore', said.ground);
+  check('a valley the source layers call water is land they do not map, with its river', said.valley);
+  check('a survey map names the source of a border on it, and of the relief', said.survey);
+  check('a terrain figure keys its contours, streams, roads and borders, and names their sources', said.terrain);
+  check('the maps of water points and of coverage name the sources of their figures', said.water, JSON.stringify(said));
 
   /* the page itself: the first map a visitor sees carries the relief */
   await page.evaluate(() => { window.GWT.app.goto('site'); });

@@ -64,6 +64,7 @@
     });
     return localMap({
       box: box, width: spec.width, points: points, site: site, named: true,
+      credits: kinds.indexOf('water point') < 0 ? [] : [C.phrase('maps.credit_water_points')],
       title: 'Study area - ' + window_.label + (window_.exact ? '' : ' (no site position recorded)'),
       key: siteKey(site).concat(kinds.map(function (kind) {
         var look = pointLook({ kind: kind });

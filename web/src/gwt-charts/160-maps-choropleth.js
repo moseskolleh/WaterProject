@@ -3,8 +3,8 @@
 
   /* One colour for each area. `spec`: `features`; `value` and `name`, each a
    * function of a feature; `classes`, a fixed scale, the table the Python
-   * engine reads too; `borders`, those drawn over the colours; `title` and
-   * `legendTitle`.
+   * engine reads too; `borders`, those drawn over the colours; `credits`, the
+   * sources of the figures; `title` and `legendTitle`.
    *
    * The scale is fixed because it used to be five classes worked out from
    * whatever was on the map: the same chiefdom changed colour between the
@@ -13,13 +13,14 @@
    * so that the darkest areas read as the worst case there is and not as the
    * top of what this map happens to span. */
   function choropleth(spec) {
-    var features = spec.features || [];
+    var features = spec.features || [], box = boxAround(features);
+    var borders = spec.borders || ['chiefdom', 'district'];
     var sheet = mapSheet({
-      box: boxAround(features), width: spec.width, title: spec.title, keyTitle: spec.legendTitle,
+      box: box, width: spec.width, title: spec.title, keyTitle: spec.legendTitle,
       key: spec.classes.map(function (band) {
         return { label: band.label, kind: 'area', colour: band.colour };
-      }),
-      credits: [C.phrase('maps.credit_boundaries'), C.phrase('maps.credit_basemap')],
+      }).concat(keyForGround(box, borders, { roads: false, rivers: false })),
+      credits: (spec.credits || []).concat(creditsForGround(box, borders, { named: true, relief: false })),
     });
     var map = sheet.frame;
     map.drawGround();
@@ -30,8 +31,7 @@
        * otherwise leave a hairline of paper between them */
       map.area(feature.geometry, { fill: colour, stroke: colour, 'stroke-width': 0.3, 'aria-label': said }, said);
     });
-    map.reference({ thematic: true, relief: 0, roads: false, rivers: false,
-      borders: spec.borders || ['chiefdom', 'district'] });
+    map.reference({ thematic: true, relief: 0, roads: false, rivers: false, borders: borders });
     map.scaleAndNorth();
     map.districtNames();
     map.places({ rank: 1, most: 12 });

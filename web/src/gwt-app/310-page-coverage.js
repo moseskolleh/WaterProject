@@ -121,6 +121,7 @@
     }
 
     var stats = C.coverageStats(rows);
+    var sources = [C.phrase('maps.credit_water_points'), C.phrase('maps.credit_population')];
     nodes.push(card('Headline', [
       S.statRow([
         S.stat('Areas', String(stats.n_areas)),
@@ -140,9 +141,10 @@
         /* the chiefdoms of one district are one colour in the district view,
          * and a border between them would say that something changes there */
         borders: level === 'district' ? ['district'] : ['chiefdom', 'district'],
+        credits: sources,
       }), title, { filename: 'coverage_' + level }),
       el('p.muted', projection.note),
-      el('p.muted', C.POPULATION_CREDIT + ' ' + C.WPDX_CREDIT),
+      el('p.muted', sources.join('. ') + '.'),
     ]));
 
     /* the census figures, not the projected ones: planningCard projects them

@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
+from groundwater.geo import geographic_to_utm  # noqa: E402
 from groundwater.mapping import cartography as carto  # noqa: E402
 from groundwater.mapping.regional import (  # noqa: E402
     _home_district,
@@ -45,6 +46,12 @@ def _written(fig) -> set[str]:
     """Each piece of type on a map, its lines joined, and the figure closed."""
     plt.close(fig)
     return {" ".join(t.get_text().split()) for t in fig.findobj(match=matplotlib.text.Text)}
+
+
+def _site(lat: float, lon: float, name: str, district: str = "") -> SiteMetadata:
+    utm = geographic_to_utm(lat, lon)
+    return SiteMetadata(community=name, easting=utm.easting, northing=utm.northing, utm_zone=utm.zone,
+                        district=district)
 
 
 def test_the_caveat_describes_the_window_that_was_drawn():
@@ -207,6 +214,97 @@ def test_a_point_off_the_map_is_not_in_its_key():
         SiteMetadata(community="Bo", easting=197800, northing=881200, utm_zone=29), radius_km=5.0,
         points=[{"lat": 7.97, "lon": -11.74, "kind": "borehole"}, {"lat": 8.5, "lon": -11.74, "kind": "water point"}]))
     assert "Borehole" in near and "Water point" not in near
+
+
+def test_a_line_is_on_a_map_where_a_part_of_it_crosses_the_window():
+    """Only the points of a line were asked for, and a straight road or a
+    river crosses a small window with none of its points in it."""
+    from groundwater.mapping.basemap import Line, drawn_in
+
+    box = (0.0, 0.0, 1.0, 1.0)
+    for ends, on in ((((-1, 0.5), (2, 0.5)), True), (((0.5, 0.5), (0.6, 0.6)), True), (((-1, 1), (2, 1)), False),
+                     (((-0.5, 0.2), (0.2, -0.5)), False), (((-0.5, 0.8), (0.4, 1.6)), False)):
+        assert drawn_in([Line.of(np.array(ends, dtype=float))], box) is on, ends
+
+
+def test_a_key_has_every_line_on_the_map_and_no_other():
+    """A river was keyed by its name, so the unnamed streams of a close map
+    had no entry, and a wide one keyed a river too short to be on it. The
+    ground's maps drew the roads, the rivers and the borders with no entry
+    at all."""
+    near = _written(plot_study_area_map(_site(8.0509, -12.8034, "Mendetown"), radius_km=5.0))
+    assert {"River", "Chiefdom border"} <= near and not {"District border", "Trunk road"} & near
+    wide = _written(plot_study_area_map(_site(7.6047, -12.9065, "Tombay"), radius_km=40.0))
+    assert "Secondary road" in wide and "River" not in wide
+
+    ground = {"Trunk road", "Primary road", "Secondary road", "River", "National border", "District border"}
+    aquifers = _written(plot_hydrogeology_map(_site(8.857, -13.0922, "Balie", "Port Loko"), radius_km=40.0))
+    assert ground | {"Unconsolidated intergranular aquifer - moderate to high productivity"} <= aquifers
+    # off the shore of this window, and in the country only beyond it
+    assert not any(text.startswith("Igneous intrusive aquifer") for text in aquifers)
+
+
+def test_water_of_the_ground_layers_is_not_a_rock_on_the_maps():
+    """Mattru Jong stands on a wide valley that both layers draw as water:
+    its map had a lake there, over the river Jong and dry land alike."""
+    site = _site(7.6071, -12.18, "Mattru Jong", "Bonthe")
+    for draw in (plot_geological_map, plot_hydrogeology_map):
+        text = _written(draw(site, radius_km=20.0))
+        assert not any("water (" in t.lower() or t == "Surface water" for t in text), draw
+        assert {phrase("maps.key_not_mapped"), "River"} <= text, draw
+
+
+def test_a_credit_names_the_data_in_the_picture_and_no_other():
+    """The national border on a survey map, the borders on the terrain
+    figures and the colours of the relief had no source named under them."""
+    from groundwater.mapping.basemap import (
+        ADMIN_CREDIT,
+        BASEMAP_CREDIT,
+        RELIEF_CREDIT,
+        ROADS_CREDIT,
+        credits_for_ground,
+        window_box,
+    )
+    from groundwater.mapping.maps import MapPoint, site_location_map
+
+    border, inland = window_box(-13.2388, 9.0662, 1.2), window_box(-12.8034, 8.0509, 1.0)
+    assert credits_for_ground(border, ()) == [ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT]
+    assert credits_for_ground(inland, ()) == [BASEMAP_CREDIT, RELIEF_CREDIT]
+    # over a surface of its own a figure has the roads and the places alone
+    assert credits_for_ground(window_box(-11.95, 8.78, 4.0), ("district",), plain=True) == [ADMIN_CREDIT, ROADS_CREDIT]
+    assert credits_for_ground(window_box(-12.81, 8.025, 0.8), ("district",), plain=True) == []
+
+    points = [geographic_to_utm(lat, lon) for lat, lon in ((9.0662, -13.2464), (9.0755, -13.2380), (9.0602, -13.2325))]
+    survey = _written(site_location_map(
+        [MapPoint(f"VES {i}", p.easting, p.northing) for i, p in enumerate(points, 1)], zone=28))
+    assert any(ADMIN_CREDIT in t and RELIEF_CREDIT in t for t in survey) and "National border" in survey
+
+
+def test_the_tinted_study_area_explains_its_tints_and_says_where_their_names_come_from():
+    """The names are the 1:600,000 map's and only the 1:5,000,000 one was
+    credited, and the land it maps nothing for was white, with no entry."""
+    from groundwater.mapping.regional import GEOLOGY_CREDIT, LITHOLOGY_CREDIT
+
+    text = _written(plot_study_area_map(_site(8.365, -13.010, "Rokel", "Western Area Rural"), radius_km=10.0,
+                                        show_geology=True))
+    assert "Bullom Group (Q, Tb; USGS Qe)" in text and phrase("maps.key_not_mapped") in text
+    whole = " ".join(text)
+    assert GEOLOGY_CREDIT in whole and LITHOLOGY_CREDIT in whole and phrase("maps.note_not_mapped") in whole
+
+
+def test_a_map_of_water_points_names_their_source():
+    """Saved from the page, the map left the page's credit line behind."""
+    from groundwater.coverage import POPULATION_CREDIT
+    from groundwater.mapping.regional import plot_coverage_choropleth
+    from groundwater.waterpoints import WPDX_CREDIT
+
+    site = _site(7.96, -11.74, "Bo")
+    marked = " ".join(_written(plot_study_area_map(
+        site, radius_km=5.0, points=[{"lat": 7.97, "lon": -11.74, "kind": "water point"}])))
+    assert WPDX_CREDIT in marked
+    assert WPDX_CREDIT not in " ".join(_written(plot_study_area_map(site, radius_km=5.0)))
+    coverage = " ".join(_written(plot_coverage_choropleth({"Kakua": 400.0})))
+    assert WPDX_CREDIT in coverage and POPULATION_CREDIT in coverage
 
 
 def test_graticule_ticks_stay_inside_the_frame():

@@ -29,7 +29,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -41,6 +41,7 @@ from .._resources import bundled_boundaries, bundled_json, bundled_text
 from ..config import HouseStyle
 from ..coverage import (
     CHIEFDOM_EDGE_TOLERANCE_M,
+    POPULATION_CREDIT,
     _ring_distances_m,
     load_service_classes,
     nearest_chiefdom_index,
@@ -49,16 +50,16 @@ from ..coverage import (
 from ..models import SiteMetadata
 from ..plotting import figure_context
 from ..text import phrase
+from ..waterpoints import WPDX_CREDIT
 from . import cartography as carto
 from .basemap import (
     ADMIN_CREDIT,
-    BASEMAP_CREDIT,
-    RELIEF_CREDIT,
     Box,
     Key,
     Line,
     MapSheet,
     country_box,
+    credits_for_ground,
     cut_path,
     in_box,
     key_for_ground,
@@ -662,7 +663,7 @@ def _local_box(window: AreaWindow) -> Box:
 
 
 def _ring_meets_country(ring: np.ndarray, country: list[np.ndarray],
-                        holes: tuple = ()) -> bool:
+                        holes: tuple = (), box: Box | None = None) -> bool:
     """Does this unit polygon cover any ground inside Sierra Leone?
 
     The bundled layers are clipped to a rectangle, not to the border, so
@@ -678,24 +679,50 @@ def _ring_meets_country(ring: np.ndarray, country: list[np.ndarray],
     outlines cross without either carrying a vertex inside the other,
     which no polygon pair in these layers does. A border vertex in one of
     the unit's ``holes`` is not inside the unit - some other unit covers
-    that ground - which is how the browser's ``meetsOutline`` reads it.
+    that ground - which is how the browser's ``unitShows`` reads it.
+
+    With a ``box`` it is asked of the ground inside that window alone, of
+    which the corners of the window and the places where an outline leaves
+    it are points too. A unit that is in the window out at sea or across the
+    border, and in the country somewhere else, is not on that map.
     """
-    extent = (ring[:, 0].min(), ring[:, 1].min(),
-              ring[:, 0].max(), ring[:, 1].max())
-    unit_path = MplPath(ring)
-    for border in country:
-        if (border[:, 0].max() < extent[0] or border[:, 0].min() > extent[2]
-                or border[:, 1].max() < extent[1]
-                or border[:, 1].min() > extent[3]):
+    rings = (ring, *holes)
+    if _covered(country, _outline_in(rings, box)).any() or _covered(rings, _outline_in(country, box)).any():
+        return True
+    if box is None:
+        return False
+    corners = np.array([(x, y) for x in (box[0], box[2]) for y in (box[1], box[3])])
+    return bool((_covered(country, corners) & _covered(rings, corners)).any())
+
+
+def _outline_in(rings: Iterable[np.ndarray], box: Box | None) -> np.ndarray:
+    """The points of some outlines in a window, and those where they leave it."""
+    points = [np.empty((0, 2))]
+    for ring in rings:
+        if box is None:
+            points.append(ring)
             continue
-        if MplPath(border).contains_points(ring).any():
-            return True
-        inside = unit_path.contains_points(border)
-        for hole in holes:
-            inside &= ~MplPath(hole).contains_points(border)
-        if inside.any():
-            return True
-    return False
+        points.append(ring[(ring[:, 0] > box[0]) & (ring[:, 0] < box[2])
+                           & (ring[:, 1] > box[1]) & (ring[:, 1] < box[3])])
+        for axis, limit in ((0, box[0]), (1, box[1]), (0, box[2]), (1, box[3])):
+            crosses = (ring[:-1, axis] < limit) != (ring[1:, axis] < limit)
+            start, end = ring[:-1][crosses], ring[1:][crosses]
+            share = (limit - start[:, axis]) / (end[:, axis] - start[:, axis])
+            at, other = start + share[:, None] * (end - start), 1 - axis
+            points.append(at[(at[:, other] > box[other]) & (at[:, other] < box[other + 2])])
+    return np.vstack(points)
+
+
+def _covered(rings: Iterable[np.ndarray], points: np.ndarray) -> np.ndarray:
+    """Which of the points lie in these outlines, one inside another being a hole in it."""
+    on = np.zeros(len(points), dtype=bool)
+    if len(points):
+        west, south, east, north = *points.min(axis=0), *points.max(axis=0)
+        for ring in rings:
+            if (ring[:, 0].max() >= west and ring[:, 0].min() <= east
+                    and ring[:, 1].max() >= south and ring[:, 1].min() <= north):
+                on ^= MplPath(ring).contains_points(points)
+    return on
 
 
 def _unmapped_land_in_view(
@@ -738,25 +765,49 @@ def _unmapped_land_in_view(
     return True
 
 
-def _rock_key(unit: GeologyUnit, district: str | None, name_lithology: bool,
-              label_with_code: bool) -> tuple[str, str]:
-    """What the key calls a unit, and what the figure says about that name.
-
-    What the rock is, where the crosswalk knows; the source's own wording
-    where it does not, because a guess in a key is worse than a coarse truth.
-    Scoped by where the polygon is, not by the site's district.
-    """
-    rock = (lithology_for(unit.glg, _unit_district(unit) or district)
-            if name_lithology else None)
-    if rock is not None:
-        return rock.legend_label(unit.unit, unit.glg), rock.provenance_note(unit.unit) or ""
-    return (f"{unit.unit} ({unit.glg})" if label_with_code and unit.glg else unit.unit), ""
-
-
 def _units_in_view(units: list[GeologyUnit], outline: AdminArea, box: Box) -> list[GeologyUnit]:
-    return [unit for unit in units
+    """The units that cover ground of the country inside a window. What the
+    layers call water is no unit: left out, it shows as land they do not map,
+    with the real river on it."""
+    return [unit for unit in _without_water(units)
             if _ring_in_box(unit.ring, box)
-            and _ring_meets_country(unit.ring, outline.rings, unit.holes)]
+            and _ring_meets_country(unit.ring, outline.rings, unit.holes, box)]
+
+
+def _unit_keys(units: list[GeologyUnit], outline: AdminArea, box: Box, district: str | None,
+               credit: str, *, name_lithology: bool = True, label_with_code: bool = True,
+               source_colours: bool = False) -> tuple[list[Key], list[str], list[str]]:
+    """The key of the units in a window, the notes it needs and its credits.
+
+    A unit is called what the rock is, where the crosswalk knows; by the
+    source's own wording where it does not, because a guess in a key is worse
+    than a coarse truth. The crosswalk is scoped by where the polygon is, not
+    by the site's ``district``. The youngest comes first and the basement
+    last, and then the land the source draws nothing for, named rather than
+    left as an unexplained tint.
+    """
+    keys: dict[str, tuple[tuple[int, str], Key]] = {}
+    notes: list[str] = []
+    named = False
+    for unit in units:
+        rock = lithology_for(unit.glg, _unit_district(unit) or district) if name_lithology else None
+        label = f"{unit.unit} ({unit.glg})" if label_with_code and unit.glg else unit.unit
+        if rock is not None:
+            named = True
+            label, note = rock.legend_label(unit.unit, unit.glg), rock.provenance_note(unit.unit)
+            if note and note not in notes:
+                notes.append(note)
+        era = _ERA_ORDER.index(unit.era) if unit.era in _ERA_ORDER else 99
+        keys.setdefault(label, ((era, unit.glg), Key(
+            label, "area", carto.geology_colour(unit.glg, unit.color, source_colours))))
+    if _unmapped_land_in_view(outline, units, box):
+        gap = phrase("maps.key_not_mapped")
+        keys[gap] = ((100, "~"), Key(gap, "area", carto.NOT_MAPPED))
+        notes.append(phrase("maps.note_not_mapped"))
+    credits = [credit] if keys else []
+    if named:
+        credits.append(LITHOLOGY_CREDIT)
+    return [key for _, key in sorted(keys.values(), key=lambda row: row[0])], notes, credits
 
 
 def _plot_units_map(
@@ -791,22 +842,9 @@ def _plot_units_map(
     # None, not "": an unknown district is not the interior, and the
     # crosswalk treats the two differently
     district = (site.district if site is not None else "") or None
-
-    keys: dict[str, tuple[tuple[int, str], Key]] = {}
-    notes: list[str] = []
-    for unit in in_view:
-        label, note = _rock_key(unit, district, name_lithology, label_with_code)
-        if note and note not in notes:
-            notes.append(note)
-        era = _ERA_ORDER.index(unit.era) if unit.era in _ERA_ORDER else 99
-        keys.setdefault(label, ((era, unit.glg), Key(
-            label, "area", carto.geology_colour(unit.glg, unit.color, prefer_source_colours))))
-    # ground the source draws nothing for, named in the key rather than left
-    # as an unexplained tint
-    if _unmapped_land_in_view(outline, in_view, box):
-        gap = phrase("maps.key_not_mapped")
-        keys[gap] = ((100, "~"), Key(gap, "area", carto.NOT_MAPPED))
-        notes.append(phrase("maps.note_not_mapped"))
+    keys, notes, credits = _unit_keys(
+        in_view, outline, box, district, credit, name_lithology=name_lithology,
+        label_with_code=label_with_code, source_colours=prefer_source_colours)
     # the Rokel River Group belt sits inside the USGS Precambrian polygon,
     # which the 1:5M map does not separate from the granite around it; the
     # aquifer map beside this one shows the belt as fracture flow in indurated
@@ -827,11 +865,13 @@ def _plot_units_map(
     # something that is not on it
     caveat = _scale_caveat(window.radius_km if window is not None else None,
                            source_scale, publisher_note)
-    if caveat:
+    if keys and caveat:
         notes.append(caveat)
-    credits = [credit]
-    if name_lithology and any(lithology_for(u.glg, district) is not None for u in in_view):
-        credits.append(LITHOLOGY_CREDIT)
+    elif window is not None and not keys:
+        # none of the country is in the window, and no unit is on the map
+        from ..ingestion.checks import outside_country_sentence
+
+        notes.append(outside_country_sentence(window.lat, window.lon))
     if title is None:
         if window is not None:
             title = f"Local {scope_word.lower()} setting - {window.label}"
@@ -842,11 +882,12 @@ def _plot_units_map(
         else:
             title = f"{scope_word} map of Sierra Leone"
 
+    own = _own_lines(admin_path)
     with figure_context(style):
         sheet = MapSheet(
-            box, style, title=title, notes=notes, key_title=legend_title,
-            credits=[*credits, ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT],
-            key=[key for _, key in sorted(keys.values(), key=lambda row: row[0])],
+            box, style, title=title, notes=notes, key_title=legend_title if keys else "",
+            credits=[*credits, *credits_for_ground(box, ("district",), named=True, thematic=True, own=own)],
+            key=[*keys, *key_for_ground(box, ("district",), own=own)],
         )
         sheet.ground(land=carto.NOT_MAPPED)
         for unit in in_view:
@@ -856,7 +897,7 @@ def _plot_units_map(
                 edgecolor=carto.LINES["contact"].color,
                 lw=carto.LINES["contact"].width, zorder=2,
             ))
-        sheet.reference(thematic=True, borders=("district",), own=_own_lines(admin_path))
+        sheet.reference(thematic=True, borders=("district",), own=own)
         spots = _mark_sites(sheet, site)
         if window is not None:
             sheet.inset(spots)
@@ -941,17 +982,18 @@ def plot_portfolio_map(
     colours = {p.get("status", "other"): STATUS_COLORS.get(p.get("status", "other"),
                                                            STATUS_COLORS["other"])
                for p in points}
+    own = _own_lines(admin_path)
     with figure_context(style):
         sheet = MapSheet(
             box, style, title=title,
-            credits=(ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT),
+            credits=credits_for_ground(box, ("district",), named=True, own=own),
             notes=[phrase("maps.note_off_the_map", names=", ".join(off))] if off else (),
             key=[*(Key(STATUS_LABELS.get(status, status), "point", colour, edge="#FFFFFF",
                        size=7.0) for status, colour in colours.items()),
-                 *key_for_ground(box, ("district",))],
+                 *key_for_ground(box, ("district",), own=own)],
         )
         sheet.ground(relief_colour=True)
-        sheet.reference(borders=("district",), own=_own_lines(admin_path))
+        sheet.reference(borders=("district",), own=own)
         spots = []
         for point in points:
             lon, lat = point["lon"], point["lat"]
@@ -1004,21 +1046,22 @@ def plot_admin_map(
     elif site is not None:
         star = [Key(phrase("maps.key_no_position"), "point", "#FFFFFF", edge="#8A8A8A",
                     marker="*", size=8.0)]
+    own = _own_lines(admin_path)
     with figure_context(style):
         sheet = MapSheet(
             box, style, title=title, notes=notes,
-            credits=(ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT),
+            credits=credits_for_ground(box, ("district",), named=True, own=own),
             key=[
                 *star,
                 *([Key(f"{home_name} District" if len(lit) == 1 else home_name, "area",
                        style_colour("home"), edge=style_colour("district"))] if lit else []),
-                *key_for_ground(box, ("district",)),
+                *key_for_ground(box, ("district",), own=own),
             ],
         )
         sheet.ground(relief_colour=True)
         for area in lit:
             sheet.polygon(area.rings, 2, facecolor=style_colour("home"), alpha=0.62, lw=0)
-        sheet.reference(borders=("district",), own=_own_lines(admin_path))
+        sheet.reference(borders=("district",), own=own)
         spots = _mark_sites(sheet, site)
         sheet.scale_and_north(spots)
         _name_sites(sheet, site)
@@ -1091,6 +1134,7 @@ def plot_coverage_choropleth(
     legend_label: str = "People per functional water point",
     credit: str = ADMIN_CREDIT,
     group_labels: dict[str, str] | None = None,
+    data_credits: Sequence[str] = (WPDX_CREDIT, POPULATION_CREDIT),
 ):
     """Choropleth of unmet water need, one colour per chiefdom polygon.
 
@@ -1101,6 +1145,8 @@ def plot_coverage_choropleth(
     ``group_labels`` mapping each chiefdom to its district, so no chiefdom
     border is drawn through a district of one colour; for the chiefdom view,
     omit ``group_labels``. The title says which of the two it is.
+    ``data_credits`` are the sources of the figures the colours stand for:
+    a map saved from the page leaves the page's own credits behind.
     """
     style = style or HouseStyle()
     title = title or f"Water coverage gap by {'district' if group_labels else 'chiefdom'}"
@@ -1111,14 +1157,18 @@ def plot_coverage_choropleth(
     # and dark beside a worst case of 1,200, and no key said what a colour
     # meant. The bands and their colours come from the table both engines read.
     classes = load_service_classes()
+    box, own = country_box(), _own_lines(admin_path)
+    borders = ("district",) if group_labels else ("chiefdom", "district")
     with figure_context(style):
         # Every class is a key, including the two that are not on the ramp, so
         # a reader can tell the darkest areas are the worst case rather than
         # the top of whatever range this particular map happened to span.
         sheet = MapSheet(
-            country_box(), style, title=title, key_title=legend_label,
-            credits=(credit, BASEMAP_CREDIT),
-            key=[Key(c.label, "area", c.colour) for c in classes],
+            box, style, title=title, key_title=legend_label,
+            credits=list(dict.fromkeys([
+                *data_credits, credit, *credits_for_ground(box, borders, named=True, relief=False, own=own)])),
+            key=[*(Key(c.label, "area", c.colour) for c in classes),
+                 *key_for_ground(box, borders, roads=False, rivers=False, own=own)],
         )
         sheet.ground()
         for area in areas:
@@ -1126,11 +1176,7 @@ def plot_coverage_choropleth(
             # an edge in the fill's own colour: two fills that share a border
             # otherwise leave a hairline of paper between them
             sheet.polygon(area.rings, 2, area.holes, facecolor=face, edgecolor=face, lw=0.3)
-        sheet.reference(
-            thematic=True, relief=0.0, roads=False, rivers=False,
-            borders=("district",) if group_labels else ("chiefdom", "district"),
-            own=_own_lines(admin_path),
-        )
+        sheet.reference(thematic=True, relief=0.0, roads=False, rivers=False, borders=borders, own=own)
         sheet.scale_and_north()
         sheet.district_names()
         sheet.places(rank=1, most=12)
@@ -1249,29 +1295,33 @@ def plot_study_area_map(
         marker, colour, _ = marker_style(kind)
         keys.append(Key(kind, "point", colour, edge="#FFFFFF", marker=marker,
                         size={"*": 9.0, ".": 9.0}.get(marker, 6.5)))
-    keys += key_for_ground(box, ("chiefdom", "district"))
+    own = _own_lines(admin_path)
+    keys += key_for_ground(box, own=own)
     notes: list[str] = []
-    credits = [ADMIN_CREDIT, BASEMAP_CREDIT, RELIEF_CREDIT]
+    credits: list[str] = []
     units: list[GeologyUnit] = []
     if show_geology:
         outline, _ = load_admin(admin_path)
         units = _units_in_view(load_geology(geology_path), outline, box)
-        credits.insert(0, GEOLOGY_CREDIT)
-        notes.append(_scale_caveat(window.radius_km, _USGS_SOURCE_SCALE))
-        district = (site.district if site is not None else "") or None
-        tints = {_rock_key(unit, district, True, True)[0]: unit for unit in reversed(units)}
-        keys += [Key(label, "area", carto.geology_colour(unit.glg, unit.color))
-                 for label, unit in sorted(tints.items())]
+        rocks, notes, credits = _unit_keys(
+            units, outline, box, (site.district if site is not None else "") or None, GEOLOGY_CREDIT)
+        keys += rocks
+        if rocks:
+            notes.append(_scale_caveat(window.radius_km, _USGS_SOURCE_SCALE))
+    if any(p.get("kind") == "water point" for p in placed):
+        credits.append(WPDX_CREDIT)
+    credits += credits_for_ground(box, named=True, thematic=show_geology, own=own)
 
     with figure_context(style):
         sheet = MapSheet(box, style, title=title, credits=credits, notes=notes, key=keys)
-        sheet.ground(relief_colour=not show_geology)
+        sheet.ground(relief_colour=not show_geology, land=carto.NOT_MAPPED if show_geology else carto.LAND)
         for unit in units:
             sheet.lay(_unit_patch(
                 unit, facecolor=carto.geology_colour(unit.glg, unit.color),
                 edgecolor="none", alpha=0.75, zorder=2))
-        # the chiefdom borders are the ones a community is found by
-        sheet.reference(own=_own_lines(admin_path))
+        # the chiefdom borders are the ones a community is found by; the
+        # rocks end at the border, and so does the tint of land without one
+        sheet.reference(thematic=show_geology, own=own)
         spots = _mark_sites(sheet, site) if starred else []
         _plot_area_points(sheet, placed, style)
         spots += [(p["lon"], p["lat"]) for p in placed]
