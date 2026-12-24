@@ -31,7 +31,10 @@ Results (plain state, written by a page or by the recompute on load)
     the Depth Spine and what they signed there, by borehole:
     ``groundwater.depth_spine.kept``, which also keeps ``_spine_taken``, the
     mark of the workspace's last act, and ``hole_in_hand``, the borehole the
-    static level and the overburden typed are for), the map paths (``map_paths``,
+    static level and the overburden typed are for, ``site_hole``, the one the
+    sidebar's site details are of, and ``asset_hole``, the one
+    ``asset_record`` and ``issued_documents`` are of; ``asset_draft`` is
+    that record while nothing is recorded on it), the map paths (``map_paths``,
     ``subsurface_paths``, ``section_path``, ``pseudosection_path``,
     ``profile_path``, ``topo_path``, ``traverse``, ``geolibre_path``,
     ``geolibre_area``, ``geolibre_layers``; the Portfolio page's own
@@ -81,15 +84,18 @@ Project inputs (saved in the project file)
     ``proc_variations`` and ``proc_contract_decision``, the price signed for
     it, saved under ``procurement``; ``proc_contract_bill``, the bill it was
     awarded on, is text and is saved by its prefix; a load clears the outgoing
-    project's with every other ``proc_`` key). A save also writes
+    project's with every other ``proc_`` key; ``proc_variation_rows``, the rows
+    the table of the orders started from, is not saved). A save also writes
     the works record ``shared.current_works`` makes of the project, under
     ``works``, for the Portfolio page's contractor scorecards; it is worked
     out again at every save and not kept in the session.
 
 Invalidation markers
-    ``pump_source_sig``, ``cost_design_sig``, ``wiz_prefill_sig`` and
+    ``cost_design_sig``, ``wiz_prefill_sig`` and
     ``design_swl_prefilled`` remember what an input was last set from, so a
-    new source clears inputs typed for the old one. ``project_just_loaded``
+    new source clears inputs typed for the old one; ``pump_test_in_hand``
+    names the pumping test the discharges typed are of, and
+    ``pump_discharges`` holds those typed for others. ``project_just_loaded``
     marks the run a project file was applied in (the loaded inputs are not
     cleared on it) and ``_wiz_load_grace`` does the same for the guided
     start's costing step, which may be reached many runs later.
@@ -119,7 +125,9 @@ Files of a loaded project
     ``_project_files``: the upload roles ("log", "pump", "wq", "ves") whose
     file came with the project last loaded. The page that reads one opens it
     without an upload (``shared.choose_input``), until a file is uploaded, a
-    sample picked or the file removed there.
+    sample picked or the file removed there. A file that cannot be read never
+    becomes a ``src_`` entry, and one that is removed takes with it what was
+    read from it (``shared._READ_FROM``).
 
 Carried widget values
     ``carried(key)`` below says which widget values survive while their

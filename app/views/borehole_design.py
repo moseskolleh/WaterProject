@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from groundwater.depth_spine.kept import same_place
 from groundwater.design import draw_borehole_design
 from groundwater.reporting.completion import (
     build_completion_report,
@@ -127,6 +128,9 @@ def render() -> None:
     log = parse_source("log", path)[0] if path is not None else None
     if log is not None:
         take_log(log)
+        if not same_place(st.session_state, log):
+            # the sidebar is drawn already, with the last hole's site details
+            st.rerun()
     # The box shows the level the design uses: the test's, unless the analyst
     # typed another. It was prefilled only when the widget had never run, so
     # opening the app before loading a test left it at 0.0 under a caption

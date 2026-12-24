@@ -104,6 +104,44 @@
     return record;
   }
 
+  /* The asset record, the documents issued and the identifier typed for the
+   * handover sheet are one borehole's. They stayed when another hole's log was
+   * loaded, whose handover sheet and record then had the last one's
+   * identifier. They are put away under their hole, as its design is
+   * (takeHole), and come back with its log. A log that puts the borehole where
+   * a record says it is, is of that borehole, corrected. The desktop app's
+   * take_records does the same. */
+  function takeRecords() {
+    var log = derived.log, hole = C.holeKey(log);
+    if (!log || hole === C.holeKey({ site: {} })) return;
+    var held = store.get('records') || {}, others = Object.assign({}, held.others);
+    var asset = store.get('asset') || null, handover = store.get('handover') || {}, id = '';
+    var placed = log.site && S.isNum(log.site.easting) && S.isNum(log.site.northing);
+    try { id = C.mintAssetId(placed ? log.site : store.get('site')); } catch (e) { /* no position: no identifier */ }
+    if (held.hole && held.hole !== hole && !(id && asset && asset.asset_id === id)) {
+      others[held.hole] = { asset: asset, issued: store.get('issued') || [], assetId: handover.assetId || '' };
+      var key = [hole].concat(Object.keys(others)).filter(function (k) {
+        var kept = Object.prototype.hasOwnProperty.call(others, k) ? others[k] : null;
+        return kept && (k === hole || (id && kept.asset && kept.asset.asset_id === id));
+      })[0];
+      var own = key === undefined ? {} : others[key];
+      delete others[key];
+      store.set('asset', own.asset || null);
+      store.set('issued', C.cleanIssueRecords(own.issued || []));
+      store.set('handover', Object.assign({}, handover, { assetId: own.assetId || '' }));
+    }
+    store.set('records', { hole: hole, others: others });
+  }
+
+  /* The issue records of every borehole of this project, for a document that
+   * is checked against them: those in hand, and those put away. */
+  function heldIssueRecords() {
+    var others = (store.get('records') || {}).others || {};
+    return Object.keys(others).reduce(function (all, hole) {
+      return all.concat(C.issueRecordsOf(others[hole]));
+    }, C.issueRecordsOf({ issued: store.get('issued') || [], asset: store.get('asset') }));
+  }
+
   function reportReadiness(kind) {
     var state = projectState();
     /* What the report's decision numbers are read from (PLAN.md step 3.6),

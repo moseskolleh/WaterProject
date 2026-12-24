@@ -96,12 +96,13 @@ RESET_ON_LOAD_PREFIXES = (
 # as though they were its own. The ledger of predictions and outcomes is the
 # outgoing survey's record; the incoming file brings its own. The hole in hand
 # is the outgoing log's: what the file has typed is of its own log, and would
-# be put away as the outgoing hole's.
+# be put away as the outgoing hole's. So would its asset record.
 RESET_ON_LOAD_KEYS = (
     "asset_record", "inversion_cache", "sup_evidence", "prediction_ledger",
     "issued_documents",
     "ledger_drilled_pick",
-    "hole_in_hand",
+    "hole_in_hand", "site_hole", "asset_hole", "asset_draft",
+    "pump_test_in_hand", "pump_discharges",
     "rates_overrides", "programme_estimate",
     "topo_path", "topo_source", "topo_report", "topo_inputs", "terrain_result", "profile_path",
     "map_paths", "subsurface_paths", "section_path", "pseudosection_path",

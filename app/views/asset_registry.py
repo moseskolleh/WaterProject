@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from datetime import date
 
 import streamlit as st
@@ -70,6 +69,7 @@ from groundwater.text import phrase, phrase_table
 
 from shared import (
     app_config,
+    as_typed,
     figure,
     issue_for,
     kept_upload,
@@ -361,11 +361,6 @@ def _pump_field(asset) -> None:
             st.success("Saved on the borehole's record.")
 
 
-def _plain(text: str) -> str:
-    """``text`` with the characters markdown would read escaped."""
-    return re.sub(r"([\\`*_\[\]<>#|~$])", r"\\\1", text)
-
-
 def _survival(asset, register) -> None:
     """How long the boreholes keep working (PLAN.md step 7.4): the time from
     commissioning to the first failure across this borehole and the
@@ -402,7 +397,7 @@ def _survival(asset, register) -> None:
                                 file_name=f"survival_{by or 'all'}.png")))
         # a group's label is typed by a person: its markdown is escaped
         for _line in told["lines"]:
-            st.markdown(_plain(_line))
+            st.markdown(as_typed(_line))
         st.dataframe([dict(zip(header, row, strict=True)) for row in survival_rows(groups)],
                      hide_index=True, width="stretch")
         risk = at_risk_rows(groups)
@@ -410,7 +405,7 @@ def _survival(asset, register) -> None:
             st.dataframe([dict(zip(at_risk_header(result), row, strict=True)) for row in risk],
                          hide_index=True, width="stretch")
         for _line in comparison or []:
-            st.caption(_plain(_line))
+            st.caption(as_typed(_line))
     st.caption(phrase("survival.figure_caption"))
     st.caption(phrase("survival.at_risk_caption"))
     for _line in words["method"]:
@@ -461,11 +456,11 @@ def _service_rounds(asset, register, evidence=()) -> None:
     for _one in _result["rounds"]:
         _lines = round_text(_one)
         # a mechanic's name is typed by a person: its markdown is escaped
-        st.markdown("**" + _plain(_lines[0]) + "**")
+        st.markdown("**" + as_typed(_lines[0]) + "**")
         for _line in _lines[1:]:
             st.caption(_line)
         # a table and not a data frame, which cuts what is due to one line
-        st.table([{name: _plain(str(cell)) for name, cell in zip(round_header(), row, strict=True)}
+        st.table([{name: as_typed(str(cell)) for name, cell in zip(round_header(), row, strict=True)}
                   for row in round_rows(_one)])
     if _result["rounds"]:
         st.caption(_words["method"])
@@ -559,7 +554,7 @@ def _reports_import(asset) -> list[dict]:
             try:
                 records += read_reports_file(json.loads(_text))
             except ValueError:
-                st.error(f"{_plain(_uploaded.name)}: " + phrase("fault_reports.file_refused"))
+                st.error(f"{as_typed(_uploaded.name)}: " + phrase("fault_reports.file_refused"))
         else:
             records += read_sms_lines(_text, _received_on)
     if not records:

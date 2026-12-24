@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from groundwater.depth_spine.kept import take_test
 from groundwater.hydraulics import analyse_pumping_test
 from groundwater.hydraulics.analysis import (
     METHOD_LABELS,
@@ -41,7 +42,6 @@ from shared import (
     parse_source,
     report_gate,
     show_flags,
-    _source_signature,
     spine_decisions,
     workdir,
     _working,
@@ -68,17 +68,10 @@ def render() -> None:
 
         # The discharge boxes are keyed by step number, so they outlive the
         # sheet they were typed for: opening a second borehole whose sheet
-        # also lacks discharges silently reused the first one's rates, and
+        # also lacks discharges reused the first one's rates, and
         # transmissivity, safe yield and pump depth are all proportional to
-        # them. Clear them when the source changes - but not on the run a
-        # saved project is restored, which brings back both together.
-        pump_sig = repr(_source_signature(st.session_state.get("src_pump")))
-        if st.session_state.get("pump_source_sig") != pump_sig:
-            st.session_state["pump_source_sig"] = pump_sig
-            if not st.session_state.get("project_just_loaded"):
-                for stale_q in [k for k in list(st.session_state)
-                                if k.startswith("q_")]:
-                    st.session_state.pop(stale_q, None)
+        # them.
+        take_test(st.session_state, test)
 
         missing = [s for s in test.steps if s.discharge_m3_per_h is None]
         if missing:

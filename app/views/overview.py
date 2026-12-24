@@ -12,6 +12,7 @@ from groundwater.ves.interpret import drilling_depth_text
 
 from shared import (
     _BAR_COLORS,
+    as_typed,
     current_cost_estimate,
     _deliverables,
     _goto,
@@ -51,7 +52,7 @@ def render() -> None:
             _sub.append(f"{_ov_site.chiefdom} Chiefdom")
         if _ov_site.client:
             _sub.append(_ov_site.client)
-        st.caption(" · ".join(_sub) or
+        st.caption(as_typed(" · ".join(_sub)) or
                    "The whole borehole lifecycle in one workspace.")
     with _head_r:
         st.button("Generate handover →", key="ov_go_handover",

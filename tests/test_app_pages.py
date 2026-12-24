@@ -515,6 +515,131 @@ def test_a_loaded_project_opens_on_the_pages_that_made_it(sample_data):
     assert "sample_wq" in [box.key for box in at.selectbox]
 
 
+def _samples_project() -> bytes:
+    """A project file with the Dr Timbo log, test and sample in it."""
+    import groundwater
+    from groundwater.project_io import serialize_project
+
+    return serialize_project({f"src_{role}": {"sample": f"dr_timbo/dr_timbo_{name}.xlsx"} for role, name in
+                              (("log", "drilling_log"), ("pump", "constant_test"), ("wq", "water_quality"))},
+                             groundwater.__version__)
+
+
+def _saves(monkeypatch) -> list[dict]:
+    """The data files in what Save project holds, one entry a run."""
+    import shared
+    import yaml
+
+    build, saved = shared.serialize_project, []
+
+    def keep(*args):
+        saved.append(yaml.safe_load(build(*args)).get("sources") or {})
+        return build(*args)
+
+    monkeypatch.setattr(shared, "serialize_project", keep)
+    return saved
+
+
+@pytest.mark.parametrize(("page", "role", "file", "result"), [
+    ("Borehole design", "log", "dr_timbo_drilling_log", "drilling_log"),
+    ("Pumping test", "pump", "dr_timbo_constant_test", "pump_analysis"),
+    ("Water quality", "wq", "dr_timbo_water_quality", "wq_assessment"),
+])
+def test_a_file_that_cannot_be_read_takes_no_others_place(sample_data, monkeypatch, page, role, file, result):
+    """Every page went on with the last file's results, and the project was
+    saved with the file that gave none: opened again, it had no log, no
+    design and no report."""
+    saved = _saves(monkeypatch)
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, page)
+    good = (sample_data / "dr_timbo" / f"{file}.xlsx").read_bytes()
+    at.file_uploader(key=f"upload_{role}").set_value(("good.xlsx", good, "application/octet-stream"))
+    at.run()
+    used = "Using good.xlsx, uploaded earlier in this session"
+    for name, wrong in (("notes.xlsx", b"no workbook"), ("empty.xlsx", b""), ("good.xlsx", good[:500])):
+        at.file_uploader(key=f"upload_{role}").set_value((name, wrong, "application/octet-stream"))
+        at.run()
+        assert not at.exception, at.exception
+        assert any(str(e.value).startswith(f"Could not read {name}") for e in at.error), name
+        # the page names the file it goes on with, and shows what it gives
+        assert [c.value for c in at.caption if str(c.value).startswith(used)], name
+        assert at.session_state[result] is not None and saved[-1][role]["name"] == "good.xlsx"
+        assert at.session_state[f"src_{role}"]["bytes"] == good, name
+    # on another page and back, the wrong file is forgotten and the right one is not
+    goto(at, "Overview")
+    goto(at, page)
+    assert not [e for e in at.error if "Could not read" in str(e.value)]
+    assert [c.value for c in at.caption if str(c.value).startswith(used)]
+
+
+def test_a_file_let_go_leaves_the_project(sample_data, monkeypatch):
+    """Remove emptied the page it stands on and nothing else: the Overview,
+    the Depth Spine, the bill, the handover and the saved project went on
+    with the file, and there was no way to take one out of a project."""
+    from groundwater.depth_spine.kept import hole_key
+
+    saved = _saves(monkeypatch)
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("timbo.yaml", _samples_project(), "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert sorted(saved[-1]) == ["log", "pump", "wq"]
+    log = at.session_state["drilling_log"]
+    # what is typed and placed for the hole, whose level the test gives
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_overburden").set_value(22.0)
+    at.run()
+    goto(at, "Depth Spine")
+    at.session_state[f"spine_workspace {hole_key(log)}"] = {"id": "1-1", "ledger": {}, "screens": [[27.0, 33.0]]}
+    at.run()
+    assert at.session_state["borehole_design"].static_water_level_m == 9.44
+
+    def let_go(page: str, role: str) -> None:
+        goto(at, page)
+        at.button(key=f"project_file_{role}_forget").click()
+        at.run()
+        assert not at.exception, at.exception
+        assert f"src_{role}" not in at.session_state and role not in saved[-1]
+
+    let_go("Water quality", "wq")
+    assert "wq_assessment" not in at.session_state
+    assert "No water quality analysis" in at.session_state["borehole_design"].rising_main["statement"]
+    # the level was the test's, and nobody typed it
+    let_go("Pumping test", "pump")
+    assert "pump_analysis" not in at.session_state
+    assert at.session_state["design_swl"] == 0.0
+    assert at.session_state["borehole_design"].static_water_level_m is None
+    let_go("Borehole design", "log")
+    assert saved[-1] == {}
+    assert "drilling_log" not in at.session_state and "borehole_design" not in at.session_state
+    assert at.session_state["cost_overburden"] == 0.0
+    goto(at, "Depth Spine")
+    assert at.button(key="spine_goto_design")
+
+    # uploaded and taken out of its box again, and a sample unpicked
+    goto(at, "Borehole design")
+    blob = (sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes()
+    at.file_uploader(key="upload_log").set_value(("timbo.xlsx", blob, "application/octet-stream"))
+    at.run()
+    # the hole has back what was typed and placed for it
+    assert at.session_state["cost_overburden"] == 22.0
+    assert at.session_state["borehole_design"].placed_by == "analyst"
+    at.file_uploader(key="upload_log").set_value(None)
+    at.run()
+    assert not at.exception, at.exception
+    assert saved[-1] == {} and "drilling_log" not in at.session_state
+    nothing = at.selectbox(key="sample_log").options[0]
+    for pick, left in (("dr_timbo/dr_timbo_drilling_log.xlsx", ["log"]), (nothing, [])):
+        at.selectbox(key="sample_log").select(pick)
+        at.run()
+        assert not at.exception, at.exception
+        assert sorted(saved[-1]) == left
+
+
 def test_the_pumping_page_goes_on_when_the_sheet_gives_no_reading(unread_sheets):
     """The page ended in a traceback where the results stood, because the
     figure had no level to set its axis by."""
@@ -541,6 +666,85 @@ def test_a_data_check_is_said_in_words():
     assert flag_text(DataFlag("info", "x", "$5 of $9.")) == "\\$5 of \\$9."
 
 
+def test_the_discharges_typed_stay_with_their_pumping_test(sample_data):
+    """With another borehole's sheet loaded the boxes went on showing what was
+    typed for the last one. They sent it back with the next discharge typed,
+    and the second borehole was analysed at the discharges of the first. And a
+    wrong sheet cost everything typed."""
+    import io
+
+    import openpyxl
+
+    first = (sample_data / "kuntolo" / "kuntolo_step_test.xlsx").read_bytes()
+    book = openpyxl.load_workbook(io.BytesIO(first))
+    book.active["B2"], book.active["B5"] = "Rokel", "RKL-02"
+    out = io.BytesIO()
+    book.save(out)
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, "Pumping test")
+
+    def load(blob: bytes) -> list:
+        at.file_uploader(key="upload_pump").set_value(("test.xlsx", blob, "application/octet-stream"))
+        at.run()
+        assert not at.exception, at.exception
+        return [at.session_state[f"q_{step}"] for step in (1, 2, 3)]
+
+    def pumped() -> list:
+        return [step.discharge_m3_per_h for step in at.session_state["pump_analysis"].test.steps]
+
+    assert load(first) == [0.0, 0.0, 0.0]
+    for step, value in ((1, 1.5), (2, 2.5), (3, 3.5)):
+        at.number_input(key=f"q_{step}").set_value(value)
+    at.run()
+    assert pumped() == [1.5, 2.5, 3.5]
+    # given 0, and not only forgotten: a box shows what it was last given
+    assert load(out.getvalue()) == [0.0, 0.0, 0.0]
+    at.number_input(key="q_1").set_value(0.7)
+    at.run()
+    assert pumped() == [0.7, None, None]
+    assert load(first) == [1.5, 2.5, 3.5] and pumped() == [1.5, 2.5, 3.5]
+
+
+def test_what_somebody_typed_is_shown_as_they_typed_it():
+    """A name with stars around it was set in slanted letters without them on
+    the Overview, above the maps, in the contract's table and beside the
+    signatures, and one with brackets in it became a link."""
+    import shared
+    from groundwater.depth_spine.kept import hole_key
+
+    typed = "Kënema *New* [x](y) <b>Tik</b> _to_ & $5"
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    for key in ("meta_community", "meta_client", "meta_contractor"):
+        at.session_state[key] = typed
+    at.session_state["meta_easting"], at.session_state["meta_northing"] = 708958.0, 923456.0
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    at.session_state["spine_kept"] = {hole_key(at.session_state["drilling_log"]): {"decisions": {"costing": {
+        "stage": "costing", "status": "overridden", "value": "US$ 9,000", "recommended": "US$ 9,500",
+        "reason": typed, "signatory": typed, "at": "2026-01-15 09:30", "clean": True}}}}
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    for page, times in (("Overview", 1), ("Site maps", 1), ("Water points", 1), ("Procurement", 2),
+                        ("Depth Spine", 2)):
+        goto(at, page)
+        assert not at.exception, at.exception
+        said = [str(e.value) for e in (*at.markdown, *at.caption, *at.info, *at.warning, *at.success)
+                if not getattr(e, "allow_html", False)]
+        said += [str(cell) for table in at.table for cell in table.value.to_numpy().ravel()]
+        named = [text for text in said if "nema" in text]
+        assert len(named) == times, (page, named)
+        assert all(shared.as_typed(typed) in text for text in named), (page, named)
+    assert shared.as_typed(typed) == r"Kënema \*New\* \[x\](y) \<b\>Tik\</b\> \_to\_ & \$5"
+    assert shared.as_typed("dr_timbo_log.xlsx") == "dr_timbo_log.xlsx"
+
+
 def test_the_certificate_says_what_is_due():
     """"$0 due on work valued at $0" was shown as mathematics, without its
     dollar signs, and the amount due was the last of fourteen rows in a
@@ -558,3 +762,90 @@ def test_the_certificate_says_what_is_due():
     assert any(s.startswith("Certificate 1: \\$0 due on work valued at \\$0") for s in said), said
     rows = [str(v) for table in at.table for v in table.value.to_numpy().ravel()]
     assert "Contract sum" in rows and any(r.lower().startswith(("due", "amount due", "payable")) for r in rows), rows
+
+
+class _Typist:
+    """Types in a page's tables as the browser does: a table on screen sends
+    all that was typed in it since it was drawn, under its own identity, and
+    a table drawn anew starts with nothing typed."""
+
+    def __init__(self, at):
+        self.at, self.typed = at, {}
+
+    def ids(self) -> list[str]:
+        return [table.proto.id for table in self.at.dataframe if table.proto.id]
+
+    def type(self, table: int, row: int, column: str, value) -> None:
+        import json
+
+        drawn = self.ids()
+        self.typed = {key: held for key, held in self.typed.items() if key in drawn}
+        self.typed.setdefault(drawn[table], {}).setdefault(str(row), {})[column] = value
+        states = self.at._tree.get_widget_states()
+        for key, rows in self.typed.items():
+            states.widgets.add(id=key, string_value=json.dumps(
+                {"edited_rows": rows, "added_rows": [], "deleted_rows": []}))
+        self.at._run(states)
+        assert not self.at.exception, self.at.exception
+
+
+def test_the_contracts_tables_keep_what_is_typed_in_them(sample_data):
+    """Every second cell typed for a variation order was lost: the table was
+    given its own rows back, which made it another table. And a contract
+    awarded again after the design had changed was measured against the
+    quantities of the first: a line new in it could not be measured at all."""
+    at = AppTest.from_file(APP_FILE, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+
+    def award():
+        goto(at, "Costing & BoQ")
+        at.button(key="run_cost").click()
+        at.run()
+        goto(at, "Procurement")
+        at.button(key="proc_award").click()
+        at.run()
+        assert not at.exception, at.exception
+        lines = {line["code"]: line["quantity"] for line in at.session_state["proc_contract_lines"]}
+        rows = at.session_state["proc_measured"]
+        assert {row["Code"]: row["Contract"] for row in rows} == lines
+        return [row["Code"] for row in rows]
+
+    def measured() -> dict:
+        return {row["Code"]: row["Measured to date"] for row in at.session_state["proc_measured"]
+                if row["Measured to date"]}
+
+    codes = award()
+    typist = _Typist(at)
+    screen = codes.index("CAS2")
+    for row, value in ((screen, 19.0), (screen + 1, 4.0), (screen, 18.0)):
+        typist.type(0, row, "Measured to date", value)
+    assert measured() == {"CAS2": 18.0, codes[screen + 1]: 4.0}
+    order = {"Ref": "VO-1", "Date": "2026-01-02", "Code": "CAS2", "Quantity change": 3.0,
+             "New rate (USD)": 25.0, "Reason": "Water deeper", "Authorised by": "A. Kamara"}
+    for column, value in order.items():
+        typist.type(1, 0, column, value)
+    assert at.session_state["proc_variations"] == [order]
+    # and after a visit to another page, where the tables are drawn anew
+    goto(at, "Overview")
+    goto(at, "Procurement")
+    typist.type(1, 0, "Reason", "Deeper water")
+    typist.type(1, 0, "Quantity change", 2.0)
+    assert at.session_state["proc_variations"] == [{**order, "Reason": "Deeper water", "Quantity change": 2.0}]
+    typist.type(0, screen, "Measured to date", 19.0)
+
+    # the water is found to be aggressive: the bill has a line for the rising main
+    goto(at, "Pumping test")
+    at.selectbox(key="sample_pump").select("dr_timbo/dr_timbo_constant_test.xlsx")
+    at.run()
+    goto(at, "Water quality")
+    at.selectbox(key="sample_wq").select("dr_timbo/dr_timbo_water_quality.xlsx")
+    at.run()
+    after = award()
+    assert set(after) - set(codes) == {"RSM1"}
+    # what was measured is on the line it was measured on, and stays
+    assert measured() == {"CAS2": 19.0, codes[screen + 1]: 4.0}
+    typist.type(0, after.index("RSM1"), "Measured to date", 54.0)
+    assert measured() == {"CAS2": 19.0, codes[screen + 1]: 4.0, "RSM1": 54.0}

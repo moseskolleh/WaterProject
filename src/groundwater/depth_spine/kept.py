@@ -6,13 +6,17 @@ screens to, and what they signed. Both are kept in the app's session under
 the hole they belong to, as plain values the project file carries::
 
     {hole: {"screens": [(top, base), ...], "decisions": {stage: record},
-            "typed": {key: value}}}
+            "typed": {key: value}, "site": {key: value}, "asset": record,
+            "issued": [record, ...]}}
 
 A record is what the workspace sends for a signed stage: its status
 (accepted or overridden), the value signed, what the toolkit recommended
 then, the reason where they differ, who signed, when, and whether every
-check was clear. ``typed`` is what was typed on the app's pages for a hole
-that is no longer the one in hand (:func:`take_hole`).
+check was clear. The others are of a hole that is no longer the one in
+hand: ``typed`` is what was typed for it on the app's pages
+(:func:`take_hole`), ``site`` the site details typed (:func:`take_site`),
+``asset`` its asset record and ``issued`` the issue records of the documents
+built about it (:func:`take_records`).
 
 Pure and Streamlit-free: the functions take the session as a mapping.
 """
@@ -43,10 +47,37 @@ TYPED = ("design_swl", "cost_overburden")
 #: log the file brings.
 IN_HAND = "hole_in_hand"
 
+#: The site details typed in the sidebar, by what a log calls them: those
+#: that are one hole's own, those it shares with its village, and those that
+#: say whose project it is.
+OF_THE_HOLE = {"meta_easting": "easting", "meta_northing": "northing", "meta_zone": "utm_zone",
+               "meta_date": "date"}
+OF_THE_VILLAGE = {"meta_community": "community", "meta_chiefdom": "chiefdom",
+                  "meta_district": "district", "meta_province": "district"}
+OF_THE_PROJECT = {"meta_client": "client", "meta_project": "project",
+                  "meta_contractor": "contractor", "meta_supervisor": "supervisor"}
+
+#: The hole the site details are of: its key, with the community and the
+#: reference its log gives.
+SITE_OF = "site_hole"
+
+#: The hole whose asset record and issued documents the session holds.
+RECORDS_OF = "asset_hole"
+
+#: The asset record as the app last drafted it, while nobody has recorded
+#: anything on it.
+DRAFTED = "asset_draft"
+
+#: The pumping test the discharges typed are of, None for the one that a
+#: project file brought with them, and those typed for others.
+TEST_IN_HAND = "pump_test_in_hand"
+DISCHARGES = "pump_discharges"
+
 #: The stages that are signed, as the workspace names them.
 STAGES = {"design": "Design", "quality": "Water quality", "costing": "Costing & BoQ"}
 
 _TEXT = ("value", "recommended", "signatory", "at", "reason")
+_SITE = {**OF_THE_HOLE, **OF_THE_VILLAGE, **OF_THE_PROJECT}
 
 
 def hole_key(log) -> str:
@@ -65,6 +96,18 @@ def _named(log) -> tuple[str, str, str]:
     return log.site.community, log.borehole_ref, f"{log.total_depth_m:g} m" if log.total_depth_m else ""
 
 
+def key_among(kept, log) -> str:
+    """The key ``log``'s hole has among those of ``kept``: its own, or that
+    of another reading of its log, which names the same community and the same
+    reference. What was put away under a log put right is this hole's when
+    the first version of that log is opened again."""
+    hole, named = hole_key(log), _named(log)[:2]
+    if hole in kept or not all(named):
+        return hole
+    start = "; ".join((*named, "")).casefold()
+    return next((key for key in kept if f"{key}; ".casefold().startswith(start)), hole)
+
+
 def _older_key(log) -> str:
     """The key a project file has from before the position and the start date
     were part of it. Its commas tell it from the key of a hole that records
@@ -73,7 +116,8 @@ def _older_key(log) -> str:
 
 
 def take_hole(session: MutableMapping, log) -> None:
-    """Make ``log``'s hole the one in hand; None while no log has been read.
+    """Make ``log``'s hole the one in hand; None while there is no log: none
+    has been read yet, or the last one was removed.
 
     The screens and the signatures are kept by hole already; only what an
     older project file kept is brought under the hole's key of today. What
@@ -88,12 +132,13 @@ def take_hole(session: MutableMapping, log) -> None:
     A box with nothing typed in it holds 0, and is given that: a box on
     screen goes on showing, and using, what is only taken out of the session.
     """
-    if log is None:
-        session.setdefault(IN_HAND, "")
+    last = session.get(IN_HAND)
+    if log is None and not last:
+        session[IN_HAND] = ""
         return
-    hole, last = hole_key(log), session.get(IN_HAND)
+    hole = hole_key(log) if log is not None else ""
     kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
-    older = _older_key(log)
+    older = _older_key(log) if log is not None else ""
     if older in kept and hole not in kept:
         kept[hole] = kept.pop(older)
         session[KEPT] = kept
@@ -111,6 +156,106 @@ def take_hole(session: MutableMapping, log) -> None:
     session["cost_overburden"] = 0.0
     session.update(_depths(kept.get(hole, {}).pop("typed", None)))
     session[KEPT] = clean_kept(kept)
+
+
+def same_place(session, log) -> bool:
+    """Whether the site details are of ``log``'s hole, or can be. A file with
+    nothing of a hole in it is no other hole."""
+    held, hole = session.get(SITE_OF), hole_key(log)
+    return not held or held[0] == hole or hole == "borehole"
+
+
+def take_site(session: MutableMapping, log, blank: dict) -> bool:
+    """Let the site details typed go with the hole, as its screens do; True
+    where they were another hole's. ``blank`` holds the boxes, empty.
+
+    They stayed under the next hole's log: its handover report and its asset
+    record named the last one's village and position, and its completion
+    report, which reads the log, its own. What was typed of where the last
+    hole is goes, and comes back with its log; what was typed of the village
+    stays for another hole there, and what was typed of the project where the
+    new log says nothing of it. A log that names the same community and the
+    same reference is the same hole's, corrected.
+    """
+    held, hole, same = session.get(SITE_OF) or ("", "", ""), hole_key(log), same_place(session, log)
+    named = tuple(name.strip().casefold() for name in _named(log)[:2])
+    if hole != "borehole":
+        session[SITE_OF] = (hole, *named)
+    if same or (all(named) and tuple(held[1:]) == named):
+        return False
+    kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
+    kept.setdefault(held[0], {})["site"] = {key: session.get(key) for key in _SITE}
+    own = kept.get(key_among([key for key in kept if "site" in kept[key]], log), {}).pop("site", {})
+    stays = [key for key, name in OF_THE_PROJECT.items() if not getattr(log.site, name)]
+    village = str(session.get("meta_community") or "").strip().casefold()
+    if not own and village in ("", log.site.community.strip().casefold() or village):
+        stays += OF_THE_VILLAGE
+    # the zone has no empty box, and says nothing without a position
+    now = {**blank, **{key: session.get(key) or "" for key in stays}, **own}
+    session.update({key: value for key, value in now.items() if value or key in blank})
+    session[KEPT] = clean_kept(kept)
+    return True
+
+
+def take_records(session: MutableMapping, hole: str, asset_id: str) -> bool:
+    """Make ``hole``'s the asset record and the documents in hand; True where
+    the last hole's were put away for them.
+
+    They stayed where they were when another hole's log was loaded: the next
+    borehole's handover sheet, and the record saved with its project, had the
+    last one's identifier. A log that puts the borehole where a record says it
+    is (``asset_id``, the identifier of the project's position now) is of the
+    same borehole, corrected, and has that record's history.
+    """
+    last, session[RECORDS_OF] = session.get(RECORDS_OF), hole
+    asset = session.get("asset_record")
+    if not last or last == hole or (asset_id and (asset or {}).get("asset_id") == asset_id):
+        return False
+    kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
+    kept.setdefault(last, {}).update(asset=None if asset == session.get(DRAFTED) else asset,
+                                     issued=session.get("issued_documents"))
+    own = kept.get(hole, {})
+    if asset_id and "asset" not in own:
+        own = next((entry for entry in kept.values()
+                    if (entry.get("asset") or {}).get("asset_id") == asset_id), own)
+    session["asset_record"] = own.pop("asset", None)
+    session["issued_documents"] = own.pop("issued", None) or []
+    session[KEPT] = clean_kept(kept)
+    return True
+
+
+def pump_test_key(test) -> str:
+    """What one pumping test is told from another by, for the discharges
+    typed for it. A sheet that is corrected and read again is the same test,
+    so the level the water stood at counts only where nothing else is
+    recorded. The browser app's C.testKey gives the same text."""
+    site, level = test.site, test.static_water_level_m
+    placed = site.easting is not None and site.northing is not None
+    named = [test.borehole_ref, f"{site.easting:.0f} E, {site.northing:.0f} N" if placed else "", site.date]
+    if not any(named) and level is not None:
+        named.append(f"{level:g} m")
+    return "; ".join(part for part in (site.community, *named, test.test_type) if part) or "test"
+
+
+def take_test(session: MutableMapping, test) -> None:
+    """Make ``test`` the one the discharge boxes are of (``q_1`` and so on,
+    by step). What was typed for the last test is put away with it, and what
+    was typed for this one comes back.
+
+    A box is given 0 and not taken out of the session: one that is on screen
+    goes on showing what was typed in it, and sends it back with the next
+    thing typed, so that a second borehole was analysed at the discharges of
+    the first."""
+    key = pump_test_key(test)
+    last, session[TEST_IN_HAND] = session.get(TEST_IN_HAND, ""), key
+    if last in (None, key):
+        return
+    others = dict(session.get(DISCHARGES) or {})
+    typed = {box: session[box] for box in list(session) if str(box).startswith("q_")}
+    if last:
+        others[last] = typed
+    session.update({**dict.fromkeys(typed, 0.0), **others.pop(key, {})})
+    session[DISCHARGES] = others
 
 
 def placed_screens(session, hole: str) -> list[tuple[float, float]] | None:
@@ -162,6 +307,9 @@ def clean_kept(value) -> dict[str, dict]:
     record without its value, its signatory or its date, are left out.
     Whether a screen fits the hole is the designer's to say, with a flag.
     """
+    from ..registry import asset_from_dict
+    from ..verification import clean_issue_records
+
     out = {}
     for hole, held in value.items() if isinstance(value, dict) else ():
         if not isinstance(held, dict):
@@ -178,6 +326,15 @@ def clean_kept(value) -> dict[str, dict]:
         typed = _depths(held.get("typed"))
         if typed:
             entry["typed"] = typed
+        site = _details(held.get("site"))
+        if site:
+            entry["site"] = site
+        asset = asset_from_dict(held.get("asset") or {})
+        if asset is not None:
+            entry["asset"] = asset.as_dict()
+        issued = clean_issue_records(held.get("issued"))
+        if issued:
+            entry["issued"] = issued
         if entry:
             out[str(hole)] = entry
     return out
@@ -185,10 +342,22 @@ def clean_kept(value) -> dict[str, dict]:
 
 def _depths(typed) -> dict[str, float]:
     """The typed values that are a depth; an empty box holds none, or 0."""
-    values = {key: typed.get(key) for key in TYPED} if isinstance(typed, dict) else {}
+    return _positive(typed if isinstance(typed, dict) else {}, TYPED)
+
+
+def _positive(held: dict, keys) -> dict[str, float]:
+    values = {key: held.get(key) for key in keys}
     return {key: float(value) for key, value in values.items()
             if isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value) and value > 0}
+
+
+def _details(site) -> dict[str, float | str]:
+    """The site details typed, a zone with a position alone."""
+    held = site if isinstance(site, dict) else {}
+    out: dict[str, float | str] = {**_positive(held, ("meta_easting", "meta_northing"))}
+    texts = [key for key in _SITE if isinstance(held.get(key), str) and (key != "meta_zone" or out)]
+    return {**out, **{key: held[key] for key in texts if held[key]}}
 
 
 def _items(value) -> list:
