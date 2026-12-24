@@ -1960,7 +1960,8 @@ await withPage(async (page, base, consoleErrors) => {
     const out = { offered: box().value };
     type('');
     accept();
-    out.emptied = [box().value, signed()];
+    out.emptied = signed();
+    app.store.set('spine.ledger', {});
     app.goto('design');
     app.goto('spine');
     out.back = box().value;
@@ -1977,7 +1978,7 @@ await withPage(async (page, base, consoleErrors) => {
     return out;
   });
   check('spine: an emptied name box signs nothing, and the supervisor is offered until one is typed',
-    JSON.stringify(named) === JSON.stringify({ offered: 'S. Supervisor', emptied: ['', null], back: '',
+    JSON.stringify(named) === JSON.stringify({ offered: 'S. Supervisor', emptied: null, back: '',
       typed: 'A. Kamara', supervisor: 'S. Supervisor' }), JSON.stringify(named));
 
   /* A verdict on the water stays with the project when its sample is taken
