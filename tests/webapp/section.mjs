@@ -370,6 +370,23 @@ for (const app of APPS) {
     check('browser app: a screen let go after a project was opened does not move that project\'s',
       same(opened.screens, GENERATED), JSON.stringify(opened.screens));
 
+    /* signed before the keys have rested: the figures in front of the person
+     * are of the design before the move, and the move takes the signature */
+    await app.fresh(page);
+    await part(app.frame(page), 1, 'Top').focus();
+    await page.keyboard.press('ArrowDown');
+    const accept = async () => {
+      await page.getByRole('button', { name: 'Accept the design' }).evaluate((n) => n.click());
+      return app.read(page);
+    };
+    const signedAt = [await accept(), await accept()];
+    await sleep(800);
+    signedAt.push(await app.read(page));
+    const moved = [[25.1, 35], [48, 53], [59, 63]];
+    check('browser app: a signature asked for right after a key waits for the design with the screen moved, and stays',
+      same(signedAt, [{ screens: moved, signed: [] }, { screens: moved, signed: ['design'] },
+        { screens: moved, signed: ['design'] }]), JSON.stringify(signedAt));
+
     /* the drawing, the summary under it and the table they follow */
     await page.evaluate(() => {
       window.GWT.app.commitSpineScreens(null);

@@ -70,6 +70,13 @@
         S.toast('Enter who is signing first.', 'warn');
         return;
       }
+      /* the figures on the page are of the design before a screen that the
+       * keys have only just moved, and the signature would go with them */
+      if (leaveKeys()) {
+        S.toast('A screen was moved just now. The figures are those of the design with it: ' +
+          'look at them, then sign.', 'warn');
+        return;
+      }
       store.set('spine.overriding', null);
       spineDecide(spec.stage, Object.assign({
         stage: spec.stage, recommended: said.recommended, signatory: name,
@@ -128,16 +135,17 @@
   }
 
   /* Where a page prints the yield recommendation's pump intake and the
-   * borehole design has moved that depth out of a screen into plain casing,
-   * say so in the design's words: the design page, the drawing and the
+   * borehole design has another, moved out of a screen into plain casing or
+   * set by the analyst, say so: the design page, the drawing and the
    * completion and handover reports all print design.pump_intake_m. */
   function pumpIntakeMovedNote() {
     var design = derived.design;
     if (!design || !design.flags) return null;
     var moved = design.flags.filter(function (f) { return f.code === 'pump_intake_moved'; });
-    if (!moved.length) return null;
+    var typed = design.pump_intake_by === 'analyst';
+    if (!moved.length && !typed) return null;
     return el('div.callout', [
-      el('p', moved[0].message),
+      el('p', typed ? 'The analyst has set the pump intake on the Borehole design page.' : moved[0].message),
       el('p.muted', 'The borehole design and the completion and handover reports ' +
         'print the intake at ' + C.formatG(design.pump_intake_m) + ' m.'),
     ]);
@@ -159,7 +167,7 @@
   function commitSpineScreens(screens) {
     var held = handleInUse();
     /* a move that still waits for the keys to rest does not come after this one */
-    clearTimeout(keysResting);
+    restKeys(null);
     setDesign({ screens: screens && screens.length
       ? screens.map(function (s) { return [s.top, s.base]; }) : null });
     keepInPlace(function () {
@@ -219,7 +227,22 @@
 
   /* How long after the last key press the screens count as left where they
    * are, and the move that waits for it. */
-  var KEYS_REST_MS = 500, keysResting = 0;
+  var KEYS_REST_MS = 500, keysResting = 0, keysMove = null;
+
+  function restKeys(move) {
+    clearTimeout(keysResting);
+    keysMove = move;
+    if (move) keysResting = setTimeout(leaveKeys, KEYS_REST_MS);
+  }
+
+  /* Leave the screens where the keys have them, without waiting any longer.
+   * True where the design is another one by it. */
+  function leaveKeys() {
+    var move = keysMove, design = derived.design;
+    restKeys(null);
+    if (move) move();
+    return derived.design !== design;
+  }
 
   /* Direct manipulation of the screened intervals. Moving a screen moves the
    * drawing alone, because a pointer has to feel attached to what it is
@@ -281,7 +304,7 @@
        * with it: the pointer is held by the box, which stays */
       holder.setPointerCapture(event.pointerId);
       pointer = event.pointerId;
-      clearTimeout(keysResting);
+      restKeys(null);
       if (part.edge !== 'body') event.target.focus({ preventScroll: true });
 
       function move(e) {
@@ -310,8 +333,7 @@
       event.preventDefault();
       if (pointer !== null) return;
       show(moveScreen(drawn, part.screen, part.edge, step * (event.shiftKey ? 1 : 0.1), limits));
-      clearTimeout(keysResting);
-      keysResting = setTimeout(function () { leave(drawn); }, KEYS_REST_MS);
+      restKeys(function () { leave(drawn); });
     });
   }
 
@@ -341,7 +363,7 @@
       el('div.btn-row', [button('Borehole design', function () { goto('design'); })]))];
     }
 
-    var view;
+    var view, costing = costingTyped();
     try {
       view = C.buildSpineView({
         name: store.get('site.community') || 'Borehole',
@@ -349,13 +371,13 @@
         /* the project's design, the one every page and report draws */
         design: derived.design,
         assessment: derived.assessment, config: config(),
-        mobilisationDistanceKm: store.get('costing.mobilisation_km') || 0,
+        mobilisationDistanceKm: costing.mobilisation_km,
         /* the same rates and percentages the Costing page uses: the spine's
          * price is the one a named person signs */
         costing: Object.assign({
           rates: costingRates(),
-          wqSamples: store.get('costing.wq_samples'),
-          handpumps: store.get('costing.handpumps'),
+          wqSamples: costing.wq_samples,
+          handpumps: costing.handpumps,
           overburdenM: overburdenFromData(),
         }, costingOptions()),
       });
@@ -469,7 +491,9 @@
             y.safetyFactor),
           S.stat('Transmissivity', y.transmissivity + ' m²/day', 'preferred method'),
           S.stat('Pump intake', intakeM + ' m', 'below the top of the casing' +
-            (intakeMoved ? ', moved to plain casing from the ' + y.pumpDepthM +
+            (intakeMoved ? ', ' + ({ analyst: 'set by the analyst and not at',
+              seasonal: 'set for the drought-year low, deeper than' }[derived.design.pump_intake_by] ||
+              'moved to plain casing from') + ' the ' + y.pumpDepthM +
               ' m the yield recommendation asked for' : '')),
           S.stat('Specific capacity', y.specificCapacity + ' m³/h per m'),
         ]),

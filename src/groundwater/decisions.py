@@ -150,9 +150,9 @@ def pump_decision(analysis, depth: float | None = None,
 
     ``depth`` is the intake the report prints where that is not the
     recommendation's, and ``moved`` what set it there: "design" (the design
-    put it in plain casing) or "seasonal" (the seasonal projection's
-    drought-year low wants it deeper). The band stays the recommendation's,
-    and says so.
+    put it in plain casing), "seasonal" (the seasonal projection's
+    drought-year low wants it deeper), "analyst", or "given" where the design
+    does not say. The band stays the recommendation's, and says so.
     """
     from .hydraulics.spread import _seasonal_range
 

@@ -526,14 +526,34 @@
     if (!log) return '';
     var site = log.site || {};
     return [site.community, log.borehole_ref,
-      log.total_depth_m ? formatG(log.total_depth_m) + ' m' : '',
-      isFiniteNum(site.easting) && isFiniteNum(site.northing)
-        ? pyFixed(site.easting, 0) + ' E, ' + pyFixed(site.northing, 0) + ' N' : '',
+      log.total_depth_m ? formatG(log.total_depth_m) + ' m' : '', recordedPosition(site),
       log.start_date].filter(Boolean).join('; ') || 'borehole';
   }
 
+  /** @param {Rec} site */
+  function recordedPosition(site) {
+    return isFiniteNum(site.easting) && isFiniteNum(site.northing)
+      ? pyFixed(site.easting, 0) + ' E, ' + pyFixed(site.northing, 0) + ' N' : '';
+  }
+
+  /** What one pumping test is told from another by, for the discharges typed
+   * for it. A sheet that is corrected and read again is the same test, so the
+   * level the water stood at counts only where nothing else is recorded.
+   * @param {Rec|null} test
+   * @returns {string} '' without a test
+   */
+  function testKey(test) {
+    if (!test) return '';
+    var site = test.site || {};
+    var named = [test.borehole_ref, recordedPosition(site), site.date].filter(Boolean);
+    if (!named.length && isFiniteNum(test.static_water_level_m)) {
+      named.push(formatG(test.static_water_level_m) + ' m');
+    }
+    return [site.community].concat(named, test.test_type).filter(Boolean).join('; ') || 'test';
+  }
+
   Object.assign(C, {
-    buildSpineView: buildSpineView, holeKey: holeKey, bindingLimit: bindingLimit,
+    buildSpineView: buildSpineView, holeKey: holeKey, testKey: testKey, bindingLimit: bindingLimit,
     spineQuality: spineQuality,
     looksLikeAquifer: looksLikeAquifer,
   });

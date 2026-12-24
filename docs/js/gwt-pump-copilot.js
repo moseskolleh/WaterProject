@@ -1070,9 +1070,11 @@
     var bytes = new Uint8Array(await workbook(s));
     var store = app().store;
     store.set('sources.pumping', { name: fileName(s), b64: S.bytesToBase64(bytes) });
-    /* rates typed on the Pumping test page belonged to the sheet before
-     * this one; this sheet carries its own, or its reasons for having none */
-    store.set('pumping.manualDischarges', {});
+    /* rates typed on the Pumping test page for this test belonged to the sheet
+     * before this one; this sheet carries its own, or its reasons for having none */
+    var typed = Object.assign({}, store.get('pumping.manualDischarges'));
+    delete typed[C.testKey(C.pumpingFromGrid(workbookSheets(s, now())[0].rows))];
+    store.set('pumping.manualDischarges', typed);
     /* The readers take no casing from the sheet: the analysis works out the
      * casing-storage period with the project's own setting. The diameters
      * measured at this borehole are the ones the crew was advised on, and

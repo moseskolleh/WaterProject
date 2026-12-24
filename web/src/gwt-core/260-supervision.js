@@ -382,6 +382,7 @@
 
   Object.assign(C, {
     designBorehole: designBorehole, designSummaryRows: designSummaryRows,
+    pumpIntakeLabel: pumpIntakeLabel,
     risingMainChoice: risingMainChoice, CHEMISTRY_STATES: CHEMISTRY_STATES,
     PH_CORROSIVE_BELOW: PH_CORROSIVE_BELOW, RISING_MAIN_BASES: RISING_MAIN_BASES,
     targetZones: targetZones, sealDepthFor: sealDepthFor,

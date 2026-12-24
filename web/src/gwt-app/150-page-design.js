@@ -36,7 +36,10 @@
           custom.pumpIntake !== null && custom.pumpIntake !== undefined
             ? custom.pumpIntake : recommendedIntake()[0],
           function (v) { setDesign({ pumpIntake: v }); render(); }),
-          'from the yield recommendation unless overridden'),
+          S.isNum(custom.pumpIntake) && S.isNum(recommendedIntake()[0]) &&
+            custom.pumpIntake !== recommendedIntake()[0]
+            ? 'typed, the recommendation is ' + C.formatG(recommendedIntake()[0]) + ' m'
+            : 'from the yield recommendation unless overridden'),
       ]),
       uploadZone('drilling', 'Drilling log (.xlsx)',
         'Optional — screens follow the logged water strikes when present'),
@@ -148,7 +151,8 @@
         S.stat('Annular fill', C.formatG(design.gravel_pack[0]) + '–' +
           C.formatG(design.gravel_pack[1]) + ' m', design.annular_fill_label),
         hasIntake ? S.stat('Pump intake', C.formatG(design.pump_intake_m) + ' m',
-          'below the top of the casing') : null,
+          'below the top of the casing' +
+          (design.pump_intake_by === 'analyst' ? ', set by the analyst' : '')) : null,
       ].filter(Boolean)),
       /* every flag the design raised, warnings and errors included: the thin
        * annulus and the moved pump intake used to reach no page */

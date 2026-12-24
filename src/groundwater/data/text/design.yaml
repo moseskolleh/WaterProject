@@ -110,6 +110,22 @@ record_no_log: there is no drilling log yet
 # In the drawing's title block and its caption: "design, {this}".
 by_analyst: the screens placed by the analyst
 
+# A pump intake the analyst set is not the recommended one: in the summary and
+# the drawing, in the completion report's summary, and in the check of it.
+intake_row_analyst: Pump intake set by the analyst
+
+intake_analyst: pump intake {intake} m (the analyst's)
+
+# After "The recommended safe yield is 0.391 m3/h, ":
+intake_summary: >-
+  worked out with the pump intake at {rec:num} m below the top of the casing.
+  The analyst has set the intake at {intake:num} m.
+
+intake_too_shallow: >-
+  The pump intake the analyst set at {intake:g} m is shallower than the
+  {floor:g} m the pumping test supports (the deepest level it reached with the
+  submergence margin).
+
 # Screens given for the hole of which none is in it: the hole was made
 # shallower after they were placed, or the record does not belong to it.
 placed_left_out: >-

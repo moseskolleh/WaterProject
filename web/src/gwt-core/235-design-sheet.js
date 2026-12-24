@@ -1090,9 +1090,11 @@
       add(fy(depth) - 1.4, x + casing - 1.6, [['bottom plug at ' + formatG(depth) + ' m', false]]);
     }
     if (intake !== null) {
-      /* the intake is always the recommended one: an as-built record carries
-       * the screens the crew set, but no record of a pump */
-      add(fy(intake), x + 3.4, [['pump intake ' + formatG(intake) + ' m (recommended)', false],
+      /* the intake is the recommended one or the analyst's: an as-built record
+       * carries the screens the crew set, but no record of a pump */
+      add(fy(intake), x + 3.4, [[design.pump_intake_by === 'analyst'
+        ? phrase('design.intake_analyst', { intake: formatG(intake) })
+        : 'pump intake ' + formatG(intake) + ' m (recommended)', false],
         [pump === 'submersible' ? named : '', true]], SHEET_COLOURS.pumping);
     }
     return calls.sort(function (a, b) { return a.y - b.y || a.order - b.order; });

@@ -157,7 +157,7 @@
     }
     var cfg = config();
     var depth = C.depthSpread(survey.range, cfg);
-    var costing = store.get('costing');
+    var costing = costingTyped();
     held = {
       range: survey.range, p: p, programmeEstimate: derived.programme,
       single: C.sampleCost(derived.costInputs, derived.costRates,

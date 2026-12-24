@@ -342,6 +342,7 @@ def test_the_design_follows_a_pumping_test_loaded_after_it(sample_data):
     assert at.session_state["design_swl"] == pytest.approx(level, abs=0.01)
     assert design.pump_intake_m is not None
     assert design.pump_intake_m > analysis.yield_recommendation.pump_installation_depth_m
+    assert design.pump_intake_by == "seasonal"
 
     # and it is the design the design page draws when it is opened
     goto(at, "Borehole design")

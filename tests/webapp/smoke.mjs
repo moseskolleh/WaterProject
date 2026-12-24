@@ -2247,6 +2247,202 @@ await withPage(async (page, base, consoleErrors) => {
     perHole.key === 'Masiaka; BH-2; 62.5 m; 750123 E, 921877 N; 2018-05-14' &&
     JSON.stringify(perHole.bare) === '["borehole",""]', JSON.stringify([perHole.key, perHole.bare]));
 
+  /* A discharge is typed for one test. The next borehole's sheet has its own,
+   * and the test read again has back what was typed for it. */
+  const discharges = await page.evaluate(async () => {
+    const app = window.GWT.app, project = JSON.stringify(app.store.state);
+    const sheet = (sample) => window.GWT.data.samples[sample].files.pumping;
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), { pumping: { name: file.name, b64: file.b64 } }));
+      await app.recompute();
+      app.goto('pumping');
+    };
+    const boxes = () => Array.from(document.querySelectorAll('#page-host input[aria-label^="Discharge"]'));
+    const rates = () => app.derived.test.steps.map((step) => step.discharge_m3_per_h).join();
+    const type = async (index, value) => {
+      boxes()[index].value = value;
+      boxes()[index].dispatchEvent(new Event('change', { bubbles: true }));
+      while (app.recomputeState.running) await new Promise((r) => setTimeout(r, 20));
+    };
+    const out = {};
+    await load(sheet('kuntolo'));
+    out.blank = rates();
+    await type(0, '3.2');
+    app.goto('pumping');
+    await type(2, '5.5');
+    out.typed = rates();
+    await load(sheet('dr_timbo'));
+    out.next = [rates(), boxes().map((b) => b.value).join()];
+    await load(sheet('kuntolo'));
+    out.back = rates();
+    // a project from before a discharge was kept by its test
+    const older = app.projectPayload();
+    older.state.pumping = { manualDischarges: { 1: 3.2, 3: 5.5 } };
+    await app.loadProject(JSON.stringify(older));
+    out.older = rates();
+    await load(sheet('dr_timbo'));
+    out.after = rates();
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    return out;
+  });
+  check('pumping: a discharge typed for one borehole\'s test is not used for the next one\'s, and is not lost',
+    JSON.stringify(discharges) === JSON.stringify({ blank: ',,', typed: '3.2,,5.5', next: ['2.93', '2.93'],
+      back: '3.2,,5.5', older: '3.2,,5.5', after: '2.93' }), JSON.stringify(discharges));
+
+  /* The site details go with the hole: its village, its position and the
+   * district in the reports are those of its own log or typed for it, and
+   * nobody's name stands under a report of a hole they never saw. */
+  const places = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const own = app.store.get('sources').drilling, test = app.store.get('sources').pumping;
+    const write = window.__holeLog = async (cells) => {
+      const o = Object.assign({ community: 'Masiaka', ref: 'BH-2', depth: 62, district: '', client: '' }, cells);
+      const rows = [['BOREHOLE DRILLING LOG'], ['Community', o.community, 'Client', o.client],
+        ['Borehole Ref', o.ref, 'District', o.district], ['Easting', o.easting || '', 'Northing', o.northing || ''],
+        ['Total Depth', o.depth + ' m', 'BH Status', 'Successful'], [],
+        ['Depth Interval (m)', 'From', 'To', 'Penetration rate (m/min)', 'Sample description / lithology',
+          'Bit diameter (in)', 'Water strike (m)'],
+        ['0-20', '', '', '', 'highly weathered granite', 6.5, ''], ['20-' + o.depth, '', '', '', 'fractured granite', 6.5, 30]];
+      return { name: 'log.xlsx', b64: S.bytesToBase64(await S.writeXlsx([{ name: 'Drilling Log', rows }])) };
+    };
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), { drilling: file }));
+      await app.recompute();
+      const site = app.store.get('site');
+      return [site.community, site.district, site.easting, site.northing, site.client, site.supervisor,
+        Object.keys(app.store.get('overrides')).join()].join('|');
+    };
+    const type = (values) => app.store.set('site', Object.assign({}, app.store.get('site'), values));
+    const waiver = { field_data: { reason: 'agreed with the district', by: 'A. Kamara' } };
+    const out = {};
+    // the position, the supervisor and a waiver are typed for the first hole
+    type({ easting: 706500, northing: 937900, supervisor: 'S. Conteh' });
+    app.store.set('overrides', { completion: waiver, geophysical: waiver });
+    out.next = await load(await write({ district: 'Port Loko' }));
+    // the first hole's test, put into its box again by hand, fills nothing in
+    app.store.set('sources.pumping', test);
+    out.byHand = [await load(app.store.get('sources').drilling), app.derived.test.site.community];
+    app.goto('spine');
+    out.page = document.querySelector('#site-chip').textContent;
+    const download = S.download, got = [];
+    S.download = (name, data) => { got.push([name, data]); };
+    try { await app.buildReport('completion'); } finally { S.download = download; }
+    const text = await window.__docText(new Uint8Array(await new Blob([got[0][1]]).arrayBuffer()));
+    out.report = [got[0][0], text.includes('Timbo'), text.includes('A borehole was drilled at Masiaka to 62 m')];
+    out.unread = await load({ name: 'log.xlsx', b64: S.bytesToBase64(await S.writeXlsx([{ name: 'x', rows: [['nothing']] }])) });
+    out.back = await load(own);
+    // the second hole's log again, its position typed, then corrected in the sheet
+    await load(await write({ district: 'Port Loko' }));
+    type({ easting: 760100, northing: 930100 });
+    out.corrected = await load(await write({ depth: 64, district: 'Port Loko', client: 'Rural Water' }));
+    // a third in the same village has the district of the village, and no position
+    out.third = await load(await write({ ref: 'BH-3', depth: 50 }));
+    // what is typed before there is a log is that of the log that comes
+    app.store.replace(app.blankState());
+    await app.recompute();
+    type({ community: 'Masiaka school', easting: 760300, northing: 930300 });
+    out.first = await load(await write({ district: 'Port Loko' }));
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('hole: the site details and the waivers go with the hole, on the pages and in the reports',
+    JSON.stringify(places) === JSON.stringify({ next: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      byHand: ['Masiaka|Port Loko||||S. Conteh|geophysical', "Dr. Timbo's Residence"],
+      page: 'MasiakaPort Loko', report: ['masiaka_completion_report.docx', false, true],
+      unread: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      back: "Dr. Timbo's Residence|Western Area Rural|706500|937900|Dr. Timbo|S. Conteh|completion,geophysical",
+      corrected: 'Masiaka|Port Loko|760100|930100|Rural Water|S. Conteh|geophysical',
+      third: 'Masiaka|Port Loko||||S. Conteh|geophysical',
+      first: 'Masiaka school|Port Loko|760300|930300|||' }), JSON.stringify(places));
+
+  /* A pumping test and a water sample that name a hole go with it: the next
+   * hole's reports gave the first one's yield and the verdict on its water. */
+  const sheets = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, derived = app.derived;
+    const project = JSON.stringify(app.store.state), first = app.store.get('sources');
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), file));
+      await app.recompute();
+    };
+    const holds = () => [derived.test && derived.test.borehole_ref, derived.sample && derived.sample.sample_id,
+      derived.design.static_water_level_m, Object.keys(app.store.get('spine.ledger')).join()];
+    const report = async (kind) => {
+      const download = S.download, got = [];
+      S.download = (name, data) => { got.push(data); };
+      try { await app.buildReport(kind); } finally { S.download = download; }
+      return window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()));
+    };
+    const said = (text) => [/0\.391/.test(text), text.includes('Not suitable for drinking'),
+      (text.match(/The site is recorded as [^,]+/) || [''])[0]];
+    const out = {};
+    app.goto('spine');
+    app.store.set('spine.signatory', 'A. Kamara');
+    app.store.set('spine.ledger', {});
+    app.spineDecide('quality', { stage: 'quality', status: 'accepted', value: 'Not suitable for drinking',
+      recommended: 'Not suitable for drinking', signatory: 'A. Kamara', at: '2026-01-15 09:30', clean: false });
+    out.first = holds();
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    await load({ drilling: await window.__holeLog({ district: 'Port Loko' }) });
+    out.next = holds();
+    out.toast = Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent);
+    out.reports = [said(await report('completion')), said(await report('handover'))];
+    // the first hole's sheets put in by hand are reported at their own place
+    await load({ pumping: first.pumping, quality: first.quality });
+    out.byHand = [said(await report('pumping'))[2], said(await report('quality'))[2]];
+    // its sheets stay put away while the second hole's log is corrected
+    app.store.set('sources', { drilling: app.store.get('sources').drilling });
+    await load({ drilling: await window.__holeLog({ district: 'Port Loko', depth: 64 }) });
+    // and the first hole has everything back with its log
+    await load({ drilling: first.drilling });
+    out.back = holds();
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  const timbo = "The site is recorded as Dr. Timbo's Residence";
+  check('hole: the pumping test and the water sample go with the hole they name, and come back with its log',
+    JSON.stringify(sheets) === JSON.stringify({ first: ['BH-1', 'WQ-BH1-01', 9.44, 'quality'],
+      next: [null, null, null, ''], toast: ['The pumping test and the water sample are of BH-1 at ' +
+        "Dr. Timbo's Residence, and will be back with its drilling log."],
+      reports: [[false, false, 'The site is recorded as Masiaka'], [false, false, 'The site is recorded as Masiaka']],
+      byHand: [timbo, timbo], back: ['BH-1', 'WQ-BH1-01', 9.44, 'quality'] }), JSON.stringify(sheets));
+
+  /* A contract is of the works it was awarded for, whichever hole's log is
+   * read after the award. */
+  const works = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const press = (words) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent.startsWith(words)).click();
+    app.goto('procurement');
+    press('Award this estimate');
+    app.store.set('sources', Object.assign({}, app.store.get('sources'),
+      { drilling: await window.__holeLog({ district: 'Port Loko' }) }));
+    await app.recompute();
+    app.goto('procurement');
+    const page = document.querySelector('#page-host').textContent.includes("works at Dr. Timbo's Residence");
+    const download = S.download;
+    const bytes = await new Promise((resolve) => {
+      S.download = (name, data) => resolve(data);
+      press('Interim payment certificate');
+    });
+    S.download = download;
+    while (document.querySelector('#page-host .busy')) await new Promise((r) => setTimeout(r, 20));
+    const text = await window.__docText(bytes);
+    const out = [page, text.includes("The site is recorded as Dr. Timbo's Residence, Western Area Rural district"),
+      text.includes('Masiaka'), app.store.get('site.community')];
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('procurement: a certificate says where its contract\'s works are, with another hole\'s log in hand',
+    JSON.stringify(works) === JSON.stringify([true, true, false, 'Masiaka']), JSON.stringify(works));
+
   /* The total depth, and who placed the screens. Screens that are not in the
    * hole are left out with a sentence, a depth that no borehole has makes no
    * design and no bill, and every page and report says whose the screens are
@@ -2346,6 +2542,175 @@ await withPage(async (page, base, consoleErrors) => {
       ' m deep is outside the 1 to 300 m a borehole is priced for here. Check the total depth.')) &&
     !!strings.priced[3][1] && strings.priced[3][1].price_usd > 0 && !strings.priced[3][3].includes('is outside'),
     brief(strings.priced));
+
+  /* One depth for the pump, and one reason for it on every page and in every
+   * report. Whatever had set it off the yield recommendation's own depth, the
+   * completion and handover reports said the design had moved it out of a
+   * screen, and a depth the analyst typed was the "recommended" one. */
+  const intakes = await page.evaluate(async () => {
+    const app = window.GWT.app, docx = window.GWT.docx, derived = app.derived, out = {};
+    const project = JSON.stringify(app.store.state);
+    const said = async () => {
+      const context = { style: app.config().style, site: app.store.get('site'), log: derived.log,
+        design: derived.design, analysis: derived.analysis, committee: [], figures: [] };
+      const texts = [];
+      for (const kind of ['completionReport', 'handoverReport']) {
+        texts.push((await window.__docText(await (await docx[kind](context)).build())).replace(/\s+/g, ' '));
+      }
+      ['design', 'spine', 'pumping'].forEach((name) => {
+        app.goto(name);
+        texts.push(document.querySelector('#page-host').textContent.replace(/\s+/g, ' '));
+      });
+      return [derived.design.pump_intake_m].concat(texts);
+    };
+    const type = (depth) => {
+      app.goto('design');
+      const box = Array.from(document.querySelectorAll('#page-host .field'))
+        .find((f) => f.textContent.startsWith('Pump intake')).querySelector('input');
+      box.value = depth;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    out.design = await said();
+    app.store.set('seasonal', { rangeM: 9 });
+    await app.recompute();
+    out.season = await said();
+    type('45');
+    out.typed = await said();
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    app.goto('design');
+    return out;
+  });
+  const reasons = [
+    ['design', 54, 'in plain casing clear of the screens by the design',
+      'moved to plain casing from the 52 m the yield recommendation asked for'],
+    ['season', 55, 'deeper, for the drought-year low the seasonal projection gives',
+      'set for the drought-year low, deeper than the 52 m the yield recommendation asked for'],
+    ['typed', 45, 'by the analyst;', 'set by the analyst and not at the 52 m the yield recommendation asked for'],
+  ];
+  check('design: the depth of the pump has one reason, on every page and in both reports',
+    reasons.every(([name, depth, why, spine]) => intakes[name][0] === depth &&
+      [1, 2].every((i) => intakes[name][i].includes('52 m, which the transmissivity band does not move, set ' +
+        'instead ' + why)) && intakes[name][4].includes(spine)) &&
+    [1, 2, 3].every((i) => intakes.season[i].includes('Recommended pump intake') &&
+      !intakes.typed[i].includes('Recommended pump intake') &&
+      intakes.typed[i].includes('Pump intake set by the analyst')) &&
+    intakes.typed[1].includes('The recommended safe yield is 0.391 m3/h, worked out with the pump intake at ' +
+      '52 m below the top of the casing. The analyst has set the intake at 45 m.') &&
+    intakes.season[3].includes('pump intake 55 m (recommended)') &&
+    intakes.typed[3].includes("pump intake 45 m (the analyst's)") &&
+    [1, 2, 3, 4].every((i) => intakes.typed[i].includes('The pump intake the analyst set at 45 m is ' +
+      'shallower than the 45.26 m the pumping test supports')) &&
+    intakes.typed[5].includes('The analyst has set the pump intake on the Borehole design page.'),
+    JSON.stringify(reasons.map(([name]) => intakes[name].map((t) => (typeof t === 'string'
+      ? (t.match(/.{60}[Pp]ump intake.{160}/g) || []).slice(0, 4) : t)))).slice(0, 6000));
+
+  /* A file that could not be read said why, and beside it that it was loaded. */
+  const announced = await page.evaluate(async () => {
+    const app = window.GWT.app, project = JSON.stringify(app.store.state);
+    const drop = async (name, bytes) => {
+      document.querySelectorAll('.toast').forEach((t) => t.remove());
+      app.goto('design');
+      const files = new DataTransfer();
+      files.items.add(new File([bytes], name));
+      document.querySelector('#page-host .upload-zone')
+        .dispatchEvent(new DragEvent('drop', { dataTransfer: files, cancelable: true }));
+      const toasts = () => Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent);
+      while (!toasts().length || app.recomputeState.running) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 60));
+      return [document.querySelector('#page-host .upload-zone').textContent].concat(toasts());
+    };
+    const wrong = await drop('readme.txt', 'not a sheet');
+    const right = await drop('log.xlsx', window.GWT.support.base64ToBytes(await window.__drillingLog('2026-01-10', '')));
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    app.goto('design');
+    return [wrong, right];
+  });
+  check('upload: a file is said to be loaded where it was read, and else why it was not',
+    JSON.stringify(announced) === JSON.stringify([['readme.txtNot read \u2014 click to replace',
+      'Drilling log: Not a ZIP file (no end-of-directory record).'],
+    ['log.xlsxLoaded \u2014 click to replace', 'log.xlsx loaded.']]), JSON.stringify(announced));
+
+  /* A box of the price that was emptied counts as none of it, on the Costing
+   * page and on the Depth Spine, whose price is the one signed: with a box
+   * empty the two priced different bills, or none that could be signed. */
+  const emptied = await page.evaluate(() => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const kept = JSON.stringify([app.store.get('costing'), app.store.get('spine')]);
+    const box = (label) => (Array.from(document.querySelectorAll('#page-host .field'))
+      .find((f) => f.textContent.startsWith(label)) || document.createElement('p')).querySelector('input') ||
+      document.createElement('input');
+    const price = (text, label) => (text.split(label)[1] || text).match(/US\$ [\d,]+/);
+    const out = {};
+    ['Mobilisation', 'Water quality samples', 'Handpumps', 'Overheads', 'Margin', 'Contingency', 'VAT',
+      'Exchange rate'].forEach((label) => {
+      app.goto('costing');
+      box(label).value = '';
+      box(label).dispatchEvent(new Event('change', { bubbles: true }));
+      const shown = [box(label).value, String(price(document.querySelector('#page-host').textContent, 'Contract price'))];
+      app.store.set('spine', { stage: 'costing', ledger: {}, signatory: 'A. Kamara' });
+      app.goto('spine');
+      shown.push(String(price(document.querySelector('#page-host').textContent, 'Price to client')));
+      Array.from(document.querySelectorAll('#page-host button')).filter((b) => b.textContent === 'Accept the price')
+        .forEach((b) => b.click());
+      const signed = (app.store.get('spine.ledger') || {}).costing;
+      shown.push(signed && signed.value, signed ? app.signOffFor('costing').notes.length : null);
+      try {
+        shown.push(C.contractFromEstimate(app.derived.estimate, 'C/1', {}).bill.length > 100);
+      } catch (e) {
+        shown.push(e.message);
+      }
+      out[label] = shown;
+    });
+    const back = JSON.parse(kept);
+    app.store.set('costing', back[0]);
+    app.store.set('spine', back[1]);
+    app.goto('design');
+    return out;
+  });
+  await page.evaluate(() => window.GWT.app.recompute());
+  check('costing: an emptied box counts as none of it, in the price on every page and in the price signed',
+    Object.entries(emptied).every(([label, [box, costing, spine, signed, notes, awarded]]) =>
+      box === (label === 'Exchange rate' ? '23' : '0') && /^US\$ \d/.test(costing) && costing === spine &&
+      signed === costing && notes === 0 && awarded === true), JSON.stringify(emptied));
+
+  /* What no box can mean: half a borehole, which stopped the page with no box
+   * left to put it right, and less than none, which took money off the price. */
+  const absurd = await page.evaluate(() => {
+    const app = window.GWT.app, kept = JSON.stringify(app.store.get('costing')), out = {};
+    const inputs = (label) => Array.from(document.querySelectorAll('#page-host .field'))
+      .filter((f) => f.textContent.startsWith(label)).map((f) => f.querySelector('input'))
+      .concat(Array.from(document.querySelectorAll('#page-host input[aria-label^="' + label + '"]')));
+    const type = (label, value) => {
+      app.goto('costing');
+      const input = inputs(label)[0];
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return [(inputs(label)[0] || { value: 'no box' }).value, app.derived.estimate.price_usd >= whole,
+        app.derived.programme && app.derived.programme.n_successful];
+    };
+    app.store.set('costing', Object.assign(app.blankState().costing, { margin: 0, handpumps: 0, wq_samples: 0 }));
+    app.goto('costing');
+    const mobilisation = inputs('Mobilisation')[0];
+    mobilisation.dispatchEvent(new Event('change', { bubbles: true }));
+    const whole = app.derived.estimate.price_usd;
+    [['Successful boreholes', '2.5'], ['Siting success rate', '0'], ['Siting success rate', ''],
+      ['Margin', '-50'], ['Handpumps', '-1'], ['Water quality samples', '-3'], ['Rate (US$), MOB2', '-500']]
+      .forEach(([label, value]) => { out[label + ' ' + value] = type(label, value); });
+    app.store.set('costing', JSON.parse(kept));
+    app.goto('design');
+    return out;
+  });
+  await page.evaluate(() => window.GWT.app.recompute());
+  check('costing: half a borehole and less than none are read as what the box then shows',
+    JSON.stringify(absurd) === JSON.stringify({ 'Successful boreholes 2.5': ['3', true, 3],
+      'Siting success rate 0': ['1', true, 3], 'Siting success rate ': ['100', true, 3], 'Margin -50': ['0', true, 3],
+      'Handpumps -1': ['0', true, 3], 'Water quality samples -3': ['0', true, 3],
+      'Rate (US$), MOB2 -500': ['135', true, 3] }), JSON.stringify(absurd));
 
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
@@ -2895,6 +3260,48 @@ await withPage(async (page, base, consoleErrors) => {
     return { before, awarded, lines: contract.lines.length,
       code: drilling.code, over, authorised, forgetful, page_text, doc };
   });
+  /* A report takes some seconds to build, and the rest of the app is live
+   * meanwhile. A screen moved while it is built takes the signature back, and
+   * the report has to be of the one design or the other: it is made again. */
+  const overtaken = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core, docx = window.GWT.docx, support = window.GWT.support;
+    const project = JSON.stringify(app.store.state), issued = app.store.get('issued').length;
+    const write = docx.completionReport, download = support.download, got = [];
+    let built = 0;
+    support.download = (name, data) => { got.push(data); };
+    const out = {};
+    try {
+      const now = C.toSign('design', app.derived);
+      app.store.set('spine.ledger', { design: { stage: 'design', status: 'accepted', value: now.recommended,
+        recommended: now.recommended, detail: now.detail, signatory: 'A. Kamara', at: '2026-01-15 09:30', clean: true } });
+      docx.completionReport = (context) => {
+        built += 1;
+        if (built === 1) app.commitSpineScreens([{ top: 20, base: 28 }]);
+        return write(context);
+      };
+      await app.buildReport('completion');
+      const text = await window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()));
+      out.moved = [built, got.length, text.includes('20-28 m (slot'), text.includes('A. Kamara'),
+        app.store.get('issued').length - issued];
+      docx.completionReport = async (context) => {
+        const page = await write(context);
+        app.store.replace(app.blankState());
+        return page;
+      };
+      await app.buildReport('completion');
+      out.replaced = [got.length, app.store.get('issued').length];
+    } finally {
+      docx.completionReport = write;
+      support.download = download;
+      app.store.replace(JSON.parse(project));
+      await app.recompute();
+    }
+    return out;
+  });
+  check('report: one that a change overtakes while it is built is made again, and never of two designs or two projects',
+    JSON.stringify(overtaken) === JSON.stringify({ moved: [2, 1, true, false, 1], replaced: [1, 0] }),
+    JSON.stringify(overtaken));
+
   /* The certificate prints the price signed for its contract: neither a screen
    * moved after the award, which takes the signatures off the Depth Spine, nor
    * another price signed there since is of this contract. */

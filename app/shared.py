@@ -1770,11 +1770,15 @@ def project_design(log, analysis):
     Spine, where they placed any.
     """
     session = st.session_state
+    intake = reported_pump_intake(analysis)
     return design_borehole(
         log=log,
         static_water_level_m=session.get("design_swl") or (analysis.test.static_water_level_m if analysis else None),
-        pump_intake_m=reported_pump_intake(analysis),
+        pump_intake_m=intake,
         pump_intake_floor_m=_intake_floor(analysis),
+        # deeper than the test day's depth is for the drought year
+        pump_intake_by="" if intake is None
+        or intake == analysis.yield_recommendation.pump_installation_depth_m else "seasonal",
         rules=CONFIG.design,
         screens_m=placed_screens(session, hole_key(log)),
         # the rising main follows the Water quality page's sample

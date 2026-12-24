@@ -2,7 +2,7 @@
   /* --- costing -------------------------------------------------------------- */
 
   PAGES.costing = function () {
-    var costing = store.get('costing');
+    var costing = costingTyped();
     function bindCost(key, rebuild) {
       return function (value) {
         store.set('costing.' + key, value);
@@ -149,9 +149,7 @@
         return {
           code: rate.code, stage: rate.stage, item: rate.item, unit: rate.unit,
           min: S.thousands(working[0], 2), max: S.thousands(working[2], 2),
-          rate: S.numberInput(
-            (costing.rateOverrides || {})[rate.code] !== undefined
-              ? costing.rateOverrides[rate.code] : rate.unit_cost_usd,
+          rate: S.numberInput(workingRates[i].unit_cost_usd,
             function (value) {
               store.set('costing.rateOverrides.' + rate.code, value);
               rebuildCosting(); render();

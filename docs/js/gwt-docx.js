@@ -1570,6 +1570,12 @@
     return yr ? yr.pump_installation_depth_m : null;
   }
 
+  /* What set that depth where the yield recommendation did not
+   * (completion._intake_by and the same in handover.py). */
+  function pumpIntakeBy(context) {
+    return (context.design && context.design.pump_intake_by) || '';
+  }
+
   async function completionReport(context) {
     var b = new ReportBuilder({ style: context.style, title: 'Borehole Completion Report',
       kind: 'completion', issue: context.issue });
@@ -1614,9 +1620,12 @@
        * warnings; this one used to print the same yield without them, and
        * the handover certificate followed it */
       summaryRec && summaryRec.safe_yield_m3_per_h
-        ? 'The recommended safe yield is ' + C.fmtNum(summaryRec.safe_yield_m3_per_h) +
-          ' m3/h with the pump intake at ' + C.fmtNum(pumpIntake(context)) +
-          ' m below the top of the casing.' +
+        ? 'The recommended safe yield is ' + C.fmtNum(summaryRec.safe_yield_m3_per_h) + ' m3/h' +
+          (pumpIntakeBy(context) === 'analyst'
+            ? ', ' + C.phrase('design.intake_summary',
+              { rec: summaryRec.pump_installation_depth_m, intake: pumpIntake(context) })
+            : ' with the pump intake at ' + C.fmtNum(pumpIntake(context)) +
+              ' m below the top of the casing.') +
           (summaryRec.is_indicative ? ' ' + summaryRec.confidence_text : '')
         : '',
     ], [
@@ -1631,7 +1640,7 @@
       /* the safe yield and the pump intake are the decision numbers below,
        * each with its band (PLAN.md step 3.6) */
     ], pumpingDecisions(context.analysis, completionPumpingConfig(context),
-      pumpIntake(context), 'design'));
+      pumpIntake(context), pumpIntakeBy(context) || 'given'));
 
     b.heading('1. Introduction', 1);
     b.paragraph('This report records the drilling and construction of borehole ' +
@@ -1794,7 +1803,7 @@
       ['Pump type', context.pumpType || ''],
       ['Pump setting during the test', test && test.pump_setting_m
         ? C.fmtNum(test.pump_setting_m) + ' m' : 'not recorded'],
-      ['Recommended pump intake', pumpIntake(context)
+      [design ? C.pumpIntakeLabel(design) : 'Recommended pump intake', pumpIntake(context)
         ? C.fmtNum(pumpIntake(context)) + ' m below the top of the casing'
         : 'pending'],
     ]);
@@ -2935,7 +2944,8 @@
       assessment
         ? 'Water quality: ' + C.verdictLong(assessment.verdict_state).toLowerCase()
         : null,
-    ], pumpingDecisions(analysis, completionPumpingConfig(context), intake, 'design'));
+    ], pumpingDecisions(analysis, completionPumpingConfig(context), intake,
+      pumpIntakeBy(context) || 'given'));
 
     b.heading('1. Project Summary', 1);
     b.keyValueTable(siteDetails(site));

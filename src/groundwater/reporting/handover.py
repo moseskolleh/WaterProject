@@ -423,8 +423,8 @@ def _decisions(inputs: HandoverReportInputs, config: Config) -> list:
         return []
     design = inputs.design
     intake = design.pump_intake_m if design is not None and design.pump_intake_m else None
-    return [d for d in (yield_decision(analysis, config.pumping),
-                        pump_decision(analysis, intake, "design")) if d]
+    return [d for d in (yield_decision(analysis, config.pumping), pump_decision(
+        analysis, intake, design.pump_intake_by or "given" if design is not None else None)) if d]
 
 
 def _executive_summary(inputs: HandoverReportInputs) -> tuple[list[str], list[str]]:

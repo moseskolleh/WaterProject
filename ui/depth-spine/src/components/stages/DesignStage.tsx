@@ -86,7 +86,8 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
       </div>
 
       <div className="cards">
-        <SafeYield y={design.yield} intake={section.levels.pumpIntake} />
+        <SafeYield y={design.yield} intake={section.levels.pumpIntake}
+          moved={design.flags.some((f) => f.code === 'pump_intake_moved')} />
         {design.yield.methods && design.yield.methods.length > 0 && (
           <Card title="Transmissivity by method, m²/day">
             <Rows rows={design.yield.methods.map((m) => [m.label, m.transmissivity ?? '—'])}
@@ -115,7 +116,7 @@ export function DesignStage({ view, moved, readOnly, onPlace, signOff }: Props) 
 }
 
 /** The safe yield is a band, never a bare number. */
-function SafeYield({ y, intake }: { y: YieldBlock; intake?: number }) {
+function SafeYield({ y, intake, moved }: { y: YieldBlock; intake?: number; moved: boolean }) {
   const title = 'Recommended safe yield';
   if (y.pending) {
     return (
@@ -127,7 +128,8 @@ function SafeYield({ y, intake }: { y: YieldBlock; intake?: number }) {
   }
   const { safeYieldM3PerH: safe, lowM3PerH: low, highM3PerH: high } = y;
   /* the intake beside a design is the design's: it may have moved the depth
-   * the yield asks for out of a screen and into plain casing */
+   * the yield asks for out of a screen and into plain casing, and the
+   * drought-year low may have asked for a deeper one */
   const depth = intake ?? y.pumpDepthM;
   return (
     <Card title={title} tone="accent">
@@ -147,7 +149,8 @@ function SafeYield({ y, intake }: { y: YieldBlock; intake?: number }) {
         <p>
           Pump intake at {depth} m
           {y.pumpDepthM != null && depth !== y.pumpDepthM &&
-            `, moved into plain casing from the ${y.pumpDepthM} m the yield asks for`}.
+            `, ${moved ? 'moved into plain casing from' : 'set for the drought-year low, deeper than'} the ` +
+              `${y.pumpDepthM} m the yield asks for`}.
         </p>
       )}
       <details>

@@ -123,12 +123,18 @@
       reports: { queue: [], held: [] },
       sources: {},
       ves: { preferredOrder: [] },
+      /* manualDischarges: the discharges typed, by test and step: see takeTest */
       pumping: { manualDischarges: {} },
       design: { screens: null, totalDepth: null, pumpIntake: null },
       /* the hole the design, the signatures and the overburden typed are of
        * (C.holeKey of its log, '' before there is a log), and those put away
        * for other holes, by key: see takeHole */
       hole: '', holes: {},
+      /* the hole the site details are of, with its names as its log has them,
+       * those of the details that its sheets gave, the details put away for
+       * other holes, by key, and their tests and samples, by name: see
+       * takeSite and takeSheets */
+      siteOf: { hole: '', log: null, given: {}, others: {}, sheets: {} },
       costing: {
         /* overburden_m: null takes it from the drilling log or the sounding */
         overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,
@@ -156,8 +162,9 @@
       overrides: {},
       asset: null,
       seasonal: {},
-      /* due: the contract's completion date, for the contractor scorecards */
-      procurement: { contract: null, decision: null, measured: {}, variations: [],
+      /* site: the site details the contract was awarded for. due: the
+       * contract's completion date, for the contractor scorecards */
+      procurement: { contract: null, decision: null, site: null, measured: {}, variations: [],
         number: 1, date: '', previous: 0, due: '' },
       /* 'auto' follows the device's light or dark setting; the theme button
        * goes round auto, light, dark */
