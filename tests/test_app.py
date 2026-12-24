@@ -3328,6 +3328,53 @@ def _another_villages(log: bytes, community: str = "Masiaka", cells=()) -> bytes
     return out.getvalue()
 
 
+def test_a_project_keeps_the_sheets_that_went_with_another_hole(sample_data, monkeypatch):
+    """The pumping test and the water sample of a borehole that is not in hand
+    were in the session alone: a project saved under the next borehole's log
+    had lost them, whatever the note beside it said."""
+    import sys
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    build, saved = shared.serialize_project, []
+    monkeypatch.setattr(shared, "serialize_project", lambda *args: saved.append(build(*args)) or saved[-1])
+    timbo = sample_data / "dr_timbo"
+    log = (timbo / "dr_timbo_drilling_log.xlsx").read_bytes()
+
+    def load(at, page: str, key: str, blob: bytes) -> tuple:
+        goto(at, page)
+        at.file_uploader(key=f"upload_{key}").set_value((f"{key}.xlsx", blob, XLSX))
+        at.run()
+        assert not at.exception, at.exception
+        state = at.session_state
+        safe = (round(state["pump_analysis"].yield_recommendation.safe_yield_m3_per_h, 3)
+                if "pump_analysis" in state else None)
+        return safe, "wq_assessment" in state
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    load(at, "Borehole design", "log", log)
+    load(at, "Pumping test", "pump", (timbo / "dr_timbo_constant_test.xlsx").read_bytes())
+    goto(at, "Water quality")
+    at.selectbox(key="sample_wq").select("dr_timbo/dr_timbo_water_quality.xlsx")
+    at.run()
+    assert load(at, "Borehole design", "log", _another_villages(log)) == (None, False)
+
+    at.run()
+    project = saved[-1]
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.file_uploader(key="project_upload").set_value(("masiaka.yaml", project, "application/x-yaml"))
+    at.run()
+    at.button(key="project_load").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert "pump_analysis" not in at.session_state and "wq_assessment" not in at.session_state
+    assert load(at, "Borehole design", "log", log) == (0.391, True)
+
+
 def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
     """The details typed in the sidebar win over what the sheets say, and
     stayed when another borehole's log was loaded: its handover report handed

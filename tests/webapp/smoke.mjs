@@ -2635,6 +2635,8 @@ await withPage(async (page, base, consoleErrors) => {
       return [document.querySelector('#page-host .upload-zone').textContent].concat(toasts());
     };
     const wrong = await drop('readme.txt', 'not a sheet');
+    // without the first hole's test and sample, which go with it and are told of on their own
+    app.store.set('sources', { drilling: app.store.get('sources').drilling });
     const right = await drop('log.xlsx', window.GWT.support.base64ToBytes(await window.__drillingLog('2026-01-10', '')));
     document.querySelectorAll('.toast').forEach((t) => t.remove());
     app.store.replace(JSON.parse(project));
