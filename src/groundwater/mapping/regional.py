@@ -725,12 +725,19 @@ def _covered(rings: Iterable[np.ndarray], points: np.ndarray) -> np.ndarray:
     return on
 
 
-def _unmapped_land_in_view(
-    outline: AdminArea,
-    units: list[GeologyUnit],
-    box: tuple[float, float, float, float],
-    samples: int = 56,
-) -> bool:
+#: The points a side at which a map is asked for ground that is not mapped:
+#: about a millimetre apart on the printed page.
+_ASKED = 160
+
+
+def _clear_of_the_frame(box: Box) -> Box:
+    """A window without the half millimetre at its edge that the line of the
+    frame is drawn over: what lies there alone is not on the map."""
+    across, up = (box[2] - box[0]) / _ASKED / 2, (box[3] - box[1]) / _ASKED / 2
+    return box[0] + across, box[1] + up, box[2] - across, box[3] - up
+
+
+def _unmapped_land_in_view(outline: AdminArea, units: list[GeologyUnit], box: Box) -> bool:
     """Is there ground in view that the source layer draws no polygon for?
 
     The bundled layers stop short of the coast in places - the Bullom
@@ -739,36 +746,37 @@ def _unmapped_land_in_view(
     reader guessing whether it is sea, a gap, or a unit whose colour they
     have misread, so the key has to carry it. Only when it is actually on
     screen, though: a window over the interior has no gaps in it and a
-    legend entry for something not on the map is its own small lie.
+    legend entry for something not on the map is its own small lie. The
+    points are close enough to find the strips left open between two rocks.
     """
-    xs = np.linspace(box[0], box[2], samples)
-    ys = np.linspace(box[1], box[3], samples)
+    x0, y0, x1, y1 = _clear_of_the_frame(box)
+    xs = np.linspace(x0, x1, _ASKED)
+    ys = np.linspace(y0, y1, _ASKED)
     grid = np.meshgrid(xs, ys)
     pts = np.column_stack([grid[0].ravel(), grid[1].ravel()])
-    land = np.zeros(len(pts), dtype=bool)
-    for ring in outline.rings:
-        land |= MplPath(ring).contains_points(pts)
-    for parts in outline.holes:
-        for hole in parts:
-            land &= ~MplPath(hole).contains_points(pts)
-    if not land.any():
-        return False
+    # the units first: their outlines are short, the country's is long, and
+    # it is then asked at the few points that no unit covers
     for unit in units:
         covered = MplPath(unit.ring).contains_points(pts)
         # ground a hole cuts out is not covered by this unit, so it stays in
         # the running as ground the layer maps nothing for
         for hole in unit.holes:
             covered &= ~MplPath(hole).contains_points(pts)
-        land &= ~covered
-        if not land.any():
-            return False
-    return True
+        pts = pts[~covered]
+    land = np.zeros(len(pts), dtype=bool)
+    for ring in outline.rings:
+        land |= MplPath(ring).contains_points(pts)
+    for parts in outline.holes:
+        for hole in parts:
+            land &= ~MplPath(hole).contains_points(pts)
+    return bool(land.any())
 
 
 def _units_in_view(units: list[GeologyUnit], outline: AdminArea, box: Box) -> list[GeologyUnit]:
     """The units that cover ground of the country inside a window. What the
     layers call water is no unit: left out, it shows as land they do not map,
     with the real river on it."""
+    box = _clear_of_the_frame(box)
     return [unit for unit in _without_water(units)
             if _ring_in_box(unit.ring, box)
             and _ring_meets_country(unit.ring, outline.rings, unit.holes, box)]

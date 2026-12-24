@@ -272,6 +272,15 @@ async function keysAndSources() {
     return lines(names, [C.phrase('maps.key_not_mapped'), 'River'], ['Surface water']) &&
       !names.some((name) => /water \(/i.test(name));
   });
+  /* a rock that no more than the line of the frame would cover, the strips up to
+   * half a kilometre wide that the layer leaves between two rocks, and ground
+   * without a gap */
+  const rocks = (name, lat, lon, district) => keyed(unit('geology', at(name, lat, lon, 40), district));
+  const edge = rocks('Bake - Laimbray', 8.8517, -13.073, 'Port Loko'), gap = C.phrase('maps.key_not_mapped');
+  out.slivers = lines(edge, ['Bullom Group (Q, Tb; USGS Qe)'], []) &&
+    !edge.some((name) => name.startsWith('Freetown Layered Complex')) &&
+    lines(rocks('Kathantineh', 9.2735, -12.5882, 'Karene'), [gap], []) &&
+    lines(rocks('Falaba', 9.8528, -11.3203, 'Falaba'), [], [gap]);
 
   const survey = (spots) => charts.subsurfaceMap(Object.assign({ title: 'Aquifer protective capacity' },
     C.protectiveCapacityMapData(spots.map(([lat, lon], i) => {
@@ -468,6 +477,8 @@ await withPage(async (page, base, consoleErrors) => {
   check('the maps of the ground key their roads, rivers and borders, and no aquifer that is off the shore', said.ground);
   check('the sea, the wide rivers and the ground across the border are keyed where they are drawn', said.areas);
   check('a valley the source layers call water is land they do not map, with its river', said.valley);
+  check('a rock or a strip that is not mapped is keyed where it can be seen, and not where the frame covers it',
+    said.slivers);
   check('a survey map names the source of a border on it, and of the relief', said.survey);
   check('a terrain figure keys its contours, streams, roads and borders, and names their sources', said.terrain);
   check('and the hollows, the paler lines, the sea and the gaps it paints, where it has them', said.tints);
