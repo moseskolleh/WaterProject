@@ -55,14 +55,16 @@ const NOTHING = 'no such line';
  * while the decision stands. A name put to one design is not a name put to the
  * next, although both give the same yield: so where the figure is the same,
  * the design or the bill behind it is compared, and the two texts are the
- * parts that differ. This is `superseded` in groundwater/signoff.py, which the
+ * parts that differ. The second is null where what was signed is no longer in
+ * the project. This is `superseded` in groundwater/signoff.py, which the
  * reports go by; tests/test_signoff.py holds the two together.
  */
 export function superseded(
   record: DecisionRecord, now: { recommended: string | null; detail: string | null },
-): [string, string] | null {
-  if (now.recommended !== record.recommended) return [record.recommended, now.recommended ?? ''];
-  if (!record.detail || !now.detail) return null;
+): [string, string | null] | null {
+  if (now.recommended !== record.recommended) return [record.recommended, now.recommended];
+  if (!record.detail) return null;
+  if (!now.detail) return [record.recommended, null];
   const before = record.detail.split('; ');
   const after = now.detail.split('; ');
   const old = before.filter((part) => !after.includes(part));

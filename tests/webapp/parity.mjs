@@ -304,6 +304,10 @@ await withPage(async (page, base, consoleErrors) => {
       lines: Object.fromEntries(Object.keys(SIGN_OFF.lines)
         .map((report) => [report, signedLines(report, signed)])),
       nothing_signed: signedLines('handover', null),
+      gone: Object.fromEntries(Object.keys(SIGN_OFF.gone).map((report) => {
+        const lines = C.signOffLines(report, SIGN_OFF.of_other_parts, { analysis });
+        return [report, [lines.rows, lines.notes]];
+      })),
       to_sign: Object.fromEntries(Object.keys(SIGN_OFF.to_sign)
         .map((stage) => [stage, C.toSign(stage, signedFigures)])),
       other_parts: Object.fromEntries(Object.keys(SIGN_OFF.other_parts)
@@ -2480,7 +2484,7 @@ await withPage(async (page, base, consoleErrors) => {
   deep('spine: levels', parsed.spine.levels, R.spine.levels);
   deep('spine: piper percentages', parsed.spine.piper_percent, R.spine.piper_percent);
   deep('spine: quantity basis', parsed.spine.quantity_basis, R.spine.quantity_basis);
-  for (const key of ['lines', 'nothing_signed', 'to_sign', 'other_parts', 'verdicts', 'no_figures',
+  for (const key of ['lines', 'nothing_signed', 'gone', 'to_sign', 'other_parts', 'verdicts', 'no_figures',
     'kept', 'certificate']) {
     deep(`sign-off: ${key}`, parsed.sign_off[key], R.sign_off[key]);
   }

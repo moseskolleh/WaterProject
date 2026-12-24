@@ -148,12 +148,13 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
                    SimpleNamespace(**line) for line in estimate["items"]]})}
     signed = {stage: to_sign(stage, **figures) for stage in ("design", "costing")}
     of_other_parts = {
+        "quality": decisions["quality"],
         "design": {**decisions["design"], "detail": signed["design"]["detail"].replace(
             "pump intake not known", "pump intake 54 m")},
         "costing": {**decisions["costing"], "value": "US$ 9,462", "recommended": "US$ 9,462",
                     "detail": signed["costing"]["detail"].replace(", 19 m at", ", 24 m at")},
     }
-    assert all(record["detail"] != signed[stage]["detail"] for stage, record in of_other_parts.items())
+    assert all(of_other_parts[stage]["detail"] != signed[stage]["detail"] for stage in signed)
     # A payment certificate prints the price signed for its contract, whatever
     # is signed on the page since. The sum is the price above, with the last
     # digits that adding up the lines gives it.
@@ -185,6 +186,9 @@ def fill_spine(out: dict, log, analysis, assessed) -> None:
         "lines": {report: list(sign_off_lines(report, decisions, **figures))
                   for report in (*REPORT_STAGES, "geophysical")},
         "nothing_signed": list(sign_off_lines("handover", None, **figures)),
+        # the sample taken out, and a design and a bill that are not there
+        "gone": {report: list(sign_off_lines(report, of_other_parts, analysis=analysis))
+                 for report in REPORT_STAGES},
         "to_sign": signed,
         "of_other_parts": of_other_parts,
         "other_parts": {report: list(sign_off_lines(report, of_other_parts, **figures))

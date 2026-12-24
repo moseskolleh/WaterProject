@@ -25,7 +25,9 @@ from __future__ import annotations
 
 from .text import phrase, phrase_table
 
-__all__ = ["REPORT_STAGES", "contract_decision", "recommendation", "sign_off_lines", "superseded", "to_sign"]
+__all__ = [
+    "REPORT_STAGES", "contract_decision", "out_of_date", "recommendation", "sign_off_lines", "superseded", "to_sign",
+]
 
 #: The stages whose decisions each report prints: the ones it has figures of.
 REPORT_STAGES = {
@@ -104,26 +106,43 @@ def to_sign(stage: str, *, design=None, estimate=None, **figures) -> dict[str, s
     return {"recommended": recommendation(stage, estimate=estimate, **figures), "detail": detail}
 
 
-def superseded(record: dict, now: dict) -> tuple[str, str] | None:
+def superseded(record: dict, now: dict) -> tuple[str, str | None] | None:
     """What was recommended when a decision was signed and what is now, or
     None while the decision stands. ``now`` is :func:`to_sign` of its stage.
 
     A name put to one design is not a name put to the next, although both
     give the same yield. So where the figure is the same, the design or the
     bill behind it is compared, and the two texts are the parts that differ.
-    A decision without a ``detail`` is held to its figure alone.
+    A decision without a ``detail`` is held to its figure alone. The second
+    text is None where there is nothing to compare with, because what was
+    signed is no longer in the project.
     """
     if now["recommended"] != record["recommended"]:
         return record["recommended"], now["recommended"]
-    before, after = (text.split("; ") if text else [] for text in (record.get("detail"), now["detail"]))
-    if not before or not after:
+    if not record.get("detail"):
         return None
+    if not now["detail"]:
+        return record["recommended"], None
+    before, after = record["detail"].split("; "), now["detail"].split("; ")
     old = [part for part in before if part not in after]
     new = [part for part in after if part not in before]
     if not old and not new:
         return None
     nothing = phrase("signoff.no_such_line")
     return "; ".join(old) or nothing, "; ".join(new) or nothing
+
+
+def out_of_date(stage: str, record: dict, now: dict) -> str | None:
+    """The sentence beside a decision that is not of the figures there now,
+    or None while it stands. ``now`` is :func:`to_sign` of the stage."""
+    changed = superseded(record, now)
+    if changed is None:
+        return None
+    label = phrase_table("signoff.stages")[stage]
+    before, after = changed
+    if after is None:
+        return phrase("signoff.figures_gone", label=label)
+    return phrase("signoff.superseded", label=label, before=before, now=after)
 
 
 def contract_decision(awarded: dict | None, present: dict | None, contract) -> dict | None:
@@ -143,9 +162,10 @@ def sign_off_lines(report: str, decisions: dict | None, *, contract=None,
     """The rows of a report's sign-off table, and the sentences under it.
 
     ``figures`` are the ones the report prints, as :func:`to_sign` takes
-    them. A decision signed on other figures is printed with a sentence
-    saying so. The figure of a payment certificate is its ``contract``, which
-    does not move with the estimate: the price signed is held to its sum.
+    them. A decision signed on other figures, or on figures that are gone, is
+    printed with a sentence saying so. The figure of a payment certificate is
+    its ``contract``, which does not move with the estimate: the price signed
+    is held to its sum.
     """
     rows, notes = [], []
     for stage in REPORT_STAGES.get(report, ()):
@@ -165,7 +185,6 @@ def sign_off_lines(report: str, decisions: dict | None, *, contract=None,
             if record["value"] != (price := _price(contract.sum_usd)):
                 notes.append(phrase("signoff.contract_differs", label=label, value=record["value"], contract=price))
             continue
-        now = to_sign(stage, **figures)
-        if now["recommended"] is not None and (changed := superseded(record, now)):
-            notes.append(phrase("signoff.superseded", label=label, before=changed[0], now=changed[1]))
+        if said := out_of_date(stage, record, to_sign(stage, **figures)):
+            notes.append(said)
     return rows, notes

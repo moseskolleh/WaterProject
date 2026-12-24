@@ -78,6 +78,11 @@ superseded: >-
   recommended {before} then and recommends {now} now, so the decision needs
   to be signed again.
 
+# A verdict whose water sample was taken out: there is nothing to compare it
+# with, and the report around it says that there is no analysis.
+figures_gone: >-
+  {label}: the figures this was signed on are no longer in the project.
+
 # On a payment certificate, whose figure is the contract's sum and not an
 # estimate that can still change.
 contract_differs: >-

@@ -82,7 +82,7 @@ export function SignOff({
         {changed && (
           <p role="alert">
             The figures have changed since: the toolkit recommended {printed(changed[0])} then
-            and {printed(changed[1])} now. Reopen the decision and sign again.
+            and {printed(changed[1] ?? 'nothing')} now. Reopen the decision and sign again.
           </p>
         )}
         <div className="actions">

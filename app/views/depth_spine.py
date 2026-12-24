@@ -12,6 +12,7 @@ from groundwater.depth_spine.kept import (
     signed_decisions,
     take_act,
 )
+from groundwater.signoff import out_of_date
 from shared import (
     build_spine_view,
     component_available,
@@ -135,28 +136,32 @@ def render() -> None:
                 "Costing & BoQ page and the completion report use this design."
             )
 
-        _show_decisions(signed_decisions(st.session_state, hole))
+        _show_decisions(signed_decisions(st.session_state, hole), spine_view["signOff"])
 
     _next_step("Price this design →", "Costing & BoQ",
                "Next: price the design on the section.",
                key="next_spine_costing")
 
 
-def _show_decisions(decisions: dict[str, dict]) -> None:
-    """The stages signed for this hole, together and in words."""
+def _show_decisions(decisions: dict[str, dict], now: dict[str, dict]) -> None:
+    """The stages signed for this hole, together and in words. ``now`` is what
+    the section has to sign at each stage: a decision on other figures says
+    so here as it does in the reports."""
     if not decisions:
         return
     st.subheader("Decisions signed for this borehole")
     st.caption("Saved with the project, and printed in the reports that carry the figure.")
     for stage, record in decisions.items():
         overridden = record["status"] == "overridden"
+        changed = out_of_date(stage, record, now[stage])
         with st.container(border=True):
             head, meta = st.columns([3, 2])
             head.markdown(
                 f"**{STAGES[stage]}**: {plain(record['value'])}  ·  "
-                + (":orange[signed in place of the recommendation]" if overridden else ":green[accepted]")
+                + (":orange[signed in place of the recommendation]" if overridden
+                   else ":orange[accepted, now out of date]" if changed else ":green[accepted]")
             )
-            meta.caption(f"{record['signatory']} · {record['at']} UTC")
+            meta.caption(f"{plain(record['signatory'])} · {record['at']} UTC")
             if overridden:
                 st.caption(
                     f"The toolkit recommended {plain(record['recommended'])}. "
@@ -164,3 +169,5 @@ def _show_decisions(decisions: dict[str, dict]) -> None:
                 )
             if not record["clean"]:
                 st.caption(":orange[Signed with a check still flagged.]")
+            if changed:
+                st.caption(f":orange[{plain(changed)}]")

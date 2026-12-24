@@ -88,8 +88,28 @@ def test_a_signature_on_figures_that_have_moved_says_so():
     rows, [note] = sign_off_lines("completion", {"design": old}, **FIGURES)
     assert rows[0][2] == "0.5 m3/h"
     assert "0.5 m3/h then" in note and "0.39 m3/h (range 0.3 to 0.45) now" in note
-    # a report that has no figure to compare it with says nothing of it
-    assert sign_off_lines("procurement", {"costing": _record("costing", recommended="US$ 1")})[1] == []
+
+
+def test_a_verdict_whose_sample_is_gone_says_so(dr_timbo, tmp_path: Path):
+    """The handover report has no water quality analysis to show, and printed
+    a signed verdict on the water with nothing beside it."""
+    from groundwater.reporting.handover import build_handover_report, HandoverReportInputs
+
+    figures = _figures(dr_timbo)
+    decisions = {stage: _signed(stage, figures) for stage in ("design", "quality")}
+    report = build_handover_report(
+        HandoverReportInputs(site=dr_timbo.log.site, log=dr_timbo.log, design=figures["design"],
+                             pumping=dr_timbo.analysis, decisions=decisions, figures_dir=tmp_path),
+        tmp_path / "handover.docx")
+    text = _text(Document(str(report)))
+    gone = phrase("signoff.figures_gone", label="Water quality verdict")
+    assert "Water quality results are reported separately." in text
+    assert "Not suitable for drinking" in text and gone in text
+    assert "to be signed again" not in text
+    # the same of a design and a price that are not there to compare
+    for report, stage in (("pumping", "design"), ("costing", "costing")):
+        [note] = sign_off_lines(report, {stage: _signed(stage, figures)}, analysis=dr_timbo.analysis)[1]
+        assert note == phrase("signoff.figures_gone", label=phrase_table("signoff.stages")[stage])
 
 
 @pytest.fixture(scope="module")
@@ -193,9 +213,12 @@ def test_the_page_the_component_and_the_reports_hold_a_signature_to_the_same(dr_
         [_record("design", detail=None), to_sign("design", **FIGURES, design=figures["design"])],
         [price, {"recommended": "US$ 1", "detail": "b, 1 m at US$ 0.00; a, 1 m at US$ 1.00"}],
         [price, {"recommended": "US$ 1", "detail": "a, 1 m at US$ 1.00"}],
+        [_signed("quality", figures), to_sign("quality")],
+        [price, {"recommended": "US$ 1", "detail": None}],
     ]
     here = [superseded(record, now) for record, now in cases]
-    assert [bool(changed) for changed in here] == [False, True, False, False, False, True, True, False, False, True]
+    assert [bool(changed) for changed in here] == [
+        False, True, False, False, False, True, True, False, False, True, True, True]
     script, given = tmp_path / "rule.mjs", tmp_path / "cases.json"
     script.write_text(_THE_OTHER_COPIES, encoding="utf-8")
     given.write_text(json.dumps(cases), encoding="utf-8")

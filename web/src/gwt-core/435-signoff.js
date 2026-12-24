@@ -102,20 +102,36 @@
    * the next, although both give the same yield: so where the figure is the
    * same, the design or the bill behind it is compared, and the two texts are
    * the parts that differ. A decision without a detail, from an older file, is
-   * held to its figure alone.
+   * held to its figure alone. The second text is null where there is nothing to
+   * compare with, because what was signed is no longer in the project.
    * @param {Rec} record
    * @param {{recommended: string|null, detail?: string|null}} now toSign of its stage
-   * @returns {[string, string]|null}
+   * @returns {[string, string|null]|null}
    */
   function superseded(record, now) {
-    if (now.recommended !== record.recommended) return [record.recommended, String(now.recommended)];
-    if (!record.detail || !now.detail) return null;
+    if (now.recommended !== record.recommended) return [record.recommended, now.recommended];
+    if (!record.detail) return null;
+    if (!now.detail) return [record.recommended, null];
     var before = record.detail.split('; '), after = now.detail.split('; ');
     var old = before.filter(function (/** @type {string} */ part) { return after.indexOf(part) < 0; });
     var fresh = after.filter(function (part) { return before.indexOf(part) < 0; });
     if (!old.length && !fresh.length) return null;
     var nothing = phrase('signoff.no_such_line');
     return [old.join('; ') || nothing, fresh.join('; ') || nothing];
+  }
+
+  /** The sentence beside a decision that is not of the figures there now, or
+   * null while it stands.
+   * @param {string} stage design, quality or costing
+   * @param {Rec} record
+   * @param {{recommended: string|null, detail?: string|null}} now toSign of the stage
+   * @returns {string|null}
+   */
+  function outOfDate(stage, record, now) {
+    var changed = superseded(record, now), label = phraseTable('signoff.stages')[stage];
+    if (!changed) return null;
+    return changed[1] === null ? phrase('signoff.figures_gone', { label: label })
+      : phrase('signoff.superseded', { label: label, before: changed[0], now: changed[1] });
   }
 
   /** One signed stage as it is kept, or null where it is not a decision: a
@@ -164,9 +180,10 @@
   }
 
   /** The rows of a report's sign-off table, and the sentences under it. A
-   * decision signed on other figures than the report's is printed with a
-   * sentence saying so. The figure of a payment certificate is its contract,
-   * which does not move with the estimate: the price signed is held to its sum.
+   * decision signed on other figures than the report's, or on figures that are
+   * gone, is printed with a sentence saying so. The figure of a payment
+   * certificate is its contract, which does not move with the estimate: the
+   * price signed is held to its sum.
    * @param {string} report
    * @param {Rec|null} decisions the record of each signed stage
    * @param {Rec} figures as toSign takes them, or {contract} on a certificate
@@ -196,10 +213,8 @@
         }
         return;
       }
-      var now = toSign(stage, figures), changed = superseded(record, now);
-      if (now.recommended !== null && changed) {
-        notes.push(phrase('signoff.superseded', { label: label, before: changed[0], now: changed[1] }));
-      }
+      var said = outOfDate(stage, record, toSign(stage, figures));
+      if (said) notes.push(said);
     });
     return { rows: rows, notes: notes };
   }
