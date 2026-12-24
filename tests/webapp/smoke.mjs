@@ -2493,6 +2493,8 @@ await withPage(async (page, base, consoleErrors) => {
     // the first hole's log, put right in the meantime
     const right = await window.__holeLog({ community: "Dr. Timbo's Residence", ref: 'BH-1', depth: 71 });
     out.back = [await load(right), await report()];
+    // a committee is its village's, and stays for another hole there
+    out.neighbour = await load(await window.__holeLog({ community: "Dr. Timbo's Residence", ref: 'BH-3' }));
     app.store.replace(JSON.parse(project));
     await app.recompute();
     await app.inversionsSettled();
@@ -2501,7 +2503,8 @@ await withPage(async (page, base, consoleErrors) => {
   check('hole: the supervision answers, the photographs and the handover details go with the hole',
     JSON.stringify(typedAt) === JSON.stringify({ first: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true],
       next: ['0|0|geophysical|||0', false], said: 1, village: '0|0|geophysical|||0', quiet: true,
-      back: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true] }), JSON.stringify(typedAt));
+      back: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true],
+      neighbour: '0|0|geophysical|M. Sesay||0' }), JSON.stringify(typedAt));
 
   /* A contract is of the works it was awarded for, whichever hole's log is
    * read after the award. */
