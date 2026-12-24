@@ -395,6 +395,7 @@ async function drillingPlayback() {
   /* 6. kept across a reload, mid-interval, on the device clock */
   await page.evaluate(() => window.GWT.drillCopilot.startInterval());
   await drillClock(DRILL + 9 * 60 * MIN + 5 * MIN);
+  await page.evaluate(() => window.GWT.app.store.flush());
   await page.reload({ waitUntil: 'load' });
   await wireDrill();
   const kept = await page.evaluate(() => {
