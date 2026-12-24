@@ -114,7 +114,7 @@
     var points = C.portfolioPoints(summaries);
     nodes.push(card('Where they are', [
       points.length ? charts.figure(charts.siteMap({
-        title: 'Borehole portfolio',
+        title: 'Borehole portfolio', named: true,
         points: points.map(function (p) {
           return { lon: p.lon, lat: p.lat, label: p.label, shape: 'o', size: 7.5,
             colour: C.STATUS_COLORS[p.status] };

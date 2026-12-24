@@ -480,6 +480,62 @@ await withPage(async (page, base, consoleErrors) => {
     Object.values(opens).every((one) => one[0] === 1 && one[1]), JSON.stringify(opens));
   check('a report with the maps in it is under four megabytes',
     Object.values(opens).every((one) => one[2] < 4), JSON.stringify(opens));
+
+  /* the soundings page draws the map the report prints. On ground five
+   * kilometres wide, the least a map of points covers, the pegs of a survey
+   * lay on one another and so did their names */
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const settle = (route) => page.evaluate(async (name) => {
+    await window.GWT.app.goto(name);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  }, route);
+  await page.evaluate(() => {
+    const d = window.GWT.app.derived, kept = d.interpretations;
+    d.interpretations = [['A (1)', 708958, 926355], ['B (2)', 709052, 926389], ['C (3)', 709146, 926423]]
+      .map(([name, easting, northing], k) => Object.assign({}, kept[k % kept.length],
+        { sounding_id: name, site_easting: easting, site_northing: northing }));
+  });
+  await settle('ves');
+  const drill = await page.evaluate(() => {
+    const { app, core: C } = window.GWT, figure = Array.from(document.querySelectorAll('#page-host figure'))
+      .find((one) => /Drill-target suitability/.test(one.textContent) && one.querySelector('[data-frame]'));
+    const at = Array.from(figure.querySelectorAll('[data-frame] [data-marker]')).map((m) => m.getBoundingClientRect());
+    const apart = at.slice(1).map((box, k) => Math.hypot(box.x - at[k].x, box.y - at[k].y) / box.width);
+    const data = C.suitabilityMapData(app.derived.interpretations, {});
+    return { pegs: at.length, apart: Math.min(...apart), caption: figure.querySelector('figcaption').textContent
+      .startsWith(data.caption), labels: new Set(Array.from(figure.querySelectorAll('[data-peg]'))
+      .map((t) => t.getAttribute('data-peg'))).size };
+  });
+  check('the soundings page draws the map the report prints, framed on its pegs',
+    drill.pegs === 3 && drill.labels === 3 && drill.apart > 2 && drill.caption, JSON.stringify(drill));
+
+  /* four dots on a map of the country say nothing without their names, and a
+   * name is read off a marker by resting the pointer on it */
+  await page.evaluate(() => {
+    const { app, core: C } = window.GWT;
+    Object.assign(app.derived, { portfolioLedgers: [], portfolioWorks: [],
+      portfolio: [['Kandeh Town', 8.36, -13.05], ['Tawopaneh', 9.0, -12.4], ['Mabang', 8.5, -12.2], ['Komende', 8.0, -11.3]]
+        .map(([community, lat, lon]) => {
+          const at = C.geographicToUtm(lat, lon);
+          return { community, easting: at.easting, northing: at.northing, utm_zone: at.zone, status: 'successful' };
+        }) });
+  });
+  await settle('portfolio');
+  const names = await page.$$eval('#page-host text[data-kind="point"]', (all) => all.map((t) => t.getAttribute('data-name')));
+  const hover = [];
+  for (const mark of await page.$$('#page-host [data-frame] [data-marker]')) {
+    await mark.hover({ timeout: 2000 }).catch(() => {});
+    hover.push(await page.evaluate(() => {
+      const title = document.querySelector('[data-marker]:hover title');
+      return title ? title.textContent : 'nothing';
+    }));
+  }
+  await page.evaluate(() => {
+    Object.assign(window.GWT.app.derived, { portfolio: null, portfolioLedgers: null, portfolioWorks: null });
+  });
+  const four = 'Kandeh Town,Komende,Mabang,Tawopaneh';
+  check('the portfolio map names its boreholes, and a marker says its name under the pointer',
+    names.sort().join() === four && hover.sort().join() === four, JSON.stringify({ names, hover }));
   check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));
 });
 

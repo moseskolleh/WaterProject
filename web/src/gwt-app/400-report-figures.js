@@ -191,6 +191,12 @@
    * no wording for that here which would not read as a refusal the survey
    * earned. */
   async function suitabilityMapFigure(interpretations) {
+    var map = suitabilityMapNode(interpretations);
+    return map && { image: await charts.toPng(map.svg), caption: map.caption };
+  }
+
+  /* The map itself, {svg, caption}, which the soundings page shows too. */
+  function suitabilityMapNode(interpretations) {
     var site = store.get('site') || {};
     var data = C.suitabilityMapData(interpretations, {
       ves: config().ves,
@@ -206,7 +212,7 @@
     /* the caption travels with the figure because it is a claim about this
      * figure: whether a star marks the target, and whether the colour between
      * the pegs is interpolated ground or no ground at all */
-    return { image: await charts.toPng(svg), caption: data.caption };
+    return { svg: svg, caption: data.caption };
   }
 
   /* The ground surface along the traverse, from the level the crew recorded
