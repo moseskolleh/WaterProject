@@ -6,8 +6,8 @@
 
 # Under the ranking of either view.
 boundaries: >-
-  The areas are the 16 districts and 209 chiefdoms of today, as OCHA publishes
-  them with Statistics Sierra Leone (COD-AB).
+  The areas are the 16 districts and 209 chiefdoms of today, from the boundary
+  file OCHA publishes with Statistics Sierra Leone (COD-AB).
 
 # After it in the view by chiefdom, where the census and the boundary file do
 # not name quite the same chiefdoms. QUESTIONS.md item 7 asks for both to be
