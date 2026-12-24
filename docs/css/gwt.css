@@ -745,7 +745,10 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
 }
 /* its own margin would undo the room given above to what follows these */
 .btn-row + .figure, .checks + .figure, .checks-clear + .figure, .table-foot + .figure { margin-top: 0.9rem; }
-.figure svg { display: block; width: 100%; height: auto; max-width: 100%; }
+/* --drawn is the width a chart was drawn for (figure() in gwt-charts): with
+   the row to itself one drawn for half of it had numbers 18 px high. */
+.figure svg { display: block; width: 100%; height: auto; margin: 0 auto;
+  max-width: min(100%, 1.3 * var(--drawn, 100rem)); }
 /* A map of boundaries is drawn as it is printed, light, whichever theme is
    on, because its fills and its labels are read against paper. In the dark
    theme it lies on the card as a sheet with a margin round it, not as a
@@ -947,7 +950,9 @@ button.stat-link:hover { border-color: var(--line-control); background: var(--ho
 /* A wide figure beside a narrow one: size the columns to the figures' own
    aspect ratios so neither is stretched out of proportion. */
 .split-figure { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: start; }
-@media (max-width: 900px) {
+/* Below this each of a pair would have under 28rem, and the numbers of a
+   figure would show under 8 px: at 1,024 px they were 6 px high. */
+@media (max-width: 1250px) {
   .split, .split-figure { grid-template-columns: minmax(0, 1fr); }
 }
 

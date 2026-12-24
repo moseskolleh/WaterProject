@@ -624,6 +624,13 @@ await withPage(async (page, base, consoleErrors) => {
       window.GWT.app.goto('pumping');
     });
     await page.waitForFunction(() => window.GWT.charts, null, { timeout: 60000 });
+    /* a figure is laid out for the app's own face, and until that has come the
+     * page stands in the machine's, which is a sixth wider on some */
+    const face = await page.evaluate(async () => {
+      await Promise.all([400, 600].map((weight) => document.fonts.load(`${weight} 11px Inter`)));
+      return document.fonts.check('11px Inter');
+    });
+    check(`${where}: the app's own face is there to measure in`, face);
     await page.evaluate(`window.lettering = ${lettering}`);
     const { names, found } = await page.evaluate(faults, print);
     check(`${where}: every figure was drawn (${names.length})`, names.length >= 60, names.join(', '));
@@ -631,6 +638,30 @@ await withPage(async (page, base, consoleErrors) => {
       check(`${where}: ${name}`, !found[name], (found[name] || []).slice(0, 6).join('\n     '));
     });
   }
+
+  /* a picture for a report carries that face: on a machine without it the
+   * picture was set in another, and its words ran over what stands beside them */
+  const widths = await page.evaluate(async () => {
+    const svg = window.GWT.charts.keyedFrame({ width: 560, height: 200, xLabel: 'Discharge', yLabel: 'Drawdown',
+      title: 'Step drawdown analysis (Hantush-Bierschenk), two points', xDomain: [0, 1], yDomain: [0, 1] }).svg;
+    svg.setAttribute('width', 560);
+    document.body.appendChild(svg);
+    const title = Array.from(svg.querySelectorAll('text')).find((t) => t.textContent.startsWith('Step')).getBBox();
+    svg.remove();
+    const png = await window.GWT.charts.toPng(svg, { scale: 4 }), image = new Image();
+    image.src = png.dataUrl;
+    await image.decode();
+    const canvas = document.createElement('canvas'), brush = canvas.getContext('2d');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    brush.drawImage(image, 0, 0);
+    const dots = brush.getImageData(0, Math.floor(title.y * 4), image.width, Math.ceil(title.height * 4)).data;
+    const inked = Array.from({ length: dots.length / 4 }, (_, i) => i).filter((i) => dots[4 * i + 1] < 128)
+      .map((i) => (i % image.width) / 4);
+    return [title.width, inked.reduce((a, b) => Math.max(a, b), 0) - inked.reduce((a, b) => Math.min(a, b), 1e9)];
+  });
+  check('a picture for a report is set in the face it was laid out for', Math.abs(widths[0] - widths[1]) < 4,
+    `the title is ${widths[0].toFixed(0)} px wide on the page and ${widths[1].toFixed(0)} px in the picture`);
 
   /* the desktop's diagrams of a water, beside the browser's Piper diagram */
   const functions = [lettering, readPiper, readStiff].map((run) => `window.${run.name} = ${run};`).join('\n');
@@ -688,6 +719,43 @@ await withPage(async (page, base, consoleErrors) => {
     if (!ions.every((meq, i) => Math.abs(meq - drawn[i]) < most / 100)) stiff.said.push(`reads ${drawn} for ${ions} meq/L`);
     check(`on the desktop's Depth Spine: Stiff, ${name}`, !stiff.said.length, stiff.said.slice(0, 6).join('\n     '));
   }
+  /* on the pages themselves, from a phone to a wide screen: two figures side by
+   * side had numbers 6 px high on a small laptop, and one with the row to
+   * itself had them 18 px high */
+  const shown = [];
+  await page.goto(base + '/index.html', { waitUntil: 'load' });
+  await page.waitForFunction(() => window.GWT && window.GWT.app);
+  for (const [sample, keys] of [['rokel', ['ves']], ['kuntolo', ['pumping']], ['dr_timbo', ['pumping', 'quality', 'costing']]]) {
+    await page.evaluate(async (which) => {
+      await window.GWT.app.loadSample(which);
+      await window.GWT.app.recompute();
+      await window.GWT.app.inversionsSettled();
+    }, sample);
+    for (const key of keys) {
+      for (const width of [390, 820, 1024, 1280, 1600]) {
+        await page.setViewportSize({ width, height: 900 });
+        shown.push(...await page.evaluate(async ([name, wide]) => {
+          const app = window.GWT.app;
+          app.store.set('nav', name);
+          app.render();
+          await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
+          return Array.from(document.querySelectorAll('#page-host .figure > svg:not(.sheet-paper)')).map((svg) => {
+            const high = Array.from(svg.querySelectorAll('text')).filter((t) => t.textContent.trim() && t.getClientRects().length)
+              .map((t) => {
+                const { a, b } = t.getScreenCTM();
+                return Number(t.getAttribute('font-size') || 11) * Math.hypot(a, b);
+              });
+            const said = svg.closest('.figure').querySelector('figcaption').textContent;
+            return { where: `${name} at ${wide} px, ${said.slice(0, 45)}`, least: Math.min(...high), most: Math.max(...high) };
+          });
+        }, [key, width]));
+      }
+    }
+  }
+  const unread = shown.filter((one) => one.least < 8 || one.most > 19);
+  check(`the lettering of ${shown.length} figures on the pages is 8 to 19 px high, from a phone to a wide screen`,
+    shown.length > 50 && !unread.length,
+    unread.map((one) => `${one.where}: ${one.least.toFixed(1)} to ${one.most.toFixed(1)} px`).join('\n     '));
   check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 5).join('\n'));
 });
 

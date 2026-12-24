@@ -6,8 +6,8 @@
 
   /* A figure as it leaves the page, for a report or as a file: without the
    * hover layer, and without what is there for the page alone - the app's
-   * face, which a file or a rasterised image cannot load, and the class the
-   * stylesheet frames a map by. What goes out is what always went out. */
+   * face, which a file cannot load, and the class the stylesheet frames a map
+   * by. */
   function exportCopy(svg) {
     var clone = svg.cloneNode(true);
     Array.prototype.slice.call(clone.querySelectorAll('[data-export="skip"]'))
@@ -17,18 +17,43 @@
     return clone;
   }
 
+  /* The app's face as a rule that a picture can carry inside it. Without it a
+   * report was set in the machine's own face, which is up to a sixth wider on
+   * some of them than the one the figures are laid out for: a name crossed the
+   * frame and a note ran off the edge. Read once. Where it cannot be read, as
+   * in a copy of the app opened from a folder, the machine's face stands in. */
+  var faceRule = null;
+  function appFace() {
+    if (!faceRule) {
+      faceRule = fetch('fonts/inter-latin.woff2').then(function (response) {
+        if (!response.ok) throw new Error('status ' + response.status);
+        return response.arrayBuffer();
+      }).then(function (bytes) {
+        return '@font-face{font-family:"Inter";font-weight:400 600;src:url(data:font/woff2;base64,' +
+          S.bytesToBase64(new Uint8Array(bytes)) + ') format("woff2")}';
+      }).catch(function () { faceRule = null; return null; });
+    }
+    return faceRule;
+  }
+
   /* Rasterise an SVG to a PNG data URL for embedding in the .docx reports.
    * Elements marked data-export="skip" (the hover layer) are dropped first. A
    * map is waited for: the relief under it is a picture, and one that is still
    * being decoded would leave the exported map without it. */
   function toPng(svg, options) {
-    return mapReady(svg).then(function () { return rasterised(svg, options); });
+    return Promise.all([appFace(), mapReady(svg)]).then(function (ready) {
+      return rasterised(svg, options, ready[0]);
+    });
   }
 
-  function rasterised(svg, options) {
+  function rasterised(svg, options, face) {
     var opts = options || {};
     var scale = opts.scale || 2;
     var clone = exportCopy(svg);
+    if (face && clone.getAttribute('font-family') === EXPORT_FONT) {
+      clone.setAttribute('font-family', FONT);
+      clone.insertBefore(svgEl('style', { text: face }), clone.firstChild);
+    }
     var viewBox = (clone.getAttribute('viewBox') || '0 0 720 420').split(/\s+/).map(Number);
     var w = viewBox[2], h = viewBox[3];
     clone.setAttribute('width', w);
@@ -268,7 +293,7 @@
         download(svg, (opts.filename || S.slug(caption || 'figure')) + '.svg');
       }, { variant: 'quiet' }),
     ]);
-    return el('figure.figure', [
+    var drawn = el('figure.figure', [
       svg,
       caption ? el('figcaption', [
         opts.number ? el('span.fig-no', 'Figure ' + opts.number) : null,
@@ -276,6 +301,12 @@
         actions,
       ]) : el('figcaption', actions),
     ]);
+    /* a map is a sheet, and its type is small enough for the width of a page */
+    var box = svg.viewBox && svg.viewBox.baseVal;
+    if (box && box.width && svg.getAttribute('class') !== SHEET_CLASS) {
+      drawn.style.setProperty('--drawn', box.width + 'px');
+    }
+    return drawn;
   }
 
   GWT.charts = {
