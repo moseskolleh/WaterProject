@@ -8,6 +8,7 @@ drawing.
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import replace
 
@@ -26,6 +27,8 @@ from groundwater.depth_spine.kept import (
 from groundwater.depth_spine.projects import available
 from groundwater.design import design_borehole
 from groundwater.ingestion import read_drilling_workbook
+from groundwater.models import WaterQualityResult
+from groundwater.quality.diagrams import facies_of
 
 
 @pytest.fixture(scope="module")
@@ -97,6 +100,17 @@ def test_quality_keeps_the_three_kinds_of_exceedance(dr_timbo):
     # Corrosivity comes from the toolkit's own indices, not a reimplementation.
     assert quality["corrosivity"]["classification"] == "Strongly corrosive"
     assert quality["piper"]["percent"]["hco3"] > 0.5
+
+
+def test_the_diagrams_count_carbonate_with_bicarbonate(dr_timbo):
+    """The ions sent for the Piper and Stiff diagrams left out the carbonate a
+    laboratory reports, so the water stood elsewhere here than on the figures
+    of the same sample in the report."""
+    water = copy.deepcopy(dr_timbo.quality)
+    water.results.append(WaterQualityResult("Carbonate", 45.0, "mg/L"))
+    meq = build_view(replace(dr_timbo, quality=water))["quality"]["piper"]["meq"]
+    share = meq["hco3"] / (meq["hco3"] + meq["cl"] + meq["so4"])
+    assert share == pytest.approx(facies_of(water)["anions"]["HCO3"], abs=1e-3)
 
 
 def test_a_value_outside_a_range_is_past_the_limit_on_either_side(dr_timbo):

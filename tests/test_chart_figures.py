@@ -540,22 +540,25 @@ def test_the_letters_of_the_piper_diagram_are_clear_of_its_frames_samples_and_li
     """The name of a water type stood under the sample of that type, and the
     dashes from the triangles ran through it."""
     saline, hard = _varied(water, "Saline", sodium=9, chloride=30), _varied(water, "Hard", calcium=6)
-    for samples in ([water], [water, saline], [water, saline, hard]):
+    # its mark is on the side of the diamond, at one of the numbers
+    sea = _varied(water, "Sea", calcium=29, magnesium=234, sodium=800, potassium=800, chloride=1054, sulfate=399)
+    for samples in ([water], [sea], [water, saline], [water, saline, hard]):
         fig = diagrams.plot_piper(samples)
         written, ax = _texts(fig, by_line=True), fig.axes[0]
         drawn = [(line, line.get_transform().transform_path(line.get_path())) for line in ax.get_lines()]
         frames = [path for line, path in drawn if line.get_color() == "#333333"]
         dashed = [(line, path) for line, path in drawn if line.is_dashed()]
-        marks = [ax.transData.transform(line.get_xydata()) for line in ax.get_lines() if line.get_marker() != "None"]
-        assert (len(frames), len(marks)) == (3, len(samples)) and len(dashed) > 2
+        marks = [Path2D.circle(point, line.get_markersize() / 2 * fig.dpi / 72) for line in ax.get_lines()
+                 if line.get_marker() != "None" for point in ax.transData.transform(line.get_xydata())]
+        assert (len(frames), len(marks)) == (3, 3 * len(samples)) and len(dashed) > 2
         types = {row for _x, _y, name in diagrams._PIPER_FIELDS
                  for row in (name, *name.replace("Mg-", "Mg-\n").split("\n"))}
         assert len({text for text, _box in written} & types) >= 4
         for text, corners in written:
-            # the box of a number is as tall as a line of letters
-            middle, share = corners.mean(axis=0), 0.75 if text.isdigit() else 1.0
+            # the box of a text is a line high, which its letters do not fill
+            middle, share = corners.mean(axis=0), (0.9, 0.7) if text.isdigit() or text in types else 1.0
             box = Path2D([*(middle + (corners - middle) * share), middle], closed=True)
-            assert not any(box.contains_points(points, radius=4.0).any() for points in marks), text
+            assert not any(box.intersects_path(mark, filled=True) for mark in marks), text
             assert not any(frame.intersects_path(box, filled=False) for frame in frames), text
             if text in types and len(samples) < 3:
                 assert not any(path.intersects_path(box, filled=True) for _line, path in dashed), text

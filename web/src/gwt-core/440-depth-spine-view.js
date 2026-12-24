@@ -211,7 +211,8 @@
 
   /* Cation and anion percentages for the Piper and Stiff plots. Reuses the
    * milliequivalents the ionic balance already worked out, so the diagrams and
-   * the balance check can never disagree. */
+   * the balance check can never disagree. Carbonate is counted with
+   * bicarbonate, as in the figures. */
   function spinePiper(assessment) {
     if (!assessment.ionic) return null;
     var cations = assessment.ionic.cations_meq || {};
@@ -224,17 +225,18 @@
     function c(key) { return cations[key] || 0.0; }
     function a(key) { return anions[key] || 0.0; }
     var naK = c('sodium') + c('potassium');
+    var hco3 = a('bicarbonate') + a('carbonate');
     return {
       meq: {
         ca: spineRound(c('calcium'), 4), mg: spineRound(c('magnesium'), 4),
-        naK: spineRound(naK, 4), hco3: spineRound(a('bicarbonate'), 4),
+        naK: spineRound(naK, 4), hco3: spineRound(hco3, 4),
         cl: spineRound(a('chloride'), 4), so4: spineRound(a('sulfate'), 4),
       },
       percent: {
         ca: spineRound(c('calcium') / totalC, 4),
         mg: spineRound(c('magnesium') / totalC, 4),
         naK: spineRound(naK / totalC, 4),
-        hco3: spineRound(a('bicarbonate') / totalA, 4),
+        hco3: spineRound(hco3 / totalA, 4),
         cl: spineRound(a('chloride') / totalA, 4),
         so4: spineRound(a('sulfate') / totalA, 4),
       },
