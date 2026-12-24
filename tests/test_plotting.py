@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from groundwater.config import HouseStyle
-from groundwater.plotting import figure_context, save_figure
+from groundwater.plotting import figure_context, key_below, save_figure
 
 
 def test_a_plot_that_fails_part_way_does_not_leave_its_figure_open():
@@ -164,3 +164,19 @@ def test_a_label_is_as_wide_in_the_picture_as_where_it_was_measured(tmp_path, mo
         monkeypatch.setattr(fig, "savefig", lambda *a, **k: saved_with.append(plt.rcParams["text.hinting"]))
         save_figure(fig, tmp_path / "figure.png")
     assert saved_with == ["none"]
+
+
+def test_a_long_note_over_a_key_leaves_it_its_columns():
+    """The lines of a note run as wide as the figure. One that came out a
+    little wider stood for the width of the entries under it, and the key of a
+    section was eight lines of one entry each."""
+    columns = []
+    for notes in ([], ["NOTHING WAS MEASURED BETWEEN THEM. " * 6]):
+        with figure_context():
+            fig, ax = plt.subplots(layout="constrained")
+            key = key_below(fig, ax.plot(np.zeros((2, 6))), [f"Layer {k}" for k in range(6)], notes=notes)
+            fig.draw_without_rendering()
+        assert bool(key.get_title().get_text()) == bool(notes)
+        columns.append(len({round(t.get_window_extent().x0) for t in key.get_texts()}))
+        plt.close(fig)
+    assert columns == [4, 4]

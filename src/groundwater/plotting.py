@@ -270,7 +270,7 @@ def key_below(fig, handles: Sequence, labels: Sequence[str], notes: Sequence[str
         legend = fig.legend(
             handles, labels, loc="outside lower center", ncols=columns, fontsize=fontsize,
             frameon=False, columnspacing=1.8, handlelength=2.2, borderpad=0.1, borderaxespad=0.1,
-            title=title or None, title_fontsize=fontsize, alignment="left")
+            title_fontsize=fontsize, alignment="left")
         if columns == 1 or legend.get_window_extent().width <= width:
             break
         legend.remove()
@@ -279,6 +279,9 @@ def key_below(fig, handles: Sequence, labels: Sequence[str], notes: Sequence[str
     for text in legend.get_texts():
         _break_text(text, width - beside)
     if notes:
+        # not before the columns are settled: a line of a note is as long as
+        # the figure is wide, or a little longer, and would leave the key one
+        legend.set_title(title)
         legend.get_title().set_color(WARNING_COLOUR)
     fig.set_figheight(fig.get_figheight() + legend.get_window_extent().height / fig.dpi)
     return legend

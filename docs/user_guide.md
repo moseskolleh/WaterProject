@@ -2225,15 +2225,15 @@ centimetres of GPS scatter on a north-south line no longer turns the
 section round.
 
 On the interpreted section each sounding is a column of ground down to its
-own depth of investigation, where a red dashed line crosses it. Below that
-line it is a pale tint, because the sounding was too short to see further.
-A contact is joined to the top of the same layer under the next sounding:
-the same rock, with a resistivity no more than ten times the other. A layer
-that only one of the two found closes half way between them, or, where the
-other has different ground in its place, its contacts are left open and end
-in a question mark. No contact crosses a gap wider than ten times the depth
-of investigation of the longer of its two soundings, and the note under the
-figure names each such gap.
+own depth of investigation. Where the figure goes deeper, a red dashed line
+crosses the column at that depth and a pale tint stands below it, because
+the sounding was too short to see further. A contact is joined to the top of
+the same layer under the next sounding: the same rock, with a resistivity no
+more than ten times the other. A layer that only one of the two found closes
+half way between them, or, where the other has different ground in its
+place, its contacts are left open and end in a question mark. No contact
+crosses a gap wider than ten times the depth of investigation of the longer
+of its two soundings, and the note under the figure names each such gap.
 
 Every interpolated surface is blanked outside the ground the soundings
 enclose. A contour past the last peg is the interpolator continuing a
