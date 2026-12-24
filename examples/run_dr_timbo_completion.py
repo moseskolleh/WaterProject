@@ -30,6 +30,7 @@ from groundwater.reporting.completion import (
     CompletionReportInputs,
     build_completion_report,
 )
+from groundwater.reporting.context import context_map_figures
 from groundwater.reporting.handover import (
     CommitteeMember,
     HandoverReportInputs,
@@ -182,6 +183,9 @@ def main(out_root: Path | None = None) -> None:
         issue=issue,
     )
     print("handover report:", handover.name)
+
+    # none of these prints the geology and the aquifers around the site
+    context_map_figures(log.site, project.figures, project.config.style)
 
 
 if __name__ == "__main__":
