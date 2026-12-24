@@ -2425,6 +2425,56 @@ await withPage(async (page, base, consoleErrors) => {
       reports: [[false, false, 'The site is recorded as Masiaka'], [false, false, 'The site is recorded as Masiaka']],
       byHand: [timbo, timbo], back: ['BH-1', 'WQ-BH1-01', 9.44, 'quality'] }), JSON.stringify(sheets));
 
+  /* The supervisor's answers and photographs, the photographs in the reports,
+   * the details of the handover and the swing of the water table are one
+   * hole's: the next one's reports had them. */
+  const typedAt = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
+    const own = app.store.get('sources').drilling, get = (key) => app.store.get(key);
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, get('sources'), { drilling: file }));
+      await app.recompute();
+      return [Object.keys(get('supervision.responses')).length, Object.keys(get('supervision.evidence')).length,
+        Object.keys(get('photos')).sort().join(), get('handover.committee').map((m) => m.name).join(),
+        get('handover.pumpType'), get('seasonal').rangeM || 0].join('|');
+    };
+    const report = async () => {
+      const download = S.download, got = [];
+      S.download = (name, data) => { got.push(data); };
+      try { await app.buildReport('handover'); } finally { S.download = download; }
+      return (await window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()))).includes('M. Sesay');
+    };
+    const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+    const photo = { dataUrl: canvas.toDataURL('image/jpeg'), width: 40, height: 30, mime: 'image/jpeg', caption: '' };
+    app.goto('handover');
+    app.store.set('supervision.responses', { 'SUP-1': { response: 'Yes' } });
+    app.store.set('supervision.evidence', { 'SUP-1': photo });
+    app.store.set('photos', { completion: { site: photo }, geophysical: { site: photo } });
+    app.store.set('handover', Object.assign({}, get('handover'), { pumpType: 'India Mark II',
+      committee: [{ name: 'M. Sesay', role: 'Chair', contact: '' }] }));
+    app.store.set('seasonal', { month: 5, rangeM: 9, touched: true });
+    const said = () => Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent)
+      .filter((words) => words.startsWith('What was typed')).length;
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    const out = { first: [await load(own), await report()] };
+    out.next = [await load(await window.__holeLog({})), await report()];
+    out.said = said();
+    out.village = await load(await window.__holeLog({ community: "Dr. Timbo's Residence" }));
+    // nothing was typed for the second hole, so nothing is said of it
+    out.quiet = said() === out.said;
+    // the first hole's log, put right in the meantime
+    const right = await window.__holeLog({ community: "Dr. Timbo's Residence", ref: 'BH-1', depth: 71 });
+    out.back = [await load(right), await report()];
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  check('hole: the supervision answers, the photographs and the handover details go with the hole',
+    JSON.stringify(typedAt) === JSON.stringify({ first: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true],
+      next: ['0|0|geophysical|||0', false], said: 1, village: '0|0|geophysical|||0', quiet: true,
+      back: ['1|1|completion,geophysical|M. Sesay|India Mark II|9', true] }), JSON.stringify(typedAt));
+
   /* A contract is of the works it was awarded for, whichever hole's log is
    * read after the award. */
   const works = await page.evaluate(async () => {
