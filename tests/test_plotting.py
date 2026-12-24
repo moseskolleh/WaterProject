@@ -180,3 +180,17 @@ def test_a_long_note_over_a_key_leaves_it_its_columns():
         columns.append(len({round(t.get_window_extent().x0) for t in key.get_texts()}))
         plt.close(fig)
     assert columns == [4, 4]
+
+
+@pytest.mark.parametrize("name", ["Kpanga $A$ side", r"Loan $\frac$ village"])
+def test_a_name_with_dollar_signs_is_set_as_typed(tmp_path, name):
+    """matplotlib reads what stands between two dollar signs as a formula: a
+    name lost them, and one that made no formula stopped the figure."""
+    with figure_context():
+        fig, ax = plt.subplots()
+        title = ax.set_title(name)
+        width = title.get_window_extent().width
+        title.set_text(name.replace("$", "S"))
+        assert abs(width - title.get_window_extent().width) < 0.01 * width
+        title.set_text(name)
+        save_figure(fig, tmp_path / "name.png")

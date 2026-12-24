@@ -33,8 +33,10 @@ SMALLEST = 7.8
 
 #: Letters keep their own widths, at any size and on any machine. As matplotlib
 #: comes, it fits them to the pixels of the picture: small ones were up to a
-#: tenth wider where a label was measured than in the picture saved.
-LETTERS = {"font.family": "DejaVu Sans", "text.hinting": "none"}
+#: tenth wider where a label was measured than in the picture saved. No figure
+#: has a formula, so a name is set as typed: one with two dollar signs in it
+#: was read as mathematics, and stopped the figure where it made no sense.
+LETTERS = {"font.family": "DejaVu Sans", "text.hinting": "none", "text.parse_math": False}
 
 #: Held while a figure is drawn. matplotlib's settings, its registry of open
 #: figures and its reader of mathematical text are one set for the whole
