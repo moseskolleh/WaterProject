@@ -71,6 +71,7 @@ node tests/webapp/parity.mjs
 node tests/webapp/offline.mjs
 node tests/webapp/review.mjs
 node tests/webapp/smoke.mjs
+node tests/webapp/section.mjs    # a screen moved by finger, mouse and key, in both apps
 node tests/webapp/copilot.mjs
 node tests/webapp/fieldkit.mjs
 node tests/webapp/a11y.mjs    # axe-core on every page; fails on serious or critical
