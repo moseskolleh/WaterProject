@@ -2136,9 +2136,10 @@
 
   var SUITABILITY_MAP_CAPTION = 'Drill-target suitability of the surveyed ' +
     'points, coloured by the confidence-weighted score; greener is more ' +
-    'suitable. Each point is labelled with its rank and weighted score, and, ' +
-    'where the map has room, with the grade of its suitability before the ' +
-    'confidence discount, as in the table above.';
+    'suitable. ';
+  var SUITABILITY_MAP_LABELS = 'Each point is labelled with its rank and weighted ' +
+    'score, and, where the map has room, with the grade of its suitability before ' +
+    'the confidence discount, as in the table above.';
 
   /** reporting/geophysical.py _suitability_block's caption.
    *
@@ -2149,11 +2150,13 @@
    * Written from anything but the state the figure was drawn from, a caption
    * promises a reader something the figure does not show, and the reader
    * believes the caption.
-   * @param {Rec} state what suitabilityMapState returns
+   * @param {Rec} state what suitabilityMapState returns, and `names_only`
+   *   where the map had no room for more than the names of the points
    * @returns {string}
    */
   function suitabilityMapCaption(state) {
-    var caption = SUITABILITY_MAP_CAPTION;
+    var caption = SUITABILITY_MAP_CAPTION +
+      (state.names_only ? phrase('maps.caption_names_only') : SUITABILITY_MAP_LABELS);
     var unplaced = state.unplaced || [];
     if (state.tie) {
       caption += ' The two highest-ranked points cannot be told apart on ' +

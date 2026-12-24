@@ -48,7 +48,8 @@
         return { easting: point.easting, northing: point.northing, name: point.label, bold: !!point.recommended,
           shape: point.recommended ? '*' : 'o', size: point.recommended ? 18 : 11, colour: colourOf(point.value),
           lines: String(full).split('\n'),
-          shorter: String(point.compact_text === undefined ? full : point.compact_text).split('\n') };
+          shorter: String(point.compact_text === undefined ? full : point.compact_text).split('\n'),
+          alone: point.recommended ? String(full).split('\n') : [point.label] };
       }),
       /* each entry is drawn as the peg it was taken from: a key in a colour that
        * no peg on the map carries says the colour means nothing */

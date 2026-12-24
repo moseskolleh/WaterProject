@@ -149,7 +149,7 @@
    * `surface`, {grid, levels, colours, opacity, lines}; `scale`, what mapBands
    * gives, for the bar; `pegs`, in the order their labels are placed, each
    * {easting, northing, name, shape, size, colour, edge, edgeWidth, lines,
-   * shorter, bold}; `key` and `keyTitle`; `notes`; and `width`.
+   * shorter, alone, bold}; `key` and `keyTitle`; `notes`; and `width`.
    *
    * On a phone it is drawn on a narrower page, whose type can be read there,
    * unless the labels of a dense survey have no room on it: then on the
@@ -196,14 +196,18 @@
     });
     frame_.scaleAndNorth(spots);
     frame_.neatline();
+    var widest = page.points >= reportPage().points;
     var placed = placePegLabels(spec.pegs.map(function (peg) {
       return { at: [fx(peg.easting), high - fy(peg.northing)], reach: peg.size / 2 + 0.6, lines: peg.lines,
-        shorter: peg.shorter, bold: peg.bold };
+        shorter: peg.shorter, alone: widest ? peg.alone : null, bold: peg.bold };
     }), frame_.board);
-    if (!placed.clear && page.points < reportPage().points) return surveySheet(spec, reportPage(spec.width));
-    placed.labels.forEach(function (item, i) { drawPegLabel(frame_.layer.top, item, spec.pegs[i], high); });
+    if (!placed.clear && !widest) return surveySheet(spec, reportPage(spec.width));
+    if (placed.alone) host.setAttribute('data-labels', 'names');
+    placed.labels.forEach(function (item, i) {
+      if (item) drawPegLabel(frame_.layer.top, item, spec.pegs[i], high);
+    });
     if (ground) {
-      placed.labels.forEach(function (item) {
+      placed.labels.filter(Boolean).forEach(function (item) {
         frame_.board.take(item.box[0] - 2, item.box[1] - 2, item.box[2] + 2, item.box[3] + 2);
       });
       spec.pegs.forEach(function (peg) {
@@ -321,6 +325,10 @@
    * another peg as to the label's own costs a few rings, close by more than far
    * off: the label would be read as that peg's. */
   var LEADER_CROSSING = 1000, ASTRAY = [40, 12];
+  /* And one that covers something more than any that does not, by its square
+   * points. A label is still read with a few of its letters over a peg, but not
+   * with four or more of them under another label. */
+  var COVERING = 1e6, UNREAD = COVERING + 200;
   /* how often the labels a leader runs through are placed again */
   var LABEL_SWEEPS = 4;
   var PEG_TYPE = 8, PEG_ROW = 9.6;
@@ -336,11 +344,13 @@
    *
    * A survey too dense for every label in full is placed again with the shorter
    * wording of each (`shorter`): the grade line, which the table above the map
-   * carries for every point, gives way, except at the target.
+   * carries for every point, gives way, except at the target. Where one still
+   * cannot be read the names alone are written (`alone`), and only those there
+   * is room for: labels on top of one another name nobody.
    *
-   * `pegs`: {at, reach, lines, shorter, bold}, the places in points from the
-   * frame's lower left; so are the `labels` returned, `clear` where none of
-   * them covers anything. */
+   * `pegs`: {at, reach, lines, shorter, alone, bold}, the places in points from
+   * the frame's lower left; so are the `labels` returned, null for one that is
+   * left out, `clear` where none of them covers anything. */
   function placePegLabels(pegs, board) {
     /* a label against the neatline would lose its last letter's halo */
     var frame = [2, 2, board.wide - 2, board.high - 2];
@@ -352,7 +362,10 @@
 
     /* Every place of one label and what each costs whatever the other labels
      * do, the cheapest first. */
-    function choicesOf(peg, lines) {
+    function choicesOf(peg, text) {
+      /* a long name is broken over rows as on the other maps: it ran out of the
+       * frame on both sides */
+      var lines = nameRows(text[0], PEG_TYPE, 'bold', board.wide).concat(text.slice(1));
       var w = widestOf(lines, PEG_TYPE, peg.bold ? 'bold' : null), h = lines.length * PEG_ROW;
       var x = peg.at[0], y = peg.at[1], others = [], own = [];
       /* two readings on one peg are told apart by their labels alone */
@@ -381,10 +394,10 @@
       }).sort(function (a, b) { return a.covers - b.covers || a.cost - b.cost || a.order - b.order; });
     }
 
-    function place(short) {
+    function place(wording) {
       /** @type {Array<any>} */
-      var placed = pegs.map(function () { return null; });
-      var choices = pegs.map(function (peg) { return choicesOf(peg, short && peg.shorter ? peg.shorter : peg.lines); });
+      var placed = pegs.map(function () { return null; }), sparing = wording === 'alone';
+      var choices = pegs.map(function (peg) { return choicesOf(peg, peg[wording] || peg.lines); });
 
       /* what a place costs label k among the others as they stand */
       function costOf(at, k) {
@@ -399,12 +412,12 @@
           if (at.leader && other.leader && linesCut(at.leader, other.leader)) crossed += 1;
         });
         /* a crossed leader is untidy, overlapping words cannot be read */
-        return covers > 1e-9 ? 1e6 + covers : at.cost + LEADER_CROSSING * crossed;
+        return covers > 1e-9 ? COVERING + covers : at.cost + LEADER_CROSSING * crossed;
       }
       function cheapest(k) {
         var least = Infinity, best = choices[k][0];
         choices[k].some(function (at) {
-          if ((at.covers ? 1e6 + at.covers : at.cost) >= least) return true;
+          if ((at.covers ? COVERING + at.covers : at.cost) >= least) return true;
           var cost = costOf(at, k);
           if (cost < least) { best = at; least = cost; }
           return false;
@@ -412,20 +425,26 @@
         return best;
       }
 
-      pegs.forEach(function (_, k) { placed[k] = cheapest(k); });
+      pegs.forEach(function (_, k) {
+        var best = cheapest(k);
+        placed[k] = sparing && k && costOf(best, k) >= COVERING ? null : best;
+      });
       for (var sweep = 0, moved = true; sweep < LABEL_SWEEPS && moved; sweep++) {
         moved = false;
         for (var k = 0; k < pegs.length; k++) {
+          if (!placed[k]) continue;
           var now = costOf(placed[k], k), other = now < LEADER_CROSSING ? placed[k] : cheapest(k);
           if (costOf(other, k) < now - 1e-9) { placed[k] = other; moved = true; }
         }
       }
-      return { labels: placed, dearest: Math.max.apply(null, placed.map(costOf)) };
+      return { labels: placed, alone: sparing,
+        dearest: Math.max.apply(null, placed.map(function (at, k) { return at ? costOf(at, k) : 0; })) };
     }
 
-    var best = place(false);
-    if (best.dearest >= LEADER_CROSSING) best = place(true);
-    return { labels: best.labels, clear: best.dearest < 1e6 };
+    var best = place('lines');
+    if (best.dearest >= LEADER_CROSSING) best = place('shorter');
+    if (best.dearest >= UNREAD && pegs[0].alone) best = place('alone');
+    return { labels: best.labels, clear: best.dearest < COVERING, alone: best.alone };
   }
 
   /* Whether two lines, each [x0, y0, x1, y1], cut each other. */

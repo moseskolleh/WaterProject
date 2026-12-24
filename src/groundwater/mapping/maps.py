@@ -31,7 +31,16 @@ from ..geo import geographic_to_utm, infer_zone_for_sierra_leone, utm_to_geograp
 from ..plotting import figure_context
 from ..text import phrase
 from . import cartography as carto
-from .basemap import MapSheet, credits_for_ground, ground_shown, key_for_ground, lines_meet, marker_style
+from .basemap import (
+    MapSheet,
+    credits_for_ground,
+    ground_shown,
+    key_for_ground,
+    lines_meet,
+    marker_style,
+    name_rows,
+    title_rows,
+)
 
 
 @dataclass
@@ -242,17 +251,20 @@ def _box_of(ax, zone: int) -> tuple[float, float, float, float]:
 
 
 def _lay_out(fig, ax, points: list[MapPoint], zone: int, style: HouseStyle, title: str,
-             handles: dict | None = None, labels=(), compact=(), key_title: str = "") -> MapSheet:
+             handles: dict | None = None, labels=(), compact=(), names=(), key_title: str = "",
+             drawn: dict | None = None) -> MapSheet:
     """Everything the survey maps share, once the data is drawn.
 
     The order matters. The page is laid out first, because the names are
     placed for the frame as it ends up. Then the pegs' own labels are, which
     are what the map is for; ``compact`` holds the shorter wording of each,
-    for a survey too dense for every label in full. The towns and the rivers
-    take the room that is left.
+    for a survey too dense for every label in full, and ``names`` the shortest,
+    for one too dense for that as well. ``drawn`` is told whether the map came
+    to ``names_only``. The towns and the rivers take the room that is left.
     """
     _format_grid(ax, zone)
-    ax.set_title(title, fontsize=11.5, fontweight="bold", color=carto.INK, pad=7)
+    rows, size = title_rows(title, 0.86 * 72.0 * fig.get_figwidth())
+    ax.set_title("\n".join(rows), fontsize=size, fontweight="bold", color=carto.INK, pad=7)
     box = _box_of(ax, zone)
     ground = ground_shown(box)
     foot = 32.0  # points under the frame, past the eastings
@@ -287,18 +299,23 @@ def _lay_out(fig, ax, points: list[MapPoint], zone: int, style: HouseStyle, titl
              (utm_to_geographic(p.easting, p.northing, zone) for p in points)]
     sheet.scale_and_north(spots)
     carto.neatline(ax)
-    placed, leaders = _separate_labels(fig, ax, labels, sheet.taken_pixels())
-    if not placed and compact:
-        # A survey too dense for every label in full: the grade line, which
-        # the table above carries for every point, gives way, and the labels
-        # are placed again. The target keeps its full label.
-        for leader in leaders:
-            leader.remove()
-        for ann, shorter in zip(labels, compact, strict=True):
-            ann.set_text(shorter)
-        _separate_labels(fig, ax, labels, sheet.taken_pixels())
+    dearest, leaders = _separate_labels(fig, ax, labels, sheet.taken_pixels())
+    # A survey too dense for every label in full: the grade line, which the
+    # table above carries for every point, gives way, and the labels are placed
+    # again. The target keeps its full label. Where one still cannot be read
+    # the names alone are written, and only those there is room for, in the
+    # order given: labels on top of one another name nobody.
+    for wording, enough, sparing in ((compact, _CROSSING, False), (names, _UNREAD, True)):
+        if wording and dearest >= enough:
+            for leader in leaders:
+                leader.remove()
+            for ann, shorter in zip(labels, wording, strict=True):
+                ann.set_text(_in_rows(ax, shorter))
+            dearest, leaders = _separate_labels(fig, ax, labels, sheet.taken_pixels(), sparing)
+            if drawn is not None:
+                drawn["names_only"] = sparing
     if ground:
-        sheet.keep_clear_of(labels)
+        sheet.keep_clear_of([label for label in labels if label.get_visible()])
         for lon, lat in spots:
             sheet.keep_clear(lon, lat, 9.0)
         sheet.places(most=8)
@@ -312,11 +329,22 @@ def _below(fig, ax, points: float):
     return ax.transAxes + ScaledTranslation(0.0, -points / 72.0, fig.dpi_scale_trans)
 
 
+def _in_rows(ax, text: str) -> str:
+    """A peg's label with its name, the first line, broken over rows as on the
+    other maps: a long one ran out of the frame on both sides."""
+    name, *more = text.split("\n")
+    return "\n".join([*name_rows(name, _PEG_TYPE, "bold", 0.8 * 72.0 * ax.figure.get_figwidth()), *more])
+
+
+#: The type of a peg's label, in points.
+_PEG_TYPE = 8.0
+
+
 def _peg_label(ax, p: MapPoint, text: str, bold: bool = True):
     """What is written beside a peg, where :func:`_separate_labels` starts from."""
     return ax.annotate(
-        text, xy=(p.easting, p.northing), xytext=_LABEL_WRITTEN,
-        textcoords="offset points", fontsize=8.0, fontweight="bold" if bold else "normal",
+        _in_rows(ax, text), xy=(p.easting, p.northing), xytext=_LABEL_WRITTEN,
+        textcoords="offset points", fontsize=_PEG_TYPE, fontweight="bold" if bold else "normal",
         color=carto.INK, zorder=8.6, path_effects=carto.halo(2.2, "#FFFFFFE6"))
 
 
@@ -375,7 +403,7 @@ def site_location_map(
                               mec="white", mew=1.0, zorder=7.4)
             kinds.setdefault(p.kind, handle)
         labels = [_peg_label(ax, p, p.label) for p in points]
-        sheet = _lay_out(fig, ax, points, zone, style, title, kinds, labels)
+        sheet = _lay_out(fig, ax, points, zone, style, title, kinds, labels, names=[p.label for p in points])
         return sheet.save(path)
 
 
@@ -612,6 +640,7 @@ def suitability_map(
     tie: bool | None = None,
     ranking: list[str] | None = None,
     raster: bool = True,
+    drawn: dict | None = None,
 ):
     """Drill-target suitability map from scored VES points.
 
@@ -634,7 +663,9 @@ def suitability_map(
     grade named as the grade of its suitability. The label used to pair
     the weighted score with that grade - "29 - Good" - when 29 is Poor on
     the grade's own scale: the grade is of the score before the confidence
-    discount, and the label now says which score it grades.
+    discount, and the label now says which score it grades. A survey with no
+    room for that carries the names alone, and ``drawn`` is told so under
+    ``names_only``, for the caption.
 
     With ``path`` and ``raster`` the masked surface is also written beside
     the picture as a GeoTIFF of the same name. Outside the hull it is
@@ -694,6 +725,7 @@ def suitability_map(
                 (0 if recommended else 1, p.rank if p.rank is not None else 10**6),
                 _peg_label(ax, p, suitability_label(p, recommended), recommended),
                 suitability_label(p, recommended, compact=True),
+                suitability_label(p, True) if recommended else p.label,
             ))
         note = suitability_map_note(verdict)
         if note:
@@ -701,8 +733,8 @@ def suitability_map(
             # the pegs and no star reads the omission as an oversight
             _note(ax, note)
         labels.sort(key=lambda item: item[0])
-        sheet = _lay_out(fig, ax, points, zone, style, title, handles,
-                         [ann for _, ann, _ in labels], [shorter for *_, shorter in labels])
+        _, written, compact, names = zip(*labels, strict=True)
+        sheet = _lay_out(fig, ax, points, zone, style, title, handles, written, compact, names, drawn=drawn)
         if path is not None and raster:
             _keep_surface(path, kept, gx, gy, zone)
         return sheet.save(path)
@@ -725,6 +757,11 @@ _LEADER_FROM = 16.0
 #: off: the label would be read as that peg's.
 _CROSSING = 1000.0
 _ASTRAY = (40.0, 12.0)
+#: And one that covers something more than any that does not, by its square
+#: points. A label is still read with a few of its letters over a peg, but not
+#: with four or more of them under another label.
+_COVERING = 1e6
+_UNREAD = _COVERING + 200.0
 #: A label is told to be its own peg's when it is this much nearer to it, in
 #: points, than to any other.
 _TOLD_APART = 1.0
@@ -756,7 +793,7 @@ _LABEL_SLOTS = _label_slots()
 _ALIGN = {0.0: ("left", "bottom"), 0.5: ("center", "center"), 1.0: ("right", "top")}
 
 
-def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
+def _separate_labels(fig, ax, annotations, taken=(), sparing: bool = False) -> tuple[float, list]:
     """Move each label to the nearest place where it covers nothing and is
     read as its own point's.
 
@@ -769,11 +806,13 @@ def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
     own, is tied to its own by a leader line.
 
     ``taken`` is the ground under the scale bar and the arrow, in pixels.
-    Returns whether there was room for every label, so that none covers
-    anything and no leader runs through anything, and the leader lines drawn.
+    Returns what the worst place cost, which is under ``_CROSSING`` where no
+    leader runs through anything and under ``_COVERING`` where no label covers
+    anything, and the leader lines drawn. With ``sparing`` a label that has no
+    room is left out, and not laid over another.
     """
     if not annotations:
-        return True, []
+        return 0.0, []
     # drawn once so the frame is measured where it will be: the equal aspect
     # and the colour bar are only applied when the figure is drawn. Not through
     # the figure's canvas, which may be gone by now, as figure_context says
@@ -796,16 +835,17 @@ def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
         ann.set_verticalalignment("baseline")
         written.append(ann.get_window_extent())
     scale = fig.dpi / 72.0
-    slots, tied, clear = _label_places(
+    slots, tied, dearest = _label_places(
         np.array([ax.transData.transform(ann.xy) for ann in annotations]) / scale,
         np.array([[b.x0, b.y0, b.x1, b.y1] for b in written]) / scale,
         np.array([[b.x0, b.y0, b.x1, b.y1] for b in boxes] + [*taken]).reshape(-1, 4) / scale,
         # a label against the neatline would lose its last letter's halo
-        np.array([frame.x0, frame.y0, frame.x1, frame.y1]) / scale + (2.0, 2.0, -2.0, -2.0))
+        np.array([frame.x0, frame.y0, frame.x1, frame.y1]) / scale + (2.0, 2.0, -2.0, -2.0), sparing)
     leaders = []
     for ann, slot, leads in zip(annotations, slots, tied, strict=True):
+        ann.set_visible(slot >= 0)
         dx, dy, hx, vy, _ = _LABEL_SLOTS[slot]
-        if slot:
+        if slot > 0:
             ann.xyann = (float(dx), float(dy))
             ann.set_horizontalalignment(_ALIGN[hx][0])
             ann.set_verticalalignment(_ALIGN[vy][1])
@@ -817,14 +857,13 @@ def _separate_labels(fig, ax, annotations, taken=()) -> tuple[bool, list]:
             )
             leader.set_in_layout(False)
             leaders.append(leader)
-    return clear, leaders
+    return dearest, leaders
 
 
-def _label_places(pegs: np.ndarray, written: np.ndarray, solid: np.ndarray,
-                  frame: np.ndarray) -> tuple[list[int], list[bool], bool]:
-    """The place of each label, as a row of :data:`_LABEL_SLOTS`; whether it
-    needs a leader; and whether there was room for all, so that no label
-    covers anything and no leader runs through anything.
+def _label_places(pegs: np.ndarray, written: np.ndarray, solid: np.ndarray, frame: np.ndarray,
+                  sparing: bool = False) -> tuple[list[int], list[bool], float]:
+    """The place of each label, as a row of :data:`_LABEL_SLOTS`, or -1 for one
+    that is left out; whether it needs a leader; and what the worst place cost.
 
     All in points: where the pegs are, the box each label has where it is
     written, the boxes no label may touch, and the frame. Labels are placed
@@ -833,7 +872,8 @@ def _label_places(pegs: np.ndarray, written: np.ndarray, solid: np.ndarray,
     costs least of those inside the frame and clear of every box, and the
     ones a leader runs through, or whose own leader runs through something,
     are then placed again round the others while that costs less. Where
-    nothing is clear, a label goes where it covers least.
+    nothing is clear, a label goes where it covers least; with ``sparing`` it
+    is left out, unless it is the first.
     """
     offsets, ring = _LABEL_SLOTS[:, :2], _LABEL_SLOTS[:, 4]
     far = np.hypot(*offsets.T)
@@ -875,20 +915,23 @@ def _label_places(pegs: np.ndarray, written: np.ndarray, solid: np.ndarray,
                               + _lines_cut(lines, strings).sum(axis=1)))
         covers = covers + _shared_ground(places, boxes).sum(axis=1)
         # a crossed leader is untidy, overlapping words cannot be read
-        return np.where(covers > 1e-9, 1e6 + covers, cost + _CROSSING * crossed)
+        return np.where(covers > 1e-9, _COVERING + covers, cost + _CROSSING * crossed)
 
     for k in range(len(pegs)):
-        slots[k] = int(np.argmin(costs(k)))
+        cost = costs(k)
+        slots[k] = -1 if sparing and k and cost.min() >= _COVERING else int(np.argmin(cost))
     for _ in range(_SWEEPS):
         moved = False
         for k, slot in enumerate(slots):
+            if slot < 0:
+                continue
             cost = costs(k)
             if cost[slot] >= _CROSSING and cost.min() < cost[slot] - 1e-9:
                 slots[k], moved = int(np.argmin(cost)), True
         if not moved:
             break
-    clear = all(costs(k)[slot] < _CROSSING for k, slot in enumerate(slots))
-    return slots, [bool(choices[k][2][slot]) for k, slot in enumerate(slots)], clear
+    dearest = max(float(costs(k)[slot]) for k, slot in enumerate(slots) if slot >= 0)
+    return slots, [slot >= 0 and bool(choices[k][2][slot]) for k, slot in enumerate(slots)], dearest
 
 
 def _shared_ground(some: np.ndarray, others: np.ndarray) -> np.ndarray:
