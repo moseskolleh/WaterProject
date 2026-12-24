@@ -55,7 +55,7 @@ POPULATION_CREDIT = phrase("maps.credit_population")
 #: The bundled layer is one topology: two chiefdoms share the line between
 #: them, with no gap and no overlap, so inside the country this is never used.
 #: It is for the outline of the country, which is thinned as every border is,
-#: and is held by the build to this distance of the released one
+#: nearly everywhere to within this distance of the released one
 #: (``ingestion.checks.DISTRICT_EDGE_TOLERANCE_M``). A point that close outside
 #: it can be on either side of the real one.
 #:

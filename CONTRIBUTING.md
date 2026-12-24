@@ -381,7 +381,9 @@ sources: the OCHA COD-AB boundaries, one Protomaps build of OpenStreetMap, and
 the AWS Terrain Tiles. The downloads (about 60 MB) are not committed. The
 districts, the chiefdoms, the census crosswalk and the table of other
 spellings are all written from the same boundary file, and the build refuses
-one whose chiefdoms overlap, leave a gap, or do not add up to their district.
+one whose chiefdoms overlap, leave a gap, or do not add up to their district, or
+whose borders are drawn too far from the release. `--check` measures the bundled
+file and writes nothing; `data_provenance.yaml` quotes the figures it prints.
 The relief is a coloured picture of about 1 km a cell and not an elevation
 model. A rough height can be worked back out of its colours, and it is too coarse
 to site a borehole by: do not calculate anything from it, so that the rule that no
