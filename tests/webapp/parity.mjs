@@ -311,6 +311,13 @@ await withPage(async (page, base, consoleErrors) => {
       verdicts: Object.fromEntries(Object.keys(SIGN_OFF.verdicts)
         .map((state) => [state, C.recommendation('quality', { assessment: { verdict_state: state } })])),
       no_figures: ['design', 'quality', 'costing'].map((stage) => C.recommendation(stage, {})),
+      kept: SIGN_OFF.held.map(([stage, record]) => C.cleanDecision(stage, record)),
+      certificate: SIGN_OFF.contract.kept_and_present.map(([kept, present]) => {
+        const contract = { lines: [{ quantity: 1, rate_usd: SIGN_OFF.contract.sum_usd }] };
+        const lines = C.signOffLines('procurement',
+          { costing: C.contractDecision(kept, present, contract) }, { contract });
+        return [lines.rows, lines.notes];
+      }),
     };
 
     // priced with the Costing page's settings, the ones the reference used
@@ -2473,7 +2480,8 @@ await withPage(async (page, base, consoleErrors) => {
   deep('spine: levels', parsed.spine.levels, R.spine.levels);
   deep('spine: piper percentages', parsed.spine.piper_percent, R.spine.piper_percent);
   deep('spine: quantity basis', parsed.spine.quantity_basis, R.spine.quantity_basis);
-  for (const key of ['lines', 'nothing_signed', 'to_sign', 'other_parts', 'verdicts', 'no_figures']) {
+  for (const key of ['lines', 'nothing_signed', 'to_sign', 'other_parts', 'verdicts', 'no_figures',
+    'kept', 'certificate']) {
     deep(`sign-off: ${key}`, parsed.sign_off[key], R.sign_off[key]);
   }
   deep('portfolio: statistics', parsed.portfolio.stats, R.portfolio.stats);

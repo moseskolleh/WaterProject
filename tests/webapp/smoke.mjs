@@ -2015,6 +2015,74 @@ await withPage(async (page, base, consoleErrors) => {
     JSON.stringify({ deeper: ledger.deeper, back: ledger.back }));
   check('spine: moving a screen invalidates the signature', ledger.cleared);
 
+  /* The name offered is the project's supervisor, and only offered: with the
+   * box emptied there is nobody to sign. */
+  const named = await page.evaluate(() => {
+    const app = window.GWT.app;
+    const box = () => Array.from(document.querySelectorAll('#page-host .field'))
+      .find((f) => f.textContent.includes('Signatory')).querySelector('input');
+    const type = (name) => { box().value = name; box().dispatchEvent(new Event('change', { bubbles: true })); };
+    const accept = () => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === 'Accept the design').click();
+    const signed = () => ((app.store.get('spine.ledger') || {}).design || {}).signatory || null;
+    const kept = { spine: app.store.get('spine'), supervisor: app.store.get('site.supervisor') };
+    app.store.set('site.supervisor', 'S. Supervisor');
+    app.store.set('spine', { stage: 'design', ledger: {}, signatory: null });
+    app.goto('spine');
+    const out = { offered: box().value };
+    type('');
+    accept();
+    out.emptied = [box().value, signed()];
+    app.goto('design');
+    app.goto('spine');
+    out.back = box().value;
+    type('A. Kamara');
+    accept();
+    out.typed = signed();
+    app.store.set('spine.ledger', {});
+    app.store.set('spine.signatory', null);
+    app.goto('spine');
+    accept();
+    out.supervisor = signed();
+    app.store.set('spine', kept.spine);
+    app.store.set('site.supervisor', kept.supervisor);
+    return out;
+  });
+  check('spine: an emptied name box signs nothing, and the supervisor is offered until one is typed',
+    JSON.stringify(named) === JSON.stringify({ offered: 'S. Supervisor', emptied: ['', null], back: '',
+      typed: 'A. Kamara', supervisor: 'S. Supervisor' }), JSON.stringify(named));
+
+  /* A project of the first version: it signed a decision without a name as
+   * "unsigned", and had other words for a design whose yield is still to come. */
+  const older = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core;
+    const open = JSON.stringify(app.projectPayload());
+    const file = JSON.parse(open);
+    const record = (stage, value, signatory) => ({ stage, status: 'accepted', value, recommended: value,
+      signatory, at: '2026-01-15 09:30', clean: false });
+    file.state.spine = { stage: 'design', signatory: '', ledger: {
+      design: record('design', 'a pending yield', 'A. Kamara'),
+      quality: record('quality', 'Complies', 'unsigned') } };
+    file.state.procurement = Object.assign({}, file.state.procurement,
+      { decision: record('costing', 'US$ 10,183', 'unsigned') });
+    delete file.state.sources.pumping;
+    await app.loadProject(JSON.stringify(file));
+    const out = { stages: Object.keys(app.store.get('spine.ledger')), signatory: app.store.get('spine.signatory'),
+      contract: app.store.get('procurement.decision'),
+      value: app.store.get('spine.ledger').design.value,
+      notes: C.signOffLines('completion', app.store.get('spine.ledger'),
+        { design: app.derived.design, analysis: app.derived.analysis }).notes };
+    app.goto('spine');
+    out.said = (document.querySelector('#page-host').textContent.match(/\d of \d stages signed/) || [])[0];
+    await app.loadProject(open);
+    return out;
+  });
+  check('spine: a first-version project opens with its decisions read in the words of today, and none of nobody\'s',
+    JSON.stringify(older) === JSON.stringify({ stages: ['design'], signatory: null, contract: null,
+      value: 'the design, its yield still pending',
+      notes: ['Design and safe yield: signed while a check on the figures was still flagged.'],
+      said: '1 of 3 stages signed' }), JSON.stringify(older));
+
   // --- Portfolio: project files from either application ---
   const portfolio = await page.evaluate(() => {
     const app = window.GWT.app, C = window.GWT.core;
@@ -2563,6 +2631,63 @@ await withPage(async (page, base, consoleErrors) => {
     return { before, awarded, lines: contract.lines.length,
       code: drilling.code, over, authorised, forgetful, page_text, doc };
   });
+  /* The certificate prints the price signed for its contract: neither a screen
+   * moved after the award, which takes the signatures off the Depth Spine, nor
+   * another price signed there since is of this contract. */
+  const priceSigned = await page.evaluate(async () => {
+    const app = window.GWT.app, C = window.GWT.core, support = window.GWT.support;
+    const kept = { spine: app.store.get('spine.ledger'), procurement: app.store.get('procurement') };
+    const press = (label) => Array.from(document.querySelectorAll('#page-host button'))
+      .find((b) => b.textContent === label).click();
+    const download = support.download, got = [];
+    support.download = (name, data) => { got.push(data); };
+    const printed = async () => {
+      got.length = 0;
+      app.goto('procurement');
+      press('Interim payment certificate (.docx)');
+      for (let i = 0; i < 1200 && !got.length; i += 1) await new Promise((r) => setTimeout(r, 50));
+      const text = await window.__docText(got[0]);
+      return [text.includes('Professional Sign-off'), text.includes('A. Kamara'), text.includes('B. Sesay'),
+        text.includes('to be signed again') || text.includes('the contract was awarded at')];
+    };
+    const sign = (value, signatory) => app.store.set('spine.ledger', { costing: { stage: 'costing',
+      status: 'accepted', value, recommended: value, signatory, at: '2026-01-15 09:30', clean: true } });
+    const out = {};
+    try {
+      const price = C.recommendation('costing', { estimate: app.derived.estimate });
+      sign(price, 'A. Kamara');
+      app.goto('procurement');
+      press('Award this estimate as the contract');
+      out.awarded = await printed();
+      app.commitSpineScreens([{ top: 20, base: 28 }]);
+      out.taken = !app.store.get('spine.ledger').costing;
+      out.moved = await printed();
+      sign('US$ 9,999', 'B. Sesay');
+      out.another = await printed();
+      app.commitSpineScreens(null);
+      app.goto('procurement');
+      press('Start again from the estimate');
+      out.forgotten = app.store.get('procurement').decision;
+      // awarded with nothing signed, and the price signed after it
+      app.store.set('spine.ledger', {});
+      app.goto('procurement');
+      press('Award this estimate as the contract');
+      out.unsigned = await printed();
+      sign(price, 'B. Sesay');
+      out.after = await printed();
+    } finally {
+      support.download = download;
+      app.store.set('spine.ledger', kept.spine);
+      app.store.set('procurement', kept.procurement);
+      app.goto('procurement');
+    }
+    return out;
+  });
+  check('procurement: the certificate prints the price signed for its contract, not the one signed since',
+    JSON.stringify(priceSigned) === JSON.stringify({ awarded: [true, true, false, false], taken: true,
+      moved: [true, true, false, false], another: [true, true, false, false], forgotten: null,
+      unsigned: [false, false, false, false], after: [true, false, true, false] }),
+    JSON.stringify(priceSigned));
   check('procurement: an estimate is not a contract until it is awarded',
     procurement.before.includes('not a contract until it is awarded') &&
     procurement.awarded === true && procurement.lines > 0,

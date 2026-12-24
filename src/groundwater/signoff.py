@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from .text import phrase, phrase_table
 
-__all__ = ["REPORT_STAGES", "recommendation", "sign_off_lines", "superseded", "to_sign"]
+__all__ = ["REPORT_STAGES", "contract_decision", "recommendation", "sign_off_lines", "superseded", "to_sign"]
 
 #: The stages whose decisions each report prints: the ones it has figures of.
 REPORT_STAGES = {
@@ -53,8 +53,15 @@ def recommendation(stage: str, *, analysis=None, assessment=None, estimate=None)
     if stage == "quality":
         return phrase_table("signoff.verdicts")[assessment.verdict_state] if assessment is not None else None
     if stage == "costing":
-        return f"US$ {estimate.price_usd:,.0f}" if estimate is not None else None
+        return _price(estimate.price_usd) if estimate is not None else None
     raise ValueError(f"no such stage: {stage!r}")
+
+
+def _price(usd: float) -> str:
+    """A price as it is signed. To the cent first: a contract is added up line
+    by line, and at half a dollar the last digits of that sum would round it to
+    another figure than the price it was awarded at."""
+    return f"US$ {round(usd, 2):,.0f}"
 
 
 def _design_text(design) -> str:
@@ -119,12 +126,26 @@ def superseded(record: dict, now: dict) -> tuple[str, str] | None:
     return "; ".join(old) or nothing, "; ".join(new) or nothing
 
 
-def sign_off_lines(report: str, decisions: dict | None, **figures) -> tuple[list[list[str]], list[str]]:
+def contract_decision(awarded: dict | None, present: dict | None, contract) -> dict | None:
+    """The price decision a payment certificate prints: ``awarded``, the one
+    kept with the contract when it was awarded.
+
+    A price can also be signed after the award. So where there was no decision
+    then, or it was of another sum, ``present``, the one on the Depth Spine
+    now, is taken if it is of the contract's sum.
+    """
+    price = _price(contract.sum_usd)
+    return next((record for record in (awarded, present) if record and record["value"] == price), awarded)
+
+
+def sign_off_lines(report: str, decisions: dict | None, *, contract=None,
+                   **figures) -> tuple[list[list[str]], list[str]]:
     """The rows of a report's sign-off table, and the sentences under it.
 
     ``figures`` are the ones the report prints, as :func:`to_sign` takes
     them. A decision signed on other figures is printed with a sentence
-    saying so.
+    saying so. The figure of a payment certificate is its ``contract``, which
+    does not move with the estimate: the price signed is held to its sum.
     """
     rows, notes = [], []
     for stage in REPORT_STAGES.get(report, ()):
@@ -140,6 +161,10 @@ def sign_off_lines(report: str, decisions: dict | None, **figures) -> tuple[list
                                 reason=record["reason"]))
         if not record["clean"]:
             notes.append(phrase("signoff.flagged", label=label))
+        if contract is not None:
+            if record["value"] != (price := _price(contract.sum_usd)):
+                notes.append(phrase("signoff.contract_differs", label=label, value=record["value"], contract=price))
+            continue
         now = to_sign(stage, **figures)
         if now["recommended"] is not None and (changed := superseded(record, now)):
             notes.append(phrase("signoff.superseded", label=label, before=changed[0], now=changed[1]))

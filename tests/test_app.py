@@ -2926,6 +2926,89 @@ def test_the_reports_print_the_decision_signed_on_their_figures(sample_data, mon
     assert signed() == []
 
 
+def test_the_certificate_prints_the_price_signed_for_its_contract(sample_data, monkeypatch):
+    """A contract is frozen when it is awarded, and its certificate asked the
+    Depth Spine who had signed: a screen moved afterwards took the signature
+    out of it, and a rate changed afterwards said that the price had to be
+    signed again. The price signed is kept with the contract, in the project
+    file too."""
+    import sys
+
+    from docx import Document
+    from groundwater.depth_spine.kept import hole_key
+    from groundwater.project_io import serialize_project
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+    from views import procurement
+
+    built, saved = [], []
+    build = procurement.build_payment_certificate
+    monkeypatch.setattr(procurement, "build_payment_certificate",
+                        lambda *args, **more: built.append(build(*args, **more)) or built[-1])
+    monkeypatch.setattr(shared, "serialize_project",
+                        lambda *args: saved.append(serialize_project(*args)) or saved[-1])
+
+    def printed(at) -> list[list[str]]:
+        goto(at, "Procurement")
+        at.button(key="proc_build").click()
+        at.run()
+        assert not at.exception, at.exception
+        document = Document(str(built.pop()))
+        assert not any("to be signed again" in p.text or "was awarded at" in p.text for p in document.paragraphs)
+        return [[cell.text for cell in row.cells] for table in document.tables for row in table.rows
+                if row.cells[0].text == "Price to client"]
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["src_log"] = {"sample": "dr_timbo/dr_timbo_drilling_log.xlsx"}
+    at.session_state["_project_files"] = ["log"]
+    at.session_state["_recompute_pending"] = True
+    at.run()
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    goto(at, "Depth Spine")
+    [drawn] = at.get("component_instance")
+    now = json.loads(drawn.proto.json_args)["view"]["signOff"]["costing"]
+    workspace = f"spine_workspace {hole_key(at.session_state['drilling_log'])}"
+    at.session_state[workspace] = {"id": "1-1", "ledger": {"costing": {
+        "stage": "costing", "status": "accepted", "value": now["recommended"],
+        "recommended": now["recommended"], "detail": now["detail"],
+        "signatory": "A. Kamara", "at": "2026-01-15 09:30", "clean": True}}}
+    at.run()
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    row = ["Price to client", "Accepted", now["recommended"], "A. Kamara\n2026-01-15 09:30 UTC"]
+    assert printed(at) == [row]
+
+    # the margin raised, and then a screen moved, which takes the signatures off the section
+    goto(at, "Costing & BoQ")
+    at.number_input(key="cost_margin").set_value(35.0)
+    at.run()
+    at.button(key="run_cost").click()
+    at.run()
+    assert printed(at) == [row]
+    goto(at, "Depth Spine")
+    at.session_state[workspace] = {"id": "1-2", "ledger": {}, "screens": [[27.5, 35.0]]}
+    at.run()
+    assert not at.exception, at.exception
+    assert not (at.session_state["spine_kept"].popitem()[1]).get("decisions")
+    assert printed(at) == [row]
+
+    # what Save project holds now; the next session saves its own
+    data = saved[-1]
+    fresh = AppTest.from_file(APP, default_timeout=600)
+    fresh.run()
+    fresh.file_uploader(key="project_upload").set_value(("timbo.yaml", data, "application/x-yaml"))
+    fresh.run()
+    fresh.button(key="project_load").click()
+    fresh.run()
+    assert printed(fresh) == [row]
+
+
 def test_the_scanned_sheets_page_says_what_it_could_not_read(sample_data):
     """An image-only PDF came back as an "unknown" sheet whose review said
     every value had been extracted, and a VES table the template could not

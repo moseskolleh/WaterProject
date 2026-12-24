@@ -145,14 +145,15 @@
       photoPosition: false,
       coverage: { level: 'district' },
       waterpoints: { radius: 1000 },
-      spine: { stage: 'design', ledger: {}, signatory: '' },
+      /* signatory: the name typed there; null until one is */
+      spine: { stage: 'design', ledger: {}, signatory: null },
       extraction: { model: '' },
       /* per report kind: { requirementKey: {reason, by} } */
       overrides: {},
       asset: null,
       seasonal: {},
       /* due: the contract's completion date, for the contractor scorecards */
-      procurement: { contract: null, measured: {}, variations: [],
+      procurement: { contract: null, decision: null, measured: {}, variations: [],
         number: 1, date: '', previous: 0, due: '' },
       /* 'auto' follows the device's light or dark setting; the theme button
        * goes round auto, light, dark */

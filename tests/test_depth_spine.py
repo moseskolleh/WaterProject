@@ -26,6 +26,7 @@ from groundwater.depth_spine.kept import (
 from groundwater.depth_spine.projects import available
 from groundwater.design import design_borehole
 from groundwater.ingestion import read_drilling_workbook
+from groundwater.text import phrase
 
 
 @pytest.fixture(scope="module")
@@ -433,6 +434,13 @@ def test_only_what_can_be_kept_is_kept():
     assert kept["part"] == {"screens": [(40.0, 45.0)]}
     signed = _signed(status="overridden", reason="A lower dry-season level.")
     assert clean_kept({"h": {"decisions": {"costing": signed}}})["h"]["decisions"]["costing"]["reason"]
+    # the first browser app signed a decision without a name as "unsigned", and
+    # had other words for a design whose yield is not there yet
+    assert clean_kept({"h": {"decisions": {"design": _signed(signatory="unsigned")}}}) == {}
+    old = _signed("a pending yield", recommended="a pending yield")
+    pending = phrase("signoff.yield_pending")
+    assert clean_kept({"h": {"decisions": {"design": old}}})["h"]["decisions"]["design"] == {
+        "stage": "design", **_signed(pending, recommended=pending)}
     # what the figure stood for is kept with it, where the record says
     for given, kept_as in (("screens 25-35 m", {"detail": "screens 25-35 m"}), (" ", {}), (7, {})):
         record = clean_kept({"h": {"decisions": {"design": _signed(detail=given)}}})["h"]["decisions"]["design"]

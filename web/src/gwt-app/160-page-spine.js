@@ -14,9 +14,12 @@
 
   function spineLedger() { return store.get('spine.ledger') || {}; }
 
-  /* Who signs: whoever was typed last, else the project's supervisor. */
+  /* Who signs: whoever was typed last. The project's supervisor is offered
+   * until something is typed, and a box that was emptied signs nothing. */
   function spineSignatory() {
-    return String(store.get('spine.signatory') || store.get('site.supervisor') || '').trim();
+    var typed = store.get('spine.signatory');
+    if (typed === null || typed === undefined) typed = store.get('site.supervisor');
+    return String(typed || '').trim();
   }
 
   /* Whether a decision still belongs to the figures on the page. A new pumping

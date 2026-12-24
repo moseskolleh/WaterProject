@@ -258,7 +258,7 @@ def test_each_report_prints_the_decisions_behind_its_figures(sample_data, tmp_pa
                                      tmp_path / "costing.docx"),
         "procurement": build_payment_certificate(
             PaymentCertificateInputs(
-                contract=contract, estimate=estimate, decisions=decisions,
+                contract=contract, awarded=decisions["costing"],
                 certificate=certify(contract, measured, number=1, date="2026-02-01")),
             tmp_path / "certificate.docx"),
     }
@@ -272,6 +272,52 @@ def test_each_report_prints_the_decisions_behind_its_figures(sample_data, tmp_pa
             assert (f"the {stage} as signed" in text) == (stage in REPORT_STAGES[kind]), (kind, stage)
         # the figures are the ones they were signed on
         assert "to be signed again" not in text, kind
+
+
+def test_a_certificate_prints_the_price_signed_for_its_contract(dr_timbo, tmp_path: Path):
+    """The certificate was held to today's estimate. One rate changed after
+    the award, and it said that the price had to be signed again beside a
+    contract sum that was the signed one; a screen moved, and the decision
+    was not printed at all."""
+    from groundwater.procurement import certify, contract_from_estimate, Measurement
+    from groundwater.reporting.procurement import build_payment_certificate, PaymentCertificateInputs
+
+    figures = _figures(dr_timbo)
+    contract = contract_from_estimate(figures["estimate"], "C-1")
+    signed = _signed("costing", figures)
+    price, dearer = signed["value"], {**signed, "value": "US$ 9,999", "recommended": "US$ 9,999"}
+
+    def printed(awarded, present) -> tuple[list[str], str]:
+        document = Document(str(build_payment_certificate(
+            PaymentCertificateInputs(
+                contract=contract, awarded=awarded, decisions={"costing": present} if present else None,
+                certificate=certify(contract, [Measurement("MOB", 1.0)], number=1, date="2026-02-01")),
+            tmp_path / "certificate.docx")))
+        text = _text(document)
+        assert "to be signed again" not in text
+        values = [row.cells[2].text for table in document.tables for row in table.rows
+                  if row.cells[0].text == "Price to client"]
+        return values, text
+
+    differs = phrase("signoff.contract_differs", label="Price to client", value="US$ 9,999", contract=price)
+    for awarded, present in ((signed, dearer), (signed, None), (None, signed), (dearer, signed)):
+        values, text = printed(awarded, present)
+        assert values == [price] and "the contract was awarded at" not in text
+    # a price put to another sum than the contract's says so, and one signed
+    # later on another price is not this contract's
+    values, text = printed(dearer, None)
+    assert values == ["US$ 9,999"] and differs in text
+    assert printed(None, dearer)[0] == []
+
+
+def test_a_contract_at_half_a_dollar_is_at_the_price_it_was_awarded_at():
+    """The price is worked out in one step and the contract line by line, so
+    their last digits differ, and half a dollar rounds up or down by them."""
+    for price, total in ((9487.5, 9487.499999999998), (9462.5, 9462.500000000002)):
+        now = recommendation("costing", estimate=SimpleNamespace(price_usd=price))
+        record = _record("costing", value=now, recommended=now)
+        _, notes = sign_off_lines("procurement", {"costing": record}, contract=SimpleNamespace(sum_usd=total))
+        assert notes == []
 
 
 def test_a_long_dash_is_printed_with_one_space_a_side(tmp_path: Path):

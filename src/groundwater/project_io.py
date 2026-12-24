@@ -310,7 +310,7 @@ def serialize_project(session: dict, version: str) -> bytes:
         # ignores rather than a new schema
         payload["evidence"] = evidence
     procurement = _procurement(session.get("proc_contract_lines"), session.get("proc_measured"),
-                               session.get("proc_variations"))
+                               session.get("proc_variations"), session.get("proc_contract_decision"))
     if procurement:
         payload["procurement"] = procurement
     from .scorecards import clean_works
@@ -350,16 +350,21 @@ def _rows(value) -> list[dict]:
     return out
 
 
-def _procurement(lines, measured, variations) -> dict:
+def _procurement(lines, measured, variations, decision) -> dict:
     """The contract awarded on the Procurement page as the Streamlit app
-    keeps it (``proc_contract_lines``, ``proc_measured`` and
-    ``proc_variations``): its lines, what was measured and the variation
-    orders, or {} where none was awarded. A file's block is cleaned the same
-    way on the way in as a session's on the way out."""
+    keeps it (``proc_contract_lines``, ``proc_measured``,
+    ``proc_variations`` and ``proc_contract_decision``): its lines, what was
+    measured, the variation orders and the price signed for it, if one was,
+    or {} where none was awarded. A file's block is cleaned the same way on
+    the way in as a session's on the way out."""
+    from .depth_spine.kept import clean_record
+
     clean = _rows(lines)
     if not clean:
         return {}
-    return {"lines": clean, "measured": _rows(measured), "variations": _rows(variations)}
+    signed = clean_record("costing", decision)
+    return {"lines": clean, "measured": _rows(measured), "variations": _rows(variations),
+            **({"decision": signed} if signed else {})}
 
 
 def _evidence(value) -> dict:
@@ -492,8 +497,8 @@ def _updates_from_payload(payload: dict) -> dict:
         updates["evidence"] = evidence
 
     held = payload.get("procurement")
-    procurement = _procurement(held.get("lines"), held.get("measured"), held.get("variations")) \
-        if isinstance(held, dict) else {}
+    procurement = _procurement(held.get("lines"), held.get("measured"), held.get("variations"),
+                               held.get("decision")) if isinstance(held, dict) else {}
     if procurement:
         updates["procurement"] = procurement
 

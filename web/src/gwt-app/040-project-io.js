@@ -96,12 +96,27 @@
 
   /* A project saved before the checklists carried stable ids keys its
    * answers by position. Carry them onto the questions they answered so a
-   * row inserted in the CSV never moves anybody's ticks. */
+   * row inserted in the CSV never moves anybody's ticks.
+   *
+   * The decisions signed on the Depth Spine are held to what a decision
+   * needs, the one kept with a contract too. An empty name in an older file
+   * is one that was never typed. */
   function migrateLoadedState(state) {
     var sup = state && state.supervision;
     if (sup && sup.responses && typeof sup.responses === 'object') {
       sup.responses = C.migrateChecklistResponses(sup.responses);
     }
+    var spine = state && state.spine;
+    if (spine) {
+      var ledger = {};
+      SPINE_STAGES.forEach(function (stage) {
+        var record = C.cleanDecision(stage[0], (spine.ledger || {})[stage[0]]);
+        if (record) ledger[stage[0]] = record;
+      });
+      state.spine = Object.assign({}, spine, { ledger: ledger, signatory: spine.signatory || null });
+    }
+    var awarded = state && state.procurement;
+    if (awarded && awarded.decision) awarded.decision = C.cleanDecision('costing', awarded.decision);
     return state;
   }
 

@@ -28,8 +28,17 @@
     if (stage === 'quality') {
       return figures.assessment ? phraseTable('signoff.verdicts')[figures.assessment.verdict_state] : null;
     }
-    return figures.estimate
-      ? 'US$ ' + thousandsFixed(pyRound(figures.estimate.price_usd, 0), 0) : null;
+    return figures.estimate ? signedPrice(figures.estimate.price_usd) : null;
+  }
+
+  /** A price as it is signed. To the cent first: a contract is added up line
+   * by line, and at half a dollar the last digits of that sum would round it to
+   * another figure than the price it was awarded at.
+   * @param {number} usd
+   * @returns {string}
+   */
+  function signedPrice(usd) {
+    return 'US$ ' + thousandsFixed(pyRound(pyRound(usd, 2), 0), 0);
   }
 
   /** The design a signature stands for, in the words it is kept in.
@@ -109,12 +118,58 @@
     return [old.join('; ') || nothing, fresh.join('; ') || nothing];
   }
 
+  /** One signed stage as it is kept, or null where it is not a decision: a
+   * signature needs its value, its name and its time. This app once signed a
+   * decision without a name as "unsigned", and wrote "a pending yield" for the
+   * design whose test gives no yield yet. The one is nobody's signature, and the
+   * other is read in the words of today, or the design would read as changed.
+   * This is clean_record in depth_spine/kept.py.
+   * @param {string} stage design, quality or costing
+   * @param {any} record
+   * @returns {Rec|null}
+   */
+  function cleanDecision(stage, record) {
+    if (!isRecord(record) || (record.status !== 'accepted' && record.status !== 'overridden')) return null;
+    /** @type {Rec} */
+    var out = { stage: stage, status: record.status, clean: record.clean === true };
+    ['value', 'recommended', 'signatory', 'at', 'reason', 'detail'].forEach(function (field) {
+      if (typeof record[field] === 'string' && record[field].trim()) out[field] = record[field];
+    });
+    var needed = ['value', 'recommended', 'signatory', 'at']
+      .concat(record.status === 'overridden' ? ['reason'] : []);
+    if (needed.some(function (field) { return !(field in out); }) ||
+        out.signatory.trim() === 'unsigned') return null;
+    if (stage === 'design') {
+      ['value', 'recommended'].forEach(function (field) {
+        if (out[field] === 'a pending yield') out[field] = phrase('signoff.yield_pending');
+      });
+    }
+    return out;
+  }
+
+  /** The price decision a payment certificate prints: the one kept with the
+   * contract when it was awarded. A price can also be signed after the award.
+   * So where there was no decision then, or it was of another sum, the one on
+   * the Depth Spine now is taken if it is of the contract's sum.
+   * @param {Rec|null|undefined} awarded
+   * @param {Rec|null|undefined} present
+   * @param {Rec} contract
+   * @returns {Rec|null}
+   */
+  function contractDecision(awarded, present, contract) {
+    var price = signedPrice(contractSum(contract));
+    return [awarded, present].filter(function (record) {
+      return record && record.value === price;
+    })[0] || awarded || null;
+  }
+
   /** The rows of a report's sign-off table, and the sentences under it. A
    * decision signed on other figures than the report's is printed with a
-   * sentence saying so.
+   * sentence saying so. The figure of a payment certificate is its contract,
+   * which does not move with the estimate: the price signed is held to its sum.
    * @param {string} report
    * @param {Rec|null} decisions the record of each signed stage
-   * @param {Rec} figures as toSign takes them
+   * @param {Rec} figures as toSign takes them, or {contract} on a certificate
    * @returns {{rows: string[][], notes: string[]}}
    */
   function signOffLines(report, decisions, figures) {
@@ -134,6 +189,13 @@
           { label: label, recommended: record.recommended, reason: record.reason }));
       }
       if (!record.clean) notes.push(phrase('signoff.flagged', { label: label }));
+      if (figures.contract) {
+        var price = signedPrice(contractSum(figures.contract));
+        if (record.value !== price) {
+          notes.push(phrase('signoff.contract_differs', { label: label, value: record.value, contract: price }));
+        }
+        return;
+      }
       var now = toSign(stage, figures), changed = superseded(record, now);
       if (now.recommended !== null && changed) {
         notes.push(phrase('signoff.superseded', { label: label, before: changed[0], now: changed[1] }));
@@ -144,6 +206,7 @@
 
   Object.assign(C, {
     recommendation: recommendation, toSign: toSign, superseded: superseded,
+    cleanDecision: cleanDecision, contractDecision: contractDecision,
     signOffLines: signOffLines,
   });
 

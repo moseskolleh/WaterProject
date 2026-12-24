@@ -1423,6 +1423,7 @@ def _load_project() -> None:
         st.session_state["proc_contract_lines"] = procurement["lines"]
         st.session_state["proc_measured"] = procurement.get("measured") or None
         st.session_state["proc_variations"] = procurement.get("variations") or None
+        st.session_state["proc_contract_decision"] = procurement.get("decision")
     if isinstance(evidence, dict) and evidence:
         st.session_state["sup_evidence"] = evidence
     for key, value in updates.items():

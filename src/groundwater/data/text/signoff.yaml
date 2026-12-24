@@ -77,3 +77,8 @@ superseded: >-
   {label}: the figures have changed since this was signed. The toolkit
   recommended {before} then and recommends {now} now, so the decision needs
   to be signed again.
+
+# On a payment certificate, whose figure is the contract's sum and not an
+# estimate that can still change.
+contract_differs: >-
+  {label}: {value} was signed, and the contract was awarded at {contract}.

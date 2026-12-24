@@ -76,6 +76,8 @@ def render() -> None:
             retention_percent=_retention, advance_percent=_advance)
         st.session_state["proc_contract_lines"] = [
             line.as_dict() for line in _frozen.lines]
+        # the price signed for it, which the certificates print
+        st.session_state["proc_contract_decision"] = (spine_decisions() or {}).get("costing")
         st.success(
             f"Contract frozen at ${_frozen.sum_usd:,.0f} across "
             f"{len(_frozen.lines)} lines, at the contract price (the estimate's "
@@ -199,8 +201,8 @@ def render() -> None:
                         contract=_contract, certificate=_certificate,
                         prepared_by=st.session_state.get("meta_supervisor", ""),
                         readiness=report_gate("procurement"),
-                        decisions=spine_decisions(),
-                        estimate=st.session_state.get("cost_estimate")),
+                        awarded=st.session_state.get("proc_contract_decision"),
+                        decisions=spine_decisions()),
                     workdir() / f"IPC_{int(_number)}.docx", app_config(),
                     issue=issue_for("procurement"))
             offer_document(_path,
