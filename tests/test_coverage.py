@@ -162,6 +162,34 @@ def test_coverage_choropleth_renders_district_and_chiefdom(tmp_path):
     assert out2.exists() and out2.stat().st_size > 0
 
 
+def test_a_chiefdom_inside_another_shows_its_own_colour():
+    """Nongowa surrounds Kenema City and was filled whole, over the city, so
+    a reader took the class of the one for the other's."""
+    import matplotlib.pyplot as plt
+    from matplotlib.path import Path as MplPath
+
+    from groundwater.coverage import load_service_classes, service_class_of
+    from groundwater.mapping import plot_coverage_choropleth
+    from groundwater.mapping.regional import chiefdom_of
+
+    lat, lon = 7.8767, -11.1875
+    assert chiefdom_of(lat, lon)[0] == "Kenema City"
+    fig = plot_coverage_choropleth({"Kenema City": math.inf, "Nongowa": 100.0})
+
+    def covers(patch) -> bool:
+        # the outline and then its holes: contains_point alone ignores them
+        rings = patch.get_path().to_polygons(closed_only=True)
+        return (MplPath(rings[0]).contains_point((lon, lat))
+                and not any(MplPath(r).contains_point((lon, lat)) for r in rings[1:]))
+
+    fills = [p.get_facecolor() for p in fig.axes[0].patches if p.get_zorder() == 2 and covers(p)]
+    plt.close(fig)
+    import matplotlib.colors as mcolors
+
+    worst = service_class_of(math.inf, load_service_classes()).colour
+    assert fills == [mcolors.to_rgba(worst)]
+
+
 # --- chiefdom-level coverage ----------------------------------------------
 
 def test_bundled_chiefdom_population_conserves_districts():

@@ -57,6 +57,7 @@ from .basemap import (
     Line,
     MapSheet,
     country_box,
+    cut_path,
     key_for_ground,
     marker_style,
     style_colour,
@@ -406,26 +407,7 @@ def _unit_patch(unit: GeologyUnit, **kwargs):
     """
     if not unit.holes:
         return plt.Polygon(unit.ring, closed=True, **kwargs)
-    vertices = [np.asarray(unit.ring, dtype=float)]
-    codes = [
-        [MplPath.MOVETO]
-        + [MplPath.LINETO] * (len(unit.ring) - 2)
-        + [MplPath.CLOSEPOLY]
-    ]
-    outer_sign = _ring_area(unit.ring)
-    for hole in unit.holes:
-        ring = np.asarray(hole, dtype=float)
-        if len(ring) < 3:
-            continue
-        # a hole must wind against its outer ring or it fills solid
-        if (_ring_area(ring) > 0) == (outer_sign > 0):
-            ring = ring[::-1]
-        vertices.append(ring)
-        codes.append(
-            [MplPath.MOVETO] + [MplPath.LINETO] * (len(ring) - 2) + [MplPath.CLOSEPOLY]
-        )
-    path = MplPath(np.concatenate(vertices), np.concatenate(codes).tolist())
-    return PathPatch(path, **kwargs)
+    return PathPatch(cut_path(unit.ring, unit.holes), **kwargs)
 
 
 def _point_in_unit(lon: float, lat: float, unit: GeologyUnit) -> bool:
@@ -1059,7 +1041,7 @@ def plot_coverage_choropleth(
             face = service_class_of(chiefdom_values.get(area.name), classes).colour
             # an edge in the fill's own colour: two fills that share a border
             # otherwise leave a hairline of paper between them
-            sheet.polygon(area.rings, 2, facecolor=face, edgecolor=face, lw=0.3)
+            sheet.polygon(area.rings, 2, area.holes, facecolor=face, edgecolor=face, lw=0.3)
         sheet.reference(
             thematic=True, relief=0.0, roads=False, rivers=False,
             borders=("district",) if group_labels else ("chiefdom", "district"),

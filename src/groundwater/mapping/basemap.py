@@ -191,12 +191,18 @@ def _relief(which: str) -> tuple[np.ndarray, Box]:
     return pixels, tuple(about["window"])
 
 
+def _known_ground() -> Box:
+    """The box the bundled ground fills. Beyond it nothing is known."""
+    west, south, east, north = bundled_json("sl_basemap_osm.json")["window"]
+    return west, south, east, north
+
+
 def ground_covers(box: Box) -> bool:
     """Whether the bundled ground reaches all of a map.
 
     Beyond it nothing is known, and drawing nothing would draw the sea.
     """
-    west, south, east, north = bundled_json("sl_basemap_osm.json")["window"]
+    west, south, east, north = _known_ground()
     return west <= box[0] and south <= box[1] and box[2] <= east and box[3] <= north
 
 
@@ -241,11 +247,12 @@ def dry_ground(lons: np.ndarray, lats: np.ndarray) -> np.ndarray:
     pen = ImageDraw.Draw(picture)
     base = load_basemap()
     for lines, inside in ((base.land, 1), (base.water, 0)):
-        for line in lines:
-            if len(line.points) > 2 and _touches(line.box, window):
-                cells = np.column_stack([(line.points[:, 0] - west) / dx, (line.points[:, 1] - south) / dy])
-                # outlines run anticlockwise, and the holes in them clockwise
-                pen.polygon([tuple(c) for c in cells.tolist()], fill=inside if _ground(line.points) > 0 else 1 - inside)
+        shown = [line.points for line in lines if len(line.points) > 2 and _touches(line.box, window)]
+        # the widest first: an island is painted over the water it stands in
+        for ring in sorted(shown, key=_ground, reverse=True):
+            cells = np.column_stack([(ring[:, 0] - west) / dx, (ring[:, 1] - south) / dy])
+            # outlines run anticlockwise, and the holes in them clockwise
+            pen.polygon([tuple(c) for c in cells.tolist()], fill=inside if _signed_ground(ring) > 0 else 1 - inside)
     return np.asarray(picture, dtype=bool)
 
 
@@ -705,10 +712,16 @@ class MapSheet:
         """A patch on the map. The limits are set, so nothing is measured."""
         self.ax.add_artist(patch)
 
-    def polygon(self, rings: Iterable[np.ndarray], zorder: float, **paint) -> None:
-        """Outlines given in degrees, each filled on its own."""
-        for ring in rings:
-            self.lay(Polygon(self.project(ring), closed=True, zorder=zorder, **paint))
+    def polygon(self, rings: Sequence[np.ndarray], zorder: float,
+                holes: Sequence[Sequence[np.ndarray]] = (), **paint) -> None:
+        """Outlines given in degrees, each filled on its own.
+
+        ``holes`` has the holes of each outline in turn, which stay open:
+        Nongowa surrounds Kenema City, and filled whole it hid the city.
+        """
+        for i, ring in enumerate(rings):
+            inner = [self.project(hole) for hole in holes[i]] if i < len(holes) else []
+            self.lay(PathPatch(cut_path(self.project(ring), inner), zorder=zorder, **paint))
 
     def stroke(self, lines: Iterable[Line], zorder: float, color: str, width: float,
                dashes: Sequence[float] | None = None, alpha: float = 1.0) -> None:
@@ -1486,9 +1499,30 @@ def _outlines(geometry: dict) -> list[np.ndarray]:
     return [np.asarray(part[0], dtype=float) for part in parts]
 
 
-def _ground(ring: np.ndarray) -> float:
+def cut_path(ring: np.ndarray, holes: Iterable[np.ndarray] = ()) -> MplPath:
+    """An outline and the holes in it, as one path that is filled clear of them.
+
+    A hole must run against its outline or it is filled solid.
+    """
+    vertices = [np.asarray(ring, dtype=float)]
+    turn = _signed_ground(vertices[0]) > 0
+    for hole in holes:
+        inner = np.asarray(hole, dtype=float)
+        if len(inner) >= 3:
+            vertices.append(inner[::-1] if (_signed_ground(inner) > 0) == turn else inner)
+    codes = [code for part in vertices
+             for code in (MplPath.MOVETO, *[MplPath.LINETO] * (len(part) - 2), MplPath.CLOSEPOLY)]
+    return MplPath(np.concatenate(vertices), codes)
+
+
+def _signed_ground(ring: np.ndarray) -> float:
+    """The ground in an outline, below zero for one that runs clockwise."""
     x, y = ring[:, 0], ring[:, 1]
-    return abs(0.5 * float(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1])))
+    return 0.5 * float(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1]))
+
+
+def _ground(ring: np.ndarray) -> float:
+    return abs(_signed_ground(ring))
 
 
 def _middle(ring: np.ndarray) -> tuple[float, float]:
@@ -1547,7 +1581,16 @@ def country_box(pad_lon: float = 0.22, pad_lat: float = 0.18) -> Box:
 
 
 def window_box(lon: float, lat: float, radius_km: float) -> Box:
-    """The square of ground a local map covers."""
+    """The square of ground a local map covers, no wider than the ground known.
+
+    A window of 150 km round Falaba reaches past the ground that is bundled,
+    and drawn there it showed Guinea as sea, with the edge of the data for a
+    coast.
+    """
     dlat = radius_km / KM_PER_DEGREE
     dlon = radius_km / (KM_PER_DEGREE * math.cos(math.radians(lat)))
-    return lon - dlon, lat - dlat, lon + dlon, lat + dlat
+    box = lon - dlon, lat - dlat, lon + dlon, lat + dlat
+    known = _known_ground()
+    if not _touches(box, known):
+        return box
+    return max(box[0], known[0]), max(box[1], known[1]), min(box[2], known[2]), min(box[3], known[3])

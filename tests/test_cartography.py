@@ -116,6 +116,35 @@ def test_an_estuary_is_not_dry_ground():
     assert at(8.60, -13.20)          # Lungi
 
 
+def test_an_island_in_an_estuary_is_dry_ground():
+    """The island was painted over with the water it stands in, so its map
+    had no contours and its heights were left out of the colour scale."""
+    from groundwater.mapping.basemap import dry_ground
+
+    lons, lats = np.linspace(-13.036, -12.956, 161), np.linspace(8.570, 8.650, 161)
+    land = dry_ground(lons, lats)
+
+    def at(lat: float, lon: float) -> bool:
+        return bool(land[abs(lats - lat).argmin(), abs(lons - lon).argmin()])
+
+    assert at(8.610, -12.996)        # 14 km2 of ground between two arms of a river
+    assert 1.0 - land.mean() > 0.05  # and the arms are water still
+
+
+def test_a_wide_window_stops_where_the_ground_does():
+    """150 km round Falaba showed Guinea as sea, with the edge of the data
+    for its coast. The browser's window stops there too."""
+    from groundwater.mapping.basemap import ground_covers, window_box
+
+    falaba, kailahun = window_box(-11.3203, 9.8528, 150.0), window_box(-10.573, 8.279, 150.0)
+    assert falaba[3] == 10.60 and falaba[1] == 9.8528 - 150.0 / 111.32
+    assert kailahun[2] == -9.55 and kailahun[3] == 8.279 + 150.0 / 111.32
+    assert ground_covers(falaba) and ground_covers(kailahun)
+    # a window off the ground is left as it is asked for, so that nobody takes
+    # its edge for a place
+    assert not ground_covers(window_box(-7.1, 8.4, 40.0))
+
+
 def test_graticule_ticks_stay_inside_the_frame():
     fig, ax = plt.subplots()
     ax.set_xlim(-13.37, -12.13)
