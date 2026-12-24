@@ -151,12 +151,10 @@
    * {easting, northing, name, shape, size, colour, edge, edgeWidth, lines,
    * shorter, alone, bold}; `key` and `keyTitle`; `notes`; and `width`.
    *
-   * On a phone it is drawn on a narrower page, whose type can be read there,
-   * unless the labels of a dense survey have no room on it: then on the
-   * report's page (`page`), to be read by enlarging it.
+   * On a phone it is drawn on a narrower page, whose type can be read there.
    */
-  function surveySheet(spec, page) {
-    page = page || mapPage(spec.width);
+  function surveySheet(spec) {
+    var page = mapPage(spec.width);
     var LEFT = 33, TALLEST = 421, title = titleRows(spec.title, page.points - 14.4), TOP = 24.5 + title.more;
     var paper = mapPaper(page, spec.title), sheet = paper.sheet;
     var x0 = spec.extent[0], x1 = spec.extent[1], y0 = spec.extent[2], y1 = spec.extent[3];
@@ -200,7 +198,6 @@
       return { at: [fx(peg.easting), high - fy(peg.northing)], reach: peg.size * page.names / 2 + 0.6,
         lines: peg.lines, shorter: peg.shorter, alone: peg.alone, bold: peg.bold };
     }), frame_.board, page);
-    if (!placed.clear && page.points < reportPage().points) return surveySheet(spec, reportPage(spec.width));
     if (placed.names) host.setAttribute('data-labels', 'names');
     placed.labels.forEach(function (item, i) {
       if (item) drawPegLabel(frame_.layer.top, item, spec.pegs[i], high);
@@ -351,12 +348,12 @@
    * carries for every point, gives way, except at the target. Where one still
    * cannot be read the names alone are written (`alone`), and only those there
    * is room for: labels on top of one another name nobody. On a phone's page
-   * they are first placed in its smallest type, and then each with its name.
+   * they are first placed in its smallest type, then each with its name, and
+   * then the names that have room: a wider page is not read on a phone.
    *
    * `pegs`: {at, reach, lines, shorter, alone, bold}, the places in points from
    * the frame's lower left; so are the `labels` returned, null for one that is
-   * left out, `clear` where none of them covers anything and `names` where they
-   * are the names alone. */
+   * left out, and `names` where they are the names alone. */
   function placePegLabels(pegs, board, page) {
     /* a label against the neatline would lose its last letter's halo */
     var frame = [2, 2, board.wide - 2, board.high - 2];
@@ -402,9 +399,10 @@
       }).sort(function (a, b) { return a.covers - b.covers || a.cost - b.cost || a.order - b.order; });
     }
 
-    function place(wording, size) {
+    /* With `sparing` a label that costs as much is left out, but for the first. */
+    function place(wording, size, sparing) {
       /** @type {Array<any>} */
-      var placed = pegs.map(function () { return null; }), sparing = wording === 'alone';
+      var placed = pegs.map(function () { return null; });
       var choices = pegs.map(function (peg) {
         return choicesOf(peg, wording === 'name' ? peg.lines.slice(0, 1) : peg[wording] || peg.lines, size);
       });
@@ -437,7 +435,7 @@
 
       pegs.forEach(function (_, k) {
         var best = cheapest(k);
-        placed[k] = sparing && k && costOf(best, k) >= COVERING ? null : best;
+        placed[k] = k && costOf(best, k) >= sparing ? null : best;
       });
       for (var sweep = 0, moved = true; sweep < LABEL_SWEEPS && moved; sweep++) {
         moved = false;
@@ -447,7 +445,7 @@
           if (costOf(other, k) < now - 1e-9) { placed[k] = other; moved = true; }
         }
       }
-      return { labels: placed, names: sparing || wording === 'name',
+      return { labels: placed, names: !!sparing || wording === 'name',
         dearest: Math.max.apply(null, placed.map(function (at, k) { return at ? costOf(at, k) : 0; })) };
     }
 
@@ -457,10 +455,12 @@
       ['shorter', 'name'].forEach(function (wording) {
         if (best.dearest >= COVERING) best = place(wording, LEAST_TYPE);
       });
+      /* pegs lie close here, and a leader that runs under others leads nowhere */
+      if (best.dearest >= COVERING) best = place('name', LEAST_TYPE, LEADER_CROSSING);
     } else if (best.dearest >= UNREAD && pegs[0].alone) {
-      best = place('alone', type);
+      best = place('alone', type, COVERING);
     }
-    return { labels: best.labels, clear: best.dearest < COVERING, names: best.names };
+    return best;
   }
 
   /* Whether two lines, each [x0, y0, x1, y1], cut each other. */

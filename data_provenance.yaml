@@ -634,11 +634,11 @@ datasets:
       each chiefdom of today that has more than half of its ground inside it,
       under the name as the older layer cuts it off and under the whole name.
       Koya is entered for Koya Rural as well, as it is written in the Western
-      Area.
+      Area, and Baoma, the usual spelling, for Boama in Bo.
     files:
       - path: src/groundwater/data/sl_chiefdom_names.csv
-        bytes: 3549
-        sha256: 2015c1b83facd0e27fece1251b0026dace57632bc1c608ba80a88a8f78e63e1e
+        bytes: 3576
+        sha256: 6f3302a6d491c6ed8d3f2c585be21be0852fba95c6980adc1c93e78ae4c03c50
         derived: true
 
 

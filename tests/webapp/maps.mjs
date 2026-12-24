@@ -828,7 +828,7 @@ await withPage(async (page, base, consoleErrors) => {
 
   /* sixty pegs printed their ranks and scores through each other, and a sounding
    * named after the place it stands at ran out of the frame on both sides */
-  const surveys = await page.evaluate(() => {
+  const crowded = (width) => {
     const { charts, core: C } = window.GWT;
     const survey = (across, up, long) => {
       const points = Array.from({ length: across * up }, (_, k) => {
@@ -838,7 +838,7 @@ await withPage(async (page, base, consoleErrors) => {
       });
       const svg = charts.suitabilityMap({ title: 'Drill-target suitability', cmap: 'RdYlGn', grid: null, tie_note: '',
         note: '', levels: C.linspace(0, 100, 11), cbar_label: 'Drilling suitability', legend: [], points,
-        extent: C.mapExtent(points) }, { zone: 28 });
+        extent: C.mapExtent(points) }, { zone: 28, width });
       document.body.append(svg);
       const host = svg.querySelector('[data-frame]'), [wide, high] = host.getAttribute('data-frame').split(' ').map(Number);
       const boxes = {}, rows = {};
@@ -853,16 +853,28 @@ await withPage(async (page, base, consoleErrors) => {
         names: host.getAttribute('data-labels') === 'names',
         off: all.filter((b) => b[0] < 0 || b[1] < 0 || b[2] > wide || b[3] > high).length,
         over: all.filter((a, i) => all.some((b, j) => j > i && Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 &&
-          Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 3)).length };
+          Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 3)).length,
+        /* the smallest letters, in pixels at the width asked for */
+        least: Math.min(...Array.from(svg.querySelectorAll('text')).map((t) => {
+          const m = t.getScreenCTM();
+          return Number(t.getAttribute('font-size')) * Math.hypot(m.a, m.b);
+        })) * width / svg.getBoundingClientRect().width };
       svg.remove();
       return out;
     };
     return { dense: survey(10, 6, ''), few: survey(3, 2, ''),
       long: survey(3, 2, ' behind the Community Health Centre and Maternity Ward of Upper Kpanguma') };
-  });
+  };
+  const surveys = await page.evaluate(crowded, 640);
+  await page.setViewportSize({ width: 390, height: 900 });
+  const onPhone = (await page.evaluate(crowded, 324)).dense;
+  await page.setViewportSize({ width: 1360, height: 900 });
   check('a survey too dense for ranks and scores has the names of its points, none over another',
     surveys.dense.names && surveys.dense.named >= 50 && surveys.dense.more === 1 && !surveys.dense.over &&
     !surveys.few.names && surveys.few.more === 6, JSON.stringify(surveys));
+  check('on a phone such a survey keeps to letters of 8 px, and names the points that have room',
+    onPhone.least > 7.9 && onPhone.names && onPhone.named >= 8 && !onPhone.over && !onPhone.off,
+    JSON.stringify(onPhone));
   check('the long name of a sounding stays on the map', !surveys.long.off && surveys.long.named === 6,
     JSON.stringify(surveys.long));
 

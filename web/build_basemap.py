@@ -177,6 +177,10 @@ CENSUS_TO_CHIEFDOM = {
 #: Koya of its own, which the census and the boundary file call Koya Rural.
 WRITTEN_SHORT = {"Koya": "Koya Rural"}
 
+#: A chiefdom under the name its people and the ministries use, where the census
+#: and the boundary file both spell it another way.
+WRITTEN_USUALLY = {"Baoma": "Boama"}
+
 #: The chiefdoms divided in 2017 whose names the older layer cuts off at its
 #: fifteenth letter, in full.
 FORMER_NAMES = {
@@ -816,6 +820,8 @@ def build_tables(rows: list[dict], former: Path | None) -> None:
             other.setdefault((census, name), "2015 census")
     for written, name in WRITTEN_SHORT.items():
         other.setdefault((written, name), "short form")
+    for written, name in WRITTEN_USUALLY.items():
+        other.setdefault((written, name), "usual spelling")
     for written, name in _kept_names() if former is None else former_names(rows, former):
         other.setdefault((written, name), "before 2017")
     # The lookups compare names by their letters alone, so one that differs

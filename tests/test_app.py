@@ -2325,6 +2325,33 @@ def test_a_set_put_in_force_reads_the_survey_on_show_again(sample_data):
     assert at.session_state["ves_results"][2][0].depth_to_basement_m is None
 
 
+def test_a_figure_from_the_cache_still_says_what_is_on_it(tmp_path, monkeypatch):
+    """The sentence under a crowded drill-target map follows from what the
+    drawing says of itself, and the map is drawn once and then kept."""
+    import sys
+
+    if str(REPO / "app") not in sys.path:
+        sys.path.insert(0, str(REPO / "app"))
+    import shared
+
+    monkeypatch.setattr(shared, "workdir", lambda: tmp_path)
+    calls = []
+
+    def draw(words, path, drawn=None):
+        calls.append(words)
+        Path(path).write_bytes(words.encode())
+        if drawn is not None:
+            drawn["names_only"] = True
+
+    for _ in range(2):
+        on_map: dict = {}
+        picture = shared.figure(draw, "sixty pegs", file_name="map.png", drawn=on_map)
+        assert picture.read_bytes() == b"sixty pegs"
+        assert on_map == {"names_only": True}
+    assert shared.figure(draw, "three pegs", file_name="map.png").read_bytes() == b"three pegs"
+    assert calls == ["sixty pegs", "three pegs"]
+
+
 def test_the_project_file_carries_the_works_record_and_brings_the_contract_back(sample_data, monkeypatch):
     """PLAN.md step 6.3: what the project records of its contractor's work
     goes into the project file as the works record, from the checklist, the

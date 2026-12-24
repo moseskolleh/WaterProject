@@ -296,6 +296,14 @@ def test_a_name_that_chiefdoms_share_is_settled_by_the_district():
     assert any_of_them.label == "Koya (Kenema), Koya (Port Loko) and Koya Rural chiefdoms"
 
 
+def test_baoma_is_known_under_its_usual_spelling():
+    """The census and the boundary file both write Boama, and a sheet that said
+    Baoma was mapped as the whole of Bo District without a word."""
+    from groundwater.mapping.regional import chiefdoms_named
+
+    assert chiefdoms_named("Baoma", "Bo") == chiefdoms_named("Boama") == ("Boama",)
+
+
 def test_every_spelling_in_the_names_table_leads_to_a_chiefdom_of_today():
     import csv
     import io
@@ -304,5 +312,6 @@ def test_every_spelling_in_the_names_table_leads_to_a_chiefdom_of_today():
     text = (resources.files("groundwater") / "data" / "sl_chiefdom_names.csv").read_text(encoding="utf-8")
     today = {area.name for area in load_chiefdoms()}
     rows = list(csv.DictReader(io.StringIO(text)))
-    assert {row["basis"] for row in rows} == {"boundary release", "2015 census", "before 2017", "short form"}
+    assert {row["basis"] for row in rows} == {
+        "boundary release", "2015 census", "before 2017", "short form", "usual spelling"}
     assert not [row for row in rows if row["chiefdom"] not in today]

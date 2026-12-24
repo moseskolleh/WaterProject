@@ -338,9 +338,12 @@ def render() -> None:
             if map_points:
                 zone = site_from_state().utm_zone or infer_zone_for_sierra_leone(
                     map_points[0].easting)
+                on_map: dict = {}
                 smap = figure(suitability_map, map_points, zone,
-                              file_name="suitability_map.png")
+                              file_name="suitability_map.png", drawn=on_map)
                 st.image(str(smap))
+                if on_map.get("names_only"):
+                    st.caption(phrase("maps.caption_names_only"))
                 _offer_raster(smap)
             else:
                 st.info(

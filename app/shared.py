@@ -846,8 +846,9 @@ def parse_source(kind: str, path: Path):
 
 
 @st.cache_data(show_spinner=False, max_entries=128)
-def _drawn(draw_id: str, args: tuple, kwargs: dict, _draw) -> dict[str, bytes]:
-    """The files a drawing function writes, by suffix, cached on its inputs.
+def _drawn(draw_id: str, args: tuple, kwargs: dict, tells: bool, _draw) -> tuple[dict[str, bytes], dict]:
+    """The files a drawing function writes, by suffix, cached on its inputs,
+    and with ``tells`` what it says of the picture.
 
     The inputs are hashed by content (Streamlit hashes arrays and objects by
     what they hold), so a figure is drawn once for each distinct set of
@@ -855,13 +856,13 @@ def _drawn(draw_id: str, args: tuple, kwargs: dict, _draw) -> dict[str, bytes]:
     passed separately because the function itself is not hashed.
     """
     with tempfile.TemporaryDirectory(prefix="gw_fig_") as tmp:
-        target = Path(tmp) / "figure.png"
-        _draw(*args, path=target, **kwargs)
+        target, said = Path(tmp) / "figure.png", {}
+        _draw(*args, path=target, **kwargs, **({"drawn": said} if tells else {}))
         return {p.suffix: p.read_bytes() for p in Path(tmp).iterdir()
-                if p.stem == "figure"}
+                if p.stem == "figure"}, said
 
 
-def figure(draw, *args, file_name: str, **kwargs) -> Path:
+def figure(draw, *args, file_name: str, drawn: dict | None = None, **kwargs) -> Path:
     """Draw a figure through the cache and put it in the working folder.
 
     ``draw`` is one of the toolkit's plotting functions, called as
@@ -869,9 +870,12 @@ def figure(draw, *args, file_name: str, **kwargs) -> Path:
     session's working folder, where a download button or a report can find
     it, with any file the function keeps beside it (a map's GeoTIFF). A
     sibling the drawing did not make this time is removed, as the mapping
-    functions remove a stale one themselves.
+    functions remove a stale one themselves. ``drawn`` takes what the function
+    says of its picture, for the caption.
     """
-    files = _drawn(f"{draw.__module__}.{draw.__qualname__}", args, kwargs, draw)
+    files, said = _drawn(f"{draw.__module__}.{draw.__qualname__}", args, kwargs, drawn is not None, draw)
+    if drawn is not None:
+        drawn.update(said)
     picture = workdir() / file_name
     for suffix in {".png", ".tif"} | set(files):
         out = picture.with_suffix(suffix)
