@@ -1053,7 +1053,7 @@ class MapSheet:
             wide = tallest / shape
         high = wide * shape
         self.credit(credits)
-        self._notes = textwrap.fill("  ".join(n for n in notes if n),
+        self._notes = textwrap.fill(" ".join(n for n in notes if n),
                                     int((page - 0.2) * 72 / (_NOTE_SIZE * 0.50)))
         self._key, key_in = _key_rows(key, (page - 0.2) * 72)
         self._key_title = key_title if key else ""
