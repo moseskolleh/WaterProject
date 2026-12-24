@@ -259,6 +259,14 @@ async function keysAndSources() {
   out.ground = lines(aquifers, ['Trunk road', 'Primary road', 'Secondary road', 'River', 'National border',
     'District border', 'Unconsolidated intergranular aquifer - moderate to high productivity'], []) &&
     !aquifers.some((name) => name.startsWith('Igneous intrusive aquifer'));
+  /* the areas: a wide river and a stream; the wide Sewa alone, which hides its
+   * own line; neither; and the sea, both, and the ground across the border */
+  const [abroad, sea, wideRiver] = ['abroad', 'sea', 'water'].map((name) => C.phrase('maps.key_' + name));
+  const balie = at('Balie', 8.857, -13.0922, 40);
+  out.areas = lines(keyed(near), [wideRiver, 'River'], [sea, abroad]) &&
+    lines(keyed(study(at('Benduma', 8.0007, -12.1413, 5))), [wideRiver], ['River', sea]) &&
+    lines(keyed(study(at('Falaba', 9.8528, -11.3203, 10))), ['Primary road'], [abroad, sea, wideRiver, 'River']) &&
+    lines(keyed(study(balie)), [sea, wideRiver], [abroad]) && lines(aquifers, [abroad, sea, wideRiver], []);
   out.valley = ['geology', 'aquifer'].every((kind) => {
     const names = keyed(unit(kind, at('Mattru Jong', 7.6071, -12.18, 20), 'Bonthe'));
     return lines(names, [C.phrase('maps.key_not_mapped'), 'River'], ['Surface water']) &&
@@ -289,6 +297,37 @@ async function keysAndSources() {
   out.terrain = lines(keyed(relief), [C.phrase('maps.key_contour', { interval: analysis.summary.contour_interval }),
     'Drainage line', 'Road', 'District border'], ['River']) &&
     has(relief, ['boundaries', 'roads'], ['basemap', 'relief']);
+
+  /* the same ground with a sea along its west edge, a tile of it missing, and
+   * a gap inland: what is painted over it, and the looks its lines have */
+  const figures = (ground, missing) => {
+    const held = Object.assign({}, grid, { z: ground, assumedSea: missing });
+    const worked = C.analyseTerrain(held, null, null, 'float64', held.shown);
+    const display = C.terrainDisplayLayers(worked, held, 1024), looks = new Set();
+    worked.parts.forEach((part) => part.stretch_flat.forEach((flat) => {
+      if (flat) looks.add('drainage_flat');
+      if (part.edge_contaminated) looks.add('drainage_uncertain'); else if (!flat) looks.add('drainage');
+    }));
+    if (display.raised.some((v) => v)) looks.add('filled');
+    const draw = (name) => keyed(charts[name](display, { summary: worked.summary, parts: worked.parts,
+      captions: C.terrainCaptions(worked, null, 'Testville'), figureCredit: 'Elevation: a test.' }));
+    return { relief: draw('terrainRelief'), wetness: draw('wetnessMap'), looks };
+  };
+  const coast = z.slice(), missing = new Uint8Array(n * n);
+  coast.forEach((_, k) => {
+    const row = Math.floor(k / n), column = k % n;
+    if (column < 30) coast[k] = column - 30;
+    if (column < 20 && row > 90) { coast[k] = NaN; missing[k] = 1; }
+    if (row > 40 && row < 50 && column > 70 && column < 80) coast[k] = NaN;
+  });
+  const entries = (names) => names.map((name) => C.phrase('maps.key_' + name));
+  const every = ['drainage', 'drainage_flat', 'drainage_uncertain', 'filled'];
+  const says = (one, over, not) => lines(one.relief, entries(every.filter((name) => one.looks.has(name)).concat(over)),
+    entries(every.filter((name) => !one.looks.has(name)).concat(not))) &&
+    lines(one.wetness, entries(['lightened'].concat(over)), entries(every.concat(not)));
+  const hills = figures(z, null), shore = figures(coast, missing), painted = ['taken_as_sea_hatched', 'no_height'];
+  out.tints = ['drainage', 'drainage_flat', 'filled'].every((name) => hills.looks.has(name)) &&
+    says(hills, [], painted.concat('taken_as_sea')) && says(shore, painted, ['taken_as_sea']);
 
   const drawn = {}, here = app.siteLatLon();
   const rows = Array.from({ length: 60 }, (_, i) => ({ status_clean: 'Functional',
@@ -427,9 +466,11 @@ await withPage(async (page, base, consoleErrors) => {
   const said = await page.evaluate(keysAndSources);
   check('a stream without a name is keyed where one is drawn, and no river where none is', said.streams);
   check('the maps of the ground key their roads, rivers and borders, and no aquifer that is off the shore', said.ground);
+  check('the sea, the wide rivers and the ground across the border are keyed where they are drawn', said.areas);
   check('a valley the source layers call water is land they do not map, with its river', said.valley);
   check('a survey map names the source of a border on it, and of the relief', said.survey);
   check('a terrain figure keys its contours, streams, roads and borders, and names their sources', said.terrain);
+  check('and the hollows, the paler lines, the sea and the gaps it paints, where it has them', said.tints);
   check('the maps of water points and of coverage name the sources of their figures', said.water, JSON.stringify(said));
 
   /* the page itself: the first map a visitor sees carries the relief */

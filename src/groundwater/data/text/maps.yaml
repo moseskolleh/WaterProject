@@ -31,6 +31,9 @@ caption_sources: >-
 
 # Key entries.
 key_not_mapped: Not mapped at this scale
+key_abroad: Outside Sierra Leone
+key_sea: Sea or estuary
+key_water: Wide river, creek or lake
 key_no_position: no position recorded for this site
 key_trunk: Trunk road
 key_primary: Primary road
@@ -43,7 +46,13 @@ key_district: District border
 key_chiefdom: Chiefdom border
 key_contour: "Contour, every {interval:g} m"
 key_drainage: Drainage line
+key_drainage_flat: Drainage line on flat or filled ground
 key_drainage_uncertain: Drainage line of uncertain area
+key_filled: Hollow filled to route the water
+key_taken_as_sea: Taken as sea
+key_taken_as_sea_hatched: "Taken as sea (hatched: no height)"
+key_no_height: No height in the model
+key_lightened: "Lightened: value uncertain"
 key_spread: Spread of a sounding
 key_water_point: Mapped water point
 

@@ -38,14 +38,15 @@ from __future__ import annotations
 
 import math
 import textwrap
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
-from matplotlib.colors import Normalize, to_rgb
+from matplotlib.colors import Normalize, to_hex, to_rgb
 from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
 from matplotlib.transforms import ScaledTranslation
 
 from ..config import HouseStyle, TerrainConfig
@@ -74,9 +75,9 @@ from .elevation import (  # noqa: F401 - the moved names, re-exported
 )
 from .basemap import (
     Box,
-    Key,
     Line,
     MapSheet,
+    _text_width,
     credits_for_ground,
     drawn_in,
     dry_ground,
@@ -485,7 +486,7 @@ def plot_topographic_map(
         ax.set_title(title if title is not None
                      else f"Topographic map - {where}" if where else "Topographic map")
         own, borders, levelled = _own_lines(admin_path), ("district",), list(spot_heights or [])
-        key = _contour_key(contours, interval, 1.0)
+        key: list[Line2D | Rectangle] = [*_contour_key(contours, interval, 1.0)]
         if any(in_box(box, lon, lat) for lon, lat, _ in levelled):
             key.append(Line2D([0], [0], lw=0, marker="o", markersize=5.0, markerfacecolor="#FFFFFF",
                               markeredgecolor="#222222", label="Height levelled by the survey"))
@@ -573,6 +574,8 @@ _SEA_HATCH = "#9DBDD8"
 #: A cell with no height to analyse: no data, ground no file covers, or a
 #: zero-filled gap
 _GAP_COLOUR = "#E6E6E6"
+#: The edge of a tint's box in the key
+_SWATCH_EDGE = "#7A7A7A"
 #: The share of the relief colour the four-way shading takes
 _SHADE_SHARE = 0.35
 #: The tint over land the fill raised by fill_note_m or more, and its share
@@ -698,6 +701,17 @@ class _RunsOn(LineCollection):
         super().draw(renderer)
 
 
+def _runs(part: DrainagePart) -> Iterator[tuple[int, int, bool]]:
+    """The runs of a part's stretches that were routed alike: the numbers of
+    each run's first and last vertex, and whether it crosses a flat or a
+    filled hollow."""
+    last, start = len(part.vertices) - 1, 0
+    for v in range(1, last + 1):
+        if v == last or part.stretch_flat[v] != part.stretch_flat[start]:
+            yield start, v, bool(part.stretch_flat[start])
+            start = v
+
+
 def _draw_parts(ax, parts: Sequence[DrainagePart], lons: np.ndarray, lats: np.ndarray) -> None:
     """The drainage lines shown, wider with Strahler order, dashed where the
     upslope area is uncertain, and paler where a stretch was routed across
@@ -722,18 +736,15 @@ def _draw_parts(ax, parts: Sequence[DrainagePart], lons: np.ndarray, lats: np.nd
         width = 0.6 + 0.5 * (part.strahler - 1)
         # matplotlib draws a dash pattern this many times the line's width
         pattern = (2.6 + 1.4 / width, 1.6 + 0.9 / width) if part.edge_contaminated else None
-        start = 0
-        for v in range(1, len(points)):
-            if v == len(points) - 1 or part.stretch_flat[v] != part.stretch_flat[start]:
-                if pattern is None and part.stretch_flat[start]:
-                    rounded.append(points[start:v + 1])
-                    rounded_widths.append(width)
-                else:
-                    square.append(points[start:v + 1])
-                    square_colours.append((*base, _FLAT_OPACITY if part.stretch_flat[start] else 1.0))
-                    square_widths.append(width)
-                    dashes.append(None if pattern is None else (pattern, points, start))
-                start = v
+        for start, stop, flat in _runs(part):
+            if pattern is None and flat:
+                rounded.append(points[start:stop + 1])
+                rounded_widths.append(width)
+            else:
+                square.append(points[start:stop + 1])
+                square_colours.append((*base, _FLAT_OPACITY if flat else 1.0))
+                square_widths.append(width)
+                dashes.append(None if pattern is None else (pattern, points, start))
     if rounded:
         ax.add_collection(LineCollection(rounded, colors=[(*base, _FLAT_OPACITY)], linewidths=rounded_widths,
                                          capstyle="round", joinstyle="round", zorder=4))
@@ -798,6 +809,18 @@ def _caveat(ax, below: float, caveat: str) -> None:
 _PLACES = 10
 
 
+def _key_columns(labels: Sequence[str], room: float = 395.0) -> int:
+    """How many columns of a key, up to four, are no wider than ``room``
+    points: a key wider than its map is given the room by a smaller map."""
+    for columns in range(min(len(labels), 4), 1, -1):
+        widest = [max(_text_width(name, 7.0, "normal", "normal") for name in column)
+                  for column in np.array_split(np.asarray(labels), columns)]
+        # each with its line or box, the gap after that and the one before the next
+        if sum(widest) + 29.4 * columns <= room:
+            return columns
+    return 1
+
+
 def _laid_out(fig, ax, frame: tuple[float, float, float, float], credit: str, style: HouseStyle,
               caveat: str = "", key: Sequence = ()) -> MapSheet:
     """A map of one panel as it will be read: its limits, its aspect, the
@@ -810,7 +833,7 @@ def _laid_out(fig, ax, frame: tuple[float, float, float, float], credit: str, st
     carto.graticule(ax)
     top = -0.055
     if key:
-        across = min(len(key), 4)
+        across = _key_columns([str(entry.get_label()) for entry in key])
         ax.legend(handles=list(key), loc="upper center", bbox_to_anchor=(0.5, -0.045), ncols=across,
                   fontsize=7, frameon=False, borderpad=0.2, columnspacing=1.6, handlelength=1.8)
         top -= 0.012 + 0.036 * -(-len(key) // across)
@@ -837,7 +860,7 @@ def _on_the_ground(sheet: MapSheet, site: SiteMetadata | None, places: int = _PL
         sheet.places(most=places)
 
 
-def _outline_key(frame: tuple[float, float, float, float]) -> list[Line2D]:
+def _outline_key(frame: tuple[float, float, float, float]) -> list[Line2D | Rectangle]:
     """The key entries for the roads and the borders, where the map shows one.
     A road, and the cutting it runs in, is straight too."""
     box = _frame_box(frame)
@@ -855,16 +878,47 @@ def _contour_key(contours, interval: float, opacity: float) -> list[Line2D]:
 
 
 def _drainage_key(parts: Sequence[DrainagePart], lons: np.ndarray, lats: np.ndarray, box: Box) -> list[Line2D]:
-    """The key entries for the drainage lines in a frame: the whole ones, and
-    the dashed ones, whose area is uncertain."""
-    entries = []
-    for uncertain, name in ((False, phrase("maps.key_drainage")), (True, phrase("maps.key_drainage_uncertain"))):
-        lines = (Line.of(np.array([(float(lons[c]), float(lats[r])) for r, c in part.vertices]))
-                 for part in parts if bool(part.edge_contaminated) == uncertain and len(part.vertices) > 1)
-        if drawn_in(lines, box):
-            entries.append(Key(name, "line", _LINE_COLOUR, width=1.1,
-                               dashes=(4.3, 2.7) if uncertain else ()).handle())
-    return entries
+    """The key entries for the drainage lines in a frame: those that follow a
+    slope, the paler ones across a flat or a filled hollow, and the dashed
+    ones, whose area is uncertain."""
+    sloped, level, uncertain = [], [], []
+    for part in parts:
+        points = np.array([(float(lons[c]), float(lats[r])) for r, c in part.vertices])
+        for start, stop, flat in _runs(part):
+            run = Line.of(points[start:stop + 1])
+            if flat:
+                level.append(run)
+            if part.edge_contaminated:
+                uncertain.append(run)
+            elif not flat:
+                sloped.append(run)
+    looks: tuple[tuple[list[Line], str, dict], ...] = (
+        (sloped, phrase("maps.key_drainage"), {}),
+        (level, phrase("maps.key_drainage_flat"), {"alpha": _FLAT_OPACITY}),
+        (uncertain, phrase("maps.key_drainage_uncertain"), {"linestyle": (0, (3.9, 2.45))}))
+    return [Line2D([0], [0], color=_LINE_COLOUR, lw=1.1, label=name, **look)
+            for lines, name, look in looks if drawn_in(lines, box)]
+
+
+def _tint(rgba: np.ndarray, cells: np.ndarray, label: str) -> list[Rectangle]:
+    """The key entry for a tint over ground of many colours, in the colour the
+    cells that have it come to on average, where the map has one."""
+    if not cells.any():
+        return []
+    return [Rectangle((0, 0), 1, 1, facecolor=to_hex(np.clip(rgba[cells, :3].mean(axis=0), 0.0, 1.0)),
+                      edgecolor=_SWATCH_EDGE, lw=0.5, label=label)]
+
+
+def _painted_key(analysis: TerrainAnalysis, view: tuple[slice, slice]) -> list[Rectangle]:
+    """The key entries for what :func:`_paint_ground` painted over the land."""
+    cls = analysis.core.cls[view]
+    sea = cls == SEA
+    hatched = bool((sea & np.isnan(analysis.grid.z[view])).any())
+    name = phrase("maps.key_taken_as_sea_hatched") if hatched else phrase("maps.key_taken_as_sea")
+    return [Rectangle((0, 0), 1, 1, facecolor=colour, edgecolor=_SWATCH_EDGE, lw=0.5, label=label)
+            for cells, colour, label in ((sea, _SEA_COLOUR, name),
+                                         (cls == VOID, _GAP_COLOUR, phrase("maps.key_no_height")))
+            if cells.any()]
 
 
 def _lineament_key(segments: dict[str, list], box: Box) -> list[Line2D]:
@@ -977,7 +1031,9 @@ def plot_terrain_relief(
         fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.85).set_label("Ground elevation (m)")
         ax.set_title(captions["title_relief"])
         key = [*_contour_key(contours, float(analysis.summary["contour_interval"]), _CONTOUR_OPACITY),
-               *_drainage_key(analysis.parts, core.lons, core.lats, _frame_box(frame)), *_outline_key(frame)]
+               *_drainage_key(analysis.parts, core.lons, core.lats, _frame_box(frame)),
+               *_tint(rgba, raised & land, phrase("maps.key_filled")), *_painted_key(analysis, view),
+               *_outline_key(frame)]
         sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
                           captions["figure_caveat"], key)
         _on_the_ground(sheet, site)
@@ -1021,8 +1077,10 @@ def plot_wetness_index(
         sm = plt.cm.ScalarMappable(cmap="GnBu", norm=Normalize(vmin=lo, vmax=hi))
         fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.85).set_label("Wetness index")
         ax.set_title(captions["title_wetness"])
+        key = [*_tint(rgba, uncertain & (analysis.core.cls[view] == LAND), phrase("maps.key_lightened")),
+               *_painted_key(analysis, view), *_outline_key(frame)]
         sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
-                          captions["figure_caveat"], _outline_key(frame))
+                          captions["figure_caveat"], key)
         _on_the_ground(sheet, site)
         return _finished(fig, path, style, svg)
 
@@ -1172,7 +1230,7 @@ def plot_lineaments(
             if segments[kind]:
                 ax.add_collection(LineCollection(segments[kind], colors=colour, linewidths=_LINEAMENT_WIDTH,
                                                  capstyle="round", zorder=4, label=kind))
-        key = [*_lineament_key(segments, _frame_box(frame)), *_outline_key(frame)]
+        key = [*_lineament_key(segments, _frame_box(frame)), *_painted_key(analysis, view), *_outline_key(frame)]
         ax.set_title(captions["title_lineaments"])
         sheet = _laid_out(fig, ax, frame, _terrain_credit(analysis, credit, frame), style,
                           _lineament_note(captions), key)
@@ -1374,7 +1432,7 @@ def plot_survey_plan(
         # and nothing that only another would
         box = (west, south, east, north)
         mapped = any(in_box(box, lon, lat) for lon, lat in water)
-        handles = [*_drainage_key(parts, lons, lats, box), *_lineament_key(segments, box)]
+        handles: list[Line2D | Rectangle] = [*_drainage_key(parts, lons, lats, box), *_lineament_key(segments, box)]
         if plan.lines:
             handles.append(Line2D([0], [0], color=_PLAN_LINE, lw=2.0, label="Profiling line"))
         if plan.soundings:
@@ -1390,7 +1448,7 @@ def plot_survey_plan(
             handles.append(Line2D([0], [0], color=_PLAN_RING, lw=0.9, linestyle=(0, (2, 2)),
                                   label="Separation ring"))
         handles += [Line2D([0], [0], color=_PLAN_RADIUS, lw=1.2, linestyle=(0, (5, 3)), label="Service radius"),
-                    *_outline_key((west, east, south, north))]
+                    *_painted_key(analysis, view), *_outline_key((west, east, south, north))]
         ax.set_title(captions["title_plan"])
         sheet = _laid_out(fig, ax, (west, east, south, north),
                           _terrain_credit(analysis, credit, (west, east, south, north),

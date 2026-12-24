@@ -905,6 +905,55 @@ def _lineament_analysis():
     return a, lin
 
 
+def test_the_terrain_figures_key_every_tint_and_every_look_of_their_lines():
+    """The purple over a filled hollow, the paler drainage lines, the
+    lightened cells, the sea and the gaps were explained in the captions
+    under the figures alone, which a saved figure leaves behind. Each has its
+    entry in the key now, on a figure that has it and on no other."""
+    import matplotlib.pyplot as plt
+
+    from groundwater.mapping import (
+        lineament_captions,
+        plot_lineaments,
+        plot_terrain_relief,
+        plot_wetness_index,
+        terrain_captions,
+    )
+
+    def keyed(fig) -> dict[str, tuple]:
+        try:
+            legend = fig.axes[0].get_legend()
+            return {text.get_text(): handle.get_facecolor() if hasattr(handle, "get_facecolor") else handle.get_color()
+                    for text, handle in zip(legend.get_texts(), legend.legend_handles, strict=True)}
+        finally:
+            plt.close(fig)
+
+    ground = {"Taken as sea (hatched: no height)", "No height in the model"}
+    pale, hollow, lighter = ("Drainage line on flat or filled ground", "Hollow filled to route the water",
+                             "Lightened: value uncertain")
+    # a coast with a missing tile and a gap, whose lines all follow a slope
+    a = _coast_analysis()
+    caps = terrain_captions(a, None, "the coast")
+    relief = keyed(plot_terrain_relief(a, caps))
+    assert {*ground, "Drainage line", "Drainage line of uncertain area"} <= set(relief)
+    assert not {pale, hollow, lighter} & set(relief)
+    wetness = keyed(plot_wetness_index(a, caps))
+    assert {*ground, lighter} <= set(wetness) and not {"Drainage line", hollow} & set(wetness)
+
+    # inland, with hollows the routing filled and lines across them
+    a, lin = _lineament_analysis()
+    caps = {**terrain_captions(a, None, "inland"), **lineament_captions(lin, "inland")}
+    fig = plot_terrain_relief(a, caps)
+    # the hollows' box has the colour they come to on this ground on average
+    r0, r1, c0, c1 = a.core.shown
+    tinted = np.asarray(fig.axes[0].images[0].get_array())[a.core.raised[r0:r1, c0:c1].astype(bool)]
+    relief = keyed(fig)
+    assert {"Drainage line", pale, hollow} <= set(relief)
+    assert not {*ground, "Taken as sea", lighter} & set(relief)
+    assert len(tinted) and np.abs(255 * np.asarray(relief[hollow]) - tinted.mean(axis=0)).max() <= 1
+    assert not {*ground, "Taken as sea"} & set(keyed(plot_lineaments(a, caps, lineaments=lin)))
+
+
 def test_the_lineament_candidates_and_their_rose_are_drawn_with_the_note_inside(tmp_path):
     """PLAN.md step 4.2 draws the lineament candidates and a rose of their
     strikes, captioned as inferred from terrain, not confirmed by

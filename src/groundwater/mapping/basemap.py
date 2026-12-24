@@ -270,6 +270,61 @@ def _rivers_shown(detail: dict) -> Iterator[River]:
             yield river
 
 
+def _wide_water(detail: dict) -> list[Line]:
+    """The rivers and lakes a map of this detail draws as wide as they are."""
+    smallest = detail["smallest_water_km"] / KM_PER_DEGREE
+    return [w for w in load_basemap().water
+            if max(w.box[2] - w.box[0], w.box[3] - w.box[1]) >= smallest]
+
+
+def _filled(lines: Iterable[Line], lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """Which of these positions the outlines hold, clear of the holes in them."""
+    on = np.zeros(lon.size, dtype=bool)
+    for line in lines:
+        west, south, east, north = line.box
+        near = (lon >= west) & (lon <= east) & (lat >= south) & (lat <= north)
+        if near.any():
+            on[near] ^= points_in_ring(lon[near], lat[near], line.points)
+    return on
+
+
+def _area_in(lines: Sequence[Line], box: Box, *, outside: bool = False) -> bool:
+    """Whether a window has any of the ground these outlines hold, or with
+    ``outside`` any that they do not. It has both where an outline crosses it."""
+    lon, lat = np.array([(box[0] + box[2]) / 2.0]), np.array([(box[1] + box[3]) / 2.0])
+    return drawn_in(lines, box) or bool(_filled(lines, lon, lat)[0]) != outside
+
+
+def _river_line_shown(detail: dict, box: Box) -> bool:
+    """Whether a part of a river is on a map of this detail as a line.
+
+    The lines are drawn under the sea and the wide water, so where the map has
+    a wide river from one side to the other it shows the water and no line.
+    Asked every hundredth of the window along each line.
+    """
+    x0, y0, x1, y1 = box
+    land = [line for line in load_basemap().land if _touches(line.box, box)]
+    water = [line for line in _wide_water(detail) if _touches(line.box, box)]
+    step = max(x1 - x0, y1 - y0) / 100.0
+    for river in _rivers_shown(detail):
+        for line in river.lines:
+            if not _touches(line.box, box):
+                continue
+            a, b = line.points[:-1], line.points[1:]
+            low, high = np.minimum(a, b), np.maximum(a, b)
+            near = (low[:, 0] < x1) & (high[:, 0] > x0) & (low[:, 1] < y1) & (high[:, 1] > y0)
+            a, run = a[near], (b - a)[near]
+            pieces = np.maximum(np.ceil(np.abs(run).max(axis=1) / step), 1).astype(int)
+            of = np.repeat(np.arange(len(a)), pieces)
+            nth = np.arange(len(of)) - np.repeat(np.cumsum(pieces) - pieces, pieces)
+            at = a[of] + run[of] * ((nth + 0.5) / pieces[of])[:, None]
+            at = at[(at[:, 0] > x0) & (at[:, 0] < x1) & (at[:, 1] > y0) & (at[:, 1] < y1)]
+            at = at[~_filled(water, at[:, 0], at[:, 1])]
+            if _filled(land, at[:, 0], at[:, 1]).any():
+                return True
+    return False
+
+
 def dry_ground(lons: np.ndarray, lats: np.ndarray) -> np.ndarray:
     """Which cells of a grid lie on land, clear of the sea and the wide water.
 
@@ -523,15 +578,20 @@ class Key:
     marker: str = "o"
     size: float = 6.0
 
-    def handle(self) -> Line2D:
-        """A line of the key as a legend of matplotlib's own draws it, for a
-        figure that is laid out by one."""
+    def handle(self) -> Line2D | Rectangle:
+        """An area or a line of the key as a legend of matplotlib's own draws
+        it, for a figure that is laid out by one."""
+        if self.kind == "area":
+            return Rectangle((0, 0), 1, 1, facecolor=self.color, edgecolor=self.edge, lw=0.5, label=self.label)
         return Line2D([0], [0], color=self.color, lw=self.width, label=self.label,
                       linestyle=(0, tuple(d / self.width for d in self.dashes)) if self.dashes else "-")
 
 
-#: What each line of the ground is called in the key.
-_LINE_NAMES = {
+#: What each area and line of the ground is called in the key.
+_GROUND_NAMES = {
+    "abroad": phrase("maps.key_abroad"),
+    "sea": phrase("maps.key_sea"),
+    "water": phrase("maps.key_water"),
     "road": phrase("maps.key_road"),
     "trunk": phrase("maps.key_trunk"),
     "primary": phrase("maps.key_primary"),
@@ -548,33 +608,40 @@ _KEY_ROW = 0.155  # inches
 _SWATCH = 17.0  # points
 
 
-def key_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district"), *, roads: bool = True,
-                   rivers: bool = True, plain: bool = False,
+def key_for_ground(box: Box, borders: Sequence[str] = ("chiefdom", "district"), *, thematic: bool = False,
+                   roads: bool = True, rivers: bool = True, plain: bool = False,
                    own: dict[str, tuple[Line, ...]] | None = None) -> list[Key]:
-    """The lines a map of this window draws of the ground, for its key.
+    """What a map of this window draws of the ground, for its key: the areas,
+    then the lines.
 
     Asked with what the map gives :meth:`MapSheet.reference`, or with
     ``plain`` for :meth:`MapSheet.outline`, whose roads are all of one grey
-    and which draws no river. A line is keyed where a part of it is drawn in
-    the window, and nowhere else. The shore is not: it is the edge of the sea.
+    and which draws no water. An area or a line is keyed where a part of it
+    is drawn in the window, and nowhere else. The shore is the edge of the
+    sea, and the key draws it there.
     """
-    table = style_table()
+    table, base = style_table(), load_basemap()
     colours, lines, dashes = table["colours"], table["lines"], table["dashes"]
     mid = math.radians((box[1] + box[3]) / 2.0)
     detail = detail_for((box[2] - box[0]) * KM_PER_DEGREE * math.cos(mid))
     keys = []
+    if thematic and _area_in(base.abroad, box):
+        keys.append(Key(_GROUND_NAMES["abroad"], "area", carto.FOREIGN_LAND))
+    if not plain and _area_in(base.land, box, outside=True):
+        keys.append(Key(_GROUND_NAMES["sea"], "area", carto.SEA, edge=colours["coast"]))
+    if not plain and _area_in(_wide_water(detail), box):
+        keys.append(Key(_GROUND_NAMES["water"], "area", colours["water"], edge=colours["river"]))
     if plain and roads_shown(box):
-        keys.append(Key(_LINE_NAMES["road"], "line", colours["road_plain"], width=1.3))
+        keys.append(Key(_GROUND_NAMES["road"], "line", colours["road_plain"], width=1.3))
     elif roads and not plain:
         for kind, wide in detail["roads"].items():
-            if wide and drawn_in(load_basemap().roads[kind], box):
-                keys.append(Key(_LINE_NAMES[kind], "line", colours[kind], width=wide + 0.3))
-    if rivers and not plain and drawn_in(
-            (line for river in _rivers_shown(detail) for line in river.lines), box):
-        keys.append(Key(_LINE_NAMES["river"], "line", colours["river"], width=detail["river_width"] + 0.4))
+            if wide and drawn_in(base.roads[kind], box):
+                keys.append(Key(_GROUND_NAMES[kind], "line", colours[kind], width=wide + 0.3))
+    if rivers and not plain and _river_line_shown(detail, box):
+        keys.append(Key(_GROUND_NAMES["river"], "line", colours["river"], width=detail["river_width"] + 0.4))
     for kind in ("border", *reversed(borders)):
         if drawn_in((own or border_lines())[kind], box):
-            keys.append(Key(_LINE_NAMES[kind], "line", colours[kind],
+            keys.append(Key(_GROUND_NAMES[kind], "line", colours[kind],
                             width=lines[kind] + 0.2, dashes=tuple(dashes[kind])))
     return keys
 
@@ -929,10 +996,7 @@ class MapSheet:
         # the sea again, cut round the land, so no fill and no shading runs
         # over the shore
         self.fill(base.land, 4.2, framed=True, facecolor=carto.SEA, edgecolor="none")
-        smallest = detail["smallest_water_km"] / KM_PER_DEGREE
-        water = [w for w in base.water
-                 if max(w.box[2] - w.box[0], w.box[3] - w.box[1]) >= smallest]
-        self.fill(water, 4.3, facecolor=colours["water"], edgecolor=colours["river"], lw=0.25)
+        self.fill(_wide_water(detail), 4.3, facecolor=colours["water"], edgecolor=colours["river"], lw=0.25)
         if roads:
             for kind in ("tertiary", "secondary", "primary", "trunk"):
                 wide = detail["roads"].get(kind)

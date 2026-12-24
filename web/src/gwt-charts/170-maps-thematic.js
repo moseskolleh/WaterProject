@@ -110,7 +110,7 @@
     var sheet = mapSheet({
       box: box, width: spec.width, title: spec.title || unitMapTitle(kind, window_, spec.site),
       keyTitle: rows.length ? kind.keyTitle : '', notes: notes,
-      key: rows.map(function (row) { return row.key; }).concat(keyForGround(box, ['district'])),
+      key: rows.map(function (row) { return row.key; }).concat(keyForGround(box, ['district'], { thematic: true })),
       credits: credits.concat(creditsForGround(box, ['district'], { named: true, thematic: true })),
     });
     var map = sheet.frame, spots = site ? [spotOf(site)] : [];
