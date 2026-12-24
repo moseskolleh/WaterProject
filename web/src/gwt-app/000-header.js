@@ -132,8 +132,8 @@
       hole: '', holes: {},
       /* the hole the site details are of, with its names as its log has them,
        * what its sheets say of each detail, the details put away for other
-       * holes, by key, and their tests and samples, by name: see
-       * takeSite and takeSheets */
+       * holes, by key, with what was typed and photographed there, and their
+       * tests and samples, by name: see takeSite and takeSheets */
       siteOf: { hole: '', log: null, given: {}, others: {}, sheets: {} },
       costing: {
         /* overburden_m: null takes it from the drilling log or the sounding */

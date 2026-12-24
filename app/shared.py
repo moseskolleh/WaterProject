@@ -58,6 +58,7 @@ from groundwater.depth_spine.kept import (
     place_screens,
     placed_screens,
     signed_decisions,
+    take_answers,
     take_hole,
     take_records,
     take_site,
@@ -2025,13 +2026,17 @@ def _read_again(sources: dict) -> None:
 def _take_borehole(log) -> None:
     """Let what is a borehole's besides its log go with the log in hand: the
     site details typed, its pumping test and its water sample
-    (:func:`_take_sheets`), the names of those who had its reports issued with
-    something outstanding, its asset record and the documents issued about
-    it. Called before the sidebar is drawn, whose boxes hold the details."""
+    (:func:`_take_sheets`), its supervision answers and the texts of its
+    handover, the names of those who had its reports issued with something
+    outstanding, its asset record and the documents issued about it. Called
+    before the sidebar is drawn, whose boxes hold the details."""
     session = st.session_state
     last, *names = session.get(SITE_OF) or ("", "", "")
     if take_site(session, log, BLANK_SITE):
         _take_sheets(tuple(names), log)
+        if take_answers(session, (last, names[0]), log):
+            st.info(f"What was typed and photographed for the last borehole ({as_typed(last.replace('; ', ', '))}) "
+                    "is put away, and will be back with its drilling log.")
         kept = dict(session.get("_override_kept") or {})
         # the survey is of no one hole
         names = [f"_override_{kind}" for kind in BOREHOLE_KINDS if kind != "geophysical"]

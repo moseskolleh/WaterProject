@@ -6,8 +6,8 @@ screens to, and what they signed. Both are kept in the app's session under
 the hole they belong to, as plain values the project file carries::
 
     {hole: {"screens": [(top, base), ...], "decisions": {stage: record},
-            "typed": {key: value}, "site": {key: value}, "asset": record,
-            "issued": [record, ...]}}
+            "typed": {key: value}, "site": {key: value}, "answers": {key: value},
+            "asset": record, "issued": [record, ...]}}
 
 A record is what the workspace sends for a signed stage: its status
 (accepted or overridden), the value signed, what the toolkit recommended
@@ -15,7 +15,8 @@ then, the reason where they differ, who signed, when, and whether every
 check was clear. The others are of a hole that is no longer the one in
 hand: ``typed`` is what was typed for it on the app's pages
 (:func:`take_hole`), ``site`` the site details typed (:func:`take_site`),
-``asset`` its asset record and ``issued`` the issue records of the documents
+``answers`` the supervision answers with their photographs and the texts of
+the handover (:func:`take_answers`), ``asset`` its asset record and ``issued`` the issue records of the documents
 built about it (:func:`take_records`).
 
 Pure and Streamlit-free: the functions take the session as a mapping.
@@ -60,6 +61,22 @@ OF_THE_PROJECT = {"meta_client": "client", "meta_project": "project",
 #: The hole the site details are of: its key, with the community and the
 #: reference its log gives.
 SITE_OF = "site_hole"
+
+#: What else is typed, ticked or photographed at one hole, by how its keys
+#: begin: the supervision answers, remarks and field checks, the photographs
+#: that go with them, the texts of the handover and the swing of the water
+#: table. The identifier on the plate goes with the asset record.
+AT_THE_HOLE = ("chk_", "rmk_", "fx_", "sup_evidence", "ho_", "seasonal_")
+_ON_THE_PLATE = ("ho_sheet_asset", "ho_sheet_asset_prefilled")
+
+#: The rows of the committee, as the Handover page's table holds them. They
+#: and the language of the sheet are the village's.
+_COMMITTEE = ("ho_committee_data", "ho_committee_rows")
+_OF_THE_PEOPLE = (*_COMMITTEE, "ho_sheet_language")
+
+#: What the pages keep only to draw those: a table's own edits, and the boxes.
+_DRAWN = ("ho_committee", "field_checks")
+_BOXES = ("chkw_", "rmkw_", "upload_ev_")
 
 #: The hole whose asset record and issued documents the session holds.
 RECORDS_OF = "asset_hole"
@@ -204,6 +221,58 @@ def take_site(session: MutableMapping, log, blank: dict) -> bool:
     return True
 
 
+def take_answers(session: MutableMapping, last: tuple[str, str], log) -> bool:
+    """Let what was typed, ticked and photographed at the last hole go with
+    it, and come back with its log; True where there was any of it. ``last``
+    is that hole's key and the community its log names.
+
+    The next hole's supervision record had the last one's answers and
+    photographs, and its handover report another village's committee. A
+    committee stays for another hole in its village.
+    """
+    kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
+    held = {key: session.pop(key) for key in list(session) if _is_answer(key)}
+    for key in list(session):
+        if key in _DRAWN or str(key).startswith(_BOXES):
+            session.pop(key)
+    answers = _answers(held)
+    if answers:
+        kept.setdefault(last[0], {})["answers"] = answers
+    own = kept.get(key_among([key for key in kept if "answers" in kept[key]], log), {}).pop("answers", {})
+    if not own and last[1] and last[1] == hole_names(log)[0]:
+        own = {key: held[key] for key in _OF_THE_PEOPLE if key in held}
+    session.update(own)
+    session[KEPT] = clean_kept(kept)
+    # the swing has a value before anybody types one
+    return any(not key.startswith("seasonal_") for key in answers if own.get(key) != answers[key])
+
+
+def _is_answer(key) -> bool:
+    return str(key).startswith(AT_THE_HOLE) and key not in (*_ON_THE_PLATE, *_DRAWN)
+
+
+def _answers(held) -> dict:
+    """What was typed at a hole, without what says nothing: an empty box, an
+    answer still pending, a committee without a name."""
+    from ..project_io import _evidence
+
+    out = {}
+    for key, value in held.items() if isinstance(held, dict) else ():
+        if not isinstance(key, str) or not _is_answer(key):
+            continue
+        if key == "sup_evidence":
+            value = _evidence(value)
+        elif key in _COMMITTEE:
+            rows = [{str(name): str(text or "") for name, text in row.items()}
+                    for row in _items(value) if isinstance(row, dict)]
+            value = rows if any(text for row in rows for name, text in row.items() if name != "Role") else None
+        elif not isinstance(value, (str, int, float)) or value == "Pending":
+            continue
+        if value or (value == 0 and not isinstance(value, bool)):
+            out[key] = value
+    return out
+
+
 def take_records(session: MutableMapping, hole: str, asset_id: str) -> bool:
     """Make ``hole``'s the asset record and the documents in hand; True where
     the last hole's were put away for them.
@@ -337,6 +406,9 @@ def clean_kept(value) -> dict[str, dict]:
         site = _details(held.get("site"))
         if site:
             entry["site"] = site
+        answers = _answers(held.get("answers"))
+        if answers:
+            entry["answers"] = answers
         asset = asset_from_dict(held.get("asset") or {})
         if asset is not None:
             entry["asset"] = asset.as_dict()
