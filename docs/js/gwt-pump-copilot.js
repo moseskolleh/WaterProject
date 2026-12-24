@@ -1362,8 +1362,8 @@
     var storage = isNum(ev.tc) && ev.tc > xDomain[0];
     /* the key under the axes and the figure as wide as the screen it is on,
      * as the other charts are: this one is read on a phone at the borehole */
-    var p = charts.palette();
-    var key = [{ label: 'Pumping', kind: 'circle', colour: p.accent }];
+    var p = charts.palette(), key = [];
+    if (pumping.length) key.push({ label: 'Pumping', kind: 'circle', colour: p.accent });
     if (recovery.length) key.push({ label: 'Recovery', kind: 'square', colour: p.secondary });
     if (intake !== null) key.push({ label: 'Pump intake', kind: 'line', dash: '6 4', colour: p.critical });
     if (storage) key.push({ label: 'Casing storage', kind: 'shade', colour: p.warning });

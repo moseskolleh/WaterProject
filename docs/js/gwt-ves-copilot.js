@@ -796,8 +796,8 @@
     if (plan.length) xs = xs.concat([plan[plan.length - 1].ab2]);
     /* the key under the axes and the figure as wide as the screen it is on,
      * as the other charts are: this one is read on a phone beside the meter */
-    var p = charts.palette();
-    var key = [{ label: 'Reading', kind: 'circle', colour: p.accent }];
+    var p = charts.palette(), key = [];
+    if (bad.indexOf(false) >= 0) key.push({ label: 'Reading', kind: 'circle', colour: p.accent });
     if (bad.indexOf(true) >= 0) key.push({ label: 'Re-measure', kind: 'triangle', colour: p.critical });
     if (calc) key.push({ label: 'Preview model', kind: 'line', colour: p.secondary, dash: '6 4' });
     var f = charts.keyedFrame({
