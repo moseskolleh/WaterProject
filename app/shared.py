@@ -53,6 +53,7 @@ from groundwater.depth_spine.kept import (
     SITE_OF,
     TEST_IN_HAND,
     hole_key,
+    key_among,
     place_screens,
     placed_screens,
     signed_decisions,
@@ -1955,7 +1956,7 @@ def _take_borehole(log) -> None:
         # and the identifier typed for the handover sheet is on one plate
         names += ["ho_sheet_asset", "ho_sheet_asset_prefilled"]
         kept[last] = {name: session.pop(name) for name in names if name in session}
-        session.update(kept.pop(hole_key(log), {}))
+        session.update(kept.pop(key_among(kept, log), {}))
         session["_override_kept"] = kept
         # the handover report built was the last hole's
         session.pop("handover_built", None)

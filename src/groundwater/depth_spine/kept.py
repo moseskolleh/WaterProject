@@ -96,6 +96,18 @@ def _named(log) -> tuple[str, str, str]:
     return log.site.community, log.borehole_ref, f"{log.total_depth_m:g} m" if log.total_depth_m else ""
 
 
+def key_among(kept, log) -> str:
+    """The key ``log``'s hole has among those of ``kept``: its own, or that
+    of another reading of its log, which names the same community and the same
+    reference. What was put away under a log put right is this hole's when
+    the first version of that log is opened again."""
+    hole, named = hole_key(log), _named(log)[:2]
+    if hole in kept or not all(named):
+        return hole
+    start = "; ".join((*named, "")).casefold()
+    return next((key for key in kept if f"{key}; ".casefold().startswith(start)), hole)
+
+
 def _older_key(log) -> str:
     """The key a project file has from before the position and the start date
     were part of it. Its commas tell it from the key of a hole that records
@@ -173,7 +185,7 @@ def take_site(session: MutableMapping, log, blank: dict) -> bool:
         return False
     kept = {key: dict(entry) for key, entry in (session.get(KEPT) or {}).items()}
     kept.setdefault(held[0], {})["site"] = {key: session.get(key) for key in _SITE}
-    own = kept.get(hole, {}).pop("site", {})
+    own = kept.get(key_among([key for key in kept if "site" in kept[key]], log), {}).pop("site", {})
     stays = [key for key, name in OF_THE_PROJECT.items() if not getattr(log.site, name)]
     village = str(session.get("meta_community") or "").strip().casefold()
     if not own and village in ("", log.site.community.strip().casefold() or village):
