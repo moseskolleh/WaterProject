@@ -131,9 +131,10 @@
        * for other holes, by key: see takeHole */
       hole: '', holes: {},
       /* the hole the site details are of, with its names as its log has them,
-       * those of the details that its sheets gave, and the details put away
-       * for other holes, by key: see takeSite */
-      siteOf: { hole: '', log: null, given: {}, others: {} },
+       * those of the details that its sheets gave, the details put away for
+       * other holes, by key, and their tests and samples, by name: see
+       * takeSite and takeSheets */
+      siteOf: { hole: '', log: null, given: {}, others: {}, sheets: {} },
       costing: {
         /* overburden_m: null takes it from the drilling log or the sounding */
         overburden_m: null, mobilisation_km: 0, wq_samples: 1, handpumps: 1,

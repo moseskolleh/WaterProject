@@ -295,10 +295,18 @@
         };
         /* every report opens on where it is; the three reports that argue
          * from the ground carry the aquifer and geology setting too */
-        context.areaNote = areaNote();
-        context.areaMaps = await areaFigures(
-          kind === 'geophysical' || kind === 'completion' || kind === 'handover',
-          kind === 'geophysical' ? null : []);
+        var setting = async function () {
+          context.site = store.get('site');
+          context.areaNote = areaNote();
+          context.areaMaps = await areaFigures(
+            kind === 'geophysical' || kind === 'completion' || kind === 'handover',
+            kind === 'geophysical' ? null : []);
+        };
+        /* the report on a test or a sample is about the place its sheet names,
+         * which may be another hole's than the log in hand */
+        var elsewhere = kind === 'pumping' ? placeOfAnother(derived.test)
+          : kind === 'quality' ? placeOfAnother(derived.sample) : null;
+        await (elsewhere ? withSite(elsewhere, setting) : setting());
         if (kind === 'pumping' && derived.analysis) {
           context.seasonal = currentSeasonal(derived.analysis);
         }

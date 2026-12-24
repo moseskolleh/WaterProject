@@ -2295,7 +2295,7 @@ await withPage(async (page, base, consoleErrors) => {
    * nobody's name stands under a report of a hole they never saw. */
   const places = await page.evaluate(async () => {
     const app = window.GWT.app, S = window.GWT.support, project = JSON.stringify(app.store.state);
-    const own = app.store.get('sources').drilling;
+    const own = app.store.get('sources').drilling, test = app.store.get('sources').pumping;
     const write = window.__holeLog = async (cells) => {
       const o = Object.assign({ community: 'Masiaka', ref: 'BH-2', depth: 62, district: '', client: '' }, cells);
       const rows = [['BOREHOLE DRILLING LOG'], ['Community', o.community, 'Client', o.client],
@@ -2320,8 +2320,9 @@ await withPage(async (page, base, consoleErrors) => {
     type({ easting: 706500, northing: 937900, supervisor: 'S. Conteh' });
     app.store.set('overrides', { completion: waiver, geophysical: waiver });
     out.next = await load(await write({ district: 'Port Loko' }));
-    // the pumping test in its box is still the first hole's
-    out.test = app.derived.test.site.community;
+    // the first hole's test, put into its box again by hand, fills nothing in
+    app.store.set('sources.pumping', test);
+    out.byHand = [await load(app.store.get('sources').drilling), app.derived.test.site.community];
     app.goto('spine');
     out.page = document.querySelector('#site-chip').textContent;
     const download = S.download, got = [];
@@ -2349,12 +2350,67 @@ await withPage(async (page, base, consoleErrors) => {
   });
   check('hole: the site details and the waivers go with the hole, on the pages and in the reports',
     JSON.stringify(places) === JSON.stringify({ next: 'Masiaka|Port Loko||||S. Conteh|geophysical',
-      test: "Dr. Timbo's Residence", page: 'MasiakaPort Loko', report: ['masiaka_completion_report.docx', false, true],
+      byHand: ['Masiaka|Port Loko||||S. Conteh|geophysical', "Dr. Timbo's Residence"],
+      page: 'MasiakaPort Loko', report: ['masiaka_completion_report.docx', false, true],
       unread: 'Masiaka|Port Loko||||S. Conteh|geophysical',
       back: "Dr. Timbo's Residence|Western Area Rural|706500|937900|Dr. Timbo|S. Conteh|completion,geophysical",
       corrected: 'Masiaka|Port Loko|760100|930100|Rural Water|S. Conteh|geophysical',
       third: 'Masiaka|Port Loko||||S. Conteh|geophysical',
       first: 'Masiaka school|Port Loko|760300|930300|||' }), JSON.stringify(places));
+
+  /* A pumping test and a water sample that name a hole go with it: the next
+   * hole's reports gave the first one's yield and the verdict on its water. */
+  const sheets = await page.evaluate(async () => {
+    const app = window.GWT.app, S = window.GWT.support, derived = app.derived;
+    const project = JSON.stringify(app.store.state), first = app.store.get('sources');
+    const load = async (file) => {
+      app.store.set('sources', Object.assign({}, app.store.get('sources'), file));
+      await app.recompute();
+    };
+    const holds = () => [derived.test && derived.test.borehole_ref, derived.sample && derived.sample.sample_id,
+      derived.design.static_water_level_m, Object.keys(app.store.get('spine.ledger')).join()];
+    const report = async (kind) => {
+      const download = S.download, got = [];
+      S.download = (name, data) => { got.push(data); };
+      try { await app.buildReport(kind); } finally { S.download = download; }
+      return window.__docText(new Uint8Array(await new Blob([got[0]]).arrayBuffer()));
+    };
+    const said = (text) => [/0\.391/.test(text), text.includes('Not suitable for drinking'),
+      (text.match(/The site is recorded as [^,]+/) || [''])[0]];
+    const out = {};
+    app.goto('spine');
+    app.store.set('spine.signatory', 'A. Kamara');
+    app.store.set('spine.ledger', {});
+    app.spineDecide('quality', { stage: 'quality', status: 'accepted', value: 'Not suitable for drinking',
+      recommended: 'Not suitable for drinking', signatory: 'A. Kamara', at: '2026-01-15 09:30', clean: false });
+    out.first = holds();
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    await load({ drilling: await window.__holeLog({ district: 'Port Loko' }) });
+    out.next = holds();
+    out.toast = Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent);
+    out.reports = [said(await report('completion')), said(await report('handover'))];
+    // the first hole's sheets put in by hand are reported at their own place
+    await load({ pumping: first.pumping, quality: first.quality });
+    out.byHand = [said(await report('pumping'))[2], said(await report('quality'))[2]];
+    // its sheets stay put away while the second hole's log is corrected
+    app.store.set('sources', { drilling: app.store.get('sources').drilling });
+    await load({ drilling: await window.__holeLog({ district: 'Port Loko', depth: 64 }) });
+    // and the first hole has everything back with its log
+    await load({ drilling: first.drilling });
+    out.back = holds();
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    app.store.replace(JSON.parse(project));
+    await app.recompute();
+    await app.inversionsSettled();
+    return out;
+  });
+  const timbo = "The site is recorded as Dr. Timbo's Residence";
+  check('hole: the pumping test and the water sample go with the hole they name, and come back with its log',
+    JSON.stringify(sheets) === JSON.stringify({ first: ['BH-1', 'WQ-BH1-01', 9.44, 'quality'],
+      next: [null, null, null, ''], toast: ['The pumping test and the water sample are of BH-1 at ' +
+        "Dr. Timbo's Residence, and will be back with its drilling log."],
+      reports: [[false, false, 'The site is recorded as Masiaka'], [false, false, 'The site is recorded as Masiaka']],
+      byHand: [timbo, timbo], back: ['BH-1', 'WQ-BH1-01', 9.44, 'quality'] }), JSON.stringify(sheets));
 
   /* A contract is of the works it was awarded for, whichever hole's log is
    * read after the award. */

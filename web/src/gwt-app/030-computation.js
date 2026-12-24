@@ -79,6 +79,10 @@
       throw e2;
     }
     if (seq !== recomputeSeq) return;
+    if (takeSheets(next)) {
+      await recomputeInner(seq);
+      return;
+    }
 
     next.analysis = null;
     next.analysisNote = null;
@@ -170,7 +174,7 @@
    * the first one's. It then fills a blank only where it names this hole. */
   function adoptSiteMetadata() {
     var site = Object.assign({}, store.get('site')), held = store.get('siteOf') || {};
-    var several = Object.keys(held.others || {}).length > 0;
+    var several = severalHoles();
     var sheets = [derived.log, derived.test, derived.sample].concat(derived.soundings || [])
       .filter(function (sheet) {
         return sheet && sheet.site && (!several || sheet === derived.log || sameHole(sheet, held.log));
@@ -189,6 +193,56 @@
       if (sheets.some(function (sheet) { return sheet.site[key] === site[key]; })) given[key] = site[key];
     });
     store.set('siteOf', Object.assign({ others: {} }, held, { given: given }));
+  }
+
+  function severalHoles() {
+    return Object.keys((store.get('siteOf') || {}).others || {}).length > 0;
+  }
+
+  /* The site details of a sheet that names another hole than the one in hand,
+   * or null. With one hole they are the project's, however it is spelt. */
+  function placeOfAnother(sheet) {
+    return severalHoles() && derived.log && sheet && sheet.site && sheet.site.community &&
+      !sameHole(sheet, derived.log) ? Object.assign({}, blankState().site, sheet.site) : null;
+  }
+
+  /* The pumping test and the water sample go with the hole they name, before
+   * anything is worked out from what was `read`: a second borehole's reports
+   * gave the first one's yield, water level and verdict on its water as its
+   * own. A sheet that does not name the last hole, by community and reference,
+   * stays in its box. The first hole gets its own back with its log, into a
+   * box that is empty. True where a box changed. */
+  function takeSheets(read) {
+    var held = store.get('siteOf') || {}, log = read.log;
+    if (!log || !held.log || C.holeKey(log) === C.holeKey({ site: {} }) || sameHole(held.log, log)) return false;
+    var name = function (hole) {
+      return S.normaliseKey(hole.borehole_ref) + ' ' + S.normaliseKey((hole.site || {}).community);
+    };
+    var sources = Object.assign({}, store.get('sources')), away = Object.assign({}, held.sheets);
+    var left = {}, own = away[name(log)] || {}, back = {}, moved = false;
+    [['pumping', read.test], ['quality', read.sample]].forEach(function (pair) {
+      var role = pair[0], sheet = pair[1];
+      if (sources[role] && sheet && sameHole(sheet, held.log)) {
+        left[role] = sources[role];
+        delete sources[role];
+        moved = true;
+      }
+      if (!sources[role] && own[role]) {
+        sources[role] = own[role];
+        moved = true;
+      } else if (own[role]) back[role] = own[role];
+    });
+    if (!moved) return false;
+    if (Object.keys(left).length) away[name(held.log)] = Object.assign({}, away[name(held.log)], left);
+    if (Object.keys(back).length) away[name(log)] = back; else delete away[name(log)];
+    store.set('siteOf', Object.assign({}, held, { sheets: away }));
+    store.set('sources', sources);
+    if (Object.keys(left).length) {
+      S.toast((left.pumping && left.quality ? 'The pumping test and the water sample are'
+        : left.pumping ? 'The pumping test is' : 'The water sample is') + ' of ' + held.log.borehole_ref +
+        ' at ' + held.log.site.community + ', and will be back with its drilling log.', 'warn');
+    }
+    return true;
   }
 
   /* By name: one community and one reference, both written. */
@@ -239,7 +293,7 @@
         store.set('overrides', Object.assign({}, own.overrides, waived));
       }
     }
-    store.set('siteOf', { hole: hole, others: others, given: held.given || {},
+    store.set('siteOf', { hole: hole, others: others, given: held.given || {}, sheets: held.sheets || {},
       log: { borehole_ref: log.borehole_ref, site: { community: (log.site || {}).community } } });
   }
 
