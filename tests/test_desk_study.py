@@ -396,8 +396,10 @@ for (const f of ['gwt-data.js', 'gwt-geo.js', 'gwt-core.js']) {
   vm.runInContext(readFileSync(process.argv[2] + '/' + f, 'utf8'), sandbox, { filename: f });
 }
 const C = sandbox.GWT.core;
+const prior = C.oddsTables().prior;
 for await (const line of createInterface({ input: process.stdin })) {
   const r = JSON.parse(line);
+  C.oddsTables().prior = r.prior || prior;
   let answer;
   try {
     const points = r.water === null ? null : C.parseWpdxRecords(r.water);
@@ -475,9 +477,10 @@ def _terrain(rng, latlon) -> dict | None:
     }
 
 
-#: Seeds whose position is pinned: on mapped surface water, where the prior
-#: table has no yield range, and on the Bullom Group.
-_PINNED = {7: (7.3, -11.8), 11: LUNGI}
+#: Seeds whose position is pinned: in an area both maps call water, where the
+#: nearest ground is named and no yield range is taken from it; on the Bullom
+#: Group; and on an island with an aquifer mapped under it and no rock.
+_PINNED = {7: (7.3, -11.8), 11: LUNGI, 19: (8.1, -13.2)}
 
 
 def _case(seed: int) -> dict:
@@ -485,7 +488,7 @@ def _case(seed: int) -> dict:
     rows round it, earlier projects round it, a radius, and a terrain."""
     rng = np.random.default_rng(4400 + seed)
     latlon = None if rng.random() < 0.12 else [float(rng.uniform(6.95, 9.95)), float(rng.uniform(-13.25, -10.3))]
-    # two kinds of ground a position drawn over the country seldom lands on
+    # kinds of ground a position drawn over the country seldom lands on
     if seed in _PINNED:
         latlon = list(_PINNED[seed])
     water = None
@@ -552,7 +555,8 @@ def test_the_seeded_cases_reach_every_rule():
         ("ground_no_position", {}), ("water_not_loaded", {}), ("water_no_position", {}),
         ("projects_not_loaded", {}), ("projects_no_position", {}), ("terrain_none", {}),
         ("terrain_elsewhere", {}), ("plan_no_terrain", {}), ("check_rehab", {}), ("check_candidates", {}),
-        ("check_pegs", {}), ("water_depth", {}), ("odds_no_position", {}), ("ground_no_yield", {}),
+        ("check_pegs", {}), ("water_depth", {}), ("odds_no_position", {}), ("ground_near_yield", {}),
+        ("ground_none", {"km": 6.0}), ("summary_no_ground", {"km": 6.0}),
     ]:
         assert json.dumps(phrase(f"desk_study.{key}", **values))[1:-1] in told, key
     for marker in ["recorded as not working:", "so the community may already be served",
@@ -561,8 +565,26 @@ def test_the_seeded_cases_reach_every_rule():
                    "of them come within", "None of them comes within", "proposes no sounding",
                    "no profiling line could be laid", "was analysed over the square",
                    "Kpetema holds a longitude and a latitude in degrees", '"2009"]',
-                   "and no lineament candidate was found", "drilled,", "Bullom Group", "Precambrian basement"]:
+                   "and no lineament candidate was found", "drilled,", "Bullom Group", "Precambrian basement",
+                   "The geological map has no rock mapped under the site; the nearest, ",
+                   "The BGS atlas has no aquifer mapped under the site; the nearest, ",
+                   "The BGS atlas classes the aquifer as Igneous intrusive aquifer"]:
         assert marker in told, marker
+
+
+def test_a_class_with_a_rate_and_no_range_has_no_yield_range(browser, monkeypatch):
+    """A row of the prior table holds a yield range or a rate. Each class on
+    the bundled map has a range, so no position reaches the other sentence."""
+    from groundwater.siting import odds
+
+    tables = odds.odds_tables()
+    prior = [{**row, "yield_q1_l_per_s": None, "yield_q3_l_per_s": None, "rate": 0.5}
+             if row["bgs_code"] == "B-L" else row for row in tables["prior"]]
+    monkeypatch.setattr(odds, "odds_tables", lambda: {**tables, "prior": prior})
+    case = {**_case(11), "latlon": list(INLAND)}
+    content = _python(case)
+    assert _section(content, "ground")["tables"][0]["rows"][1][2] == phrase("desk_study.ground_no_yield")
+    assert browser({**case, "prior": prior}) == content
 
 
 # ------------------------------------------------------------- the document
