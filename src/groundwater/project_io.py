@@ -102,7 +102,7 @@ RESET_ON_LOAD_KEYS = (
     "issued_documents",
     "ledger_drilled_pick",
     "hole_in_hand", "site_hole", "asset_hole", "asset_draft",
-    "pump_test_in_hand", "pump_discharges",
+    "pump_test_in_hand", "pump_discharges", "sheets_away",
     "rates_overrides", "programme_estimate",
     "topo_path", "topo_source", "topo_report", "topo_inputs", "terrain_result", "profile_path",
     "map_paths", "subsurface_paths", "section_path", "pseudosection_path",
