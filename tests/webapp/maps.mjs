@@ -1,9 +1,9 @@
 /* What the browser's maps promise a reader, whatever is plotted on them: real
  * land, sea and neighbours; every district by its own name on its own ground;
- * no name over another or off the map; the title above the frame and the key,
- * the notes and the sources under it; a survey framed on its own points; and
- * a light sheet of paper in either theme. Each map is drawn as the page draws
- * it, as a phone does and as a report prints it.
+ * no name over another, off the map or read as another marker's; the title
+ * above the frame and the key, the notes and the sources under it; a survey
+ * framed on its own points; and a light sheet of paper in either theme. Each
+ * map is drawn as the page draws it, as a phone does and as a report prints it.
  *
  *     node tests/webapp/maps.mjs
  */
@@ -62,7 +62,11 @@ async function faults({ width, print }) {
         if (meet(boxes[i], boxes[j], 0.7 * unit)) said.push(`"${t.textContent}" is written over "${texts[j].textContent}"`);
       }
       const seen = Number(t.getAttribute('font-size')) * ctm.a;
-      if (!print && seen < 5.9) said.push(`"${t.textContent}" is ${seen.toFixed(1)} px high`);
+      /* a survey whose labels have no room on a phone's map is given the
+       * report's, to be read by enlarging it */
+      if (!print && seen < 5.9 && !(width < 500 && name === 'drill targets along a line')) {
+        said.push(`"${t.textContent}" is ${seen.toFixed(1)} px high`);
+      }
     });
     /* the title over the frame, the key and the small print under it */
     texts.forEach((t) => {
@@ -75,14 +79,47 @@ async function faults({ width, print }) {
       }
     });
     if (svg.querySelectorAll('[data-title="map"]').length !== 1) said.push('no title');
+    /* a name stands off every marker and nearer to its own than to any other,
+     * or a line ties it to its own */
+    const middle = (box) => [box.x + box.width / 2, box.y + box.height / 2];
+    const off = (words, [x, y]) => Math.min(...words.map((box) => Math.hypot(
+      Math.max(box[0][0] - x, x - box[1][0], 0), Math.max(box[0][1] - y, y - box[2][1], 0))));
+    const nameOf = (t) => t.getAttribute('data-peg') || t.getAttribute('data-name');
+    /* a peg says nothing itself, and the labels are written in the pegs' order */
+    const pegNames = Array.from(new Set(texts.map((t) => t.getAttribute('data-peg')).filter(Boolean)));
+    const marks = Array.from(map.querySelectorAll('[data-marker]')).filter((m) => !m.closest('[data-furniture]'))
+      .map((node) => {
+        const box = node.getBoundingClientRect(), title = node.querySelector('title');
+        const name = node.getAttribute('data-marker') === 'peg' ? pegNames.shift() : title && title.textContent;
+        return { name, at: middle(box), reach: box.width / 2 };
+      });
+    const leaders = Array.from(map.querySelectorAll('line[data-leader], [data-leader] line')).map((line) => {
+      const m = line.getScreenCTM(), end = (x, y) => [m.a * x.baseVal.value + m.e, m.d * y.baseVal.value + m.f];
+      return { name: line.closest('[data-leader]').getAttribute('data-leader'),
+        from: end(line.x1, line.y1), to: end(line.x2, line.y2) };
+    });
+    marks.filter((mark) => mark.name).forEach((own) => {
+      const words = boxes.filter((_, i) => nameOf(texts[i]) === own.name);
+      if (!words.length) return;
+      const near = off(words, own.at), others = marks.filter((mark) => mark !== own);
+      if (near < own.reach * 0.6) said.push(`"${own.name}" covers its own marker`);
+      if (others.some((mark) => off(words, mark.at) === 0)) said.push(`"${own.name}" is written over a marker`);
+      const tied = leaders.some((line) => line.name === own.name && off(words, line.to) < 3 * ctm.a &&
+        Math.hypot(line.from[0] - own.at[0], line.from[1] - own.at[1]) < own.reach + 5 * ctm.a);
+      if (!tied && others.some((mark) => off(words, mark.at) <= near)) {
+        said.push(`"${own.name}" is read as another marker's`);
+      }
+    });
     /* the scale, the north arrow and the inset, and what they may not cover */
     const plates = Array.from(svg.querySelectorAll('[data-furniture]'));
     ['scale', 'north'].forEach((kind) => {
       if (!plates.some((plate) => plate.getAttribute('data-furniture') === kind)) said.push('no ' + kind);
     });
     plates.forEach((plate) => {
-      /* the plate itself: what the inset cuts off is still in its group's box */
-      const card = plate.querySelector('rect'), over = corners(card), kind = plate.getAttribute('data-furniture');
+      /* the plate itself: what the inset cuts off is still in its group's box,
+       * and the shape it is cut to is drawn nowhere */
+      const card = Array.from(plate.querySelectorAll('rect')).find((rect) => !rect.closest('clipPath'));
+      const over = corners(card), kind = plate.getAttribute('data-furniture');
       if (leaves(over, frame, 1)) said.push('the ' + kind + ' runs off the map');
       map.querySelectorAll('[data-marker]').forEach((mark) => {
         if (plate.contains(mark)) return;
@@ -132,6 +169,18 @@ async function faults({ width, print }) {
     Object.assign({ label, easting, northing, value, kind: 'VES point' }, more);
   const surface = (points, extra) => Object.assign({ title: 'Depth to bedrock', cmap: 'YlOrBr',
     cbar_label: 'Depth to bedrock (m)' }, C.interpolatedMapData(points, {}), extra);
+  /* scored pegs, the first of them recommended */
+  const target = (points) => charts.suitabilityMap({ title: 'Drill-target suitability', cmap: 'RdYlGn', grid: null,
+    tie_note: '', note: '', levels: C.linspace(0, 100, 11), cbar_label: 'Drilling suitability', legend: [],
+    extent: C.mapExtent(points), points: points.map((point, k) => {
+      const place = k ? '' : `\nGood suitability\nE ${point.easting}  N ${point.northing}`;
+      const short = `${point.label}\nRank ${k + 1}, weighted ${point.value}`;
+      return Object.assign({}, point, { recommended: !k, rank: k + 1, compact_text: short + place,
+        text: short + (place || '\nGood suitability') });
+    }) }, { zone: 28, width });
+  const soundings = (points) => points.map(({ label, easting, northing }, k) => Object.assign(
+    { label, kind: k ? 'VES point' : 'recommended point' }, C.utmToGeographic(easting, northing, 28)));
+  const survey = (points) => charts.studyAreaMap({ width, window: local, site: null, points: soundings(points) });
   const rokel = { lon: -13.0917, lat: 8.3667, label: 'Rokel' };
   const local = Object.assign({ radiusKm: 40, exact: true }, rokel);
   const chiefdoms = C.geoLayers().chiefdomBoundaries.features, districtOf = C.loadChiefdomDistrict();
@@ -166,9 +215,10 @@ async function faults({ width, print }) {
     }
     await look('coverage by chiefdom', coverage((f) => shade[f.properties.name], ['chiefdom', 'district']), true);
     await look('coverage by district', coverage((f) => 150 + 37 * districtOf[f.properties.name].length, ['district']), true);
-    await look('portfolio', charts.siteMap({ title: 'Boreholes of the programme', width,
-      points: [[-13.09, 8.37, '#2E7D5B'], [-12.24, 9.49, '#B23A2E'], [-11.2, 8.0, '#2E7D5B']]
-        .map(([lon, lat, colour]) => ({ lon, lat, colour, shape: 'o', size: 7.5, label: 'a borehole' })),
+    await look('portfolio', charts.siteMap({ title: 'Boreholes of the programme', width, named: true,
+      points: [['Kandeh Town', -13.05, 8.36, '#2E7D5B'], ['Tawopaneh', -12.4, 9.0, '#B23A2E'],
+        ['Komende', -11.3, 8.0, '#2E7D5B']]
+        .map(([label, lon, lat, colour]) => ({ label, lon, lat, colour, shape: 'o', size: 7.5 })),
       key: [{ label: 'Successful', kind: 'point', size: 7, colour: '#2E7D5B' },
         { label: 'Dry', kind: 'point', size: 7, colour: '#B23A2E' }] }), true);
     await look('water points', charts.siteMap({ title: 'Water points', width, fit: 'points',
@@ -183,6 +233,36 @@ async function faults({ width, print }) {
     await look('survey of one field', charts.subsurfaceMap(surface(Array.from({ length: 9 }, (_, k) =>
       peg('VES ' + (k + 1), 710000 + 110 * (k % 3), 926000 + 90 * Math.floor(k / 3), 12 + 3 * (k % 4)))),
     { zone: 28, width }), false);
+    const line = Array.from({ length: 12 }, (_, k) => peg('VES ' + (k + 1), 710000 + 98.5 * k, 926000 + 17.4 * k,
+      90 - 5 * k));
+    await look('survey along a line', charts.subsurfaceMap(surface(line), { zone: 28, width }), false);
+    await look('drill targets 100 m apart', target([peg('VES 3', 710195, 925994, 67), peg('VES 2', 710105, 925999, 51),
+      peg('VES 1', 710000, 926006, 36)]), false);
+    await look('drill targets along a line', target(line), false);
+    /* soundings 100 m apart stand two points apart on a map 20 km across */
+    const close = [peg('A (1)', 708958, 926355), peg('B (2)', 709052, 926389), peg('C (3)', 709146, 926423)];
+    await look('study area of three close soundings', survey(close), true);
+    await look('study area of twelve close soundings', survey(line), true);
+    /* the inset would cover one of these wherever it stood */
+    const bo = { lon: -11.7383, lat: 7.9647, label: 'Bo' }, north = 3.2 / 111.32;
+    const east = north / Math.cos(bo.lat * Math.PI / 180);
+    await look('study area with points in every corner', charts.studyAreaMap({ width, site: bo,
+      window: Object.assign({ radiusKm: 5, exact: true }, bo), points: [[1, 1], [1, -1], [-1, 1], [-1, -1]]
+        .map(([x, y]) => ({ lon: bo.lon + x * east, lat: bo.lat + y * north, kind: 'water point' })) }), true);
+    await look('study area a sounding is outside of', charts.studyAreaMap({ width, site: rokel,
+      window: Object.assign({}, local, { radiusKm: 5 }), points: soundings([peg('B (2)', 727012, 916125)]) }), true);
+    /* the last longitude of this one stands close to the right edge */
+    await look('study area with a longitude at its edge', charts.studyAreaMap({ width, points: [],
+      window: { lon: -11.04, lat: 8.165, radiusKm: 40, label: 'Edge', exact: true },
+      site: { lon: -11.04, lat: 8.165, label: 'Edge' } }), true);
+    const long = { lon: -12.03, lat: 8.9, label: 'Saint Augustine Agricultural Secondary School and ' +
+      'Community Health Post, Upper Makonkonde Section' };
+    await look('study area with a long name', charts.studyAreaMap({ width, points: [], site: long,
+      window: Object.assign({ radiusKm: 40, exact: true }, long) }), true);
+    await look('location map with a long name', charts.siteMap({ title: 'Location map - ' + long.label, width,
+      site: long, home: { name: 'Bombali', districts: ['bombali'] } }), true);
+    await look('location map of a site in Kono', charts.siteMap({ title: 'Location map - Yengema, Kono District',
+      width, site: { lon: -11.04, lat: 8.61, label: 'Yengema' }, home: { name: 'Kono', districts: ['kono'] } }), true);
   } finally {
     if (print) charts.usePrintPalette(false);
     host.remove();
@@ -252,14 +332,15 @@ await withPage(async (page, base, consoleErrors) => {
     await document.fonts.ready;
   });
   const country = ['location map', 'location map without a position', 'geology map of the country',
-    'aquifer map of the country', 'coverage by chiefdom', 'coverage by district', 'portfolio'];
+    'aquifer map of the country', 'coverage by chiefdom', 'coverage by district', 'portfolio',
+    'location map of a site in Kono'];
   /* on a phone 390 px wide a card leaves its map 316 px */
   for (const [where, width, print] of [['on the page', 900, false], ['on a phone', 316, false],
     ['in a report', 640, true]]) {
     /* a phone is known by its window, and its maps are laid out for it */
     await page.setViewportSize({ width: width < 500 ? 390 : 1360, height: 900 });
     const { names, found, districts, texts } = await page.evaluate(faults, { width, print });
-    check(`${where}: every map was drawn (${names.length})`, names.length === 18, names.join(', '));
+    check(`${where}: every map was drawn (${names.length})`, names.length === 29, names.join(', '));
     names.concat(Object.keys(found).filter((n) => !names.includes(n))).forEach((name) => {
       check(`${where}: ${name}`, !found[name], (found[name] || []).slice(0, 6).join('\n     '));
     });
@@ -267,18 +348,29 @@ await withPage(async (page, base, consoleErrors) => {
       const missing = ['Bo', 'Bombali', 'Bonthe', 'Falaba', 'Kailahun', 'Kambia', 'Karene', 'Kenema', 'Koinadugu',
         'Kono', 'Moyamba', 'Port Loko', 'Pujehun', 'Tonkolili', 'Western Area Rural', 'Western Area Urban']
         .filter((n) => !(districts[name] || []).includes(n));
-      /* a site on the peninsula leaves no room there for Freetown's district,
-       * and a phone's map is half as wide */
-      const spare = width < 500 ? ['Western Area Urban', 'Western Area Rural', 'Karene', 'Koinadugu']
-        : ['Western Area Urban'];
-      check(`${where}: ${name} names the districts`, missing.every((n) => spare.includes(n)),
-        'missing: ' + missing.join(', '));
+      check(`${where}: ${name} names the districts`, missing.length === 0, 'missing: ' + missing.join(', '));
     });
+    /* a reader finds a place by the main towns, which stood under the names.
+     * The star of a site at Rokel stands on Waterloo, and on a phone that of
+     * Yengema on Koidu */
+    ['location map', 'location map of a site in Kono'].forEach((name, k) => {
+      const missing = ['Freetown', 'Kabala', 'Bo'].concat(k ? 'Waterloo' : [], k && width < 500 ? [] : 'Koidu')
+        .filter((town) => !texts[name].split(' | ').includes(town));
+      check(`${where}: ${name} names the main towns`, missing.length === 0, 'missing: ' + missing.join(', '));
+    });
+    check(`${where}: the recommended sounding is always named, and a borehole of the portfolio`,
+      texts['study area of three close soundings'].includes('A (1)') &&
+      texts['study area of twelve close soundings'].includes('VES 1') &&
+      ['Kandeh Town', 'Tawopaneh', 'Komende'].every((n) => texts.portfolio.includes(n)), '');
+    check(`${where}: the key names no sounding that is off the map`,
+      !/recommended point/i.test(texts['study area a sounding is outside of']) &&
+      /recommended point/i.test(texts['study area of three close soundings']), texts['study area a sounding is outside of']);
     const credit = await page.evaluate(() => window.GWT.core.phrase('maps.credit_basemap').split(',')[0]);
     const flat = (name) => (texts[name] || '').replace(/ \| /g, ' ');
+    const small = ['survey of one field', 'drill targets 100 m apart'];
     check(`${where}: the sources stand on every map, and roads only on a survey wide enough for them`,
-      names.filter((n) => n !== 'survey of one field').every((n) => flat(n).includes(credit)) &&
-        !flat('survey of one field').includes('OpenStreetMap'),
+      names.filter((n) => !small.includes(n)).every((n) => flat(n).includes(credit)) &&
+        small.every((n) => !flat(n).includes('OpenStreetMap')),
       names.filter((n) => !flat(n).includes(credit)).join(', '));
   }
 

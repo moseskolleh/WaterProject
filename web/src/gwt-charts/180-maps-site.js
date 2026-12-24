@@ -7,7 +7,7 @@
    * `home`, {name, districts}, the districts to light, as C.homeDistrict gives
    * them; `fit: 'points'` to frame the map on the points and not on the
    * country; `key`, the entries for the points; `named: true` to write the
-   * points' names; `title`. */
+   * points' names where there is room; `title`. */
   function siteMap(spec) {
     var points = (spec.points || []).filter(isPlaced), site = isPlaced(spec.site) ? spec.site : null;
     if (spec.fit === 'points' && (points.length || site)) {
@@ -43,6 +43,7 @@
     markPoints(map, points);
     markSite(map, site);
     map.scaleAndNorth(spots);
+    map.keepHeadquarters();
     nameSite(map, site);
     if (spec.named) namePoints(map, points);
     map.districtNames(home.districts);
@@ -81,13 +82,16 @@
       });
   }
 
+  /* The names of the points. The recommended one has its choice of place, and
+   * is always named. */
   function namePoints(map, points) {
     points.slice().sort(function (a, b) {
       return Number(a.kind !== 'recommended point') - Number(b.kind !== 'recommended point');
     }).forEach(function (point) {
       if (!point.label) return;
       map.markerName(point.lon, point.lat, String(point.label), 7.2, '#222222',
-        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5), must: true, kind: 'point' });
+        { weight: 'bold', gap: Math.max(6, pointLook(point).size / 2 + 1.5),
+          must: point.kind === 'recommended point', kind: 'point' });
     });
   }
 
@@ -125,6 +129,7 @@
     markSite(map, site);
     map.inset(spots);
     map.scaleAndNorth(spots);
+    map.keepHeadquarters();
     nameSite(map, site);
     if (spec.named) namePoints(map, points);
     map.places({ most: 8, rank: 2 });
