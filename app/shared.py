@@ -911,16 +911,18 @@ def site_from_state() -> SiteMetadata:
 
 
 def borehole_site() -> SiteMetadata:
-    """The site details as a document about the borehole prints them: those
-    typed in the sidebar, and its log's where nothing is typed. The handover
-    report of a borehole whose log names its village had no village."""
+    """The site details as every page and document about the borehole gives
+    them: those typed in the sidebar, and its log's where nothing is typed.
+    The handover report of a borehole whose log names its village had no
+    village, the Overview called it a new project, and the Site maps page
+    asked for the coordinates its log gives."""
     log = st.session_state.get("drilling_log")
     return site_from_state() if log is None else site_from_state().merged_with(log.site)
 
 
 def _project_summary() -> dict:
     """Headline summary of the current project, saved for the portfolio view."""
-    site = site_from_state()
+    site = borehole_site()
     summary = {
         "community": site.community, "district": site.district,
         "chiefdom": site.chiefdom, "easting": site.easting,
@@ -1132,7 +1134,7 @@ def evidence_bundle(added=()) -> dict:
     for name, data in [*session_documents(), *added]:
         files.append({"folder": "reports", "name": name, "data": data})
         files += document_figures(name, data)
-    site = site_from_state()
+    site = borehole_site()
     stored = st.session_state.get("asset_record")
     asset = asset_from_dict(stored) if stored else None
     return build_evidence_bundle(
@@ -1404,7 +1406,7 @@ def current_works() -> dict | None:
                        "variations": procurement_variations(st.session_state.get("proc_variations")),
                        "due": st.session_state.get("proc_due") or ""}
     metres = {"logged_m": st.session_state.get("fx_logs_m"), "claimed_m": st.session_state.get("fx_invoiced_m")}
-    return works_record(site_from_state(), st.session_state.get("drilling_log"),
+    return works_record(borehole_site(), st.session_state.get("drilling_log"),
                         st.session_state.get("pump_analysis"), current_ledger(), supervision_answers(),
                         metres, procurement, config, cached_checklists())
 
@@ -1624,7 +1626,7 @@ def steps_done() -> dict[str, bool]:
     """
     session = st.session_state
     done = {
-        "Site maps": bool(site_from_state().community),
+        "Site maps": bool(borehole_site().community),
         "Geophysics (VES)": session.get("ves_results") is not None,
         "Borehole design": session.get("borehole_design") is not None,
         "Pumping test": session.get("pump_analysis") is not None,

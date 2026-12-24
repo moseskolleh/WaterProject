@@ -24,13 +24,13 @@ from groundwater.supervision import (
 
 from shared import (
     app_config,
+    borehole_site,
     cached_checklists,
     cached_separation_distances,
     _next_step,
     issue_for,
     offer_document,
     report_gate,
-    site_from_state,
     workdir,
 )
 
@@ -303,7 +303,7 @@ def render() -> None:
                       key="meta_community_rep")
         _sup_gate = report_gate("supervision")
         if st.button("Build supervision checklist report", key="build_sup_report"):
-            site = site_from_state()
+            site = borehole_site()
             report_path = build_supervision_report(
                 SupervisionReportInputs(
                     site=site,

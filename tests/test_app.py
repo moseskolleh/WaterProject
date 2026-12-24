@@ -3379,6 +3379,37 @@ def test_the_site_details_typed_are_of_the_borehole_in_hand(sample_data):
     assert log(one) == typed and at.session_state["_override_completion"] == override
 
 
+def test_every_page_names_the_borehole_its_log_names(sample_data, monkeypatch):
+    """With nothing typed in the sidebar the completion report and the asset
+    record had the village and the position from the log, while the Overview
+    said "New project", the Site maps and Water points pages asked for the
+    coordinates, and the project was saved for the Portfolio without a name."""
+    monkeypatch.syspath_prepend(str(REPO / "app"))
+    import shared
+
+    saved = []
+    keep = shared.serialize_project
+    monkeypatch.setattr(shared, "serialize_project",
+                        lambda session, version: saved.append(session["project_summary"]) or keep(session, version))
+    log = _another_villages((sample_data / "dr_timbo" / "dr_timbo_drilling_log.xlsx").read_bytes(), "Masiaka", [
+        ("GPS Coordinate East", 708958), ("GPS Coordinate North", 923456), ("UTM Zone (28N or 29N)", "28N")])
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.file_uploader(key="upload_log").set_value(("log.xlsx", log, XLSX))
+    at.run()
+    for page in ("Overview", "Site maps", "Water points"):
+        goto(at, page)
+        assert not at.exception, at.exception
+        said = [e.value for e in (*at.markdown, *at.caption)]
+        assert any("Masiaka" in text and "New project" not in text for text in said), page
+        if page != "Overview":
+            assert any(text.startswith("Site at 8.3") for text in said), page
+            assert not [e.value for e in at.info if "Enter the GPS coordinates" in e.value], page
+    held = {key: saved[-1].get(key) for key in ("community", "easting", "northing", "utm_zone")}
+    assert held == {"community": "Masiaka", "easting": 708958.0, "northing": 923456.0, "utm_zone": 28}
+
+
 def test_a_pumping_test_and_a_sample_go_with_the_hole_they_name(sample_data):
     """Both name the hole they were recorded at, and stayed under another
     hole's log: its completion and handover reports gave the last one's safe
