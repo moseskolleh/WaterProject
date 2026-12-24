@@ -112,7 +112,7 @@ def render() -> None:
                     plot_recovery, test.recovery_time_min, test.residual_drawdown(),
                     analysis.recovery.pumping_time_min, analysis.recovery,
                     file_name="rec.png")))
-        if test.test_type.startswith("step"):
+        if test.test_type.startswith("step") and test.steps:
             st.image(str(figure(plot_step_test, test, analysis.step_test,
                                 file_name="steps.png")))
 

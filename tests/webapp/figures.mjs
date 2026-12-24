@@ -98,6 +98,25 @@ async function faults(print) {
         }
       });
       if (key && key.childNodes.length && key.getBBox().y < top + h + 17) said.push('the key is on the plot');
+      /* every mark of the key is on the plot, in its colour and with its dash,
+       * and not as a line that has nowhere to go. A mark in the neutral colour
+       * stands for those of every series, and the symbols of the ground are
+       * held to the ground itself. */
+      const ink = (node, what) => node.getAttribute(what) || 'none', neutral = charts.palette().neutral;
+      const drawn = Array.from(plot.querySelectorAll('path,line,rect,circle')).filter((node) => {
+        const b = node.getBBox();
+        return !/NaN/.test(node.getAttribute('d')) && (b.width > 0 || b.height > 0);
+      });
+      const chart = key && !/^(layered model|section|ground profile)/.test(name);
+      Array.from(chart ? key.querySelectorAll('path,line,rect,circle') : []).forEach((mark) => {
+        const line = ink(mark, 'fill') === 'none', what = line ? 'stroke' : 'fill';
+        if ([ink(mark, 'stroke'), ink(mark, 'fill')].includes(neutral) && ink(mark, 'stroke-dasharray') === 'none') return;
+        if (!drawn.some((node) => ink(node, what) === ink(mark, what) && (line
+          ? ink(node, 'stroke-dasharray') === ink(mark, 'stroke-dasharray')
+          : ink(node, 'stroke') === ink(mark, 'stroke') || node.tagName === 'rect'))) {
+          said.push(`the key shows a mark that is not on the plot: ${mark.outerHTML.slice(0, 150)}`);
+        }
+      });
       /* the resistivity of a layer is written beside the model's line: inside
        * the frame, and with no part of the line, walked a pixel at a time,
        * running through it */
@@ -118,6 +137,11 @@ async function faults(print) {
     }
     if (said.length) found[name] = said;
     svg.remove();
+  };
+  /* what a figure has to say, however its lines are broken */
+  const says = (name, svg, words) => {
+    const read = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent).join(' ');
+    if (!read.includes(words)) found[name] = (found[name] || []).concat(`does not say "${words}"`);
   };
   /* the model of a sounding beside the ground its layers are read as */
   const readPanel = (name, model, interp, widthCm) => {
@@ -143,6 +167,16 @@ async function faults(print) {
       const test = app.derived.test;
       let analysis = app.derived.analysis;
       look(`${sample} overview`, charts.testOverview(test, analysis, still), 15);
+      /* a sheet that gave no reading, and one that gave its recovery alone */
+      const alone = Object.assign(copy(test), { steps: [], pumping_duration_min: null });
+      const unread = Object.assign(copy(alone), { recovery_time_min: null, recovery_level_m: null });
+      [['no reading', unread, 'started'], ['the recovery alone', alone, 'stopped']].forEach(([what, sheet, since]) => {
+        const name = `${sample} overview, ${what}`, svg = charts.testOverview(sheet, null, still);
+        look(name, svg, 15);
+        says(name, svg, `Time since pumping ${since} (min)`);
+        says(name, svg, C.phrase('pumping.no_readings_drawn'));
+      });
+      if (charts.stepDrawdown(unread, still)) found[`${sample} step curves, no reading`] = ['drawn from nothing'];
       if (rates) {
         look(`${sample} step curves`, charts.stepDrawdown(test, still), 15);
         const pumped = copy(test);

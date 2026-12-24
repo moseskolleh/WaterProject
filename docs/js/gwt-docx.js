@@ -1829,6 +1829,8 @@
       }
       advice.push('The pump should rest for at least one hour in every ' +
         'pumping cycle and the pumping water level should be checked routinely.');
+    } else if (analysis && test && !(test.steps || []).length) {
+      advice.push(C.phrase('pumping.no_readings_advice'));
     } else if (analysis && test && !C.hasDischarge(test)) {
       /* asked of the steps, as Python's PumpingTest.has_discharge is: the
        * browser's test carries no such field, so this said the discharge
@@ -1929,6 +1931,9 @@
               (pumpDepthWhy ? ', ' + pumpDepthWhy : '')
             : 'a depth to be confirmed') + '.' +
           (rec.is_indicative ? ' ' + rec.confidence_text : '')
+        : !(test.steps || []).length
+          ? C.phrase('pumping.no_readings_summary',
+            { reason: rec.pending_reason || 'the analysis is incomplete' })
         /* reporting/pumping._executive_summary: levels the sheet shows cannot
          * be right are never presented as curves to read a result from */
         : (levelsInDoubt
@@ -1980,6 +1985,7 @@
       'datum. Drawdown is computed as the water level minus the static water ' +
       'level; the incremental drawdown column on the field sheet is not used.',
       { align: 'justify' });
+    if (!(test.steps || []).length) b.paragraph(C.phrase('pumping.no_readings_drawn'), { bold: true });
     (test.steps || []).forEach(function (step) {
       b.table(step.time_min.map(function (t, i) {
         return [C.fmtNum(t), step.water_level_m[i].toFixed(2),
@@ -2150,7 +2156,11 @@
         colWidthsCm: [3.6, 3.4, 8.6],
       });
     } else {
-      b.paragraph('Transmissivity: pending (discharge not recorded).', { bold: true });
+      /* what the yield waits for: a sheet that records its discharge and
+       * gave no reading was said to have no discharge */
+      b.paragraph('Transmissivity: pending (' +
+        (rec.pending_reason && (C.hasDischarge(test) || !(test.steps || []).length)
+          ? rec.pending_reason : 'discharge not recorded') + ').', { bold: true });
     }
     b.table([
       ['Transmissivity adopted for the yield', analysis.transmissivity_m2_per_day

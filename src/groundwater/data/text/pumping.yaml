@@ -132,6 +132,22 @@ missing_discharge_some: >-
 # time column of times of day, or in a unit that cannot be read): it used to
 # say the discharge was missing, beside a discharge the sheet records.
 no_readings_pending: no pumping readings were read from the sheet
+# What is said of such a sheet where its curve would stand: under the axes of
+# its figures, which keep the lines it does give, and in the two reports that
+# print them. They used to speak of curves nobody could see, and to ask for a
+# discharge the sheet records.
+no_readings_drawn: >-
+  No pumping readings were read from the sheet, so there is no drawdown curve
+  to draw.
+no_readings_summary: >-
+  There is no drawdown curve to draw, and the transmissivity and safe yield
+  are pending, because {reason}.
+no_readings_results: >-
+  No pumping readings were read from the sheet, so transmissivity and yield
+  stay pending.
+no_readings_advice: >-
+  The pumping test readings must be supplied so the yield recommendation can
+  be completed; abstraction figures remain pending.
 recovery_rate_missing: >-
   The rate pumped when the pump stopped, {step}'s, is not recorded, so the
   recovery is not analysed: Theis recovery reads the residual drawdown against

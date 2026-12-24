@@ -61,10 +61,11 @@
     });
   }
 
-  /* What the sheet's own checks say of levels that cannot be right: the
-   * first sentence of each, as the page and the report print it. */
+  /* What is said under a figure of the water level: that the sheet gave no
+   * reading to draw, and what its own checks say of levels that cannot be
+   * right, the first sentence of each, as the page and the report print it. */
   function levelNotes(test) {
-    var said = [];
+    var said = (test.steps || []).length ? [] : [C.phrase('pumping.no_readings_drawn')];
     C.LEVEL_FLAGS.forEach(function (code) {
       (test.flags || []).forEach(function (flag) {
         if (flag.code !== code) return;
@@ -150,7 +151,9 @@
     var f = keyedFrame({
       width: opts.width || figureWidth(740, 620), height: opts.height || 360,
       title: opts.title || 'Pumping test overview',
-      xLabel: 'Time since pumping started (min)', yLabel: 'Water level (m below datum)',
+      /* a recovery whose pumping could not be read counts from the stop */
+      xLabel: 'Time since pumping ' + (recShift.length && !steps.length ? 'stopped' : 'started') + ' (min)',
+      yLabel: 'Water level (m below datum)',
       yDown: true,
       xDomain: [0, Math.max.apply(null, [1].concat(allT, recShift)) * 1.02],
       yDomain: levelDomain(levels.length ? levels : [0, 1],

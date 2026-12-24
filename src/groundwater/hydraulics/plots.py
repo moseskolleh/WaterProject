@@ -18,6 +18,7 @@ from matplotlib.patches import Patch
 from ..config import HouseStyle
 from ..models import PumpingTest, step_offsets_min
 from ..plotting import WARNING_COLOUR, figure_context, fit_title, key_below, rule_log_axis, save_figure
+from ..text import phrase
 from ..utils import fmt_num
 from .analysis import (
     LEVEL_FLAGS,
@@ -122,10 +123,12 @@ def _level_axis(ax, test: PumpingTest, levels, others, offset: float) -> list:
 
 
 def _level_notes(test: PumpingTest) -> list[str]:
-    """What the sheet's own checks say of levels that cannot be right: the
-    first sentence of each, as the report and the page print it."""
+    """What is said under a figure of the water level: that the sheet gave no
+    reading to draw, and what its own checks say of levels that cannot be
+    right, the first sentence of each, as the report and the page print it."""
     said = [flag.message for code in LEVEL_FLAGS for flag in test.flags if flag.code == code]
-    return [re.split(r"(?<=\.)\s+(?=[A-Z])", message, maxsplit=1)[0] for message in said]
+    return ([] if test.steps else [phrase("pumping.no_readings_drawn")]) + [
+        re.split(r"(?<=\.)\s+(?=[A-Z])", message, maxsplit=1)[0] for message in said]
 
 
 def _key(fig, ax, extra=(), notes=(), most: int = 3):
@@ -175,7 +178,9 @@ def plot_test_overview(
                        label=f"Static water level {test.static_water_level_m:.2f} m")
         others += _depth_references(ax, test, test.static_water_level_m, as_drawdown=False)
         bands = _level_axis(ax, test, levels, others, 0.0)
-        ax.set_xlabel("Time since pumping started (min)")
+        # a recovery whose pumping could not be read counts from the stop
+        alone = test.recovery_time_min is not None and not test.steps
+        ax.set_xlabel(f"Time since pumping {'stopped' if alone else 'started'} (min)")
         ax.set_ylabel("Water level (m below datum)")
         title = ax.set_title(_figure_title("Pumping test overview", test))
         _key(fig, ax, bands, _level_notes(test))

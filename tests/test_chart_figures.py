@@ -10,6 +10,7 @@ The browser's figures are held to the same in tests/webapp/figures.mjs.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 import re
 from itertools import combinations
@@ -29,6 +30,7 @@ from groundwater.ingestion import read_pumping_workbook, read_quality_workbook, 
 from groundwater.plotting import log_ticks, plain_number
 from groundwater.quality import diagrams
 from groundwater.models import LayeredModel
+from groundwater.text import phrase
 from groundwater.ves.plots import plot_sounding_curve
 
 PLAIN = re.compile(r"^-?\d[\d,]*(\.\d+)?$")
@@ -259,6 +261,28 @@ def test_levels_no_water_can_stand_at_are_marked_in_the_checks_own_words(kuntolo
     assert not {hydraulics_plots.BELOW_BOTTOM[1], hydraulics_plots.ABOVE_STATIC[1]} & {
         text.get_text() for text in key.get_texts()}
     assert not fig.axes[0].patches
+
+
+def test_a_sheet_with_no_reading_draws_the_lines_it_gives_and_says_so(unread_sheets, timbo):
+    """A blank template, or one with the time of day in its minutes, stopped
+    the page and both reports: the axis had no level to take its ends from."""
+    named = {"blank": [], "clock": ["Static water level 9.44 m", "Test pump intake 67 m", "Borehole bottom 70 m"]}
+    for name, sheet in unread_sheets.items():
+        test = read_pumping_workbook(sheet)
+        assert not test.steps
+        for fig, lines in ((hydraulics_plots.plot_test_overview(test), named[name]),
+                           (hydraulics_plots.plot_step_test(test, None), named[name][1:])):
+            (key,) = fig.legends
+            assert " ".join(key.get_title().get_text().split()) == phrase("pumping.no_readings_drawn")
+            assert [text.get_text() for text in key.get_texts()] == lines, "the key names what is drawn"
+            assert len(fig.axes[0].get_lines()) == len(lines)
+            _keys_clear(fig, name)
+            assert not _collisions(fig), name
+    # the recovery is still drawn, on the only clock there is for it
+    alone = dataclasses.replace(timbo, steps=[], pumping_duration_min=None)
+    ax = hydraulics_plots.plot_test_overview(alone).axes[0]
+    assert ax.get_xlabel() == "Time since pumping stopped (min)"
+    assert list(ax.get_lines()[0].get_xdata()) == list(timbo.recovery_time_min)
 
 
 def test_the_sounding_curve_s_key_is_clear_of_both_panels(sample_data):

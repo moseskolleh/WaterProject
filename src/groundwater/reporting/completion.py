@@ -31,6 +31,7 @@ from ..quality.assess import (
     suitability_sentence,
     unquantified_text,
 )
+from ..text import phrase
 from ..utils import fmt_num, safe_slug
 from .citations import GLOSSARY, references_for
 from .docx_utils import ReportBuilder
@@ -134,6 +135,8 @@ def _executive_summary(inputs: CompletionReportInputs) -> tuple[list[str], list[
         # handover certificate followed it.
         if yr.is_indicative:
             bits.append(yr.confidence_text)
+    elif analysis is not None and not analysis.test.steps:
+        bits.append(phrase("pumping.no_readings_results"))
     elif analysis is not None and not analysis.test.has_discharge:
         bits.append(
             "The pumping test discharge is pending, so the yield figures are not "
@@ -561,6 +564,8 @@ def build_completion_report(
             "The pump should rest for at least one hour in every pumping "
             "cycle and the pumping water level should be checked routinely."
         )
+    elif inputs.pumping is not None and not inputs.pumping.test.steps:
+        bullets.append(phrase("pumping.no_readings_advice"))
     elif inputs.pumping is not None and not inputs.pumping.test.has_discharge:
         bullets.append(
             "The pumping test discharge must be supplied so the yield "

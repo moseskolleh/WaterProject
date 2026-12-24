@@ -354,6 +354,10 @@ def _pumping_measured(state: dict) -> tuple[str, str]:
             "The static water level is missing, so no drawdown can be "
             "computed from the test."
         )
+    if not test.steps:
+        from .text import phrase
+
+        return "unmet", phrase("pumping.no_readings_results")
     if not test.has_discharge:
         return "unmet", (
             "No discharge is recorded for the test, so transmissivity and "
