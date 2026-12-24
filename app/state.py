@@ -23,7 +23,9 @@ Navigation
 Results (plain state, written by a page or by the recompute on load)
     ``ves_results`` (soundings, inversions, interpretations),
     ``pump_analysis``, ``wq_assessment``, ``drilling_log``,
-    ``borehole_design``, ``cost_estimate`` and ``cost_artifacts``,
+    ``borehole_design``, ``cost_estimate`` and ``cost_artifacts`` (made when
+    the button is pressed: ``shared.current_cost_estimate`` gives the
+    estimate only while it is of the design and the inputs in hand),
     ``programme_estimate``, ``field_checks``, ``handover_built``,
     ``wp_result``, ``spine_kept`` (where the analyst moved the screens on
     the Depth Spine and what they signed there, by borehole:

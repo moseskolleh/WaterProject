@@ -624,6 +624,20 @@ def test_programme_flow(app):
     assert spread.estimate_usd == pytest.approx(programme.price_with_vat_usd)
     assert spread.n_boreholes == programme.n_successful and spread_path.exists()
 
+    # estimated from other inputs than the page has now, it says so, and the
+    # cost report leaves it out
+    def outdated():
+        return [str(w.value) for w in app.warning if "programme below was estimated" in str(w.value)]
+
+    assert not outdated()
+    app.number_input(key="cost_prog_n").set_value(20)
+    app.run()
+    assert not app.exception and len(outdated()) == 1
+    assert app.session_state["programme_estimate"][0] is programme
+    app.button(key="run_programme").click()
+    app.run()
+    assert not outdated() and app.session_state["programme_estimate"][0].n_successful == 20
+
 
 def test_the_programme_figure_follows_the_range_as_the_borehole_figure_does(app):
     """A range sampled, or dropped, after the programme was estimated moves
@@ -1673,6 +1687,31 @@ def test_guided_wizard_flow(app):
     assert app.session_state["wiz_step"] == 3
 
 
+def test_the_costing_page_opens_with_what_the_guided_start_priced():
+    """The guided start's estimate is the one the Costing page shows, so that
+    page opens with the depth, the overburden and the distance it was made
+    from, and has its workbook and report to offer. Typed over on the guided
+    start afterwards, the estimate there says that it is of other figures."""
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.session_state["wiz_step"] = 2
+    goto(at, "Guided start")
+    for key, value in (("wiz_cost_depth", 45.0), ("wiz_cost_over", 12.0), ("wiz_cost_dist", 80.0)):
+        at.number_input(key=key).set_value(value)
+    at.button(key="wiz_cost_run").click()
+    at.run()
+    assert not at.exception and not at.warning, (at.exception, [w.value for w in at.warning])
+    at.number_input(key="wiz_cost_depth").set_value(50.0)
+    at.run()
+    assert any("made with other figures for the total depth" in str(w.value) for w in at.warning)
+    goto(at, "Costing & BoQ")
+    assert not at.exception, at.exception
+    assert [at.number_input(key=key).value for key in ("cost_depth", "cost_overburden", "cost_distance")] == [
+        45.0, 12.0, 80.0]
+    assert not [w for w in at.warning if "not of the design" in str(w.value)]
+    assert "build_cost_report" in {b.key for b in at.button}
+
+
 def test_wizard_unlocks_after_first_ves_run(sample_data):
     """Regression: the first siting run must enable Next immediately.
 
@@ -2362,6 +2401,7 @@ def test_the_project_file_carries_the_works_record_and_brings_the_contract_back(
     fresh.run()
     assert not fresh.exception, fresh.exception
     assert "proc_contract_lines" not in fresh.session_state
+    goto(fresh, "Procurement")
     assert not fresh.session_state["proc_due"]
 
 
@@ -2835,6 +2875,74 @@ def test_screens_placed_on_the_depth_spine_are_the_projects_design(sample_data):
     assert not at.exception, at.exception
     assert screens() == generated
     assert "spine_kept" not in at.session_state or not at.session_state["spine_kept"]
+
+
+def test_the_bill_of_an_earlier_design_is_held_back(sample_data):
+    """After a screen was moved on the Depth Spine the Costing page went on
+    showing the bill of the design before, and gave it out as the workbook,
+    the cost report and the contract. It says so now, names what differs, and
+    holds all three back until the cost is estimated again."""
+    from groundwater.depth_spine.kept import hole_key
+
+    workbook = "Download bill of quantities (.xlsx)"
+
+    def outdated():
+        return [str(w.value) for w in at.warning if "not of the design and the inputs above" in str(w.value)]
+
+    def offered():
+        return ("build_cost_report" in {b.key for b in at.button}, workbook in at.session_state["artifacts"])
+
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    goto(at, "Borehole design")
+    at.selectbox(key="sample_log").select("dr_timbo/dr_timbo_drilling_log.xlsx")
+    at.run()
+    goto(at, "Costing & BoQ")
+    at.button(key="run_cost").click()
+    at.run()
+    assert not at.exception, at.exception
+    first = at.session_state["cost_estimate"]
+    assert not outdated() and offered() == (True, True)
+
+    goto(at, "Depth Spine")
+    at.session_state[f"spine_workspace {hole_key(at.session_state['drilling_log'])}"] = {
+        "id": "1-1", "ledger": {}, "screens": [[25.0, 30.0], [48.0, 53.0]]}
+    at.run()
+    assert not at.exception, at.exception
+    assert any("estimate it again on the Costing & BoQ page" in str(s.value) for s in at.success)
+    [drawn] = at.get("component_instance")
+    price = json.loads(drawn.proto.json_args)["view"]["costing"]["price"]
+    assert workbook not in at.session_state["artifacts"]
+    goto(at, "Overview")
+    assert any("Made for another design or other inputs" in str(m.value) for m in at.markdown)
+    goto(at, "Procurement")
+    assert at.button(key="proc_award").disabled
+    at.button(key="goto_costing").click()
+    at.run()
+
+    assert at.session_state["nav"] == "Costing & BoQ" and at.session_state["cost_estimate"] is first
+    [said] = outdated()
+    assert "other figures for the screens and plain casing. Press Estimate cost" in said
+    assert offered() == (False, False)
+    at.button(key="run_cost").click()
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["cost_estimate"].price_usd == pytest.approx(price, abs=0.005)
+    assert first.price_usd - price > 50.0, "the screens moved the price"
+    assert not outdated() and offered() == (True, True)
+
+    # an input typed over is the same, until it is put back
+    at.number_input(key="cost_margin").set_value(25.0)
+    at.run()
+    [said] = outdated()
+    assert "other figures for the margin." in said and offered() == (False, False)
+    at.number_input(key="cost_margin").set_value(20.0)
+    at.run()
+    assert not outdated() and offered() == (True, True)
+    goto(at, "Procurement")
+    at.button(key="proc_award").click()
+    at.run()
+    assert at.session_state["proc_contract_lines"]
 
 
 def test_a_signed_decision_is_shown_and_saved_with_the_project(sample_data):

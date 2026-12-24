@@ -6,6 +6,7 @@ import streamlit as st
 
 from groundwater.costing import CostingInputs
 from groundwater.text import phrase
+from groundwater.utils import and_join
 from groundwater.ves.interpret import drilling_depth_text
 
 from shared import (
@@ -13,6 +14,7 @@ from shared import (
     choose_input,
     _clamp,
     compute_cost_estimate,
+    cost_differs,
     _manual_costing_rules,
     parse_source,
     run_ves_inversion,
@@ -186,18 +188,27 @@ def render() -> None:
             "Distance from contractor base, one way (km)", 0.0, 1000.0,
             100.0, 10.0, key="wiz_cost_dist",
         )
+        basis = (
+            CostingInputs(
+                total_depth_m=wiz_depth,
+                overburden_m=wiz_over or None,
+                mobilisation_distance_km=wiz_dist,
+                **_manual_costing_rules(),
+            ),
+            cached_rates(), {},
+        )
         if st.button("Estimate the cost", key="wiz_cost_run", type="primary"):
-            compute_cost_estimate(
-                CostingInputs(
-                    total_depth_m=wiz_depth,
-                    overburden_m=wiz_over or None,
-                    mobilisation_distance_km=wiz_dist,
-                    **_manual_costing_rules(),
-                ),
-                cached_rates(),
-            )
+            # the Costing page opens with what was typed here, or it would
+            # say at once that this estimate is not of its inputs
+            st.session_state.update(cost_depth=wiz_depth, cost_overburden=wiz_over,
+                                    cost_distance=wiz_dist)
+            compute_cost_estimate(*basis[:2])
         wiz_est = st.session_state.get("cost_estimate")
         if wiz_est is not None:
+            differs = cost_differs(wiz_est, basis)
+            if differs:
+                st.warning(f"The estimate below was made with other figures for the {and_join(differs)}. "
+                           "Press Estimate the cost to make it again.")
             m1, m2, m3 = st.columns(3)
             m1.metric("Total cost", f"${wiz_est.total_cost_usd:,.0f}")
             m2.metric("Contract price", f"${wiz_est.price_usd:,.0f}")

@@ -16,6 +16,7 @@ from shared import (
     build_spine_view,
     component_available,
     CONFIG,
+    current_cost_estimate,
     depth_spine,
     _goto,
     _next_step,
@@ -142,6 +143,8 @@ def render() -> None:
             st.success(
                 "Screens placed on the section. The Borehole design page, the "
                 "Costing & BoQ page and the completion report use this design."
+                + (" The cost was estimated before: estimate it again on the Costing & BoQ page."
+                   if st.session_state.get("cost_estimate") and not current_cost_estimate() else "")
             )
 
         _show_decisions(signed_decisions(st.session_state, hole))

@@ -888,6 +888,12 @@ contract price, and every rule of thumb applied is listed under
   catalogue has no rate for (uPVC) is not priced, and the estimate says
   so in a warning. An estimate typed in without a design takes the
   rising main from the water quality sample in the same way.
+- The browser app prices every change at once. The Streamlit page
+  prices the design and the inputs as they are when the button is
+  pressed. When either has changed since (a screen moved on the Depth
+  Spine, another hole's log, an edited rate), the page names what
+  differs, and the workbook, the cost report and the award on the
+  Procurement page wait until you press "Estimate cost" again.
 - Download the bill of quantities (`.xlsx`, with live formulas the
   contractor can edit) or the full cost estimate report (`.docx`).
 - With an "Expected success rate" under 100 percent, the Streamlit
