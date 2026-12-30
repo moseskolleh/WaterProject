@@ -420,8 +420,13 @@ checks an evidence bundle instead, file by file, with the same exit
 codes. `bundle` writes one from a project folder as the examples lay one
 out (its `raw/`, `processed/`, `figures/` and `reports/`) or from the
 files named, keeps the issue records of the project files named, and is
-dated only when `--date` says so. `python -m groundwater` is the same
-thing.
+dated only when `--date` says so. `signature` prints what the check
+found and then what was signed, and exits 0 where the signature holds and
+the signer is listed in the members' file given, 3 where it holds and
+nobody has placed the signer, and 1 where it does not hold; it keeps 2
+for a check that could not be made (a file that cannot be opened, a
+mistyped command), so that a script cannot take a mistyped command for a
+signature that holds. `python -m groundwater` is the same thing.
 
 ## Package layout
 

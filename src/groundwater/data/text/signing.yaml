@@ -7,13 +7,24 @@
 # comes from the members' file the checker was given, and is only as good as
 # the way they came by that file. The time in a statement is the signer's
 # own clock.
+#
+# Each sentence says what the check found and no more. A signature that
+# does not hold is not said to have been "changed after signing": the check
+# cannot tell a changed statement from one that was never signed. What a
+# members' file lists is said to be what the file lists, not what is so.
 
 not_a_statement: >-
-  This is not a signed statement the toolkit wrote. Nothing in it is taken
-  as said.
+  This is not a signed statement as the toolkit writes one. Nothing in it is
+  taken as said.
+# after not_a_statement or members_unreadable, where the file would have been
+# read but for what a mail program or an editor does to a text
+passed_on: >-
+  The file differs from one the toolkit wrote only in its line endings or in
+  a mark at its start, which a program that opened or sent it may have
+  changed. Ask for the file itself again.
 does_not_hold: >-
-  The signature does not hold. The statement was changed after it was
-  signed, or was not signed with the key it names.
+  The signature does not hold. The file does not show this text signed by
+  the key it names, and nothing in it is taken as said.
 holds: The signature holds. This statement was signed with the key {code}.
 time_is_a_claim: >-
   The time in it, {at}, is the clock of the signer's own device. It is a
@@ -23,8 +34,8 @@ time_is_a_claim: >-
 standing_not_checked: >-
   Whose key that is was not checked: no members' file was given.
 members_unreadable: >-
-  The members' file given is not one the toolkit wrote, so whose key that is
-  was not checked.
+  The members' file given is not written as the toolkit writes one, so whose
+  key that is was not checked.
 standing_listed: >-
   The key is listed in the members' file you gave ({organisation}, file code
   {file}) as {name}, {role}.
@@ -34,11 +45,12 @@ standing_not_listed: >-
 # the date is the signer's own clock, so a withdrawn key is not relied on
 # for any date
 standing_withdrawn: >-
-  The key was {name}'s ({role}) and {organisation} has withdrawn it (file
-  code {file}). A statement signed with a withdrawn key is not relied on,
-  whatever date it gives.
+  The members' file you gave ({organisation}, file code {file}) lists the key
+  as {name}'s ({role}) and as withdrawn. A statement signed with a withdrawn
+  key is not relied on, whatever date it gives.
+# also where the statement gives no date at all
 standing_out_of_dates: >-
-  The key is {name}'s ({role}) in the members' file you gave ({organisation},
-  file code {file}), but the statement is dated outside the days the key is
-  valid for.
+  The members' file you gave ({organisation}, file code {file}) lists the key
+  as {name}'s ({role}) for certain days only, and the statement gives no date
+  within them.
 no_role: no role given

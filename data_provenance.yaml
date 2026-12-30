@@ -16,7 +16,7 @@
 #        for f in sys.argv[1:]]" <paths>
 
 version: 1
-updated: "2026-12-24"
+updated: "2026-12-30"
 
 datasets:
   - id: bgs_hydrogeology
@@ -488,6 +488,45 @@ datasets:
           column (screen make-up, sanitary seal, disinfection) is this
           toolkit's choice of which critical items need a photograph, not
           the guides'.
+
+  - id: wycheproof_ecdsa_p256
+    name: Project Wycheproof - ECDSA P-256 signature test vectors
+    source: >-
+      Project Wycheproof, a community-managed repository of test vectors for
+      cryptographic libraries (C2SP), file
+      testvectors_v1/ecdsa_secp256r1_sha256_p1363_test.json.
+    reference: >-
+      Project Wycheproof (C2SP; begun at Google). Test vectors of type
+      EcdsaVerify for IEEE P1363 encoded ECDSA signatures, secp256r1 with
+      SHA-256, 262 tests.
+    url: https://github.com/C2SP/wycheproof
+    version: "main at cb2308fa39a7451e03405ef4796d62dc9924d82d"
+    retrieved: "2026-12-30"
+    licence: Apache-2.0
+    licence_evidence: >-
+      The repository's LICENSE file, retrieved with the vectors and committed
+      beside them at tests/webapp/fixtures/wycheproof/LICENSE.
+    attribution: >-
+      Test vectors from Project Wycheproof (https://github.com/C2SP/wycheproof),
+      licensed under the Apache License, Version 2.0.
+    share_alike: false
+    changes_made: >-
+      None: the file is committed as retrieved. It is read by the tests only
+      (tests/test_signing.py, tests/webapp/signing.mjs,
+      tests/webapp/make_signing_cases.py) and is in neither the wheel nor the
+      browser app.
+    files:
+      - path: tests/webapp/fixtures/wycheproof/ecdsa_secp256r1_sha256_p1363_test.json
+        bytes: 242550
+        sha256: c60de693930e386c3a5472d08081623ef8504decc54b38ac01ec6b2a2575c986
+        note: >-
+          Signatures a P-256 check must take or refuse: edge cases of r and
+          s, of the arithmetic, and of the public key. Both engines'
+          signature checks (PLAN.md step 8.2) are put to every one.
+      - path: tests/webapp/fixtures/wycheproof/LICENSE
+        bytes: 11357
+        sha256: 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+        note: The Apache License 2.0, as the repository carries it.
 
   - id: sphere_service_classes
     name: Sphere Handbook - water supply service levels

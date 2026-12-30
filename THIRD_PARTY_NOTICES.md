@@ -175,6 +175,20 @@ Handbook. The handbook is not bundled here and the figures have not been
 checked against it in this repository; the table's own basis column says so.
 Treat the boundaries as indicative until somebody confirms them.
 
+### Project Wycheproof - ECDSA P-256 signature test vectors · **Apache-2.0**
+
+`tests/webapp/fixtures/wycheproof/ecdsa_secp256r1_sha256_p1363_test.json` is
+Project Wycheproof's set of 262 signatures a P-256 check must take or refuse
+(https://github.com/C2SP/wycheproof, `testvectors_v1/`, retrieved 30 December
+2026 at commit `cb2308f`). It is committed as retrieved, with the
+repository's `LICENSE` beside it, and both engines' signature checks are put
+to every one of them (PLAN.md step 8.2).
+
+- **Test-only.** Nothing the toolkit ships reads it: it is in neither the
+  wheel nor the browser app.
+- **Attribution.** Test vectors from Project Wycheproof, licensed under the
+  Apache License, Version 2.0.
+
 ### Toolkit-authored reference tables · **this repository's own licence**
 
 `sample_provenance.csv`, `sl_districts.csv` and

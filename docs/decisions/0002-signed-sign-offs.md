@@ -32,6 +32,10 @@
    numbers, which is where the two engines' writers differ: a figure is
    written as the text the person saw. It is written as `manifest.json` is,
    and read back only if writing what was read gives the same text again.
+   A writer writes nothing its reader would refuse: a statement's text is at
+   most 100,000 bytes, which keeps the file it is signed in under the
+   200,000 that any file is read to. Where a statement gives the time, it is
+   `YYYY-MM-DD HH:MM` and nothing else, because the check quotes it.
 2. **What it says.** Who (a name, a role, and the identifier of their key),
    when (their device's clock, stated as a claim), which project, the
    decision, the figures decided on, and the SHA-256 of each field sheet the
@@ -53,7 +57,11 @@
 6. **Whose key it is.** An organisation publishes one small file of its
    members' keys, with the days each is valid for and any withdrawal. A
    signer is "listed in the members' file you gave", never simply "trusted".
-   A file with a fault is refused whole.
+   A file with a fault is refused whole. Every key in it is a point of the
+   curve, and every name in it is one line, so that no name can be made to
+   look like a line of the check's own. The file is known by a code of ten
+   groups of four characters, twice the length of a key's: somebody whose
+   words go into the list could otherwise look for two lists with one code.
 7. **A typed name stays honest.** A record with no signature prints as a
    typed name, not signed.
 
@@ -71,10 +79,11 @@
 
 In stages, each its own pull request.
 
-1. **The foundation, in both engines (done).** `groundwater/signing.py` and
-   `web/src/gwt-core/585-signing.js`: the statement's text, the strict
-   readers, the members' file, the signature check, and the command
-   `groundwater signature`. Nothing in either app changes yet.
+1. **The foundation, in both engines (done, and checked: see below).**
+   `groundwater/signing.py` and `web/src/gwt-core/585-signing.js`: the
+   statement's text, the strict readers, the members' file, the signature
+   check, and the command `groundwater signature`. Nothing in either app
+   changes yet, and nothing signs.
 2. **The browser app.** The key store and its two cards, signing a sign-off
    and an override, what makes one stale, statements kept with the project,
    and how they print.
@@ -89,9 +98,45 @@ In stages, each its own pull request.
 | When the passphrase is asked for | Once per session of the app | At every signing: safer on a shared device, more to type |
 | A signed override whose data has changed | Stops applying | Keeps applying, with a warning |
 | A sign-off with no key | Still allowed, labelled as a typed name | Refused in the browser app |
-| The members' file | A plain list, known by a short code compared by voice | Signed by an organisation key: stronger, and needs a key-holder |
+| The members' file | A plain list, known by a code of ten groups of four compared on paper or by voice | Signed by an organisation key: stronger, and needs a key-holder |
 | Signing the issue of each document | Not in this step | Add it: larger, and the plan does not name it |
 | Sign-offs in project files made before this | Shown as typed names | Stop counting until recorded again |
+
+## What an independent check of the foundation changed
+
+Six reviewers read the first stage, and each finding was put to a second who
+tried to refute it. Eighteen stood, none of them in the arithmetic of the
+check itself. What they changed in the design:
+
+- **The two engines read the same files.** A members' file whose version was
+  written `1.0` was read by one engine and refused by the other. The command
+  line read a file with its line endings translated, and so checked a file
+  the browser refuses. Both now read a file as it is or not at all, and say
+  so when the only difference is what a mail program does to a text.
+- **Nothing a signer or a list wrote can pass for a line of the check.** The
+  time in a statement and the names in a members' file were quoted as they
+  came, line breaks included. The time is now a time and nothing else, the
+  names are one line, and the command shows what was signed as the text
+  that was signed, set in from the margin.
+- **A writer refuses what its reader would.** The byte limits were the
+  readers' alone, so a long enough file could be written, or a statement
+  signed, that nothing would read again.
+- **A key is a point of the curve wherever one is taken**, not only at the
+  moment of the check: in a signed statement's file, in a members' file, and
+  in a key's identifier.
+- **The members' file's code is twice as long** (above).
+- **The words say what was found.** A signature that does not hold is no
+  longer said to have been "changed after signing", which the check cannot
+  know; what a list says is said to be what the list says.
+- **The command's ending says which case it is**: 0, 1, 2 for a check that
+  could not be made, 3 for a signature that holds from a signer nobody has
+  placed. 2 used to mean the last, and also that the command was mistyped.
+- **Every line of the check has a test that fails without it.** The tests
+  passed with the curve test, the field tests or the reduction deleted. Now
+  there are signatures built backwards to reach each
+  (`tests/webapp/make_signing_cases.py`) and Project Wycheproof's 262 for
+  this curve, in both engines and beside Web Crypto, and each check was
+  taken out in turn to see a test fail.
 
 ## What would reopen it
 

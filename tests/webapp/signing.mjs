@@ -5,6 +5,11 @@
  * only a browser can show is here: that a signature made by Web Crypto, the
  * way the app will make one, is one the engine's own written-out check
  * accepts, and that the same check refuses whatever Web Crypto refuses.
+ * Web Crypto is also put to the signatures built to reach the lines no
+ * ordinary signature reaches (fixtures/signing_special.json) and to Project
+ * Wycheproof's set for this curve (fixtures/wycheproof/), beside the engine;
+ * and the writers are handed the things only JavaScript can hand them: a
+ * list with a gap, a value that answers differently the second time.
  *
  * It also keeps fixtures/signing_webcrypto.json: statements signed here,
  * once, by keys that were then thrown away. A signature is different every
@@ -23,6 +28,9 @@ import { withPage } from './harness.mjs';
 const WRITE = process.argv.includes('--write-fixtures');
 const FIXTURES = new URL('./fixtures/', import.meta.url);
 const FIXTURE = new URL('signing_webcrypto.json', FIXTURES);
+const SPECIAL = JSON.parse(await readFile(new URL('signing_special.json', FIXTURES), 'utf8'));
+const WYCHEPROOF = JSON.parse(await readFile(
+  new URL('wycheproof/ecdsa_secp256r1_sha256_p1363_test.json', FIXTURES), 'utf8'));
 const CORE = new URL('../../docs/js/gwt-core.js', import.meta.url);
 
 const results = [];
@@ -55,7 +63,24 @@ const IN_PAGE = `
       var text = C.statementText(full);
       return C.signedText(full, made.key, await signBytes(made.pair, new TextEncoder().encode(text)));
     }
-    return { hex: hex, makeKey: makeKey, signBytes: signBytes, signed: signed };
+    function bytes(text) {
+      return new Uint8Array((text.match(/../g) || []).map(function (h) { return parseInt(h, 16); }));
+    }
+    /* what Web Crypto itself says of a key, a message and a signature: true,
+     * false, or 'not a key' where it will not take the key at all */
+    async function theirs(key, message, signature) {
+      var imported;
+      try {
+        imported = await crypto.subtle.importKey('raw', bytes(key),
+          { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+      } catch (err) {
+        return 'not a key';
+      }
+      return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, imported, bytes(signature),
+        message);
+    }
+    return { hex: hex, makeKey: makeKey, signBytes: signBytes, signed: signed, bytes: bytes,
+      theirs: theirs };
   }());
 `;
 
@@ -107,11 +132,7 @@ await withPage(async (page, base, consoleErrors) => {
         [made.key, bytes, flipped, false], [stranger.key, bytes, signature, false]];
       for (const [key, message, sig, want] of cases) {
         const mine = C.verifyP256(key, message, sig);
-        const raw = new Uint8Array(key.match(/../g).map((h) => parseInt(h, 16)));
-        const imported = await crypto.subtle.importKey('raw', raw,
-          { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        const theirs = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, imported,
-          new Uint8Array(sig.match(/../g).map((h) => parseInt(h, 16))), message);
+        const theirs = await kit.theirs(key, message, sig);
         if (mine !== theirs) disagreed += 1;
         if (mine === true && want) good += 1;
         else if (mine === false && !want) refused += 1;
@@ -123,6 +144,155 @@ await withPage(async (page, base, consoleErrors) => {
   check('signing: every signature Web Crypto makes is one the engine accepts, and it refuses what Web Crypto refuses',
     agree.good === 24 && agree.refused === 72 && agree.other === 0 && agree.disagreed === 0,
     JSON.stringify(agree));
+
+  /* --- the lines no ordinary signature reaches --------------------------- */
+  const special = await page.evaluate(async (held) => {
+    const C = window.GWT.core, kit = window.signingKit;
+    const out = [];
+    for (const one of held.cases) {
+      const message = new TextEncoder().encode(one.message);
+      out.push({ name: one.name, holds: one.holds, mine: C.verifyP256(one.key, message, one.signature),
+        theirs: await kit.theirs(one.key, message, one.signature), isKey: C.isKey(one.key) });
+    }
+    const keys = [];
+    for (const one of held.keys) {
+      keys.push({ name: one.name, want: one.is_key, mine: C.isKey(one.key), id: C.keyId(one.key),
+        theirs: await kit.theirs(one.key, new Uint8Array(1), '0'.repeat(127) + '1') });
+    }
+    return { cases: out, keys };
+  }, SPECIAL);
+  check('signing: each signature built to reach one line of the check comes to what it was built for',
+    special.cases.length === 11 && special.cases.every((r) => r.mine === r.holds),
+    JSON.stringify(special.cases.filter((r) => r.mine !== r.holds)));
+  /* Web Crypto takes no key that is not a point of the curve, and none spelt
+   * with a coordinate past the field: where the engine says "not a key", so
+   * does it */
+  check('signing: and Web Crypto says the same of every one of them, and of what is not a key',
+    special.cases.every((r) => (r.isKey ? r.theirs === r.holds : r.theirs === 'not a key')) &&
+    special.cases.filter((r) => !r.isKey).map((r) => r.name).join() ===
+      'not_on_the_curve,y_plus_the_field' &&
+    special.keys.every((r) => r.mine === r.want && (r.id !== '') === r.want &&
+      (r.theirs === 'not a key') === !r.want) && special.keys.length === 2,
+    JSON.stringify(special));
+
+  const wycheproof = await page.evaluate(async (groups) => {
+    const C = window.GWT.core, kit = window.signingKit;
+    const wrong = [], apart = [];
+    let valid = 0, invalid = 0;
+    for (const group of groups) {
+      for (const test of group.tests) {
+        const message = kit.bytes(test.msg);
+        const mine = C.verifyP256(group.key, message, test.sig);
+        if (mine !== (test.result === 'valid')) wrong.push(test.tcId);
+        /* a signature of the wrong length is nothing Web Crypto reads; the
+         * engine refuses it, which is all there is to compare */
+        const theirs = test.sig.length === 128 ? await kit.theirs(group.key, message, test.sig) : false;
+        if (theirs !== mine) apart.push(test.tcId);
+        if (mine) valid += 1; else invalid += 1;
+      }
+    }
+    return { wrong, apart, valid, invalid };
+  }, WYCHEPROOF.testGroups.map((group) => ({ key: group.publicKey.uncompressed,
+    tests: group.tests.map(({ tcId, msg, sig, result }) => ({ tcId, msg, sig, result })) })));
+  check('signing: Project Wycheproof\'s 262 signatures for this curve are each taken or refused as its file says',
+    WYCHEPROOF.numberOfTests === 262 && wycheproof.valid === 173 && wycheproof.invalid === 89 &&
+    wycheproof.wrong.length === 0, JSON.stringify(wycheproof));
+  check('signing: and Web Crypto agrees with the engine on every one of them',
+    wycheproof.apart.length === 0, JSON.stringify(wycheproof.apart));
+
+  /* --- what only JavaScript can hand a writer ----------------------------- */
+  const odd = await page.evaluate(() => {
+    const C = window.GWT.core;
+    /* each is a statement's value that is checked one way and could be
+     * written another: the writer either refuses it, or writes a text its
+     * own reader reads back as exactly what was written */
+    const gap = ['a', 'b', 'c'];
+    delete gap[1];
+    const own = ['a'];
+    own.toJSON = () => 'not the list';
+    let asked = 0;
+    const twice = { says: 'x' };
+    Object.defineProperty(twice, 'reason', { enumerable: true,
+      get() { asked += 1; return asked === 1 ? 'agreed' : { toJSON: () => 5 }; } });
+    class Kind { constructor() { this.says = 'x'; } toJSON() { return { says: 'another' }; } }
+    const hidden = { says: 'x' };
+    Object.defineProperty(hidden, 'toJSON', { enumerable: false, value: () => ({ says: 'another' }) });
+    const values = {
+      gap: { says: 'x', list: gap },
+      list_with_its_own_writing: { says: 'x', list: own },
+      answers_twice: twice,
+      a_date: { says: 'x', when: new Date(0) },
+      a_kind_of_its_own: new Kind(),
+      named_of_a_kind: { says: 'x', figures: new Kind() },
+      a_map: { says: 'x', figures: new Map([['a', 'b']]) },
+      hidden_writing: hidden,
+      text_object: { says: 'x', t: new String('a') },
+      number_object: { says: 'x', n: new Number(3) },
+      minus_nought: { says: 'x', n: -0 },
+      not_a_number: { says: 'x', n: NaN },
+      endless: { says: 'x', n: Infinity },
+      a_big_one: { says: 'x', n: BigInt(3) },
+      undefined_value: { says: 'x', n: undefined },
+      a_function: { says: 'x', n: () => 3 },
+      a_symbol_name: { says: 'x', [Symbol('s')]: 'hidden' },
+      no_kind: Object.assign(Object.create(null), { says: 'x', stage: 'design' }),
+      plain: { says: 'x', list: ['a'], figures: { depth: '62 m' }, n: 3 },
+    };
+    const out = {};
+    for (const [name, value] of Object.entries(values)) {
+      let text = null;
+      try { text = C.statementText(value); } catch (err) { text = null; }
+      out[name] = text === null ? 'refused'
+        : (C.readStatement(text) !== null && C.statementText(C.readStatement(text)) === text
+          ? text : 'WRITTEN AND NOT READ BACK: ' + text);
+    }
+    /* the same for a members' file */
+    const key = '04' + '6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296' +
+      '4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5';
+    const member = { name: 'A. Example', role: '', key, valid_from: '', valid_to: '', withdrawn: '' };
+    const list = (members) => ({ format: C.MEMBERS_FORMAT, version: 1,
+      organisation: 'Example Water Programme', issued_on: '2026-11-21', members });
+    const sparse = [member, Object.assign({}, member)];
+    delete sparse[0];
+    const kinded = Object.assign(Object.create({ toJSON: () => ({ name: 'B. Sample' }) }), member);
+    let seen = 0;
+    const shifty = Object.assign({}, member);
+    Object.defineProperty(shifty, 'name', { enumerable: true,
+      get() { seen += 1; return seen === 1 ? 'A. Example' : 'B. Sample\nlisted'; } });
+    const files = { sparse: list(sparse), kinded: list([kinded]), shifty: list([shifty]),
+      a_set: list(new Set([member])), plain: list([member]) };
+    const members = {};
+    for (const [name, value] of Object.entries(files)) {
+      let text = null;
+      try { text = C.membersText(value); } catch (err) { text = null; }
+      members[name] = text === null ? 'refused'
+        : (C.readMembers(text) !== null ? text : 'WRITTEN AND NOT READ BACK: ' + text);
+    }
+    return { out, members, code: C.membersCode(members.plain) };
+  });
+  const refused = ['gap', 'a_date', 'a_kind_of_its_own',
+    'named_of_a_kind', 'a_map', 'text_object', 'number_object', 'not_a_number', 'endless',
+    'a_big_one', 'undefined_value', 'a_function'];
+  check('signing: a value checked one way and written another is refused, or written as it was checked',
+    refused.every((name) => odd.out[name] === 'refused') &&
+    /* asked once, and what it answered then is what is written */
+    odd.out.answers_twice === '{\n  "says": "x",\n  "reason": "agreed"\n}\n' &&
+    odd.out.hidden_writing === '{\n  "says": "x"\n}\n' &&
+    /* a list is written as its entries, whatever it says of itself */
+    odd.out.list_with_its_own_writing === '{\n  "says": "x",\n  "list": [\n    "a"\n  ]\n}\n' &&
+    odd.out.minus_nought === '{\n  "says": "x",\n  "n": 0\n}\n' &&
+    odd.out.a_symbol_name === '{\n  "says": "x"\n}\n' &&
+    odd.out.no_kind === '{\n  "says": "x",\n  "stage": "design"\n}\n' &&
+    odd.out.plain.includes('"depth": "62 m"') &&
+    Object.keys(odd.out).length === refused.length + 7,
+    JSON.stringify(odd.out));
+  check('signing: and the same of a members\' file, whose code is ten groups of four',
+    odd.members.sparse === 'refused' && odd.members.kinded === 'refused' &&
+    odd.members.a_set === 'refused' &&
+    odd.members.shifty.includes('"name": "A. Example"') && !odd.members.shifty.includes('B. Sample') &&
+    odd.members.plain.includes('"name": "A. Example"') &&
+    /^([0-9A-F]{4}-){9}[0-9A-F]{4}$/.test(odd.code),
+    JSON.stringify(odd.members) + ' ' + odd.code);
 
   /* --- a statement, signed and checked ---------------------------------- */
   const made = await page.evaluate(async ([signOff, override]) => {
@@ -228,12 +398,16 @@ await withPage(async (page, base, consoleErrors) => {
     return { has: typeof BigInt, can: C.canCheckSignatures(),
       raw: C.verifyP256('04' + 'a'.repeat(128), 'x', 'b'.repeat(128)),
       verdict: said ? said.verdict : 'cannot_check', lines: said ? said.lines : ['too old'],
-      /* reading a statement needs no arithmetic and still works */
-      reads: text ? C.readSigned(text) !== null : true };
+      /* reading a statement needs no arithmetic and still works; whether a
+       * key is a point of the curve does, so here a key is known by its
+       * digits alone, which the engine says of itself */
+      reads: text ? C.readSigned(text) !== null : true,
+      shape: [C.isKey('04' + 'a'.repeat(128)), C.isKey('04' + 'a'.repeat(126)), C.isKey(7)] };
   }, fixture ? fixture.signed[0] : null);
   check('signing: with no BigInt the engine still loads, reads a statement and says it cannot check it',
     old.has === 'undefined' && old.can === false && old.raw === null &&
-    old.verdict === 'cannot_check' && old.reads && /too old/.test(old.lines[0]),
+    old.verdict === 'cannot_check' && old.reads && /too old/.test(old.lines[0]) &&
+    old.shape.join() === 'true,false,false',
     JSON.stringify(old));
   check('no console errors without BigInt', consoleErrors.length === 0, consoleErrors.join('\n'));
 });

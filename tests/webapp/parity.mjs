@@ -1385,15 +1385,29 @@ await withPage(async (page, base, consoleErrors) => {
     return {
       can: C.canCheckSignatures(),
       verify: ref.verify.cases.map(([key, message, signature]) => C.verifyP256(key, message, signature)),
+      are: ref.keys.cases.map((key) => C.isKey(key)),
       ids: ref.keys.cases.map((key) => C.keyId(key)),
       codes: ref.keys.code_cases.map((value) => C.keyCode(value)),
       written: ref.statements.values.map((value) => orNull(() => C.statementText(value))),
       read: ref.statements.texts.map((text) => C.readStatement(text)),
-      padded: ref.statements.padded.map((n) =>
-        C.readStatement(C.statementText({ says: 'x', pad: 'a'.repeat(n) })) !== null),
+      // a padded statement: whether the writer writes it, and whether the
+      // reader reads the same text made by hand (reference/signing.py padded_text)
+      padded: ref.statements.padded.map(([letter, count]) => [
+        orNull(() => C.statementText({ says: 'x', pad: letter.repeat(count) })) !== null,
+        C.readStatement('{\n  "says": "x",\n  "pad": "' + letter.repeat(count) + '"\n}\n') !== null,
+      ]),
       members: ref.members.values.map((value) => orNull(() => C.membersText(value))),
       memberCodes: ref.members.values.map((value) =>
         C.membersCode(orNull(() => C.membersText(value)))),
+      membersRead: ref.members.texts.map((text) => C.readMembers(text)),
+      textCodes: ref.members.texts.map((text) => C.membersCode(text)),
+      paddedMembers: ref.members.padded.map(([letter, count]) => {
+        const byHand = ref.members.texts[0].replace('Example Water Programme', letter.repeat(count));
+        const value = Object.assign({}, JSON.parse(ref.members.texts[0]),
+          { organisation: letter.repeat(count) });
+        return [orNull(() => C.membersText(value)) !== null, C.readMembers(byHand) !== null,
+          C.membersCode(byHand) !== ''];
+      }),
       standing: ref.members.standing_cases.map(([members, key, day]) =>
         C.signerStanding(members, C.keyId(key), day)),
       checks: ref.checks.cases.map(([text, members]) => {
@@ -1410,6 +1424,7 @@ await withPage(async (page, base, consoleErrors) => {
       signing.verify[i] === ref, JSON.stringify(R.signing.verify.cases[i]).slice(0, 120));
   });
   for (const [mine, theirs, what] of [
+    [signing.are, R.signing.keys.are, 'whether it is a key'],
     [signing.ids, R.signing.keys.ids, 'a key\'s identifier'],
     [signing.codes, R.signing.keys.codes, 'a key\'s code'],
     [signing.written, R.signing.statements.written, 'a statement, written or refused'],
@@ -1417,6 +1432,9 @@ await withPage(async (page, base, consoleErrors) => {
     [signing.padded, R.signing.statements.padded_read, 'the longest text read'],
     [signing.members, R.signing.members.written, 'a members\' file, written or refused'],
     [signing.memberCodes, R.signing.members.codes, 'a members\' file\'s code'],
+    [signing.membersRead, R.signing.members.read, 'a members\' file\'s text, read or refused'],
+    [signing.textCodes, R.signing.members.text_codes, 'the code of a members\' file, read or not'],
+    [signing.paddedMembers, R.signing.members.padded_read, 'the longest members\' file'],
     [signing.standing, R.signing.members.standing, 'where a signer stands'],
     [signing.signedRead, R.signing.checks.read, 'a signed statement\'s file, read or refused'],
   ]) {

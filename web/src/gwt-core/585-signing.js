@@ -10,10 +10,12 @@
    * signature shows and what it does not; the rules here are its own, rule
    * for rule, and the parity suite holds the two to each other.
    *
-   * Making a signature is the app's work, with Web Crypto, which answers
-   * only asynchronously and only in a secure context. Checking one is
-   * written out here, synchronously, so that it works wherever the engine
-   * does: from a laptop's disk, on a LAN address, in a worker, under Node.
+   * Nothing signs yet: this is the first of the step's three stages, the
+   * text and the check. Making a signature is to be the app's work, with Web
+   * Crypto, which answers only asynchronously and only in a secure context.
+   * Checking one is written out here, synchronously, so that it works
+   * wherever the engine does: from a laptop's disk, on a LAN address, in a
+   * worker, under Node.
    * It is verification only, of public values, so it need not run in
    * constant time. */
 
@@ -23,9 +25,21 @@
   /* the largest whole number a statement holds: above it the two engines'
    * readers stop agreeing (a number here stops being exact at 2**53) */
   var SIGNING_MAX_NUMBER = 999999999;
-  /* the longest text read, in bytes */
+  /* the longest file read or written, in bytes, and the longest text of a
+   * statement: one that long makes a signed file still under the first
+   * (signing.py MAX_STATEMENT_BYTES has the sum) */
   var SIGNING_MAX_BYTES = 200000;
+  var SIGNING_MAX_STATEMENT_BYTES = 100000;
   var SIGNING_NAME = /^[a-z][a-z0-9_]{0,39}$/;
+  /* the signer's clock: a day and a time of day */
+  var SIGNING_MOMENT = /^[0-9]{4}-[0-9]{2}-[0-9]{2} (?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+  /* what ends a line or turns its letters round (signing.py _BREAKS): a name
+   * the check quotes in a sentence has none of them */
+  /* (the list apart from the pattern, as the manifest's own list of what
+   * cannot be written is) */
+  var SIGNING_BREAKS_CLASS =
+    '\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069';
+  var SIGNING_BREAKS = new RegExp('[' + SIGNING_BREAKS_CLASS + ']');
   var SIGNING_KEY = /^04[0-9a-f]{128}$/;
   var SIGNING_SIGNATURE = /^[0-9a-f]{128}$/;
   var SIGNING_KEY_ID = /^[0-9a-f]{64}$/;
@@ -98,6 +112,8 @@
    * adding two costs no division; null is the point at infinity. */
   /** @param {*} point @param {Rec} c */
   function p256Double(point, c) {
+    /* a point with a y of nought doubles to nothing. This curve has none,
+     * so a key never brings one here; the line is the rule all the same */
     if (!point || point[1] === c.zero) return null;
     var X = point[0], Y = point[1], Z = point[2];
     var YY = bigMod(Y * Y, c.p), S = bigMod(c.four * X * YY, c.p), ZZ = bigMod(Z * Z, c.p);
@@ -132,6 +148,39 @@
     return total;
   }
 
+  /** The point of the curve a public key is, as [x, y, 1], or null for
+   * anything that is not one (signing.py _point): 130 hexadecimal digits
+   * (04, x, y), each of x and y a number of the field, the two satisfying
+   * the curve's equation.
+   * @param {*} key
+   * @param {Rec} c the curve
+   * @returns {Array<*>|null} */
+  function p256Point(key, c) {
+    if (typeof key !== 'string' || !SIGNING_KEY.test(key)) return null;
+    var big = BigInt;
+    var x = big('0x' + key.slice(2, 66)), y = big('0x' + key.slice(66));
+    /* A number past the field is refused, not reduced: reduced, one point
+     * would have more than one spelling, and so more than one identifier.
+     * A point that is not on the curve is not a key: without this check a
+     * made-up point can be chosen to pass for any message. */
+    if (x >= c.p || y >= c.p ||
+        bigMod(y * y - (x * x * x - c.three * x + c.b), c.p) !== c.zero) return null;
+    return [x, y, c.one];
+  }
+
+  /** Whether this is a public key: a point of the curve, written as 130
+   * hexadecimal digits (04, x, y). The same rule wherever a key is taken
+   * (signing.py is_key). In a browser with no whole numbers long enough it
+   * can only go by the digits, and says yes to any 130 that begin 04: such
+   * a browser checks no signature either, and says so.
+   * @param {*} key
+   * @returns {boolean} */
+  function isKey(key) {
+    var c = p256Curve();
+    if (!c) return typeof key === 'string' && SIGNING_KEY.test(key);
+    return p256Point(key, c) !== null;
+  }
+
   /** Whether a signature (128 hexadecimal digits, r || s) is the ECDSA
    * P-256 / SHA-256 signature of a message under a public key (130
    * hexadecimal digits: 04, x, y). False for anything that is not a key on
@@ -144,24 +193,25 @@
   function verifyP256(key, message, signature) {
     var c = p256Curve();
     if (!c) return null;
-    if (typeof key !== 'string' || !SIGNING_KEY.test(key) || typeof signature !== 'string' ||
-        !SIGNING_SIGNATURE.test(signature) ||
+    var point = p256Point(key, c);
+    if (!point || typeof signature !== 'string' || !SIGNING_SIGNATURE.test(signature) ||
         !(typeof message === 'string' || ArrayBuffer.isView(message))) return false;
     var big = BigInt;
-    var x = big('0x' + key.slice(2, 66)), y = big('0x' + key.slice(66));
-    /* a point that is not on the curve is not a key: without this check a
-     * made-up point can be chosen to pass for any message */
-    if (x >= c.p || y >= c.p ||
-        bigMod(y * y - (x * x * x - c.three * x + c.b), c.p) !== c.zero) return false;
     var r = big('0x' + signature.slice(0, 64)), s = big('0x' + signature.slice(64));
+    /* The standard's first step. For s past the order it is needed: that is
+     * the same number to the arithmetic. The rest is only tidy here: no r
+     * out of range can equal an x reduced below, and an s of nought has an
+     * inverse of nought and comes to no point. */
     if (r < c.one || r >= c.n || s < c.one || s >= c.n) return false;
     var digest = big('0x' + sha256Hex(message));
     var w = bigInverse(s, c.n);
-    var point = p256Add(p256Times(bigMod(digest * w, c.n), [c.gx, c.gy, c.one], c),
-      p256Times(bigMod(r * w, c.n), [x, y, c.one], c), c);
-    if (!point || point[2] === c.zero) return false;
-    var inverse = bigInverse(point[2], c.p);
-    return bigMod(bigMod(point[0] * inverse * inverse, c.p), c.n) === r;
+    var total = p256Add(p256Times(bigMod(digest * w, c.n), [c.gx, c.gy, c.one], c),
+      p256Times(bigMod(r * w, c.n), point, c), c);
+    if (!total || total[2] === c.zero) return false;
+    var inverse = bigInverse(total[2], c.p);
+    /* r is the x of a point taken modulo the order of the group, which is a
+     * little less than the field: so is the x compared with it */
+    return bigMod(bigMod(total[0] * inverse * inverse, c.p), c.n) === r;
   }
 
   /** @param {string} hex @returns {Uint8Array} */
@@ -176,18 +226,21 @@
    * @param {*} key
    * @returns {string} */
   function keyId(key) {
-    if (typeof key !== 'string' || !SIGNING_KEY.test(key)) return '';
-    return sha256Hex(hexBytes(key));
+    return isKey(key) ? sha256Hex(hexBytes(key)) : '';
+  }
+
+  /** @param {string} digits @returns {string} */
+  function signingGrouped(digits) {
+    return (digits.toUpperCase().match(/.{1,4}/g) || []).join('-');
   }
 
   /** A key's identifier as people read it out: its first 80 bits, in five
-   * groups of four (signing.py key_code).
+   * groups of four (signing.py key_code, which says what a code withstands).
    * @param {*} identifier
    * @returns {string} */
   function keyCode(identifier) {
     if (typeof identifier !== 'string' || !SIGNING_KEY_ID.test(identifier)) return '';
-    var head = identifier.slice(0, 20).toUpperCase();
-    return [0, 4, 8, 12, 16].map(function (i) { return head.slice(i, i + 4); }).join('-');
+    return signingGrouped(identifier.slice(0, 20));
   }
 
   /* ---- the text of a statement ----------------------------------------- */
@@ -197,33 +250,92 @@
     return typeof value === 'string' && manifestText(value) === value;
   }
 
+  /** A clean text with nothing in it that ends a line or turns it round.
+   * @param {*} value */
+  function signingOneLine(value) {
+    return signingText(value) && !SIGNING_BREAKS.test(value);
+  }
+
   /** @param {*} value */
   function signingWhole(value) {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 &&
       value <= SIGNING_MAX_NUMBER;
   }
 
-  /** The value if it is a statement as the toolkit writes one, else null
-   * (signing.py clean_statement): named values, `says` first and not blank,
-   * each a clean text, a whole number in range, a list of clean texts, or
-   * named clean texts.
+  /** The signer's clock as a statement gives it: YYYY-MM-DD HH:MM, of a day
+   * there is.
+   * @param {*} value */
+  function signingMoment(value) {
+    return typeof value === 'string' && SIGNING_MOMENT.test(value) &&
+      isoDay(value.slice(0, 10)) !== null;
+  }
+
+  /** Whether a value is named values and nothing more: an object made as
+   * {...} is, or as JSON.parse makes one. Not a date, a map or anything of
+   * a kind of its own, which is written otherwise than its own values say.
+   * @param {*} value */
+  function signingNamed(value) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    var kind = Object.getPrototypeOf(value);
+    return kind === Object.prototype || kind === null;
+  }
+
+  /** A statement as the toolkit writes one, else null (signing.py
+   * clean_statement): named values, `says` first and not blank, each a
+   * clean text, a whole number in range, a list of clean texts, or named
+   * clean texts; and `at`, where there is one, the signer's clock as
+   * YYYY-MM-DD HH:MM.
+   *
+   * What comes back is a copy, made of the values that were checked and of
+   * nothing else. It is the copy that is written: a list with a gap in it,
+   * a value that answers differently the second time it is asked, or a list
+   * that carries a way of its own to be written, cannot be checked as one
+   * thing and written as another.
    * @param {*} value
    * @returns {Rec|null} */
   function cleanStatement(value) {
-    if (!isPlainObject(value)) return null;
+    if (!signingNamed(value)) return null;
     var names = Object.keys(value);
-    if (!names.length || names[0] !== 'says' || !signingText(value.says) || !value.says) return null;
+    if (!names.length || names[0] !== 'says') return null;
+    /** @type {Rec} */
+    var out = {};
     for (var i = 0; i < names.length; i += 1) {
-      var item = value[names[i]];
-      if (!SIGNING_NAME.test(names[i])) return null;
-      if (signingText(item) || signingWhole(item)) continue;
-      if (Array.isArray(item) && item.every(signingText)) continue;
-      if (isPlainObject(item) && Object.keys(item).every(function (key) {
-        return SIGNING_NAME.test(key) && signingText(item[key]);
-      })) continue;
-      return null;
+      var name = names[i], item = value[name];
+      if (!SIGNING_NAME.test(name)) return null;
+      if (name === 'says') {
+        if (!signingText(item) || !item) return null;
+        out[name] = item;
+      } else if (name === 'at') {
+        /* the one value the check puts into a sentence of its own */
+        if (!signingMoment(item)) return null;
+        out[name] = item;
+      } else if (signingText(item)) {
+        out[name] = item;
+      } else if (signingWhole(item)) {
+        out[name] = item + 0;          /* minus nought is written as nought, and is nought */
+      } else if (Array.isArray(item)) {
+        var list = [];
+        for (var j = 0; j < item.length; j += 1) {
+          var entry = item[j];
+          if (!signingText(entry)) return null;
+          list.push(entry);
+        }
+        out[name] = list;
+      } else if (signingNamed(item)) {
+        var keys = Object.keys(item);
+        /** @type {Rec} */
+        var named = {};
+        for (var k = 0; k < keys.length; k += 1) {
+          var told = item[keys[k]];
+          if (!SIGNING_NAME.test(keys[k]) || !signingText(told)) return null;
+          named[keys[k]] = told;
+        }
+        out[name] = named;
+      } else {
+        return null;
+      }
     }
-    return value;
+    return out;
   }
 
   /** @param {*} value @returns {string} */
@@ -231,25 +343,44 @@
     return JSON.stringify(value, null, 2) + '\n';
   }
 
+  /** @param {string} text @param {number} most */
+  function signingWithin(text, most) {
+    /* a text has at most three bytes to each of its units, so most are
+     * known to be within without being counted */
+    return text.length * 3 <= most || utf8Encode(text).length <= most;
+  }
+
   /** The text of a statement: what is signed, byte for byte, in both
-   * engines. Throws for anything that is not a statement, since a text
-   * that cannot be read back must not be signed.
+   * engines. Throws for anything that is not a statement, or is one too
+   * long to be read back, since a text that cannot be read back must not be
+   * signed.
    * @param {*} statement
    * @returns {string} */
   function statementText(statement) {
-    if (cleanStatement(statement) === null) {
-      throw new Error('signing: this is not a statement the toolkit writes');
+    return signingWritten(signingStatement(statement));
+  }
+
+  /** The checked copy of a statement that can be written and read back, or
+   * an error for anything else.
+   * @param {*} statement
+   * @returns {Rec} */
+  function signingStatement(statement) {
+    var clean = cleanStatement(statement);
+    if (clean === null) throw new Error('signing: this is not a statement the toolkit writes');
+    if (!signingWithin(signingWritten(clean), SIGNING_MAX_STATEMENT_BYTES)) {
+      throw new Error('signing: this statement is too long to be read back');
     }
-    return signingWritten(statement);
+    return clean;
   }
 
   /** What a JSON text holds, or undefined for anything the toolkit would
    * not have written: not text, too long, not JSON.
-   * @param {*} text */
-  function signingLoaded(text) {
+   * @param {*} text
+   * @param {number} [most] */
+  function signingLoaded(text, most) {
     if (typeof text !== 'string') return undefined;
     try {
-      if (utf8Encode(text).length > SIGNING_MAX_BYTES) return undefined;
+      if (!signingWithin(text, most || SIGNING_MAX_BYTES)) return undefined;
       return JSON.parse(text);
     } catch (err) {
       return undefined;
@@ -261,7 +392,7 @@
    * @param {*} text
    * @returns {Rec|null} */
   function readStatement(text) {
-    var statement = cleanStatement(signingLoaded(text));
+    var statement = cleanStatement(signingLoaded(text, SIGNING_MAX_STATEMENT_BYTES));
     return statement !== null && signingWritten(statement) === text ? statement : null;
   }
 
@@ -269,23 +400,24 @@
 
   /** The file a signed statement is kept in: what it is, the statement, the
    * public key and the signature. Throws for a statement, key or signature
-   * that is not one.
+   * that is not one. Writing says nothing of whether the signature holds.
    * @param {*} statement
    * @param {*} key
    * @param {*} signature
    * @returns {string} */
   function signedText(statement, key, signature) {
-    if (cleanStatement(statement) === null) {
-      throw new Error('signing: this is not a statement the toolkit writes');
-    }
-    if (typeof key !== 'string' || !SIGNING_KEY.test(key)) {
-      throw new Error('signing: this is not a public key');
-    }
+    var clean = signingStatement(statement);
+    if (!isKey(key)) throw new Error('signing: this is not a public key');
     if (typeof signature !== 'string' || !SIGNING_SIGNATURE.test(signature)) {
       throw new Error('signing: this is not a signature');
     }
-    return signingWritten({ format: SIGNED_FORMAT, version: SIGNING_VERSION,
-      statement: statement, key: key, signature: signature });
+    var text = signingWritten({ format: SIGNED_FORMAT, version: SIGNING_VERSION,
+      statement: clean, key: key, signature: signature });
+    /* not reached: see signing.py MAX_STATEMENT_BYTES */
+    if (!signingWithin(text, SIGNING_MAX_BYTES)) {
+      throw new Error('signing: this file is too long to be read back');
+    }
+    return text;
   }
 
   /** What a signed statement's file holds ({statement, key, signature}), or
@@ -295,7 +427,9 @@
    * @returns {Rec|null} */
   function readSigned(text) {
     var held = signingLoaded(text);
-    if (!isPlainObject(held) || Object.keys(held).join(',') !== SIGNED_KEYS) return null;
+    if (!signingNamed(held) || Object.keys(held).join(',') !== SIGNED_KEYS) return null;
+    /* the version is the whole number 1 as it is written: "1.0" is 1 here
+     * too, and is refused below, where the text is written again */
     if (held.format !== SIGNED_FORMAT || held.version !== SIGNING_VERSION) return null;
     var again;
     try {
@@ -304,7 +438,8 @@
       return null;
     }
     if (again !== text) return null;
-    return { statement: held.statement, key: held.key, signature: held.signature };
+    return { statement: cleanStatement(held.statement), key: held.key,
+      signature: held.signature };
   }
 
   /* ---- the organisation's members -------------------------------------- */
@@ -315,40 +450,57 @@
       isoDay(value) !== null);
   }
 
-  /** @param {*} value @returns {Rec|null} */
+  /** A members' file as the toolkit writes one, else null (signing.py
+   * _clean_members). What comes back is a copy made of the values that were
+   * checked, as cleanStatement's is and for its reason.
+   * @param {*} value @returns {Rec|null} */
   function cleanMembers(value) {
-    if (!isPlainObject(value) || Object.keys(value).join(',') !== MEMBERS_KEYS) return null;
-    if (value.format !== MEMBERS_FORMAT || value.version !== SIGNING_VERSION) return null;
-    /* a list with no organisation's name on it is nobody's list */
-    if (!signingText(value.organisation) || !value.organisation) return null;
-    if (value.issued_on === '' || !dayOrBlank(value.issued_on)) return null;
-    if (!Array.isArray(value.members)) return null;
+    if (!signingNamed(value) || Object.keys(value).join(',') !== MEMBERS_KEYS) return null;
+    var version = value.version, organisation = value.organisation, issued = value.issued_on;
+    var listed = value.members;
+    if (value.format !== MEMBERS_FORMAT || version !== SIGNING_VERSION) return null;
+    /* a list with no organisation's name on it is nobody's list; and the
+     * name, like a member's and a role, is one line, since the check quotes it */
+    if (!signingOneLine(organisation) || !organisation) return null;
+    if (issued === '' || !dayOrBlank(issued)) return null;
+    if (!Array.isArray(listed)) return null;
     /** @type {Record<string, boolean>} */
     var seen = {};
-    for (var i = 0; i < value.members.length; i += 1) {
-      var member = value.members[i];
-      if (!isPlainObject(member) || Object.keys(member).join(',') !== MEMBER_KEYS) return null;
-      if (!signingText(member.name) || !member.name || !signingText(member.role)) return null;
-      if (typeof member.key !== 'string' || !SIGNING_KEY.test(member.key)) return null;
+    var members = [];
+    for (var i = 0; i < listed.length; i += 1) {
+      var given = listed[i];
+      if (!signingNamed(given) || Object.keys(given).join(',') !== MEMBER_KEYS) return null;
+      var member = { name: given.name, role: given.role, key: given.key,
+        valid_from: given.valid_from, valid_to: given.valid_to, withdrawn: given.withdrawn };
+      if (!signingOneLine(member.name) || !member.name || !signingOneLine(member.role)) return null;
+      /* a key is a point of the curve here as it is to the check: a list
+       * cannot hold what could never have signed anything */
+      if (!isKey(member.key)) return null;
       /* a date that is not one is not read as "no date": the file is refused */
       if (!dayOrBlank(member.valid_from) || !dayOrBlank(member.valid_to) ||
           !dayOrBlank(member.withdrawn)) return null;
       /* one key, one member: listed twice, which of the two is it? */
       if (seen[member.key]) return null;
       seen[member.key] = true;
+      members.push(member);
     }
-    return value;
+    return { format: MEMBERS_FORMAT, version: SIGNING_VERSION, organisation: organisation,
+      issued_on: issued, members: members };
   }
 
   /** The text of an organisation's file of its members' keys. Throws for
-   * anything that is not one.
+   * anything that is not one, or is one too long to be read back (past six
+   * hundred members or so).
    * @param {*} members
    * @returns {string} */
   function membersText(members) {
-    if (cleanMembers(members) === null) {
-      throw new Error("signing: this is not a members' file the toolkit writes");
+    var clean = cleanMembers(members);
+    if (clean === null) throw new Error("signing: this is not a members' file the toolkit writes");
+    var text = signingWritten(clean);
+    if (!signingWithin(text, SIGNING_MAX_BYTES)) {
+      throw new Error("signing: this members' file is too long to be read back");
     }
-    return signingWritten(members);
+    return text;
   }
 
   /** What a members' file holds, or null unless the text is exactly what
@@ -361,11 +513,12 @@
   }
 
   /** The code a members' file is known by: of the SHA-256 of its text, the
-   * first 80 bits in five groups of four, to compare by voice or on paper.
+   * first 160 bits in ten groups of four, to compare on paper or by voice
+   * (signing.py members_code says why it is twice a key's).
    * @param {*} text
    * @returns {string} */
   function membersCode(text) {
-    return readMembers(text) === null ? '' : keyCode(sha256Hex(text));
+    return readMembers(text) === null ? '' : signingGrouped(sha256Hex(text).slice(0, 40));
   }
 
   /** Where a key stands in a members' file on a day (signing.py
@@ -376,10 +529,11 @@
    * @param {*} [day] the day the statement says it was signed
    * @returns {{standing: string, member: Rec|null}} */
   function signerStanding(members, identifier, day) {
-    if (cleanMembers(members) === null) return { standing: 'not_checked', member: null };
+    var clean = cleanMembers(members);
+    if (clean === null) return { standing: 'not_checked', member: null };
     var member = null;
-    for (var i = 0; i < members.members.length && !member; i += 1) {
-      if (keyId(members.members[i].key) === identifier) member = members.members[i];
+    for (var i = 0; i < clean.members.length && !member; i += 1) {
+      if (keyId(clean.members[i].key) === identifier) member = clean.members[i];
     }
     if (!member) return { standing: 'not_listed', member: null };
     if (member.withdrawn) return { standing: 'withdrawn', member: member };
@@ -395,8 +549,18 @@
 
   /* ---- checking --------------------------------------------------------- */
 
+  /** A file's text as it would be had no program that opened or sent it put
+   * a mark at its start or changed its line endings (signing.py
+   * _as_written). Only ever used to say why a file was not read.
+   * @param {*} text */
+  function signingAsWritten(text) {
+    if (typeof text !== 'string') return null;
+    return text.replace(/^\ufeff/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  }
+
   /** Check a signed statement's file, and its signer against a members'
-   * file where one is given, its text (signing.py check_signed). verdict is
+   * file where one is given, its text (signing.py check_signed, which says
+   * why no line of `lines` can be one a signer wrote). verdict is
    * not_a_statement, does_not_hold or holds; or cannot_check in a browser
    * with no way to check a signature, which the Python engine never says.
    * @param {*} text
@@ -409,6 +573,7 @@
     var signed = readSigned(text);
     if (signed === null) {
       out.lines = [phrase('signing.not_a_statement')];
+      if (readSigned(signingAsWritten(text)) !== null) out.lines.push(phrase('signing.passed_on'));
       return out;
     }
     var statement = signed.statement;
@@ -438,6 +603,7 @@
     var members = given ? readMembers(membersFile) : null;
     if (given && members === null) {
       lines.push(phrase('signing.members_unreadable'));
+      if (readMembers(signingAsWritten(membersFile)) !== null) lines.push(phrase('signing.passed_on'));
     } else if (members === null) {
       lines.push(phrase('signing.standing_not_checked'));
     } else {
@@ -463,7 +629,7 @@
 
   Object.assign(C, {
     SIGNED_FORMAT: SIGNED_FORMAT, MEMBERS_FORMAT: MEMBERS_FORMAT,
-    canCheckSignatures: canCheckSignatures, verifyP256: verifyP256, keyId: keyId,
+    canCheckSignatures: canCheckSignatures, verifyP256: verifyP256, isKey: isKey, keyId: keyId,
     keyCode: keyCode, cleanStatement: cleanStatement, statementText: statementText,
     readStatement: readStatement, signedText: signedText, readSigned: readSigned,
     membersText: membersText, readMembers: readMembers, membersCode: membersCode,
