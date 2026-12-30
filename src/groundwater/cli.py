@@ -427,52 +427,79 @@ def cmd_translation(args: argparse.Namespace) -> int:
     return 0 if all([told(code) for code in sorted(held)]) else 1
 
 
+def _shown(text: str, stream) -> str:
+    """``text`` as it can be put on ``stream`` without leaving its line:
+    what does not print (a line separator, a mark that turns the writing
+    round) and what the stream's encoding has no letter for are written as
+    escapes, never dropped and never an error."""
+    seen = "".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+                   for ch in text)
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    try:
+        return seen.encode(encoding, "backslashreplace").decode(encoding)
+    except LookupError:
+        return seen.encode("ascii", "backslashreplace").decode("ascii")
+
+
 def cmd_signature(args: argparse.Namespace) -> int:
     """Check a signed statement (PLAN.md step 8.2): whether its signature
     holds, and, with the organisation's file of its members' keys, whose key
     signed it. Works with no network and no browser.
 
     Ends with 0 where the signature holds and the key is listed in the
-    members' file given; with 2 where it holds and the signer is not placed
-    (no file, not listed, or dated outside the key's days); and with 1 where
-    it does not hold, is not a signed statement, or the key was withdrawn."""
-    from .signing import check_signed
+    members' file given; with 1 where it does not hold, the file is not a
+    signed statement, or the key was withdrawn; with 3 where it holds and
+    the signer is not placed (no members' file, one that could not be read
+    as one, a key not in it, or a statement dated outside the key's days);
+    and with 2 where the check could not be made at all, because a file
+    could not be opened or the command was not written as it is.
+    """
+    from .signing import check_signed, statement_text
 
-    def text_of(path: str) -> str | None:
+    def text_of(path: str):
+        """A file's text, byte for byte: False where it cannot be opened,
+        None where it is not text at all. Line endings are left as they
+        are, since a file whose endings were changed is not the file the
+        toolkit wrote, here as in the browser app."""
         try:
-            return Path(path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
-            print(f"{path}: cannot be read ({error.__class__.__name__})", file=sys.stderr)
+            raw = Path(path).read_bytes()
+        except OSError as error:
+            print(_shown(f"{path}: cannot be opened ({error.__class__.__name__})", sys.stderr),
+                  file=sys.stderr)
+            return False
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
             return None
 
     signed = text_of(args.file)
-    if signed is None:
-        return 1
+    if signed is False:
+        return 2
     members = None
     if args.members:
         members = text_of(args.members)
+        if members is False:
+            return 2
         if members is None:
-            return 1
+            members = ""             # given, and not a members' file
     checked = check_signed(signed, members)
     for line in checked["lines"]:
-        print(line)
+        print(_shown(line, sys.stdout))
     statement = checked["statement"]
     if checked["verdict"] == "holds" and statement:
-        # what was signed, as it stands in the text: the check is of this,
-        # and of nothing a document may say of it elsewhere
+        # What was signed, as the text that was signed: every value on its
+        # own line between quotation marks, a line break in one written as
+        # \n, and all of it set in from the margin. Nothing a signer wrote
+        # can be taken for a line of the check above.
         print()
-        for name, value in statement.items():
-            if isinstance(value, dict):
-                print(f"{name}:")
-                for key, item in value.items():
-                    print(f"  {key}: {item}")
-            elif isinstance(value, list):
-                print(f"{name}: {', '.join(value) if value else '(none)'}")
-            else:
-                print(f"{name}: {value}")
+        print("What was signed:")
+        # (split at the line feeds the writer put there and at nothing else:
+        # splitlines would also break at a separator inside a value)
+        for line in statement_text(statement).rstrip("\n").split("\n"):
+            print(_shown("    " + line, sys.stdout))
     if checked["verdict"] != "holds" or checked["standing"] == "withdrawn":
         return 1
-    return 0 if checked["standing"] == "listed" else 2
+    return 0 if checked["standing"] == "listed" else 3
 
 
 def build_parser() -> argparse.ArgumentParser:

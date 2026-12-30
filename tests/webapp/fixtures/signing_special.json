@@ -1,0 +1,107 @@
+{
+ "about": "Signatures and keys built to reach the lines of the signature check that no ordinary signature reaches. Written by tests/webapp/make_signing_cases.py, which says how each was made; nothing in it is random.",
+ "cases": [
+  {
+   "name": "not_on_the_curve",
+   "why": "The key (1, 0) is not a point of the curve. Were that not checked, this signature would pass for it, and one like it for any message.",
+   "key": "0400000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+   "message": "sample",
+   "signature": "582500168fa719297dd58f4604fd7ca6b53f055bf5be6a15b3d635dc284749fe329a86648979172aa59fb5544a360b57d127c6767216cd42e2c071176d9ecf2d",
+   "holds": false
+  },
+  {
+   "name": "x_past_the_order",
+   "why": "The point the check comes to has an x between the order of the group and the size of the field. r is that x less the order, and holds only if the x is reduced before the two are compared.",
+   "key": "0476ec124d61609ca4669249e9179597469924bc9c407398f0b61927f80ac2408f58e9acc379d03125b0e2b1aeed3b5c41411320181b0797d5493febf74e5a78b6",
+   "message": "sample",
+   "signature": "000000000000000000000000000000000000000000000000000000000000000343719cc65689c060da0f743b369f3eb12df8635280351547c9edeabb88945c01",
+   "holds": true
+  },
+  {
+   "name": "x_past_the_order_unreduced",
+   "why": "The same, with the x itself for r: it is past the order, and no r is.",
+   "key": "0476ec124d61609ca4669249e9179597469924bc9c407398f0b61927f80ac2408f58e9acc379d03125b0e2b1aeed3b5c41411320181b0797d5493febf74e5a78b6",
+   "message": "sample",
+   "signature": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255443719cc65689c060da0f743b369f3eb12df8635280351547c9edeabb88945c01",
+   "holds": false
+  },
+  {
+   "name": "small_s",
+   "why": "A signature with s = 5, which holds.",
+   "key": "04fb414006620a5af602f1de98fa07fcbfb618817195b04f472dea625a586ff8fd1786e2e6abbef92451a89bf73547f052654d951033c2ac2eaaccbf2ac4f9a388",
+   "message": "sample",
+   "signature": "e4d24ddf190ce554e3e62fa95e037974ff4074fef710b3640999758ccfd8ed520000000000000000000000000000000000000000000000000000000000000005",
+   "holds": true
+  },
+  {
+   "name": "s_plus_the_order",
+   "why": "The same with the order added to s. It is the same number to the arithmetic, and is refused for being out of range: a signature has one spelling of s.",
+   "key": "04fb414006620a5af602f1de98fa07fcbfb618817195b04f472dea625a586ff8fd1786e2e6abbef92451a89bf73547f052654d951033c2ac2eaaccbf2ac4f9a388",
+   "message": "sample",
+   "signature": "e4d24ddf190ce554e3e62fa95e037974ff4074fef710b3640999758ccfd8ed52ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632556",
+   "holds": false
+  },
+  {
+   "name": "small_r",
+   "why": "A signature with a small r, which holds.",
+   "key": "047f11b8a3cfb255eeddcc3a762ad024b97c8edbdbfc11d08cbc2341348cfbb0d7422387915ec14280c4f71ae595bea58fa8ba6b30856b6169916b934a12b5685b",
+   "message": "sample",
+   "signature": "0000000000000000000000000000000000000000000000000000000000000005ac964741c92f11747a601e32c5ef2c0c20c76895d3318ffbd99270502e581b57",
+   "holds": true
+  },
+  {
+   "name": "r_plus_the_order",
+   "why": "The same with the order added to r.",
+   "key": "047f11b8a3cfb255eeddcc3a762ad024b97c8edbdbfc11d08cbc2341348cfbb0d7422387915ec14280c4f71ae595bea58fa8ba6b30856b6169916b934a12b5685b",
+   "message": "sample",
+   "signature": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632556ac964741c92f11747a601e32c5ef2c0c20c76895d3318ffbd99270502e581b57",
+   "holds": false
+  },
+  {
+   "name": "the_same_point_twice",
+   "why": "The private key is e/r, so the two points the check adds are one and the same, and the sum is a doubling. It is an ordinary signature and holds.",
+   "key": "04115682155301af35c46a57a042c0daffc0bfedcfd421b92f371eb6334d5317e342568e4292e69541f602bed80551a3da45c397f4d4165209f00bca7c43a503af",
+   "message": "sample",
+   "signature": "caaa764f42377dc97285582cede3f50a709942e68006419ab6907a5d69cce90cc450f5b680ac56fc620c6a9624e6db58b4801aa6fa9b66185a5472085fe49c9b",
+   "holds": true
+  },
+  {
+   "name": "the_sum_is_nothing",
+   "why": "The private key is -e/r, so the two points the check adds are opposite and the sum is no point at all, whatever s is. Refused, and not an error.",
+   "key": "04115682155301af35c46a57a042c0daffc0bfedcfd421b92f371eb6334d5317e3bda971bc6d196abf09fd4127faae5c25ba3c680c2be9adf60ff43583bc5afc50",
+   "message": "sample",
+   "signature": "caaa764f42377dc97285582cede3f50a709942e68006419ab6907a5d69cce90c6c5f4e915959fb2a145492319ac1009da38dfe4be6a9c747e958ae149209906d",
+   "holds": false
+  },
+  {
+   "name": "small_y",
+   "why": "Project Wycheproof's key with a small y, and its signature (test 247), which holds.",
+   "key": "04bcbb2914c79f045eaa6ecbbc612816b3be5d2d6796707d8125e9f851c18af015000000001352bb4a0fa2ea4cceb9ab63dd684ade5a1127bcf300a698a7193bc2",
+   "message": "Message",
+   "signature": "31230428405560dcb88fb5a646836aea9b23a23dd973dcbe8014c87b8b20eb070f9344d6e812ce166646747694a41b0aaf97374e19f3c5fb8bd7ae3d9bd0beff",
+   "holds": true
+  },
+  {
+   "name": "y_plus_the_field",
+   "why": "The same key with the size of the field added to y. It is the same point to the arithmetic and a different text, with a different identifier: it is not a key. (Some libraries reduce it and accept.)",
+   "key": "04bcbb2914c79f045eaa6ecbbc612816b3be5d2d6796707d8125e9f851c18af015ffffffff1352bb4b0fa2ea4cceb9ab63dd684adf5a1127bcf300a698a7193bc1",
+   "message": "Message",
+   "signature": "31230428405560dcb88fb5a646836aea9b23a23dd973dcbe8014c87b8b20eb070f9344d6e812ce166646747694a41b0aaf97374e19f3c5fb8bd7ae3d9bd0beff",
+   "holds": false
+  }
+ ],
+ "keys": [
+  {
+   "name": "small_x",
+   "why": "A point of the curve with a small x.",
+   "key": "040000000000000000000000000000000000000000000000000000000000000005459243b9aa581806fe913bce99817ade11ca503c64d9a3c533415c083248fbcc",
+   "is_key": true
+  },
+  {
+   "name": "x_plus_the_field",
+   "why": "The same with the size of the field added to x: not a key.",
+   "key": "04ffffffff00000001000000000000000000000001000000000000000000000004459243b9aa581806fe913bce99817ade11ca503c64d9a3c533415c083248fbcc",
+   "is_key": false
+  }
+ ]
+}

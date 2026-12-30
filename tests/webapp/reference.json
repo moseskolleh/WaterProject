@@ -353215,6 +353215,61 @@
      12,
      "sample",
      34
+    ],
+    [
+     "0400000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+     "sample",
+     "582500168fa719297dd58f4604fd7ca6b53f055bf5be6a15b3d635dc284749fe329a86648979172aa59fb5544a360b57d127c6767216cd42e2c071176d9ecf2d"
+    ],
+    [
+     "0476ec124d61609ca4669249e9179597469924bc9c407398f0b61927f80ac2408f58e9acc379d03125b0e2b1aeed3b5c41411320181b0797d5493febf74e5a78b6",
+     "sample",
+     "000000000000000000000000000000000000000000000000000000000000000343719cc65689c060da0f743b369f3eb12df8635280351547c9edeabb88945c01"
+    ],
+    [
+     "0476ec124d61609ca4669249e9179597469924bc9c407398f0b61927f80ac2408f58e9acc379d03125b0e2b1aeed3b5c41411320181b0797d5493febf74e5a78b6",
+     "sample",
+     "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255443719cc65689c060da0f743b369f3eb12df8635280351547c9edeabb88945c01"
+    ],
+    [
+     "04fb414006620a5af602f1de98fa07fcbfb618817195b04f472dea625a586ff8fd1786e2e6abbef92451a89bf73547f052654d951033c2ac2eaaccbf2ac4f9a388",
+     "sample",
+     "e4d24ddf190ce554e3e62fa95e037974ff4074fef710b3640999758ccfd8ed520000000000000000000000000000000000000000000000000000000000000005"
+    ],
+    [
+     "04fb414006620a5af602f1de98fa07fcbfb618817195b04f472dea625a586ff8fd1786e2e6abbef92451a89bf73547f052654d951033c2ac2eaaccbf2ac4f9a388",
+     "sample",
+     "e4d24ddf190ce554e3e62fa95e037974ff4074fef710b3640999758ccfd8ed52ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632556"
+    ],
+    [
+     "047f11b8a3cfb255eeddcc3a762ad024b97c8edbdbfc11d08cbc2341348cfbb0d7422387915ec14280c4f71ae595bea58fa8ba6b30856b6169916b934a12b5685b",
+     "sample",
+     "0000000000000000000000000000000000000000000000000000000000000005ac964741c92f11747a601e32c5ef2c0c20c76895d3318ffbd99270502e581b57"
+    ],
+    [
+     "047f11b8a3cfb255eeddcc3a762ad024b97c8edbdbfc11d08cbc2341348cfbb0d7422387915ec14280c4f71ae595bea58fa8ba6b30856b6169916b934a12b5685b",
+     "sample",
+     "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632556ac964741c92f11747a601e32c5ef2c0c20c76895d3318ffbd99270502e581b57"
+    ],
+    [
+     "04115682155301af35c46a57a042c0daffc0bfedcfd421b92f371eb6334d5317e342568e4292e69541f602bed80551a3da45c397f4d4165209f00bca7c43a503af",
+     "sample",
+     "caaa764f42377dc97285582cede3f50a709942e68006419ab6907a5d69cce90cc450f5b680ac56fc620c6a9624e6db58b4801aa6fa9b66185a5472085fe49c9b"
+    ],
+    [
+     "04115682155301af35c46a57a042c0daffc0bfedcfd421b92f371eb6334d5317e3bda971bc6d196abf09fd4127faae5c25ba3c680c2be9adf60ff43583bc5afc50",
+     "sample",
+     "caaa764f42377dc97285582cede3f50a709942e68006419ab6907a5d69cce90c6c5f4e915959fb2a145492319ac1009da38dfe4be6a9c747e958ae149209906d"
+    ],
+    [
+     "04bcbb2914c79f045eaa6ecbbc612816b3be5d2d6796707d8125e9f851c18af015000000001352bb4a0fa2ea4cceb9ab63dd684ade5a1127bcf300a698a7193bc2",
+     "Message",
+     "31230428405560dcb88fb5a646836aea9b23a23dd973dcbe8014c87b8b20eb070f9344d6e812ce166646747694a41b0aaf97374e19f3c5fb8bd7ae3d9bd0beff"
+    ],
+    [
+     "04bcbb2914c79f045eaa6ecbbc612816b3be5d2d6796707d8125e9f851c18af015ffffffff1352bb4b0fa2ea4cceb9ab63dd684adf5a1127bcf300a698a7193bc1",
+     "Message",
+     "31230428405560dcb88fb5a646836aea9b23a23dd973dcbe8014c87b8b20eb070f9344d6e812ce166646747694a41b0aaf97374e19f3c5fb8bd7ae3d9bd0beff"
     ]
    ],
    "results": [
@@ -353244,6 +353299,17 @@
     false,
     false,
     false,
+    false,
+    false,
+    true,
+    false,
+    true,
+    false,
+    true,
+    false,
+    true,
+    false,
+    true,
     false
    ]
   },
@@ -353254,7 +353320,41 @@
     "0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299",
     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d44622",
     "",
-    null
+    null,
+    "040000000000000000000000000000000000000000000000000000000000000005459243b9aa581806fe913bce99817ade11ca503c64d9a3c533415c083248fbcc",
+    "04ffffffff00000001000000000000000000000001000000000000000000000004459243b9aa581806fe913bce99817ade11ca503c64d9a3c533415c083248fbcc",
+    "0400000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+    "0476ec124d61609ca4669249e9179597469924bc9c407398f0b61927f80ac2408f58e9acc379d03125b0e2b1aeed3b5c41411320181b0797d5493febf74e5a78b6",
+    "0476ec124d61609ca4669249e9179597469924bc9c407398f0b61927f80ac2408f58e9acc379d03125b0e2b1aeed3b5c41411320181b0797d5493febf74e5a78b6",
+    "04fb414006620a5af602f1de98fa07fcbfb618817195b04f472dea625a586ff8fd1786e2e6abbef92451a89bf73547f052654d951033c2ac2eaaccbf2ac4f9a388",
+    "04fb414006620a5af602f1de98fa07fcbfb618817195b04f472dea625a586ff8fd1786e2e6abbef92451a89bf73547f052654d951033c2ac2eaaccbf2ac4f9a388",
+    "047f11b8a3cfb255eeddcc3a762ad024b97c8edbdbfc11d08cbc2341348cfbb0d7422387915ec14280c4f71ae595bea58fa8ba6b30856b6169916b934a12b5685b",
+    "047f11b8a3cfb255eeddcc3a762ad024b97c8edbdbfc11d08cbc2341348cfbb0d7422387915ec14280c4f71ae595bea58fa8ba6b30856b6169916b934a12b5685b",
+    "04115682155301af35c46a57a042c0daffc0bfedcfd421b92f371eb6334d5317e342568e4292e69541f602bed80551a3da45c397f4d4165209f00bca7c43a503af",
+    "04115682155301af35c46a57a042c0daffc0bfedcfd421b92f371eb6334d5317e3bda971bc6d196abf09fd4127faae5c25ba3c680c2be9adf60ff43583bc5afc50",
+    "04bcbb2914c79f045eaa6ecbbc612816b3be5d2d6796707d8125e9f851c18af015000000001352bb4a0fa2ea4cceb9ab63dd684ade5a1127bcf300a698a7193bc2",
+    "04bcbb2914c79f045eaa6ecbbc612816b3be5d2d6796707d8125e9f851c18af015ffffffff1352bb4b0fa2ea4cceb9ab63dd684adf5a1127bcf300a698a7193bc1"
+   ],
+   "are": [
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false
    ],
    "ids": [
     "b18b86ce1389e46de87aa4a5131ce83c1160fa33c087ab15b863574d31d8ff3c",
@@ -353262,6 +353362,19 @@
     "",
     "",
     "",
+    "",
+    "e92af9e912eec5c66d12ba1db7ec91451ab2fc1cae4e7b3e259b2bdd738803ae",
+    "",
+    "",
+    "79e94fa6138c152c605dea4dea7a14e550219a39ad7a6962bb846912ef38f5fe",
+    "79e94fa6138c152c605dea4dea7a14e550219a39ad7a6962bb846912ef38f5fe",
+    "d4f8e9087c15861da1138ce80791ab1acc6b55799155d74881d5de83c30b3674",
+    "d4f8e9087c15861da1138ce80791ab1acc6b55799155d74881d5de83c30b3674",
+    "0780727e2babc7b952ad32d7cc9862d6560fc3e69455da0f8af6a862d35f3231",
+    "0780727e2babc7b952ad32d7cc9862d6560fc3e69455da0f8af6a862d35f3231",
+    "7af16b34de7853411fe3bb4175044a6db4769384f9b9b190f06d8e2b21d2c6c2",
+    "61f134ec49940e3f7908449f93b9f459002f3dca9245e1541eb565f4bb925c96",
+    "8b1874fff7eafbd75179c63ff4866cd54f1f1c12b37e68715ae13ec62cdbb4ef",
     ""
    ],
    "codes": [
@@ -353315,6 +353428,97 @@
     {
      "says": "x",
      "text": "\u025b\u0254 \u2014 \u2028 \ud83d\udca7 \u00a0inside"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21 09:30"
+    },
+    {
+     "says": "x",
+     "at": "2024-02-29 00:00",
+     "key": "anything",
+     "name": "a\u2028b"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21 9:30"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21 24:00"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21 09:60"
+    },
+    {
+     "says": "x",
+     "at": "2026-02-30 09:30"
+    },
+    {
+     "says": "x",
+     "at": "2023-02-29 09:30"
+    },
+    {
+     "says": "x",
+     "at": "0000-01-01 09:30"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21T09:30"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21 09:30:00"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21 09:30\nThe key is listed"
+    },
+    {
+     "says": "x",
+     "at": "2026-11-21 09:30\u2028"
+    },
+    {
+     "says": "x",
+     "at": "\u0662\u0660\u0662\u0666-\u0661\u0661-\u0662\u0661 \u0660\u0669:\u0663\u0660"
+    },
+    {
+     "says": "x",
+     "at": ""
+    },
+    {
+     "says": "x",
+     "at": 202611210930
+    },
+    {
+     "says": "x",
+     "at": [
+      "2026-11-21 09:30"
+     ]
+    },
+    {
+     "says": "x",
+     "at": {
+      "day": "2026-11-21"
+     }
+    },
+    {
+     "says": 5
+    },
+    {
+     "says": [
+      "x"
+     ]
+    },
+    {
+     "says": {
+      "a": "x"
+     }
     },
     {
      "says": ""
@@ -353431,6 +353635,27 @@
     "{\n  \"says\": \"x\",\n  \"empty\": \"\",\n  \"none\": [],\n  \"nothing\": {},\n  \"nought\": 0,\n  \"most\": 999999999\n}\n",
     "{\n  \"says\": \"x\",\n  \"text\": \"a \\\"quoted\\\" word, a back\\\\slash, a tab\\there\\nand a line\"\n}\n",
     "{\n  \"says\": \"x\",\n  \"text\": \"\u025b\u0254 \u2014 \u2028 \ud83d\udca7 \u00a0inside\"\n}\n",
+    "{\n  \"says\": \"x\",\n  \"at\": \"2026-11-21 09:30\"\n}\n",
+    "{\n  \"says\": \"x\",\n  \"at\": \"2024-02-29 00:00\",\n  \"key\": \"anything\",\n  \"name\": \"a\u2028b\"\n}\n",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
     null,
     null,
     null,
@@ -353494,6 +353719,9 @@
     "{\n  \"says\": \"x\",\n  \"constructor\": 3\n}\n",
     "{\n  \"says\": \"x\",\n  \"1\": 3\n}\n",
     "{\n  \"says\": \"x\",\n  \"\": 3\n}\n",
+    "{\n  \"says\": \"x\",\n  \"at\": \"2026-11-21\"\n}\n",
+    "{\n  \"says\": \"x\",\n  \"at\": \"2026-11-21 09:30\\nlisted\"\n}\n",
+    "{\n  \"says\": \"x\",\n  \"at\": 3\n}\n",
     "[\n  \"says\"\n]\n",
     "\"says\"\n",
     "3\n",
@@ -353563,19 +353791,126 @@
     null,
     null,
     null,
+    null,
+    null,
+    null,
     null
    ],
    "padded": [
-    1000,
-    199900,
-    200000,
-    400000
+    [
+     "a",
+     1000
+    ],
+    [
+     "a",
+     99969
+    ],
+    [
+     "a",
+     99970
+    ],
+    [
+     "a",
+     150000
+    ],
+    [
+     "a",
+     400000
+    ],
+    [
+     "\u025b",
+     33000
+    ],
+    [
+     "\u025b",
+     49984
+    ],
+    [
+     "\u025b",
+     49985
+    ],
+    [
+     "\u025b",
+     99000
+    ],
+    [
+     "\ud83d\udca7",
+     24992
+    ],
+    [
+     "\ud83d\udca7",
+     24993
+    ],
+    [
+     "\u20ac",
+     33323
+    ],
+    [
+     "\u20ac",
+     33324
+    ],
+    [
+     "\u20ac",
+     45000
+    ]
    ],
    "padded_read": [
-    true,
-    true,
-    false,
-    false
+    [
+     true,
+     true
+    ],
+    [
+     true,
+     true
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     true,
+     true
+    ],
+    [
+     true,
+     true
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     true,
+     true
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     true,
+     true
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     false
+    ]
    ]
   },
   "members": {
@@ -353663,6 +353998,438 @@
      "format": "groundwater-toolkit members' keys",
      "version": 1,
      "organisation": "Example \u2014 Water (Z\u025bdo)",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample \u200f(\u0628)",
+       "role": "a  role, with two spaces",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example\nThe key is listed",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example\u2028Water",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example\nlisted",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A.\tExample",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A.\rExample",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A.\u0085Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A.\u007fExample",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A.\u2029Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A\u2066B\u2069",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "\u202egnikcehc",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydro\ngeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462298",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0400000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "04ffffffff00000001000000000000000000000000ffffffffffffffffffffffff7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1.5,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": [
+      {
+       "name": "A. Example",
+       "role": "hydrogeologist",
+       "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31",
+       "withdrawn": ""
+      },
+      {
+       "name": "B. Sample",
+       "role": "",
+       "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+       "valid_from": "",
+       "valid_to": "",
+       "withdrawn": ""
+      }
+     ]
+    },
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": "1",
+     "organisation": "Example Water Programme",
      "issued_on": "2026-11-21",
      "members": [
       {
@@ -354334,6 +355101,24 @@
     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    }\n  ]\n}\n",
     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n",
     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example \u2014 Water (Z\u025bdo)\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample \u200f(\u0628)\",\n      \"role\": \"a  role, with two spaces\",\n      \"key\": \"046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
     null,
     null,
     null,
@@ -354366,11 +355151,29 @@
     null
    ],
    "codes": [
-    "D2F4-4D38-601F-8BDA-6AF7",
-    "9892-3C90-EFAC-C74B-9D5A",
-    "3FC2-E971-FB04-07B3-3940",
-    "C07A-D04B-2BEB-5BD7-0690",
-    "D593-7EB0-5AEE-ACD0-AEB8",
+    "D2F4-4D38-601F-8BDA-6AF7-A2E4-CF01-EF24-C859-C956",
+    "9892-3C90-EFAC-C74B-9D5A-0804-AB64-EA4E-B0D2-88C4",
+    "3FC2-E971-FB04-07B3-3940-47CC-44EF-74FB-EED4-603C",
+    "C07A-D04B-2BEB-5BD7-0690-0DC4-EC08-CB41-E207-BA05",
+    "D593-7EB0-5AEE-ACD0-AEB8-0D1A-7B50-F936-0334-9B53",
+    "1819-1CA8-DF35-741E-EC65-E9F4-1B53-E55D-F0E1-99E5",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
     "",
     "",
     "",
@@ -354401,6 +355204,193 @@
     "",
     "",
     ""
+   ],
+   "texts": [
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1.0,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1e0,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1.00000000000000000001,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": -1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": true,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": \"1\",\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 01,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 2,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n\n",
+    " {\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "\ufeff{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\r\n  \"format\": \"groundwater-toolkit members' keys\",\r\n  \"version\": 1,\r\n  \"organisation\": \"Example Water Programme\",\r\n  \"issued_on\": \"2026-11-21\",\r\n  \"members\": []\r\n}\r\n",
+    "{\r  \"format\": \"groundwater-toolkit members' keys\",\r  \"version\": 1,\r  \"organisation\": \"Example Water Programme\",\r  \"issued_on\": \"2026-11-21\",\r  \"members\": []\r}\r",
+    "{\n    \"format\": \"groundwater-toolkit members' keys\",\n    \"version\": 1,\n    \"organisation\": \"Example Water Programme\",\n    \"issued_on\": \"2026-11-21\",\n    \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n  ]\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": {}\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": null\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example\\nWater Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example\\u0057ater Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": []\n}\n",
+    "{}\n",
+    "[]\n",
+    "",
+    null,
+    7
+   ],
+   "read": [
+    {
+     "format": "groundwater-toolkit members' keys",
+     "version": 1,
+     "organisation": "Example Water Programme",
+     "issued_on": "2026-11-21",
+     "members": []
+    },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "text_codes": [
+    "9892-3C90-EFAC-C74B-9D5A-0804-AB64-EA4E-B0D2-88C4",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ],
+   "padded": [
+    [
+     "a",
+     1000
+    ],
+    [
+     "a",
+     199700
+    ],
+    [
+     "a",
+     200000
+    ],
+    [
+     "\u025b",
+     66000
+    ],
+    [
+     "\u025b",
+     99800
+    ],
+    [
+     "\u025b",
+     100000
+    ],
+    [
+     "\u025b",
+     199000
+    ],
+    [
+     "\u20ac",
+     66500
+    ],
+    [
+     "\u20ac",
+     66700
+    ],
+    [
+     "\u20ac",
+     90000
+    ]
+   ],
+   "padded_read": [
+    [
+     true,
+     true,
+     true
+    ],
+    [
+     true,
+     true,
+     true
+    ],
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     true,
+     true,
+     true
+    ],
+    [
+     true,
+     true,
+     true
+    ],
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     true,
+     true,
+     true
+    ],
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     false,
+     false,
+     false
+    ]
    ],
    "standing_cases": [
     [
@@ -354694,6 +355684,118 @@
         "name": "A. Example",
         "role": "hydrogeologist",
         "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "",
+        "valid_to": "2026-12-31",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     ""
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "2026-01-01",
+        "valid_to": "",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     ""
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "",
+        "valid_to": "2026-12-31",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     "2027-01-01"
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "2026-01-01",
+        "valid_to": "",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     "2025-12-31"
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
         "valid_from": "2026-01-01",
         "valid_to": "2026-12-31",
         "withdrawn": ""
@@ -354794,6 +355896,118 @@
      },
      "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
      "2026-06-01"
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "2026-01-01",
+        "valid_to": "2026-12-31",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     "2026-6-1"
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "2026-01-01",
+        "valid_to": "2026-12-31",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     " 2026-06-01"
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "2026-01-01",
+        "valid_to": "2026-12-31",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     "2026-06-01 10:00"
+    ],
+    [
+     {
+      "format": "groundwater-toolkit members' keys",
+      "version": 1,
+      "organisation": "Example Water Programme",
+      "issued_on": "2026-11-21",
+      "members": [
+       {
+        "name": "A. Example",
+        "role": "hydrogeologist",
+        "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+        "valid_from": "2026-01-01",
+        "valid_to": "2026-12-31",
+        "withdrawn": ""
+       },
+       {
+        "name": "B. Sample",
+        "role": "",
+        "key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "valid_from": "",
+        "valid_to": "",
+        "withdrawn": ""
+       }
+      ]
+     },
+     "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+     20260601
     ],
     [
      {
@@ -354952,6 +356166,50 @@
      }
     },
     {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "",
+      "valid_to": "2026-12-31",
+      "withdrawn": ""
+     }
+    },
+    {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "2026-01-01",
+      "valid_to": "",
+      "withdrawn": ""
+     }
+    },
+    {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "",
+      "valid_to": "2026-12-31",
+      "withdrawn": ""
+     }
+    },
+    {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "2026-01-01",
+      "valid_to": "",
+      "withdrawn": ""
+     }
+    },
+    {
      "standing": "listed",
      "member": {
       "name": "B. Sample",
@@ -354993,6 +356251,50 @@
       "valid_from": "2026-01-01",
       "valid_to": "2026-12-31",
       "withdrawn": "2026-12-01"
+     }
+    },
+    {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "withdrawn": ""
+     }
+    },
+    {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "withdrawn": ""
+     }
+    },
+    {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "withdrawn": ""
+     }
+    },
+    {
+     "standing": "out_of_dates",
+     "member": {
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "key": "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "valid_from": "2026-01-01",
+      "valid_to": "2026-12-31",
+      "withdrawn": ""
      }
     },
     {
@@ -355052,6 +356354,38 @@
      7
     ],
     [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"override\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"report\": \"completion\",\n    \"requirement\": \"water_quality\",\n    \"finding\": \"No water quality result is loaded.\",\n    \"reason\": \"The laboratory result is due on Friday.\",\n    \"sheets\": [],\n    \"name\": \"C. Specimen\",\n    \"role\": \"\",\n    \"at\": \"2027-03-02 08:00\",\n    \"key\": \"3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773\"\n  },\n  \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n  \"signature\": \"bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2027-03-02\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"override\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"report\": \"completion\",\n    \"requirement\": \"water_quality\",\n    \"finding\": \"No water quality result is loaded.\",\n    \"reason\": \"The laboratory result is due on Friday.\",\n    \"sheets\": [],\n    \"name\": \"C. Specimen\",\n    \"role\": \"\",\n    \"at\": \"2027-03-02 08:00\",\n    \"key\": \"3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773\"\n  },\n  \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n  \"signature\": \"bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2027-03-01\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"override\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"report\": \"completion\",\n    \"requirement\": \"water_quality\",\n    \"finding\": \"No water quality result is loaded.\",\n    \"reason\": \"The laboratory result is due on Friday.\",\n    \"sheets\": [],\n    \"name\": \"C. Specimen\",\n    \"role\": \"\",\n    \"at\": \"2027-03-02 08:00\",\n    \"key\": \"3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773\"\n  },\n  \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n  \"signature\": \"bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2027-03-03\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"override\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"report\": \"completion\",\n    \"requirement\": \"water_quality\",\n    \"finding\": \"No water quality result is loaded.\",\n    \"reason\": \"The laboratory result is due on Friday.\",\n    \"sheets\": [],\n    \"name\": \"C. Specimen\",\n    \"role\": \"\",\n    \"at\": \"2027-03-02 08:00\",\n    \"key\": \"3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773\"\n  },\n  \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n  \"signature\": \"bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2027-03-02\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\r\n  \"format\": \"groundwater-toolkit members' keys\",\r\n  \"version\": 1,\r\n  \"organisation\": \"Example Water Programme\",\r\n  \"issued_on\": \"2026-11-21\",\r\n  \"members\": [\r\n    {\r\n      \"name\": \"A. Example\",\r\n      \"role\": \"hydrogeologist\",\r\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\r\n      \"valid_from\": \"\",\r\n      \"valid_to\": \"\",\r\n      \"withdrawn\": \"\"\r\n    },\r\n    {\r\n      \"name\": \"B. Sample\",\r\n      \"role\": \"\",\r\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\r\n      \"valid_from\": \"\",\r\n      \"valid_to\": \"\",\r\n      \"withdrawn\": \"2026-12-01\"\r\n    },\r\n    {\r\n      \"name\": \"C. Specimen\",\r\n      \"role\": \"supervisor\",\r\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\r\n      \"valid_from\": \"2026-01-01\",\r\n      \"valid_to\": \"2026-12-31\",\r\n      \"withdrawn\": \"\"\r\n    }\r\n  ]\r\n}\r\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "\ufeff{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1.0,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\\nlisted\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
      "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-02\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
      "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
     ],
@@ -355068,7 +356402,23 @@
      "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
     ],
     [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a820\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
      "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 2,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1.0,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1e0,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": true,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
      "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
     ],
     [
@@ -355096,6 +356446,38 @@
      "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
     ],
     [
+     "{\r\n  \"format\": \"groundwater-toolkit signed statement\",\r\n  \"version\": 1,\r\n  \"statement\": {\r\n    \"says\": \"sign-off\",\r\n    \"project\": \"P-7Q2M-EXAMPLE\",\r\n    \"community\": \"Example Village (Z\u025bdo)\",\r\n    \"borehole\": \"EX-01\",\r\n    \"stage\": \"costing\",\r\n    \"status\": \"overridden\",\r\n    \"value\": \"US$ 9,500\",\r\n    \"recommended\": \"US$ 10,135\",\r\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\r\n    \"figures\": {\r\n      \"price\": \"US$ 10,135\",\r\n      \"direct_cost\": \"US$ 7,238\",\r\n      \"margin\": \"20 %\",\r\n      \"depth\": \"62 m\",\r\n      \"yield\": \"0.39 m\u00b3/h\"\r\n    },\r\n    \"sheets\": [\r\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\r\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\r\n    ],\r\n    \"count\": 3,\r\n    \"name\": \"A. Example\",\r\n    \"role\": \"hydrogeologist\",\r\n    \"at\": \"2026-11-21 09:30\",\r\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\r\n  },\r\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\r\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\r\n}\r\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\r  \"format\": \"groundwater-toolkit signed statement\",\r  \"version\": 1,\r  \"statement\": {\r    \"says\": \"sign-off\",\r    \"project\": \"P-7Q2M-EXAMPLE\",\r    \"community\": \"Example Village (Z\u025bdo)\",\r    \"borehole\": \"EX-01\",\r    \"stage\": \"costing\",\r    \"status\": \"overridden\",\r    \"value\": \"US$ 9,500\",\r    \"recommended\": \"US$ 10,135\",\r    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\r    \"figures\": {\r      \"price\": \"US$ 10,135\",\r      \"direct_cost\": \"US$ 7,238\",\r      \"margin\": \"20 %\",\r      \"depth\": \"62 m\",\r      \"yield\": \"0.39 m\u00b3/h\"\r    },\r    \"sheets\": [\r      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\r      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\r    ],\r    \"count\": 3,\r    \"name\": \"A. Example\",\r    \"role\": \"hydrogeologist\",\r    \"at\": \"2026-11-21 09:30\",\r    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\r  },\r  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\r  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\r}\r",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "\ufeff{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "\ufeff{\r\n  \"format\": \"groundwater-toolkit signed statement\",\r\n  \"version\": 1,\r\n  \"statement\": {\r\n    \"says\": \"sign-off\",\r\n    \"project\": \"P-7Q2M-EXAMPLE\",\r\n    \"community\": \"Example Village (Z\u025bdo)\",\r\n    \"borehole\": \"EX-01\",\r\n    \"stage\": \"costing\",\r\n    \"status\": \"overridden\",\r\n    \"value\": \"US$ 9,500\",\r\n    \"recommended\": \"US$ 10,135\",\r\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\r\n    \"figures\": {\r\n      \"price\": \"US$ 10,135\",\r\n      \"direct_cost\": \"US$ 7,238\",\r\n      \"margin\": \"20 %\",\r\n      \"depth\": \"62 m\",\r\n      \"yield\": \"0.39 m\u00b3/h\"\r\n    },\r\n    \"sheets\": [\r\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\r\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\r\n    ],\r\n    \"count\": 3,\r\n    \"name\": \"A. Example\",\r\n    \"role\": \"hydrogeologist\",\r\n    \"at\": \"2026-11-21 09:30\",\r\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\r\n  },\r\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\r\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\r\n}\r\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\r\n  \"format\": \"groundwater-toolkit signed statement\",\r\n  \"version\": 1,\r\n  \"statement\": {\r\n    \"says\": \"sign-off\",\r\n    \"project\": \"P-7Q2M-EXAMPLE\",\r\n    \"community\": \"Example Village (Z\u025bdo)\",\r\n    \"borehole\": \"EX-02\",\r\n    \"stage\": \"costing\",\r\n    \"status\": \"overridden\",\r\n    \"value\": \"US$ 9,500\",\r\n    \"recommended\": \"US$ 10,135\",\r\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\r\n    \"figures\": {\r\n      \"price\": \"US$ 10,135\",\r\n      \"direct_cost\": \"US$ 7,238\",\r\n      \"margin\": \"20 %\",\r\n      \"depth\": \"62 m\",\r\n      \"yield\": \"0.39 m\u00b3/h\"\r\n    },\r\n    \"sheets\": [\r\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\r\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\r\n    ],\r\n    \"count\": 3,\r\n    \"name\": \"A. Example\",\r\n    \"role\": \"hydrogeologist\",\r\n    \"at\": \"2026-11-21 09:30\",\r\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\r\n  },\r\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\r\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\r\n}\r\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n\r  \"format\": \"groundwater-toolkit signed statement\",\n\r  \"version\": 1,\n\r  \"statement\": {\n\r    \"says\": \"sign-off\",\n\r    \"project\": \"P-7Q2M-EXAMPLE\",\n\r    \"community\": \"Example Village (Z\u025bdo)\",\n\r    \"borehole\": \"EX-01\",\n\r    \"stage\": \"costing\",\n\r    \"status\": \"overridden\",\n\r    \"value\": \"US$ 9,500\",\n\r    \"recommended\": \"US$ 10,135\",\n\r    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n\r    \"figures\": {\n\r      \"price\": \"US$ 10,135\",\n\r      \"direct_cost\": \"US$ 7,238\",\n\r      \"margin\": \"20 %\",\n\r      \"depth\": \"62 m\",\n\r      \"yield\": \"0.39 m\u00b3/h\"\n\r    },\n\r    \"sheets\": [\n\r      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n\r      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n\r    ],\n\r    \"count\": 3,\n\r    \"name\": \"A. Example\",\n\r    \"role\": \"hydrogeologist\",\n\r    \"at\": \"2026-11-21 09:30\",\n\r    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n\r  },\n\r  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n\r  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n\r}\n\r",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21 09:30\\nThe key is listed\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
+     "{\n  \"format\": \"groundwater-toolkit signed statement\",\n  \"version\": 1,\n  \"statement\": {\n    \"says\": \"sign-off\",\n    \"project\": \"P-7Q2M-EXAMPLE\",\n    \"community\": \"Example Village (Z\u025bdo)\",\n    \"borehole\": \"EX-01\",\n    \"stage\": \"costing\",\n    \"status\": \"overridden\",\n    \"value\": \"US$ 9,500\",\n    \"recommended\": \"US$ 10,135\",\n    \"reason\": \"The client fixed the price at tender: \\\"9,500\\\".\\nSee the letter.\",\n    \"figures\": {\n      \"price\": \"US$ 10,135\",\n      \"direct_cost\": \"US$ 7,238\",\n      \"margin\": \"20 %\",\n      \"depth\": \"62 m\",\n      \"yield\": \"0.39 m\u00b3/h\"\n    },\n    \"sheets\": [\n      \"3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718\",\n      \"9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc\"\n    ],\n    \"count\": 3,\n    \"name\": \"A. Example\",\n    \"role\": \"hydrogeologist\",\n    \"at\": \"2026-11-21\",\n    \"key\": \"3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94\"\n  },\n  \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n  \"signature\": \"cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930\"\n}\n",
+     "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
+    ],
+    [
      "",
      "{\n  \"format\": \"groundwater-toolkit members' keys\",\n  \"version\": 1,\n  \"organisation\": \"Example Water Programme\",\n  \"issued_on\": \"2026-11-21\",\n  \"members\": [\n    {\n      \"name\": \"A. Example\",\n      \"role\": \"hydrogeologist\",\n      \"key\": \"040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"\"\n    },\n    {\n      \"name\": \"B. Sample\",\n      \"role\": \"\",\n      \"key\": \"04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554\",\n      \"valid_from\": \"\",\n      \"valid_to\": \"\",\n      \"withdrawn\": \"2026-12-01\"\n    },\n    {\n      \"name\": \"C. Specimen\",\n      \"role\": \"supervisor\",\n      \"key\": \"04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5\",\n      \"valid_from\": \"2026-01-01\",\n      \"valid_to\": \"2026-12-31\",\n      \"withdrawn\": \"\"\n    }\n  ]\n}\n"
     ],
@@ -355115,17 +356497,37 @@
     "not a file",
     "an empty file",
     "a number",
+    "a key in date",
+    "a key a day short",
+    "a key not yet good",
+    "a key good from the day",
+    "a list with other line endings",
+    "a list with a mark at its start",
+    "a list of version 1.0",
+    "a list with a name of two lines",
     "one_letter",
     "misnamed",
     "signature_digit",
     "another_key",
+    "key_off_the_curve",
     "version_2",
+    "version_1_0",
+    "version_1e0",
+    "version_true",
     "format",
     "reordered",
     "extra",
     "capitals",
     "no_newline",
     "statement_only",
+    "crlf",
+    "cr",
+    "marked",
+    "marked_crlf",
+    "crlf_and_changed",
+    "lf_cr",
+    "time_with_a_line",
+    "time_a_day_only",
     "nothing",
     "not_text"
    ],
@@ -355266,11 +356668,11 @@
       "valid_to": "",
       "withdrawn": ""
      },
-     "file_code": "C683-6C9F-F4C2-92DD-5196",
+     "file_code": "C683-6C9F-F4C2-92DD-5196-B60C-F0E6-65E1-6A5D-74D1",
      "lines": [
       "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
       "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
-      "The key is listed in the members' file you gave (Example Water Programme, file code C683-6C9F-F4C2-92DD-5196) as A. Example, hydrogeologist."
+      "The key is listed in the members' file you gave (Example Water Programme, file code C683-6C9F-F4C2-92DD-5196-B60C-F0E6-65E1-6A5D-74D1) as A. Example, hydrogeologist."
      ]
     },
     {
@@ -355301,11 +356703,11 @@
       "valid_to": "",
       "withdrawn": "2026-12-01"
      },
-     "file_code": "C683-6C9F-F4C2-92DD-5196",
+     "file_code": "C683-6C9F-F4C2-92DD-5196-B60C-F0E6-65E1-6A5D-74D1",
      "lines": [
       "The signature holds. This statement was signed with the key 2978-BCA4-77F7-3AA7-7307.",
       "The time in it, 2026-11-21 10:05, is the clock of the signer's own device. It is a claim, not a proof.",
-      "The key was B. Sample's (no role given) and Example Water Programme has withdrawn it (file code C683-6C9F-F4C2-92DD-5196). A statement signed with a withdrawn key is not relied on, whatever date it gives."
+      "The members' file you gave (Example Water Programme, file code C683-6C9F-F4C2-92DD-5196-B60C-F0E6-65E1-6A5D-74D1) lists the key as B. Sample's (no role given) and as withdrawn. A statement signed with a withdrawn key is not relied on, whatever date it gives."
      ]
     },
     {
@@ -355336,11 +356738,11 @@
       "valid_to": "2026-12-31",
       "withdrawn": ""
      },
-     "file_code": "C683-6C9F-F4C2-92DD-5196",
+     "file_code": "C683-6C9F-F4C2-92DD-5196-B60C-F0E6-65E1-6A5D-74D1",
      "lines": [
       "The signature holds. This statement was signed with the key 3D02-CEB8-8DC8-31FC-DC40.",
       "The time in it, 2027-03-02 08:00, is the clock of the signer's own device. It is a claim, not a proof.",
-      "The key is C. Specimen's (supervisor) in the members' file you gave (Example Water Programme, file code C683-6C9F-F4C2-92DD-5196), but the statement is dated outside the days the key is valid for."
+      "The members' file you gave (Example Water Programme, file code C683-6C9F-F4C2-92DD-5196-B60C-F0E6-65E1-6A5D-74D1) lists the key as C. Specimen's (supervisor) for certain days only, and the statement gives no date within them."
      ]
     },
     {
@@ -355383,11 +356785,11 @@
       "valid_to": "",
       "withdrawn": ""
      },
-     "file_code": "8E97-7D7B-49EF-31DA-FAE6",
+     "file_code": "8E97-7D7B-49EF-31DA-FAE6-9C50-F9BC-65E4-30EE-4BFB",
      "lines": [
       "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
       "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
-      "The key is listed in the members' file you gave (Another Programme, file code 8E97-7D7B-49EF-31DA-FAE6) as A. Example, hydrogeologist."
+      "The key is listed in the members' file you gave (Another Programme, file code 8E97-7D7B-49EF-31DA-FAE6-9C50-F9BC-65E4-30EE-4BFB) as A. Example, hydrogeologist."
      ]
     },
     {
@@ -355427,7 +356829,7 @@
      "lines": [
       "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
       "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
-      "The members' file given is not one the toolkit wrote, so whose key that is was not checked."
+      "The members' file given is not written as the toolkit writes one, so whose key that is was not checked."
      ]
     },
     {
@@ -355467,7 +356869,7 @@
      "lines": [
       "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
       "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
-      "The members' file given is not one the toolkit wrote, so whose key that is was not checked."
+      "The members' file given is not written as the toolkit writes one, so whose key that is was not checked."
      ]
     },
     {
@@ -355507,7 +356909,309 @@
      "lines": [
       "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
       "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
-      "The members' file given is not one the toolkit wrote, so whose key that is was not checked."
+      "The members' file given is not written as the toolkit writes one, so whose key that is was not checked."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773",
+     "code": "3D02-CEB8-8DC8-31FC-DC40",
+     "standing": "listed",
+     "member": {
+      "name": "C. Specimen",
+      "role": "supervisor",
+      "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+      "valid_from": "2026-01-01",
+      "valid_to": "2027-03-02",
+      "withdrawn": ""
+     },
+     "file_code": "4F5C-783F-E4BC-AD79-E364-BBC4-CC32-73D0-5DE3-5648",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3D02-CEB8-8DC8-31FC-DC40.",
+      "The time in it, 2027-03-02 08:00, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The key is listed in the members' file you gave (Example Water Programme, file code 4F5C-783F-E4BC-AD79-E364-BBC4-CC32-73D0-5DE3-5648) as C. Specimen, supervisor."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773",
+     "code": "3D02-CEB8-8DC8-31FC-DC40",
+     "standing": "out_of_dates",
+     "member": {
+      "name": "C. Specimen",
+      "role": "supervisor",
+      "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+      "valid_from": "2026-01-01",
+      "valid_to": "2027-03-01",
+      "withdrawn": ""
+     },
+     "file_code": "7146-D5F3-EA53-7CFB-AC62-1269-F767-3343-2EBC-393E",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3D02-CEB8-8DC8-31FC-DC40.",
+      "The time in it, 2027-03-02 08:00, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The members' file you gave (Example Water Programme, file code 7146-D5F3-EA53-7CFB-AC62-1269-F767-3343-2EBC-393E) lists the key as C. Specimen's (supervisor) for certain days only, and the statement gives no date within them."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773",
+     "code": "3D02-CEB8-8DC8-31FC-DC40",
+     "standing": "out_of_dates",
+     "member": {
+      "name": "C. Specimen",
+      "role": "supervisor",
+      "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+      "valid_from": "2027-03-03",
+      "valid_to": "",
+      "withdrawn": ""
+     },
+     "file_code": "1097-0669-438B-2130-8F4C-0D18-6A51-8F0F-8FDC-78AC",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3D02-CEB8-8DC8-31FC-DC40.",
+      "The time in it, 2027-03-02 08:00, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The members' file you gave (Example Water Programme, file code 1097-0669-438B-2130-8F4C-0D18-6A51-8F0F-8FDC-78AC) lists the key as C. Specimen's (supervisor) for certain days only, and the statement gives no date within them."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773",
+     "code": "3D02-CEB8-8DC8-31FC-DC40",
+     "standing": "listed",
+     "member": {
+      "name": "C. Specimen",
+      "role": "supervisor",
+      "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+      "valid_from": "2027-03-02",
+      "valid_to": "",
+      "withdrawn": ""
+     },
+     "file_code": "090B-651A-6646-1C50-3162-13D1-7E3C-AEB1-4AB3-6432",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3D02-CEB8-8DC8-31FC-DC40.",
+      "The time in it, 2027-03-02 08:00, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The key is listed in the members' file you gave (Example Water Programme, file code 090B-651A-6646-1C50-3162-13D1-7E3C-AEB1-4AB3-6432) as C. Specimen, supervisor."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94",
+     "code": "3A3C-7106-45DB-C8D8-F9AA",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
+      "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The members' file given is not written as the toolkit writes one, so whose key that is was not checked.",
+      "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94",
+     "code": "3A3C-7106-45DB-C8D8-F9AA",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
+      "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The members' file given is not written as the toolkit writes one, so whose key that is was not checked.",
+      "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94",
+     "code": "3A3C-7106-45DB-C8D8-F9AA",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
+      "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The members' file given is not written as the toolkit writes one, so whose key that is was not checked."
+     ]
+    },
+    {
+     "verdict": "holds",
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94",
+     "code": "3A3C-7106-45DB-C8D8-F9AA",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "The signature holds. This statement was signed with the key 3A3C-7106-45DB-C8D8-F9AA.",
+      "The time in it, 2026-11-21 09:30, is the clock of the signer's own device. It is a claim, not a proof.",
+      "The members' file given is not written as the toolkit writes one, so whose key that is was not checked."
      ]
     },
     {
@@ -355545,7 +357249,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "The signature does not hold. The statement was changed after it was signed, or was not signed with the key it names."
+      "The signature does not hold. The file does not show this text signed by the key it names, and nothing in it is taken as said."
      ]
     },
     {
@@ -355583,7 +357287,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "The signature does not hold. The statement was changed after it was signed, or was not signed with the key it names."
+      "The signature does not hold. The file does not show this text signed by the key it names, and nothing in it is taken as said."
      ]
     },
     {
@@ -355621,7 +357325,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "The signature does not hold. The statement was changed after it was signed, or was not signed with the key it names."
+      "The signature does not hold. The file does not show this text signed by the key it names, and nothing in it is taken as said."
      ]
     },
     {
@@ -355659,7 +357363,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "The signature does not hold. The statement was changed after it was signed, or was not signed with the key it names."
+      "The signature does not hold. The file does not show this text signed by the key it names, and nothing in it is taken as said."
      ]
     },
     {
@@ -355671,7 +357375,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355683,7 +357387,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355695,7 +357399,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355707,7 +357411,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355719,7 +357423,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355731,7 +357435,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355743,7 +357447,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355755,7 +357459,7 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     },
     {
@@ -355767,7 +357471,156 @@
      "member": null,
      "file_code": "",
      "lines": [
-      "This is not a signed statement the toolkit wrote. Nothing in it is taken as said."
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said.",
+      "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said.",
+      "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said.",
+      "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said.",
+      "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said.",
+      "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
+     ]
+    },
+    {
+     "verdict": "not_a_statement",
+     "statement": null,
+     "key": "",
+     "code": "",
+     "standing": "not_checked",
+     "member": null,
+     "file_code": "",
+     "lines": [
+      "This is not a signed statement as the toolkit writes one. Nothing in it is taken as said."
      ]
     }
    ],
@@ -356036,6 +357889,206 @@
     },
     {
      "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+     "signature": "bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba"
+    },
+    {
+     "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+     "signature": "bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba"
+    },
+    {
+     "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+     "signature": "bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba"
+    },
+    {
+     "statement": {
+      "says": "override",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "report": "completion",
+      "requirement": "water_quality",
+      "finding": "No water quality result is loaded.",
+      "reason": "The laboratory result is due on Friday.",
+      "sheets": [],
+      "name": "C. Specimen",
+      "role": "",
+      "at": "2027-03-02 08:00",
+      "key": "3d02ceb88dc831fcdc400a0beacfbdababa82f7d66626d63f2845e5976bba773"
+     },
+     "key": "04c43ecefe623494086a5533261e09384937325b427bcd5d38d496870276af2ae2fd7c477fdf14404762258f27ef4b982955ec92da4f60fe7f8f3425390f1cabd5",
+     "signature": "bcdee0aaa5a086755459581496ad4d50e9f65c0c2fbac6a336d5925b4711e6833ac51b298ce2463f83cc9b0a154aa00519aa66d7f9a978c0ca47c010bf8ce5ba"
+    },
+    {
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822",
+     "signature": "cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930"
+    },
+    {
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822",
+     "signature": "cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930"
+    },
+    {
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822",
+     "signature": "cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930"
+    },
+    {
+     "statement": {
+      "says": "sign-off",
+      "project": "P-7Q2M-EXAMPLE",
+      "community": "Example Village (Z\u025bdo)",
+      "borehole": "EX-01",
+      "stage": "costing",
+      "status": "overridden",
+      "value": "US$ 9,500",
+      "recommended": "US$ 10,135",
+      "reason": "The client fixed the price at tender: \"9,500\".\nSee the letter.",
+      "figures": {
+       "price": "US$ 10,135",
+       "direct_cost": "US$ 7,238",
+       "margin": "20 %",
+       "depth": "62 m",
+       "yield": "0.39 m\u00b3/h"
+      },
+      "sheets": [
+       "3f0a9c0e5d1b7a2244e1c5a90f6b7d8812ab34cd56ef7890a1b2c3d4e5f60718",
+       "9e107d9d372bb6826bd81d3542a419d6c0ffee00112233445566778899aabbcc"
+      ],
+      "count": 3,
+      "name": "A. Example",
+      "role": "hydrogeologist",
+      "at": "2026-11-21 09:30",
+      "key": "3a3c710645dbc8d8f9aa8eb55aeffdea83acae7a575cd1d206dae20dfcbe3a94"
+     },
+     "key": "040b36732b03a164c9c8a9e7877b233c41f8977c3231462914c952a0ed784f20509f69e0eced7f7ae160cf607507b15fda5c9c91f08bf6cccf1016cd932ad4a822",
+     "signature": "cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930"
+    },
+    {
+     "statement": {
       "says": "sign-off",
       "project": "P-7Q2M-EXAMPLE",
       "community": "Example Village (Z\u025bdo)",
@@ -356158,6 +358211,18 @@
      "key": "04ae6650808081ce945ab23c5971beb3ad919efb528ed7cef6ca43f238bc135d4e46fc1395baacda684dd0ae7e31d738a9ce6af6b6c02853ee48932a82677cc554",
      "signature": "cf06ba0393bb0e10b6a29727b5e50e44e18912c793c769d444703580710679fd1711e7e534716ab9e78aac6b12cc5ebd8e6a4e2fd26b89c7bd546ac72dd8d930"
     },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
     null,
     null,
     null,

@@ -674,8 +674,8 @@ need real project inputs or decisions to finish calibrating it.
    back to provisional. (c) **No key.** A sign-off may still be recorded
    with a typed name, and is printed as that. (d) **The members' file.**
    The organisation's list of its members' keys is a plain file known by
-   a short code, to be compared by voice or on paper with the one the
-   organisation gives out. Say who keeps that file, and how a checker is
+   a code of ten groups of four characters, to be compared on paper or by
+   voice with the one the organisation gives out. Say who keeps that file, and how a checker is
    to come by it. A list signed by an organisation key is stronger and
    needs somebody to hold that key. (e) **The documents themselves.** A
    signature is over a decision, not over a document: whether a document

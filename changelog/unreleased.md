@@ -2,6 +2,41 @@
 
 The full text of every entry listed under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md), in the same order. A new entry goes at the top, and its heading goes first in that list.
 
+### Signed statements: what an independent check found, put right (PLAN.md step 8.2)
+
+The first stage of signed sign-offs (the entry "Signed statements: the part both apps share", below) was read by six independent reviewers, and each finding was put to a second who tried to refute it. Eighteen stood. None was in the arithmetic of the signature check, which agreed with Web Crypto and with a library on every case it was given. No app signs yet, so nothing anybody signed is affected.
+
+**The two engines read the same files.**
+
+- A members' file whose version was written `1.0` was read by the Python engine and refused by the browser's. Neither reads it now.
+- `groundwater signature` read a file with its line endings translated, so a file saved with Windows line endings was checked as if it were the toolkit's own, where the browser app refuses it. The command now reads a file byte for byte, as the browser does.
+- Both say why, where that is the only difference: "The file differs from one the toolkit wrote only in its line endings or in a mark at its start, which a program that opened or sent it may have changed. Ask for the file itself again."
+
+**Nothing a signer or a list wrote can pass for a line of the check.**
+
+- The time in a statement was put into the check's own sentence as it came, line breaks included, so a signer could write lines that read like the check's. Where a statement gives the time it is now `YYYY-MM-DD HH:MM` and nothing else, and a statement with anything else there is not a statement.
+- The names in a members' file (the organisation, a member, a role) are one line each, with nothing in them that ends a line or turns its letters round.
+- The command showed each value of the statement on a line of its own, so a reason with a line break in it began a new line at the margin. It now shows what was signed as the text that was signed, set in under "What was signed:", with a line break inside a value written as `\n` and anything that does not print written as an escape.
+
+**A writer refuses what its reader would.** The limits on length were the readers' alone, so a members' file of some 700 keys was written and then refused, and a statement could be signed that nothing would read again. A statement's text is at most 100,000 bytes, which keeps the file it is signed in under the 200,000 that any file is read to, and the writers hold to both. In the browser, a statement is written from a checked copy, so a list with a gap in it, or a value that answers differently the second time it is asked, cannot be checked as one thing and written as another.
+
+**A key is a point of the curve wherever one is taken**: in a signed statement's file, in a members' file and in a key's identifier, not only at the moment of the check. A coordinate with the size of the field added to it is the same point to the arithmetic and is refused, so that one key has one spelling and one identifier.
+
+**The members' file's code is twice as long**, ten groups of four characters. Somebody whose words go into the list (a name, a role) could look for two lists that share a code, one to be issued and one to pass round in its place. With the 80 bits a key's code has, that is about 2^40 tries; with 160 it is 2^80. A key's own code stays at five groups: nobody can make a key to match somebody else's code, and the checks compare whole identifiers, never codes.
+
+**The words say what was found, and no more.** A signature that does not hold was said to belong to a statement "changed after it was signed", which the check cannot know: it cannot tell a changed statement from one that never was signed. It now says that the file does not show this text signed by the key it names. A withdrawn key and a key good for certain days are said to be what the members' file lists, and the second sentence no longer says a statement is "dated outside" those days where it gives no date at all.
+
+**`groundwater signature` ends with a number that says which case it is.** 0 where the signature holds and the signer is listed; 1 where it does not hold, the file is not a signed statement, or the key was withdrawn; 3 where it holds and nobody has placed the signer; 2 where the check could not be made, because a file could not be opened or the command was mistyped. It used to end with 2 for a signer not placed, which is also what a mistyped command ends with, and with 1 for a members' file that could not be opened, though nothing was wrong with the statement. On a screen that has not the letters of a statement (a terminal set to plain ASCII, a Windows code page), they are written as escapes; the command used to stop with an error.
+
+**Every line of the check has a test that fails without it.** The tests passed with the test that a key is on the curve taken out of either engine, and with the tests on the field, the reduction of a point's x, and the case where the two halves of the sum are one point.
+
+- Eleven signatures and two keys are now built backwards to reach those lines (`tests/webapp/make_signing_cases.py`, which says how each is made; `fixtures/signing_special.json`). One is a signature that passes for the "key" (1, 0), which is no point of the curve, wherever that is not checked.
+- Project Wycheproof's 262 signatures for this curve are committed (`tests/webapp/fixtures/wycheproof/`, Apache-2.0, recorded in `data_provenance.yaml` and THIRD_PARTY_NOTICES.md). Both engines are put to every one, and in the browser Web Crypto is asked the same.
+- Each check was then taken out of each engine in turn, some fifty a side, to see a test fail. A few survive because nothing can reach them, and the code says so of each: the bounds on `r`, which no signature can pass once its x is compared; in the browser the lower bound on `s`, where nought comes to no point, and the guard for a point with a y of nought, of which this curve has none; in Python a test on the kind of a version number that the strict rewriting also catches.
+- The readers' rules are held in both engines by parity: 375 new checks, 5,662 in all. `tests/test_signing.py` has 117 tests where it had 77, and the browser suite 17 checks where it had 11.
+
+Still open: the docstrings and this record now say plainly that nothing signs yet. The second stage (keys and signing in the browser app) and the third (checking in both apps) are to come.
+
 ### A nightly failure on main: a bootstrap refit two steps short of the storativity floor
 
 The nightly run of the two engines against each other failed on 24 December on a pumping test with almost no drawdown: 21 to 24 cm in two hours at 0.45 L/s. The upper end of its transmissivity band came out at 641.04 m2/day in the browser app and 641.45 in Python, from 399 refits against 400.
@@ -140,7 +175,7 @@ A sign-off and a readiness override are to be signed, so that they are more than
 
 **Whose key it is** comes from a file an organisation publishes of its members' keys, with the days each is valid for and any withdrawal. A signer is reported as "listed in the members' file you gave", with the file's code, never simply as trusted. A file with a fault (a date that is not one, one key listed twice, no organisation named) is refused whole. A withdrawn key is not relied on for any date, because the date in a statement is the signer's own clock.
 
-**`groundwater signature FILE [--members FILE]`** says whether a signed statement holds and whose key signed it, and shows what was signed as it stands in the text. It ends with 0 where the signature holds and the signer is listed, 2 where it holds and the signer is not placed, and 1 where it does not hold or the key was withdrawn.
+**`groundwater signature FILE [--members FILE]`** says whether a signed statement holds and whose key signed it, and shows what was signed as it stands in the text. It ends with 0 where the signature holds and the signer is listed, 3 where it holds and the signer is not placed, 1 where it does not hold or the key was withdrawn, and 2 where the check could not be made (the endings were changed by the entry above).
 
 **What a signature does not show**, and the words say so: who holds a key (the members' file does, and is only as good as the way the checker came by it); that the time is right (it is the signer's device's); and that a document quoting a statement is the toolkit's own (its issue record does that).
 
